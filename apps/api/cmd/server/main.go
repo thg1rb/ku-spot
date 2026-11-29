@@ -36,6 +36,9 @@ func run() (err error) {
 	defer func() {
 		stop()
 		<-done
+		drainCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		err = errors.Join(err, app.Drain(drainCtx))
 	}()
 	return app.Server.Listen(settings.Address, fiber.ListenConfig{
 		GracefulContext:       signals,

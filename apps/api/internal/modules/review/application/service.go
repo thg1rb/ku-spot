@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -57,6 +58,8 @@ type NoopHooks struct{}
 func (NoopHooks) OnTicketConfirmedReportChanged(context.Context, string, string, int) {}
 func (NoopHooks) OnMajorEvent(context.Context, MajorEvent)                            {}
 
+const maxConcurrentHooks = 32
+
 type Service struct {
 	tickets    TicketStore
 	reports    ReportStore
@@ -68,12 +71,15 @@ type Service struct {
 	reevaluate ReevaluationHook
 	notify     NotificationHook
 	now        func() time.Time
+	hookSem    chan struct{}
+	hooksWG    sync.WaitGroup
 }
 
 func New(tickets TicketStore, reportsRepo ReportStore, workspace Workspace, refs References, tx reports.TxManager,
 	numbers reports.Numbering, recorder reports.AuditRecorder, reevaluate ReevaluationHook, notify NotificationHook, now func() time.Time) *Service {
 	return &Service{tickets: tickets, reports: reportsRepo, workspace: workspace, refs: refs, tx: tx,
-		numbers: numbers, audit: recorder, reevaluate: reevaluate, notify: notify, now: now}
+		numbers: numbers, audit: recorder, reevaluate: reevaluate, notify: notify, now: now,
+		hookSem: make(chan struct{}, maxConcurrentHooks)}
 }
 
 func authorize(actor identity.User) error {
@@ -297,9 +303,7 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 	if target != "" {
 		s.dispatchReevaluation(ctx, t, reportID)
 	}
-	dispatch(ctx, t.ID, reportID, func(ctx context.Context) {
-		s.notify.OnMajorEvent(ctx, MajorEvent{Type: event, TicketID: t.ID, ReportID: reportID})
-	})
+	s.dispatchNotification(ctx, MajorEvent{Type: event, TicketID: t.ID, ReportID: reportID})
 	return ConfirmResult{ReportID: reportID, TicketID: t.ID, TicketNumber: t.TicketNumber}, nil
 }
 
@@ -519,26 +523,70 @@ func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, i
 		return nil
 	})
 	if err == nil && result.Status == ticket.Resolved {
-		dispatch(ctx, id, "", func(ctx context.Context) { s.notify.OnMajorEvent(ctx, MajorEvent{Type: "RESOLVED", TicketID: id}) })
+		s.dispatchNotification(ctx, MajorEvent{Type: "RESOLVED", TicketID: id})
 	}
 	return result, err
 }
 
 func (s *Service) dispatchReevaluation(ctx context.Context, t ticket.Ticket, reportID string) {
-	dispatch(ctx, t.ID, reportID, func(ctx context.Context) {
-		s.reevaluate.OnTicketConfirmedReportChanged(ctx, t.ID, reportID, t.ReevaluationRevision)
+	hook := s.reevaluate
+	if hook == nil {
+		return
+	}
+	s.dispatch(ctx, t.ID, reportID, func(ctx context.Context) {
+		hook.OnTicketConfirmedReportChanged(ctx, t.ID, reportID, t.ReevaluationRevision)
 	})
 }
 
-func dispatch(ctx context.Context, ticketID, reportID string, hook func(context.Context)) {
+func (s *Service) dispatchNotification(ctx context.Context, event MajorEvent) {
+	hook := s.notify
+	if hook == nil {
+		return
+	}
+	s.dispatch(ctx, event.TicketID, event.ReportID, func(ctx context.Context) {
+		hook.OnMajorEvent(ctx, event)
+	})
+}
+
+func (s *Service) dispatch(ctx context.Context, ticketID, reportID string, hook func(context.Context)) {
+	if hook == nil {
+		return
+	}
+	sem := s.hookSem
+	s.hooksWG.Add(1)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		defer s.hooksWG.Done()
+		hookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 		defer cancel()
+		if sem != nil {
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-hookCtx.Done():
+				slog.Warn("review post-commit hook skipped due to concurrency limit timeout", "ticketId", ticketID, "reportId", reportID)
+				return
+			}
+		}
 		defer func() {
 			if value := recover(); value != nil {
 				slog.Error("review post-commit hook panicked", "ticketId", ticketID, "reportId", reportID, "panic", value)
 			}
 		}()
-		hook(ctx)
+		hook(hookCtx)
 	}()
+}
+
+// Wait blocks until all in-flight post-commit hooks complete or ctx is canceled.
+func (s *Service) Wait(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		s.hooksWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

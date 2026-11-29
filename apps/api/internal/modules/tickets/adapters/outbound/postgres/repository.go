@@ -29,6 +29,14 @@ type ticketRow struct {
 	ResolutionSummary                                         *string
 }
 
+func utcTime(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	utc := value.UTC()
+	return &utc
+}
+
 func (r *Repository) Lock(ctx context.Context, id string) (domain.Ticket, error) {
 	var row ticketRow
 	err := r.db.DB(ctx).Table("tickets").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&row).Error
@@ -42,8 +50,8 @@ func (r *Repository) Lock(ctx context.Context, id string) (domain.Ticket, error)
 		ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
 		Status: row.Status, CategoryID: row.CategoryID, Severity: row.Severity,
 		Location:    report.Location{ID: row.LocationID, Name: row.LocationName, DetailNote: row.LocationDetailNote, Lat: row.Lat, Lng: row.Lng},
-		ConfirmedBy: row.ConfirmedBy, ConfirmedAt: row.ConfirmedAt, ReevaluationRevision: row.ReevaluationRevision,
-		ResolvedAt: row.ResolvedAt, ResolutionSummary: row.ResolutionSummary, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		ConfirmedBy: row.ConfirmedBy, ConfirmedAt: row.ConfirmedAt.UTC(), ReevaluationRevision: row.ReevaluationRevision,
+		ResolvedAt: utcTime(row.ResolvedAt), ResolutionSummary: row.ResolutionSummary, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
 	}, nil
 }
 
@@ -90,8 +98,8 @@ func (r *Repository) Assignments(ctx context.Context, id string) ([]domain.Depar
 	for _, row := range rows {
 		items = append(items, domain.DepartmentAssignment{
 			TicketID: row.TicketID, DepartmentID: row.DepartmentID, Name: row.Name, AssignedBy: row.AssignedBy,
-			AssignedAt: row.AssignedAt, IsCompleted: row.IsCompleted, CompletedBy: row.CompletedBy,
-			CompletedAt: row.CompletedAt, CompletionNote: row.CompletionNote,
+			AssignedAt: row.AssignedAt.UTC(), IsCompleted: row.IsCompleted, CompletedBy: row.CompletedBy,
+			CompletedAt: utcTime(row.CompletedAt), CompletionNote: row.CompletionNote,
 		})
 	}
 	return items, err

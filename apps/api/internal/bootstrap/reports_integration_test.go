@@ -103,7 +103,7 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	audits := &failingReportAudit{recorder: recorder}
 	rephraser := &stubRephraser{}
 	geo := &stubGeocoder{}
-	_, service, err := registerReports(app, db, auth, objects, reportLocations{locations}, audits, rephraser, geo, clock)
+	_, service, _, err := registerReports(app, db, auth, objects, reportLocations{locations}, audits, rephraser, geo, clock)
 	if err != nil {
 		t.Fatal(err)
 	}

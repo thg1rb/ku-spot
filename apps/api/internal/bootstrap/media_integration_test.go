@@ -129,7 +129,7 @@ func TestMediaHTTPPostgres(t *testing.T) {
 		"admin": account("admin@ku.th", "admin"),
 	}}, clock)
 	objects := &failDeleteStore{MemoryStore: storage.NewMemory()}
-	service, _, err := registerReports(app, db, handler, objects, reportLocations{locations}, recorder, nil, nil, clock)
+	service, _, _, err := registerReports(app, db, handler, objects, reportLocations{locations}, recorder, nil, nil, clock)
 	if err != nil {
 		t.Fatal(err)
 	}

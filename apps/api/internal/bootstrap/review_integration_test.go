@@ -84,7 +84,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		"reviewer": account("reviewer@ku.th", "reviewer"), "admin": account("admin@ku.th", "admin"),
 	}}, clock)
 	recorder := &reviewAuditGate{failingReportAudit: &failingReportAudit{recorder: audit}}
-	if _, _, err := registerReports(app, db, auth, storage.NewMemory(), reportLocations{master}, recorder, nil, nil, clock); err != nil {
+	if _, _, _, err := registerReports(app, db, auth, storage.NewMemory(), reportLocations{master}, recorder, nil, nil, clock); err != nil {
 		t.Fatal(err)
 	}
 	_, owner := login(t, app, "owner", "/")
@@ -458,7 +458,19 @@ func TestReviewerTriagePostgres(t *testing.T) {
 			}
 		})
 	}
-
+	send(t, app, "GET", queue+"?q=%00", "", reviewer).want(t, 400, "INVALID_REQUEST")
+	send(t, app, "GET", workspace+"/tickets?q=%00", "", reviewer).want(t, 400, "INVALID_REQUEST")
+	resolvedDetail := send(t, app, "GET", ticketPath, "", reviewer)
+	resolvedDetail.want(t, 200, target.TicketNumber)
+	var rawTicket map[string]any
+	if err := json.Unmarshal(resolvedDetail.body, &rawTicket); err != nil {
+		t.Fatalf("decode raw ticket: %v", err)
+	}
+	for _, field := range []string{"confirmedAt", "resolvedAt"} {
+		if value, ok := rawTicket[field].(string); !ok || !strings.HasSuffix(value, "Z") {
+			t.Fatalf("%s = %#v, want UTC Z-formatted timestamp", field, rawTicket[field])
+		}
+	}
 }
 
 func reviewJSON[T any](t *testing.T, result response) T {

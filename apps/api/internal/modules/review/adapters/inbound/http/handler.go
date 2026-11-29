@@ -44,7 +44,7 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		}
 		filter := app.QueueFilter{Search: strings.TrimSpace(c.Query("q")), ReportNumber: c.Query("reportNumber"),
 			Reviewability: c.Query("reviewability"), AIStatus: c.Query("aiStatus")}
-		if filter.ReportNumber != "" && !reportNumber.MatchString(filter.ReportNumber) {
+		if strings.ContainsRune(filter.Search, 0) || filter.ReportNumber != "" && !reportNumber.MatchString(filter.ReportNumber) {
 			return apperror.Invalid
 		}
 		switch filter.Reviewability {
@@ -68,7 +68,7 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		}
 		filter := app.TicketFilter{Search: strings.TrimSpace(c.Query("q")), Status: ticket.TicketStatus(c.Query("status")),
 			Severity: ticket.Severity(c.Query("severity"))}
-		if filter.Status != "" && !filter.Status.Valid() || filter.Severity != "" && !filter.Severity.Valid() {
+		if strings.ContainsRune(filter.Search, 0) || filter.Status != "" && !filter.Status.Valid() || filter.Severity != "" && !filter.Severity.Valid() {
 			return apperror.Invalid
 		}
 		actor, _ := auth.Actor(c)

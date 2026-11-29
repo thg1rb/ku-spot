@@ -125,10 +125,12 @@ func TestReviewerMiddleware(t *testing.T) {
 func TestReviewerRequestValidation(t *testing.T) {
 	server, cookie := testServer(identity.Reviewer)
 	for _, tc := range []struct{ method, path, body string }{
+		{"GET", "/queue?q=%00", ""},
 		{"GET", "/queue?reportNumber=bad", ""},
 		{"GET", "/queue?reviewability=bad", ""},
 		{"GET", "/queue?aiStatus=bad", ""},
 		{"GET", "/queue?page=0", ""},
+		{"GET", "/tickets?q=%00", ""},
 		{"GET", "/tickets?pageSize=24", ""},
 		{"GET", "/tickets?status=bad", ""},
 		{"GET", "/tickets?severity=bad", ""},

@@ -294,7 +294,11 @@ func TestDispatchRecoversPanicWithRecordIDs(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	dispatch(t.Context(), "ticket", "report", func(context.Context) { panic("test panic") })
+	s, _, _ := reviewerFixture()
+	s.dispatch(t.Context(), "ticket", "report", func(context.Context) { panic("test panic") })
+	if err := s.Wait(t.Context()); err != nil {
+		t.Fatalf("wait failed: %v", err)
+	}
 	select {
 	case line := <-logs:
 		for _, part := range []string{`"ticketId":"ticket"`, `"reportId":"report"`, `"panic":"test panic"`} {
@@ -304,5 +308,55 @@ func TestDispatchRecoversPanicWithRecordIDs(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("hook panic was not logged")
+	}
+}
+
+func TestDispatchNilHooksAndConcurrencyCap(t *testing.T) {
+	s, p, actor := reviewerFixture()
+	s.reevaluate = nil
+	s.notify = nil
+	if _, err := s.ConfirmExisting(t.Context(), actor, "report", ConfirmExistingInput{TargetTicketID: "ticket", Confirmation: Confirmation{
+		ExpectedVersion: 2, CategoryID: "category", Severity: "HIGH", DepartmentIDs: []string{"department"},
+	}}); err != nil {
+		t.Fatalf("confirm with nil hooks failed: %v", err)
+	}
+	if err := s.Wait(t.Context()); err != nil {
+		t.Fatalf("wait with nil hooks failed: %v", err)
+	}
+	if p.reportWrites != 1 {
+		t.Fatalf("expected 1 report write, got %d", p.reportWrites)
+	}
+
+	s.hookSem = make(chan struct{}, 2)
+	var active, peak atomic.Int32
+	release := make(chan struct{})
+	started := make(chan struct{}, 4)
+	for range 4 {
+		s.dispatch(t.Context(), "ticket", "report", func(context.Context) {
+			cur := active.Add(1)
+			for {
+				prev := peak.Load()
+				if cur <= prev || peak.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			started <- struct{}{}
+			<-release
+			active.Add(-1)
+		})
+	}
+	<-started
+	<-started
+	waitCtx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if !errors.Is(s.Wait(waitCtx), context.DeadlineExceeded) {
+		t.Fatal("expected Wait to respect canceled context while hooks are running")
+	}
+	close(release)
+	if err := s.Wait(t.Context()); err != nil {
+		t.Fatalf("Wait after release failed: %v", err)
+	}
+	if peak.Load() > 2 {
+		t.Fatalf("hook concurrency exceeded cap: peak=%d, cap=2", peak.Load())
 	}
 }

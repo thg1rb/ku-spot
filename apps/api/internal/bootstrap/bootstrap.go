@@ -45,7 +45,15 @@ import (
 type Application struct {
 	Server      *fiber.App
 	Database    *database.Connection
+	review      *review.Service
 	maintenance maintenance
+}
+
+func (a *Application) Drain(ctx context.Context) error {
+	if a.review == nil {
+		return nil
+	}
+	return a.review.Wait(ctx)
 }
 
 func New(ctx context.Context, settings config.Config) (*Application, error) {
@@ -88,7 +96,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	if settings.GeocoderEnabled {
 		reverseGeocoder = geocoder.NewNominatim(settings.GeocoderBaseURL)
 	}
-	mediaService, reportService, err := registerReports(app, db, handler, objects, reportLocations{masterService}, auditService, reportRephraser{aiClient}, reverseGeocoder, time.Now)
+	mediaService, reportService, reviewService, err := registerReports(app, db, handler, objects, reportLocations{masterService}, auditService, reportRephraser{aiClient}, reverseGeocoder, time.Now)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
@@ -100,7 +108,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 		interval = time.Hour
 	}
 	return &Application{
-		Server: app, Database: db,
+		Server: app, Database: db, review: reviewService,
 		maintenance: maintenance{interval: interval, media: mediaService, identity: identityService, reports: reportService},
 	}, nil
 }
@@ -130,10 +138,10 @@ func registerReports(
 	rephraser reports.Rephraser,
 	reverseGeocoder reports.ReverseGeocoder,
 	clock func() time.Time,
-) (*media.Service, *reports.Service, error) {
+) (*media.Service, *reports.Service, *review.Service, error) {
 	numbers, err := numbering.New(db, clock)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	repo := reportDB.New(db)
 	ticketRepo := ticketDB.New(db)
@@ -145,7 +153,7 @@ func registerReports(
 	reviewService := review.New(ticketRepo, repo, reviewDB.New(db), locations, db, numbers, recorder,
 		review.NoopHooks{}, review.NoopHooks{}, clock)
 	reviewHTTP.Register(api, reviewService, auth)
-	return service, reportService, nil
+	return service, reportService, reviewService, nil
 }
 
 type reportLocations struct {

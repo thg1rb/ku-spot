@@ -41,6 +41,14 @@ type queueRow struct {
 	RequestedTargetTicketID, RequestedTargetTicketNumber *string
 }
 
+func utcTime(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	utc := value.UTC()
+	return &utc
+}
+
 func reportEntry(row ReportColumns, images map[string][]app.Image) app.ReportEntry {
 	evidence := images[row.ID]
 	if evidence == nil {
@@ -48,7 +56,7 @@ func reportEntry(row ReportColumns, images map[string][]app.Image) app.ReportEnt
 	}
 	return app.ReportEntry{ID: row.ID, ReportNumber: row.ReportNumber, Version: row.Version, Title: row.Title,
 		AIGeneratedTitle: row.AIGeneratedTitle, Description: row.Description, ReporterUsername: row.ReporterUsername,
-		SubmittedAt: row.SubmittedAt, Location: row.location(), Images: evidence}
+		SubmittedAt: row.SubmittedAt.UTC(), Location: row.location(), Images: evidence}
 }
 
 func (w *Workspace) reportQuery(ctx context.Context) *gorm.DB {
@@ -95,7 +103,7 @@ func (w *Workspace) Queue(ctx context.Context, actor string, filter app.QueueFil
 	}
 	items := make([]app.QueueItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, app.QueueItem{ReportEntry: reportEntry(row.ReportColumns, images), UpdatedAt: row.UpdatedAt,
+		items = append(items, app.QueueItem{ReportEntry: reportEntry(row.ReportColumns, images), UpdatedAt: row.UpdatedAt.UTC(),
 			IsSelfReported: row.IsSelfReported, RequestedTargetTicketID: row.RequestedTargetTicketID, RequestedTargetTicketNumber: row.RequestedTargetTicketNumber})
 	}
 	return items, total, nil
@@ -171,7 +179,7 @@ func summary(r ticketRow, assignments map[string][]app.TicketDepartment) app.Tic
 	}
 	return app.TicketSummary{ID: r.ID, TicketNumber: r.TicketNumber, Title: r.Title, Summary: r.Summary,
 		Status: r.Status, Severity: r.Severity, CategoryID: r.CategoryID, CategoryName: r.CategoryName, Location: r.location(), Departments: departments,
-		ConfirmedReportCount: r.ConfirmedReportCount, IsSelfReported: r.IsSelfReported, ThumbnailURL: r.ThumbnailURL, ConfirmedAt: r.ConfirmedAt}
+		ConfirmedReportCount: r.ConfirmedReportCount, IsSelfReported: r.IsSelfReported, ThumbnailURL: r.ThumbnailURL, ConfirmedAt: r.ConfirmedAt.UTC()}
 }
 
 type assignmentRow struct {
@@ -201,8 +209,8 @@ func (w *Workspace) assignments(ctx context.Context, ids []string) (map[string][
 		Order("LOWER(d.name), a.department_id").Scan(&rows).Error
 	for _, row := range rows {
 		out[row.TicketID] = append(out[row.TicketID], app.TicketDepartment{
-			DepartmentID: row.DepartmentID, Name: row.Name, AssignedBy: row.AssignedBy, AssignedAt: row.AssignedAt,
-			IsCompleted: row.IsCompleted, CompletedBy: row.CompletedBy, CompletedAt: row.CompletedAt, CompletionNote: row.CompletionNote,
+			DepartmentID: row.DepartmentID, Name: row.Name, AssignedBy: row.AssignedBy, AssignedAt: row.AssignedAt.UTC(),
+			IsCompleted: row.IsCompleted, CompletedBy: row.CompletedBy, CompletedAt: utcTime(row.CompletedAt), CompletionNote: row.CompletionNote,
 		})
 	}
 	return out, err
@@ -286,9 +294,9 @@ func (w *Workspace) Ticket(ctx context.Context, actor, number string) (app.Ticke
 		activities = append(activities, app.PublicActivity{
 			ID: event.ID, Type: event.Type, ActorRole: event.ActorRole, Summary: event.Summary,
 			DepartmentID: event.DepartmentID, DepartmentName: event.DepartmentName, OldStatus: event.OldStatus,
-			NewStatus: event.NewStatus, CreatedAt: event.CreatedAt,
+			NewStatus: event.NewStatus, CreatedAt: event.CreatedAt.UTC(),
 		})
 	}
 	return app.TicketDetail{TicketSummary: summary(row, assignments), Reports: entries, PublicActivities: activities,
-		ReevaluationRevision: row.ReevaluationRevision, ResolvedAt: row.ResolvedAt, ResolutionSummary: row.ResolutionSummary}, err
+		ReevaluationRevision: row.ReevaluationRevision, ResolvedAt: utcTime(row.ResolvedAt), ResolutionSummary: row.ResolutionSummary}, err
 }
