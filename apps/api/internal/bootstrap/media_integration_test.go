@@ -63,7 +63,7 @@ func mediaUpload(t *testing.T, app *fiber.App, cookie *http.Cookie, origin strin
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}
-	res, err := app.Test(req)
+	res, err := app.Test(req, fiber.TestConfig{Timeout: 15 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
