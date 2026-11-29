@@ -1,5 +1,8 @@
 "use client";
 
+import { ReviewerAccess } from "../liveReviewer";
+import { LiveReviewerReport } from "./LiveReviewerReport";
+
 import { BackButton } from "@/components/shared/BackButton";
 import { CampusHeading } from "@/components/shared/CampusHeading";
 import { useRef, useState } from "react";
@@ -379,7 +382,7 @@ function DecisionPanel({ report, blocked }: { report: Report; blocked: boolean }
   );
 }
 
-export default function ReviewerReportScreen({ reportNumber }: { reportNumber: string }) {
+function PrototypeReviewerReport({ reportNumber }: { reportNumber: string }) {
   const { state, user } = usePrototype();
   if (!state || !user?.roles.includes("REVIEWER") || isExclusiveAdmin(user))
     return <AccessNotice loggedIn={!!user} path={`/reviewer/reports/${reportNumber}`} />;
@@ -443,5 +446,15 @@ export default function ReviewerReportScreen({ reportNumber }: { reportNumber: s
         <DecisionPanel key={`${report.id}:${user.id}`} report={report} blocked={!guard.allowed} />
       </div>
     </PageFrame>
+  );
+}
+
+export default function ReviewerReportScreen({ reportNumber }: { reportNumber: string }) {
+  return (
+    <ReviewerAccess
+      path={`/reviewer/reports/${reportNumber}`}
+      live={(userId) => <LiveReviewerReport reportNumber={reportNumber} key={userId} />}
+      prototype={<PrototypeReviewerReport reportNumber={reportNumber} />}
+    />
   );
 }

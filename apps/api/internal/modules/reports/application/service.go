@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -23,9 +24,10 @@ type Filter struct {
 }
 
 type Input struct {
-	Apply    func(*domain.Report)
-	ImageIDs *[]string
-	Complete bool
+	Apply                   func(*domain.Report)
+	ImageIDs                *[]string
+	Complete                bool
+	RequestedTargetTicketID **string
 }
 
 type Repository interface {
@@ -56,6 +58,10 @@ type LocationLookup interface {
 	ActiveLocations(context.Context) ([]domain.CampusPoint, error)
 }
 
+type ActiveTicketLookup interface {
+	RequireActiveTicket(context.Context, string) error
+}
+
 type TxManager interface {
 	WithTx(context.Context, func(context.Context) error) error
 }
@@ -81,10 +87,13 @@ type ReverseGeocoder interface {
 }
 
 const (
-	rephraseRateLimit  = 10
-	rephraseRateWindow = time.Minute
-	rephraseMaxTracked = 4096
-	maxTriageWorkers   = 8
+	rephraseRateLimit     = 10
+	rephraseRateWindow    = time.Minute
+	rephraseMaxTracked    = 4096
+	maxTriageWorkers      = 8
+	triageQueueTimeout    = 15 * time.Second
+	triageExecTimeout     = 25 * time.Second
+	stalePendingThreshold = 5 * time.Minute
 )
 
 type rephraseLimiter struct {
@@ -136,20 +145,49 @@ type Service struct {
 	limiter   rephraseLimiter
 	triageSem chan struct{}
 	triageWG  sync.WaitGroup
+	baseCtx   context.Context
 	now       func() time.Time
+	tickets   ActiveTicketLookup
 }
 
-func New(repo Repository, tx TxManager, media Media, locations LocationLookup, numbers Numbering, recorder AuditRecorder, triage TriageHook, rephraser Rephraser, geocoder ReverseGeocoder, now func() time.Time) *Service {
+func New(repo Repository, tx TxManager, media Media, locations LocationLookup, numbers Numbering, recorder AuditRecorder, triage TriageHook, rephraser Rephraser, geocoder ReverseGeocoder, now func() time.Time, tickets ActiveTicketLookup) *Service {
 	return &Service{
 		repo: repo, tx: tx, media: media, locations: locations, numbers: numbers,
 		audit: recorder, triage: triage, rephraser: rephraser, geocoder: geocoder,
-		triageSem: make(chan struct{}, maxTriageWorkers), now: now,
+		triageSem: make(chan struct{}, maxTriageWorkers), baseCtx: context.Background(),
+		now: now, tickets: tickets,
 	}
 }
 
-// WaitTriage blocks until all dispatched background AI triage goroutines finish.
-func (s *Service) WaitTriage() {
-	s.triageWG.Wait()
+// SetBaseContext binds background AI triage workers to the server shutdown context.
+func (s *Service) SetBaseContext(ctx context.Context) {
+	if ctx != nil {
+		s.baseCtx = ctx
+	}
+}
+
+// WaitTriage waits for all dispatched background AI triage goroutines to finish or for ctx to expire.
+func (s *Service) WaitTriage(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		s.triageWG.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// FailStaleAIRuns transitions orphaned PENDING AI analysis runs older than stalePendingThreshold to FAILED.
+func (s *Service) FailStaleAIRuns(ctx context.Context) (int64, error) {
+	if s.repo == nil {
+		return 0, nil
+	}
+	now := s.now().UTC()
+	return s.repo.FailStalePending(ctx, now.Add(-stalePendingThreshold), "AI analysis timed out after interruption", now)
 }
 
 func authorize(actor identity.User, write bool) error {
@@ -233,6 +271,25 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 			report = domain.Report{ID: uuid.NewString(), ReporterID: actor.ID, Status: domain.Draft, Version: 1, CreatedAt: now}
 		} else {
 			var err error
+			if action == "SUBMIT" {
+				// Read the saved hint before acquiring the ticket then report locks.
+				draft, err := s.repo.Find(tx, id, false)
+				if err != nil {
+					return err
+				}
+				if err := draft.Guard(actor.ID, domain.Draft); err != nil {
+					return err
+				}
+				hint := draft.RequestedTargetTicketID
+				if input.RequestedTargetTicketID != nil {
+					hint = *input.RequestedTargetTicketID
+				}
+				if hint != nil {
+					if err := s.requireActiveTicket(tx, *hint); err != nil {
+						return err
+					}
+				}
+			}
 			report, err = s.repo.Find(tx, id, true)
 			if err != nil {
 				return err
@@ -256,6 +313,15 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 			}
 			switch action {
 			case "SUBMIT":
+				if input.RequestedTargetTicketID != nil {
+					report.RequestedTargetTicketID = *input.RequestedTargetTicketID
+				}
+				if id == "" && report.RequestedTargetTicketID != nil {
+					if err := s.requireActiveTicket(tx, *report.RequestedTargetTicketID); err != nil {
+						return err
+					}
+				}
+				details["requestedTargetTicketId"] = report.RequestedTargetTicketID
 				number, err := s.numbers.NextNumber(tx, "RPT")
 				if err != nil {
 					return err
@@ -293,22 +359,24 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 			}
 			fallthrough
 		case "SUBMIT":
-			pending := domain.AIAnalysisRun{
-				ID:                     uuid.NewString(),
-				ReportID:               report.ID,
-				ReportVersion:          report.Version,
-				Status:                 domain.AIPending,
-				RecommendedDepartments: []domain.RecommendedDepartment{},
-				Keywords:               []string{},
-				SimilarCandidates:      []domain.SimilarCandidate{},
-				CreatedAt:              now,
-				UpdatedAt:              now,
+			if s.triage != nil {
+				pending := domain.AIAnalysisRun{
+					ID:                     uuid.NewString(),
+					ReportID:               report.ID,
+					ReportVersion:          report.Version,
+					Status:                 domain.AIPending,
+					RecommendedDepartments: []domain.RecommendedDepartment{},
+					Keywords:               []string{},
+					SimilarCandidates:      []domain.SimilarCandidate{},
+					CreatedAt:              now,
+					UpdatedAt:              now,
+				}
+				if err := s.repo.CreatePending(tx, pending); err != nil {
+					return err
+				}
+				pendingRunID = pending.ID
+				report.LatestAIRun = &pending
 			}
-			if err := s.repo.CreatePending(tx, pending); err != nil {
-				return err
-			}
-			pendingRunID = pending.ID
-			report.LatestAIRun = &pending
 		}
 		roles := make([]string, 0, len(actor.Roles))
 		for _, role := range actor.Roles {
@@ -321,14 +389,24 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 		return domain.Report{}, err
 	}
 	if s.triage != nil && pendingRunID != "" {
-		s.dispatchTriage(ctx, report, pendingRunID)
+		s.dispatchTriage(report, pendingRunID)
 	}
 	s.media.DeleteObjects(ctx, detached)
 	return report, nil
 }
 
+func (s *Service) requireActiveTicket(ctx context.Context, id string) error {
+	if s.tickets == nil {
+		return errors.New("active ticket lookup is not configured")
+	}
+	return s.tickets.RequireActiveTicket(ctx, id)
+}
+
 func (s *Service) apply(ctx context.Context, report *domain.Report, input Input, action string, creating bool) error {
 	if (action == "EDIT_PENDING" || action == "SUBMIT" && creating) && !input.Complete {
+		return domain.ErrInvalid
+	}
+	if input.RequestedTargetTicketID != nil && action != "SUBMIT" {
 		return domain.ErrInvalid
 	}
 	if input.Apply != nil {
@@ -358,27 +436,38 @@ func (s *Service) apply(ctx context.Context, report *domain.Report, input Input,
 	return nil
 }
 
-func (s *Service) dispatchTriage(ctx context.Context, report domain.Report, runID string) {
+func (s *Service) dispatchTriage(report domain.Report, runID string) {
+	base := s.baseCtx
+	if base == nil {
+		base = context.Background()
+	}
 	s.triageWG.Add(1)
 	go func() {
 		defer s.triageWG.Done()
-		runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
-		defer cancel()
+		queueCtx, cancelQueue := context.WithTimeout(base, triageQueueTimeout)
 		select {
 		case s.triageSem <- struct{}{}:
+			cancelQueue()
 			defer func() { <-s.triageSem }()
-		case <-runCtx.Done():
-			slog.Warn("report triage skipped before slot available", "report_id", report.ID, "run_id", runID)
-			s.failPendingRun(ctx, report.ID, runID, "AI triage worker queue timed out")
+		case <-queueCtx.Done():
+			cancelQueue()
+			reason := "AI triage worker queue timed out"
+			if base.Err() != nil {
+				reason = "AI triage interrupted by server shutdown"
+			}
+			slog.Warn("report triage skipped before slot available", "report_id", report.ID, "run_id", runID, "reason", reason)
+			s.failPendingRun(base, report.ID, runID, reason)
 			return
 		}
+		execCtx, cancelExec := context.WithTimeout(base, triageExecTimeout)
+		defer cancelExec()
 		defer func() {
 			if recover() != nil {
 				slog.Error("report triage hook panicked", "report_id", report.ID, "run_id", runID, "version", report.Version)
-				s.failPendingRun(ctx, report.ID, runID, "AI triage worker encountered an unexpected error")
+				s.failPendingRun(base, report.ID, runID, "AI triage worker encountered an unexpected error")
 			}
 		}()
-		s.triage.AnalyzeRun(runCtx, report, runID)
+		s.triage.AnalyzeRun(execCtx, report, runID)
 	}()
 }
 
@@ -388,7 +477,7 @@ func (s *Service) failPendingRun(ctx context.Context, reportID, runID, message s
 	}
 	failCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if err := s.repo.Fail(failCtx, runID, message, s.now().UTC()); err != nil {
+	if _, err := s.repo.Fail(failCtx, runID, message, s.now().UTC()); err != nil {
 		slog.Error("mark skipped AI run failed", "report_id", reportID, "run_id", runID, "error", apperror.Diagnostic(err))
 	}
 }
@@ -400,7 +489,7 @@ func (s *Service) loadImages(ctx context.Context, report *domain.Report) error {
 }
 
 func (s *Service) loadLatestAnalysis(ctx context.Context, report *domain.Report) error {
-	runs, err := s.repo.LatestByReportIDs(ctx, []string{report.ID})
+	runs, err := s.repo.LatestByReportIDs(ctx, []string{report.ID}, false)
 	if err != nil {
 		return err
 	}

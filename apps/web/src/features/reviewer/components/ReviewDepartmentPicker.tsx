@@ -14,11 +14,13 @@ export function ReviewDepartmentPicker({
   selected,
   onChange,
   disabled,
+  label = "หน่วยงานที่แนะนำ",
 }: {
   options: Department[];
   selected: string[];
   onChange: (ids: string[]) => void;
   disabled: boolean;
+  label?: string;
 }) {
   const id = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -35,7 +37,7 @@ export function ReviewDepartmentPicker({
   return (
     <Field className="min-w-0" data-disabled={disabled}>
       <FieldLabel id={`${id}-label`} htmlFor={id}>
-        หน่วยงานที่แนะนำ
+        {label}
       </FieldLabel>
       <Popover
         onOpenChange={(open) => {

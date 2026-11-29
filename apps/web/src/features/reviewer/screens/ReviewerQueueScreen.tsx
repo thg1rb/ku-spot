@@ -1,5 +1,8 @@
 "use client";
 
+import { ReviewerAccess } from "../liveReviewer";
+import { LiveReviewerQueue } from "./LiveReviewerQueue";
+
 import { useState } from "react";
 import Link from "next/link";
 import { ClipboardCheck, LockKeyhole } from "lucide-react";
@@ -24,7 +27,7 @@ import {
 import { usePrototype } from "@/lib/store/PrototypeStore";
 import type { TicketStatus } from "@/types/domain";
 
-export default function ReviewerQueueScreen() {
+function PrototypeReviewerQueue() {
   const { state, user } = usePrototype();
   const [tab, setTab] = useState("pending");
   const [query, setQuery] = useState("");
@@ -294,5 +297,15 @@ export default function ReviewerQueueScreen() {
         </TabsContent>
       </Tabs>
     </PageFrame>
+  );
+}
+
+export default function ReviewerQueueScreen() {
+  return (
+    <ReviewerAccess
+      path="/reviewer"
+      live={(userId) => <LiveReviewerQueue key={userId} />}
+      prototype={<PrototypeReviewerQueue />}
+    />
   );
 }

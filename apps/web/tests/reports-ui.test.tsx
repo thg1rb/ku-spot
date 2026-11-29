@@ -72,6 +72,7 @@ const pending: ReportDetail = {
   aiGeneratedTitle: null,
   requestedTargetTicketId: null,
   ticketId: null,
+  ticketNumber: null,
   rejectionReason: null,
   reviewedBy: null,
   reviewedAt: null,
@@ -451,4 +452,15 @@ it("keeps original text intact when AI rephrase is unavailable", async () => {
   expect(screen.getByLabelText<HTMLTextAreaElement>("รายละเอียดปัญหา").value).toBe(
     "น้ำซึมหน้าห้องน้ำชั้น 2",
   );
+});
+
+it("links confirmed live reports to their server-provided ticket number", async () => {
+  const ticketNumber = "TKT-2026-00002";
+  installFetch((path) => {
+    expect(path).toMatch(/^\/api\/v1\/my-reports/);
+    return list([{ ...pending, status: "CONFIRMED", ticketId: "ticket", ticketNumber }]);
+  });
+  open(<MyReportsScreen />);
+  const link = await screen.findByRole("link", { name: `ดูเรื่อง ${ticketNumber}` });
+  expect(link.getAttribute("href")).toBe(`/tickets/${ticketNumber}?view=live`);
 });

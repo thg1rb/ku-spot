@@ -1,0 +1,105 @@
+"use client";
+
+import { BackButton } from "@/components/shared/BackButton";
+import { EmptyState } from "@/components/shared/EmptyState";
+import type { ReactNode } from "react";
+import { AccessNotice, ErrorNotice, PageFrame } from "@/components/shared/Controls";
+import { Button } from "@/components/ui/button";
+import { useLiveSession } from "@/features/auth/LiveSession";
+import { ReportLoading } from "@/features/reports/components/ReporterAccess";
+import { ApiError } from "@/lib/api/client";
+import type { ReportImageAttachment } from "@/lib/api/reports";
+import type { ReviewerLocation } from "@/lib/api/reviewer";
+import { usePrototype } from "@/lib/store/PrototypeStore";
+
+export function ReviewerAccess({
+  path,
+  live,
+  prototype,
+}: {
+  path: string;
+  live: (userId: string) => ReactNode;
+  prototype: ReactNode;
+}) {
+  const { session, refresh } = useLiveSession();
+  const { demoAvailable, state } = usePrototype();
+  if (session.status === "loading" || (demoAvailable && !state)) return <ReportLoading />;
+  if (session.status === "unavailable") {
+    return (
+      <PageFrame>
+        <ReviewerError message={session.error} retry={() => void refresh()} />
+      </PageFrame>
+    );
+  }
+  if (session.status === "guest" && demoAvailable) return prototype;
+  const actor = session.user;
+  if (!actor?.roles.includes("REVIEWER") || actor.roles.includes("ADMINISTRATOR")) {
+    return <AccessNotice loggedIn={!!actor} path={path} />;
+  }
+  return live(actor.id);
+}
+
+export function ReviewerError({ message, retry }: { message: string; retry: () => void }) {
+  return (
+    <div className="grid gap-2">
+      <ErrorNotice message={message} />
+      <Button variant="outline" className="justify-self-start" onClick={retry}>
+        ลองอีกครั้ง
+      </Button>
+    </div>
+  );
+}
+
+const messages: Record<string, string> = {
+  SEPARATION_OF_DUTIES_VIOLATION: "คุณไม่สามารถตรวจสอบรายงานหรือเรื่องที่คุณเป็นผู้แจ้งได้",
+  TICKET_IS_FINAL: "เรื่องนี้แก้ไขเสร็จแล้ว กรุณาตรวจสอบสถานะล่าสุด",
+  TRANSITION_FORBIDDEN: "สถานะรายงานเปลี่ยนแล้ว กรุณากลับไปตรวจสอบคิวล่าสุด",
+  REJECTION_REASON_REQUIRED: "กรุณาระบุเหตุผลที่ปฏิเสธรายงาน",
+  DEPARTMENT_REQUIRED: "กรุณาเลือกอย่างน้อยหนึ่งหน่วยงาน",
+  DEPARTMENT_UNAVAILABLE: "หน่วยงานที่เลือกไม่พร้อมใช้งาน กรุณาเลือกหน่วยงานอื่น",
+  CATEGORY_UNAVAILABLE: "ประเภทปัญหาที่เลือกไม่พร้อมใช้งาน กรุณาเลือกประเภทอื่น",
+  LOCATION_UNAVAILABLE: "สถานที่ที่เลือกไม่พร้อมใช้งาน กรุณาเลือกสถานที่อื่นหรือปักหมุดใหม่",
+  VALIDATION_ERROR: "กรุณาตรวจสอบข้อมูลที่กรอก",
+  UNAUTHENTICATED: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง",
+  ADMIN_NON_OPERATIONAL: "บัญชีผู้ดูแลระบบไม่มีสิทธิ์ดำเนินการ",
+  FORBIDDEN: "คุณไม่มีสิทธิ์ดำเนินการ",
+  NOT_FOUND: "ไม่พบรายงานหรือเรื่องที่ระบุ",
+};
+
+export function reviewerErrorMessage(error: unknown) {
+  return (error instanceof ApiError && messages[error.code]) || "ไม่สามารถดำเนินการได้ กรุณาลองอีกครั้ง";
+}
+
+export function reviewerImages(images: ReportImageAttachment[]) {
+  return images.map(({ previewUrl, fileName, ...image }) => ({
+    ...image,
+    fileName,
+    url: previewUrl,
+    alt: fileName,
+  }));
+}
+
+export function reviewerLocation(location: ReviewerLocation) {
+  return { ...location, detailNote: location.detailNote ?? undefined };
+}
+
+export function validReviewerNumber(number: string, kind: "RPT" | "TKT") {
+  return (kind === "RPT" ? /^RPT-[0-9]{4}-[0-9]{5}$/ : /^TKT-[0-9]{4}-[0-9]{5}$/).test(number);
+}
+
+export function ReviewerNotFound({ record }: { record: "report" | "ticket" }) {
+  return (
+    <PageFrame>
+      <BackButton href="/reviewer" label="กลับคิวตรวจสอบ" />
+      <EmptyState title={record === "report" ? "ไม่พบรายงานรอตรวจสอบ" : "ไม่พบเรื่องที่ระบุ"} />
+    </PageFrame>
+  );
+}
+
+export function reviewerErrorIs(error: unknown, code: string) {
+  return error instanceof ApiError && error.code === code;
+}
+
+export function exceedsLength(value: string, limit: number) {
+  return [...value.trim()].length > limit;
+}

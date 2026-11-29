@@ -40,7 +40,7 @@ func TestRephraseReportPreservesNonPlaceholderLocationOnFallback(t *testing.T) {
 	rephraser := &captureRephraser{}
 	service := New(nil, nil, nil, failingLocationLookup{}, nil, nil, nil, rephraser, nil, func() time.Time {
 		return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
-	})
+	}, nil)
 	actor := identity.User{ID: "user-1", IsActive: true, Roles: []identity.Role{identity.Reporter}}
 	lat, lng := 13.8525, 100.5718
 
@@ -78,37 +78,65 @@ func TestRephraseReportPreservesNonPlaceholderLocationOnFallback(t *testing.T) {
 }
 
 type stubAnalysisRepo struct {
-	mu          sync.Mutex
-	completed   []domain.AIAnalysisRun
-	completeErr error
-	failedID    string
-	failedMsg   string
+	mu               sync.Mutex
+	pending          []domain.AIAnalysisRun
+	outdatedReports  []string
+	completed        []domain.AIAnalysisRun
+	completeErr      error
+	completeNoChange bool
+	completeCtxErr   error
+	failNoChange     bool
+	failedID         string
+	failedMsg        string
 }
 
-func (r *stubAnalysisRepo) CreatePending(context.Context, domain.AIAnalysisRun) error { return nil }
-func (r *stubAnalysisRepo) MarkOutdated(context.Context, string) error                { return nil }
-func (r *stubAnalysisRepo) Complete(_ context.Context, run domain.AIAnalysisRun) error {
+func (r *stubAnalysisRepo) CreatePending(_ context.Context, run domain.AIAnalysisRun) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.pending = append(r.pending, run)
+	return nil
+}
+func (r *stubAnalysisRepo) MarkOutdated(_ context.Context, reportID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.outdatedReports = append(r.outdatedReports, reportID)
+	return nil
+}
+func (r *stubAnalysisRepo) Complete(ctx context.Context, run domain.AIAnalysisRun) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.completeCtxErr = ctx.Err()
 	if r.completeErr != nil {
-		return r.completeErr
+		return false, r.completeErr
+	}
+	if r.completeNoChange {
+		return false, nil
 	}
 	r.completed = append(r.completed, run)
-	return nil
+	return true, nil
 }
-func (r *stubAnalysisRepo) Fail(_ context.Context, runID, errMsg string, _ time.Time) error {
+func (r *stubAnalysisRepo) Fail(_ context.Context, runID, errMsg string, _ time.Time) (bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.failNoChange {
+		return false, nil
+	}
 	r.failedID = runID
 	r.failedMsg = errMsg
-	return nil
+	return true, nil
 }
-func (r *stubAnalysisRepo) LatestByReportIDs(context.Context, []string) (map[string]domain.AIAnalysisRun, error) {
+func (r *stubAnalysisRepo) FailStalePending(context.Context, time.Time, string, time.Time) (int64, error) {
+	return 0, nil
+}
+func (r *stubAnalysisRepo) LatestByReportIDs(context.Context, []string, bool) (map[string]domain.AIAnalysisRun, error) {
 	return map[string]domain.AIAnalysisRun{}, nil
 }
 func (r *stubAnalysisRepo) Insert(context.Context, domain.Report) error { return nil }
 func (r *stubAnalysisRepo) Find(context.Context, string, bool) (domain.Report, error) {
-	return domain.Report{}, nil
+	return domain.Report{
+		ID: "report-existing", ReporterID: "user-1", Status: domain.PendingReview, Version: 1,
+		Title: "T", Description: "D",
+	}, nil
 }
 func (r *stubAnalysisRepo) Update(context.Context, domain.Report) error { return nil }
 func (r *stubAnalysisRepo) List(context.Context, string, Filter, pagination.Query) ([]domain.Report, int64, error) {
@@ -391,10 +419,192 @@ func TestDispatchTriageMarksFailedOnPanic(t *testing.T) {
 	repo := &stubAnalysisRepo{}
 	svc := New(repo, nil, nil, nil, nil, nil, panickingTriageHook{}, nil, nil, func() time.Time {
 		return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
-	})
-	svc.dispatchTriage(t.Context(), domain.Report{ID: "report-5", Version: 1}, "run-5")
-	svc.WaitTriage()
+	}, nil)
+	svc.dispatchTriage(domain.Report{ID: "report-5", Version: 1}, "run-5")
+	if err := svc.WaitTriage(t.Context()); err != nil {
+		t.Fatalf("WaitTriage: %v", err)
+	}
 	if repo.failedID != "run-5" || repo.failedMsg == "" {
 		t.Fatalf("expected failed run recorded after panic, got id=%q msg=%q", repo.failedID, repo.failedMsg)
+	}
+}
+
+func TestTriageRunnerDropsAlternativeWhenPrimaryCategoryInvalid(t *testing.T) {
+	repo := &stubAnalysisRepo{}
+	runner := NewTriageRunner(
+		repo,
+		&stubAnalyzer{
+			out: AnalyzeOutput{
+				Classification: &AnalyzeClassification{
+					CategoryCode:     "unknown-primary",
+					Confidence:       0.9,
+					AlternativeCodes: []string{"cat-1"},
+				},
+			},
+		},
+		stubTaxonomy{categories: []TaxonomyCategory{{ID: "cat-1", Name: "ไฟฟ้า"}}},
+		nil,
+		nil,
+		nil,
+		nil,
+		func() time.Time { return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC) },
+	)
+	runner.AnalyzeRun(t.Context(), domain.Report{ID: "report-6", Version: 1, Title: "T", Description: "D"}, "run-6")
+	if len(repo.completed) != 1 {
+		t.Fatalf("expected 1 completed run, got %d", len(repo.completed))
+	}
+	got := repo.completed[0]
+	if got.SuggestedCategoryID != nil || got.AlternativeCategoryID != nil {
+		t.Fatalf("expected both primary and alternative categories nil when primary invalid, got primary=%v alt=%v",
+			got.SuggestedCategoryID, got.AlternativeCategoryID)
+	}
+}
+
+func TestTriageRunnerSkipsAuditWhenNoRowsUpdated(t *testing.T) {
+	completeRepo := &stubAnalysisRepo{completeNoChange: true}
+	completeAudit := &stubAuditRecorder{}
+	completeRunner := NewTriageRunner(
+		completeRepo,
+		&stubAnalyzer{out: AnalyzeOutput{Keywords: []string{"น้ำรั่ว"}}},
+		stubTaxonomy{},
+		nil,
+		nil,
+		nil,
+		completeAudit,
+		func() time.Time { return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC) },
+	)
+	completeRunner.AnalyzeRun(t.Context(), domain.Report{ID: "report-7", Version: 1, Title: "T", Description: "D"}, "run-7")
+	if len(completeAudit.entries) != 0 {
+		t.Fatalf("expected no audit entry when Complete updated 0 rows, got %+v", completeAudit.entries)
+	}
+
+	failRepo := &stubAnalysisRepo{failNoChange: true}
+	failAudit := &stubAuditRecorder{}
+	failRunner := NewTriageRunner(
+		failRepo,
+		&stubAnalyzer{err: errors.New("outage")},
+		stubTaxonomy{},
+		nil,
+		nil,
+		nil,
+		failAudit,
+		func() time.Time { return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC) },
+	)
+	failRunner.AnalyzeRun(t.Context(), domain.Report{ID: "report-8", Version: 1, Title: "T", Description: "D"}, "run-8")
+	if len(failAudit.entries) != 0 {
+		t.Fatalf("expected no audit entry when Fail updated 0 rows, got %+v", failAudit.entries)
+	}
+}
+
+func TestTriageRunnerPersistsCompleteWithFreshContext(t *testing.T) {
+	repo := &stubAnalysisRepo{}
+	expiredCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	runner := NewTriageRunner(
+		repo,
+		&stubAnalyzer{out: AnalyzeOutput{Keywords: []string{"ไฟดับ"}}},
+		stubTaxonomy{},
+		nil,
+		nil,
+		nil,
+		nil,
+		func() time.Time { return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC) },
+	)
+	runner.AnalyzeRun(expiredCtx, domain.Report{ID: "report-9", Version: 1, Title: "T", Description: "D"}, "run-9")
+	if len(repo.completed) != 1 || repo.completeCtxErr != nil {
+		t.Fatalf("expected Complete to persist with fresh non-cancelled context, completed=%d ctxErr=%v",
+			len(repo.completed), repo.completeCtxErr)
+	}
+}
+
+func TestDispatchTriageMarksFailedOnShutdownContext(t *testing.T) {
+	repo := &stubAnalysisRepo{}
+	shutdownCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	svc := New(repo, nil, nil, nil, nil, nil, panickingTriageHook{}, nil, nil, func() time.Time {
+		return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	}, nil)
+	svc.SetBaseContext(shutdownCtx)
+	// Fill all worker slots so dispatchTriage hits the queue-wait select on the cancelled base context.
+	for range maxTriageWorkers {
+		svc.triageSem <- struct{}{}
+	}
+	defer func() {
+		for range maxTriageWorkers {
+			<-svc.triageSem
+		}
+	}()
+	svc.dispatchTriage(domain.Report{ID: "report-10", Version: 1}, "run-10")
+	if err := svc.WaitTriage(t.Context()); err != nil {
+		t.Fatalf("WaitTriage: %v", err)
+	}
+	if repo.failedID != "run-10" || !strings.Contains(repo.failedMsg, "shutdown") {
+		t.Fatalf("expected shutdown failure recorded, got id=%q msg=%q", repo.failedID, repo.failedMsg)
+	}
+}
+
+type stubTxManager struct{}
+
+func (stubTxManager) WithTx(ctx context.Context, fn func(context.Context) error) error {
+	return fn(ctx)
+}
+
+type stubMedia struct{}
+
+func (stubMedia) BindToReport(context.Context, string, string, []string) ([]string, error) {
+	return nil, nil
+}
+func (stubMedia) ListByReportIDs(_ context.Context, ids []string) (map[string][]domain.AttachedImage, error) {
+	out := make(map[string][]domain.AttachedImage, len(ids))
+	for _, id := range ids {
+		out[id] = []domain.AttachedImage{{ID: "img-1"}}
+	}
+	return out, nil
+}
+func (stubMedia) StorageKeysByReportIDs(context.Context, []string) ([]string, error) { return nil, nil }
+func (stubMedia) DeleteObjects(context.Context, []string)                            {}
+
+type stubNumbering struct{}
+
+func (stubNumbering) NextNumber(context.Context, string) (string, error) {
+	return "RPT-2026-00001", nil
+}
+
+func TestSaveSkipsPendingRunWhenTriageNil(t *testing.T) {
+	repo := &stubAnalysisRepo{}
+	auditor := &stubAuditRecorder{}
+	svc := New(repo, stubTxManager{}, stubMedia{}, nil, stubNumbering{}, auditor, nil, nil, nil, func() time.Time {
+		return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	}, nil)
+	actor := identity.User{ID: "user-1", IsActive: true, Roles: []identity.Role{identity.Reporter}}
+	locName := "อาคาร ศร.1"
+	lat, lng := 13.8476, 100.5696
+	imgs := []string{"img-1"}
+	completeInput := Input{
+		Complete: true,
+		ImageIDs: &imgs,
+		Apply: func(r *domain.Report) {
+			r.Title = "ไฟดับ"
+			r.Description = "ไฟทางเดินดับ"
+			r.Location = domain.Location{Name: &locName, Lat: &lat, Lng: &lng}
+		},
+	}
+
+	submitted, err := svc.CreateAndSubmit(t.Context(), actor, completeInput)
+	if err != nil {
+		t.Fatalf("CreateAndSubmit: %v", err)
+	}
+	if submitted.LatestAIRun != nil || len(repo.pending) != 0 {
+		t.Fatalf("expected no orphaned PENDING run when triage is nil, got latest=%+v pending=%d",
+			submitted.LatestAIRun, len(repo.pending))
+	}
+
+	edited, err := svc.EditPendingReport(t.Context(), actor, "report-existing", completeInput)
+	if err != nil {
+		t.Fatalf("EditPendingReport: %v", err)
+	}
+	if edited.LatestAIRun != nil || len(repo.pending) != 0 || len(repo.outdatedReports) != 1 {
+		t.Fatalf("expected EDIT_PENDING to mark outdated without creating orphaned PENDING run, pending=%d outdated=%v",
+			len(repo.pending), repo.outdatedReports)
 	}
 }

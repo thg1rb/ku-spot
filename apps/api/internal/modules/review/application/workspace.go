@@ -1,0 +1,157 @@
+package application
+
+import (
+	"context"
+	"time"
+
+	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
+)
+
+type Location struct {
+	LocationID   *string  `json:"locationId"`
+	LocationName *string  `json:"locationName"`
+	DetailNote   *string  `json:"detailNote"`
+	Lat          *float64 `json:"lat"`
+	Lng          *float64 `json:"lng"`
+}
+
+func ToLocation(l report.Location) Location {
+	return Location{l.ID, l.Name, l.DetailNote, l.Lat, l.Lng}
+}
+
+type Image struct {
+	ID         string `json:"id"`
+	FileName   string `json:"fileName"`
+	MimeType   string `json:"mimeType"`
+	SizeBytes  int    `json:"sizeBytes"`
+	SortOrder  int    `json:"sortOrder"`
+	PreviewURL string `json:"previewUrl"`
+}
+
+type ReportEntry struct {
+	ID               string    `json:"id"`
+	ReportNumber     string    `json:"reportNumber"`
+	Version          int       `json:"version"`
+	Title            string    `json:"title"`
+	AIGeneratedTitle *string   `json:"aiGeneratedTitle"`
+	Description      string    `json:"description"`
+	Location         Location  `json:"location"`
+	Images           []Image   `json:"images"`
+	ReporterUsername string    `json:"reporterUsername"`
+	SubmittedAt      time.Time `json:"submittedAt"`
+}
+
+type QueueItem struct {
+	ReportEntry
+	UpdatedAt                   time.Time `json:"updatedAt"`
+	IsSelfReported              bool      `json:"isSelfReported"`
+	RequestedTargetTicketID     *string   `json:"requestedTargetTicketId"`
+	RequestedTargetTicketNumber *string   `json:"requestedTargetTicketNumber"`
+	LatestAiRun                 *struct{} `json:"latestAiRun"`
+}
+
+type QueueCounts struct {
+	PendingCount      int64 `json:"pendingCount"`
+	ReviewableCount   int64 `json:"reviewableCount"`
+	ActiveTicketCount int64 `json:"activeTicketCount"`
+}
+
+type QueueResult struct {
+	pagination.Result[QueueItem]
+	Counts QueueCounts `json:"counts"`
+}
+
+type TicketDepartment struct {
+	DepartmentID   string     `json:"departmentId"`
+	Name           string     `json:"name"`
+	AssignedBy     string     `json:"assignedBy"`
+	AssignedAt     time.Time  `json:"assignedAt"`
+	IsCompleted    bool       `json:"isCompleted"`
+	CompletedBy    *string    `json:"completedBy"`
+	CompletedAt    *time.Time `json:"completedAt"`
+	CompletionNote *string    `json:"completionNote"`
+}
+
+type PublicActivity struct {
+	ID             string                    `json:"id"`
+	Type           ticket.PublicActivityType `json:"type"`
+	ActorRole      string                    `json:"actorRole"`
+	DepartmentID   *string                   `json:"departmentId"`
+	DepartmentName *string                   `json:"departmentName"`
+	OldStatus      *ticket.TicketStatus      `json:"oldStatus"`
+	NewStatus      *ticket.TicketStatus      `json:"newStatus"`
+	Summary        string                    `json:"summary"`
+	CreatedAt      time.Time                 `json:"createdAt"`
+}
+
+type TicketSummary struct {
+	ID                   string              `json:"id"`
+	TicketNumber         string              `json:"ticketNumber"`
+	Title                string              `json:"title"`
+	Summary              string              `json:"summary"`
+	Status               ticket.TicketStatus `json:"status"`
+	Severity             ticket.Severity     `json:"severity"`
+	CategoryID           string              `json:"categoryId"`
+	CategoryName         string              `json:"categoryName"`
+	Location             Location            `json:"location"`
+	Departments          []TicketDepartment  `json:"departments"`
+	ConfirmedReportCount int64               `json:"confirmedReportCount"`
+	IsSelfReported       bool                `json:"isSelfReported"`
+	ThumbnailURL         *string             `json:"thumbnailUrl"`
+	ConfirmedAt          time.Time           `json:"confirmedAt"`
+	PendingReevaluation  *struct{}           `json:"pendingReevaluation"`
+}
+
+type TicketDetail struct {
+	TicketSummary
+	Reports              []ReportEntry    `json:"reports"`
+	PublicActivities     []PublicActivity `json:"publicActivities"`
+	ReevaluationRevision int              `json:"reevaluationRevision"`
+	ResolvedAt           *time.Time       `json:"resolvedAt"`
+	ResolutionSummary    *string          `json:"resolutionSummary"`
+}
+
+type QueueFilter struct{ Search, ReportNumber, Reviewability, AIStatus string }
+type TicketFilter struct {
+	Search   string
+	Status   ticket.TicketStatus
+	Severity ticket.Severity
+}
+
+type Workspace interface {
+	Queue(context.Context, string, QueueFilter, pagination.Query) ([]QueueItem, int64, error)
+	Counts(context.Context, string) (QueueCounts, error)
+	Tickets(context.Context, string, TicketFilter, pagination.Query) ([]TicketSummary, int64, error)
+	Ticket(context.Context, string, string) (TicketDetail, error)
+	ConfirmedReporterIDs(context.Context, string) ([]string, error)
+}
+
+func (s *Service) ListQueue(ctx context.Context, actor identity.User, filter QueueFilter, page pagination.Query) (QueueResult, error) {
+	if err := authorize(actor); err != nil {
+		return QueueResult{}, err
+	}
+	rows, total, err := s.workspace.Queue(ctx, actor.ID, filter, page)
+	if err != nil {
+		return QueueResult{}, err
+	}
+	counts, err := s.workspace.Counts(ctx, actor.ID)
+	return QueueResult{pagination.New(page, rows, total), counts}, err
+}
+
+func (s *Service) ListTickets(ctx context.Context, actor identity.User, filter TicketFilter, page pagination.Query) (pagination.Result[TicketSummary], error) {
+	if err := authorize(actor); err != nil {
+		return pagination.Result[TicketSummary]{}, err
+	}
+	rows, total, err := s.workspace.Tickets(ctx, actor.ID, filter, page)
+	return pagination.New(page, rows, total), err
+}
+
+func (s *Service) GetTicket(ctx context.Context, actor identity.User, number string) (TicketDetail, error) {
+	if err := authorize(actor); err != nil {
+		return TicketDetail{}, err
+	}
+	return s.workspace.Ticket(ctx, actor.ID, number)
+}

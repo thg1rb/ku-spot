@@ -28,9 +28,10 @@ const (
 type AnalysisRepository interface {
 	CreatePending(ctx context.Context, run domain.AIAnalysisRun) error
 	MarkOutdated(ctx context.Context, reportID string) error
-	Complete(ctx context.Context, run domain.AIAnalysisRun) error
-	Fail(ctx context.Context, runID, errMsg string, updatedAt time.Time) error
-	LatestByReportIDs(ctx context.Context, reportIDs []string) (map[string]domain.AIAnalysisRun, error)
+	Complete(ctx context.Context, run domain.AIAnalysisRun) (bool, error)
+	Fail(ctx context.Context, runID, errMsg string, updatedAt time.Time) (bool, error)
+	FailStalePending(ctx context.Context, cutoff time.Time, errMsg string, updatedAt time.Time) (int64, error)
+	LatestByReportIDs(ctx context.Context, reportIDs []string, includeEmbedding bool) (map[string]domain.AIAnalysisRun, error)
 }
 
 type TaxonomyCategory struct {
@@ -229,12 +230,18 @@ func (r *TriageRunner) AnalyzeRun(ctx context.Context, report domain.Report, run
 
 	now := r.now().UTC()
 	completed := buildCompletedRun(runID, report, output, validCategories, validDepartments, now)
-	if err := r.analyses.Complete(ctx, completed); err != nil {
+	saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancelSave()
+	updated, err := r.analyses.Complete(saveCtx, completed)
+	if err != nil {
 		slog.Error("persist completed AI analysis run", "report_id", report.ID, "run_id", runID, "error", apperror.Diagnostic(err))
 		r.fail(ctx, report, runID, "Failed to persist AI analysis results")
 		return
 	}
-	r.recordAudit(ctx, runID, "ANALYZE_COMPLETED", map[string]any{
+	if !updated {
+		return
+	}
+	r.recordAudit(saveCtx, runID, "ANALYZE_COMPLETED", map[string]any{
 		"reportId":      report.ID,
 		"reportVersion": report.Version,
 		"modelVersion":  completed.ModelVersion,
@@ -273,16 +280,19 @@ func buildCompletedRun(
 			conf := domain.PercentConfidence(output.Classification.Confidence)
 			run.CategoryConfidence = &conf
 			run.CategoryReason = domain.TrimOptional(output.Classification.Reason)
-		}
-		for _, alt := range output.Classification.AlternativeCodes {
-			alt = strings.TrimSpace(alt)
-			if alt == "" || (run.SuggestedCategoryID != nil && alt == *run.SuggestedCategoryID) {
-				continue
+			for _, alt := range output.Classification.AlternativeCodes {
+				alt = strings.TrimSpace(alt)
+				if alt == "" || alt == *run.SuggestedCategoryID {
+					continue
+				}
+				if _, ok := validCategories[alt]; ok {
+					run.AlternativeCategoryID = &alt
+					break
+				}
+				slog.Warn("drop unrecognized AI alternative category", "report_id", report.ID, "run_id", runID, "category_code", alt)
 			}
-			if _, ok := validCategories[alt]; ok {
-				run.AlternativeCategoryID = &alt
-				break
-			}
+		} else if code != "" {
+			slog.Warn("drop unrecognized AI category", "report_id", report.ID, "run_id", runID, "category_code", code)
 		}
 	}
 	if output.Severity != nil {
@@ -301,12 +311,17 @@ func buildCompletedRun(
 				SafetyOverrideTriggered: output.Severity.SafetyOverrideTriggered,
 				Confidence:              clampFloat(output.Severity.Confidence, 0, 1),
 			}
+		} else if level != "" {
+			slog.Warn("drop unrecognized AI severity", "report_id", report.ID, "run_id", runID, "severity", level)
 		}
 	}
 	seenDepts := make(map[string]struct{}, len(output.RecommendedDepartments))
 	for _, rec := range output.RecommendedDepartments {
 		code := strings.TrimSpace(rec.DepartmentCode)
 		if _, ok := validDepartments[code]; !ok {
+			if code != "" {
+				slog.Warn("drop unrecognized AI department", "report_id", report.ID, "run_id", runID, "department_code", code)
+			}
 			continue
 		}
 		if _, dup := seenDepts[code]; dup {
@@ -332,7 +347,12 @@ func buildCompletedRun(
 		seenKW[lower] = struct{}{}
 		run.Keywords = append(run.Keywords, kw)
 	}
-	run.Embedding = sanitizeEmbedding(output.Embedding)
+	if output.Embedding != nil {
+		run.Embedding = sanitizeEmbedding(output.Embedding)
+		if run.Embedding == nil {
+			slog.Warn("drop invalid AI embedding", "report_id", report.ID, "run_id", runID, "dimensions", output.Embedding.Dimensions, "values_len", len(output.Embedding.Values))
+		}
+	}
 	return run
 }
 
@@ -440,8 +460,12 @@ func formatModelVersion(provider, model string) *string {
 func (r *TriageRunner) fail(ctx context.Context, report domain.Report, runID, message string) {
 	failCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if err := r.analyses.Fail(failCtx, runID, message, r.now().UTC()); err != nil {
+	updated, err := r.analyses.Fail(failCtx, runID, message, r.now().UTC())
+	if err != nil {
 		slog.Error("persist failed AI analysis run", "report_id", report.ID, "run_id", runID, "error", apperror.Diagnostic(err))
+		return
+	}
+	if !updated {
 		return
 	}
 	r.recordAudit(failCtx, runID, "ANALYZE_FAILED", map[string]any{

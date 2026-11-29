@@ -143,14 +143,14 @@ func (r *Repository) MarkOutdated(ctx context.Context, reportID string) error {
 	).Error
 }
 
-func (r *Repository) Complete(ctx context.Context, run domain.AIAnalysisRun) error {
+func (r *Repository) Complete(ctx context.Context, run domain.AIAnalysisRun) (bool, error) {
 	keywords, err := json.Marshal(nonNilSlice(run.Keywords))
 	if err != nil {
-		return err
+		return false, err
 	}
 	similar, err := json.Marshal(nonNilSlice(run.SimilarCandidates))
 	if err != nil {
-		return err
+		return false, err
 	}
 	var embModel, embTextVersion *string
 	var embDims *int
@@ -161,7 +161,8 @@ func (r *Repository) Complete(ctx context.Context, run domain.AIAnalysisRun) err
 		embTextVersion = &run.Embedding.TextVersion
 		embValues = gorm.Expr("?::double precision[]", formatFloat64Array(run.Embedding.Values))
 	}
-	return r.db.WithTx(ctx, func(tx context.Context) error {
+	updated := false
+	err = r.db.WithTx(ctx, func(tx context.Context) error {
 		db := r.db.DB(tx)
 		res := db.Table("ai_analysis_runs").Where("id = ? AND status = ?", run.ID, domain.AIPending).Updates(map[string]any{
 			"status":                  domain.AICompleted,
@@ -192,6 +193,7 @@ func (r *Repository) Complete(ctx context.Context, run domain.AIAnalysisRun) err
 		if res.RowsAffected == 0 {
 			return nil
 		}
+		updated = true
 
 		if err := db.Exec(`DELETE FROM ai_analysis_severity_details WHERE analysis_run_id = ?`, run.ID).Error; err != nil {
 			return err
@@ -231,26 +233,47 @@ func (r *Repository) Complete(ctx context.Context, run domain.AIAnalysisRun) err
 		}
 		return nil
 	})
+	return updated, err
 }
 
-func (r *Repository) Fail(ctx context.Context, runID, errMsg string, updatedAt time.Time) error {
+func (r *Repository) Fail(ctx context.Context, runID, errMsg string, updatedAt time.Time) (bool, error) {
 	clean := strings.TrimSpace(errMsg)
 	if clean == "" {
 		clean = "AI analysis failed"
 	}
-	return r.db.DB(ctx).Table("ai_analysis_runs").Where("id = ? AND status = ?", runID, domain.AIPending).Updates(map[string]any{
+	res := r.db.DB(ctx).Table("ai_analysis_runs").Where("id = ? AND status = ?", runID, domain.AIPending).Updates(map[string]any{
 		"status":        domain.AIFailed,
 		"error_message": clean,
 		"updated_at":    updatedAt,
-	}).Error
+	})
+	return res.RowsAffected > 0, res.Error
 }
 
-func (r *Repository) LatestByReportIDs(ctx context.Context, reportIDs []string) (map[string]domain.AIAnalysisRun, error) {
+func (r *Repository) FailStalePending(ctx context.Context, cutoff time.Time, errMsg string, updatedAt time.Time) (int64, error) {
+	clean := strings.TrimSpace(errMsg)
+	if clean == "" {
+		clean = "AI analysis timed out"
+	}
+	res := r.db.DB(ctx).Table("ai_analysis_runs").
+		Where("status = ? AND created_at <= ?", domain.AIPending, cutoff).
+		Updates(map[string]any{
+			"status":        domain.AIFailed,
+			"error_message": clean,
+			"updated_at":    updatedAt,
+		})
+	return res.RowsAffected, res.Error
+}
+
+func (r *Repository) LatestByReportIDs(ctx context.Context, reportIDs []string, includeEmbedding bool) (map[string]domain.AIAnalysisRun, error) {
 	result := make(map[string]domain.AIAnalysisRun, len(reportIDs))
 	if len(reportIDs) == 0 {
 		return result, nil
 	}
 	db := r.db.DB(ctx)
+	embeddingExpr := "NULL::json AS embedding_values"
+	if includeEmbedding {
+		embeddingExpr = "to_json(embedding_values) AS embedding_values"
+	}
 	var rows []analysisRow
 	err := db.Raw(`
 		SELECT DISTINCT ON (report_id)
@@ -258,7 +281,7 @@ func (r *Repository) LatestByReportIDs(ctx context.Context, reportIDs []string) 
 			suggested_category_id, category_confidence, category_reason,
 			alternative_category_id, suggested_severity, severity_rationale,
 			to_json(keywords) AS keywords, embedding_model, embedding_dimensions, embedding_text_version,
-			to_json(embedding_values) AS embedding_values,
+			`+embeddingExpr+`,
 			match_decision, candidate_ticket_id, candidate_similarity, similar_candidates,
 			request_id, model_version, latency_ms, error_message, created_at, updated_at
 		FROM ai_analysis_runs
@@ -271,7 +294,7 @@ func (r *Repository) LatestByReportIDs(ctx context.Context, reportIDs []string) 
 		return result, nil
 	}
 
-	runIDs := make([]string, 0, len(rows))
+	completedRunIDs := make([]string, 0, len(rows))
 	reportByRunID := make(map[string]string, len(rows))
 	for _, row := range rows {
 		run, err := row.toDomain()
@@ -279,8 +302,13 @@ func (r *Repository) LatestByReportIDs(ctx context.Context, reportIDs []string) 
 			return nil, err
 		}
 		result[row.ReportID] = run
-		runIDs = append(runIDs, row.ID)
-		reportByRunID[row.ID] = row.ReportID
+		if row.Status == domain.AICompleted {
+			completedRunIDs = append(completedRunIDs, row.ID)
+			reportByRunID[row.ID] = row.ReportID
+		}
+	}
+	if len(completedRunIDs) == 0 {
+		return result, nil
 	}
 
 	var sevRows []severityDetailRow
@@ -288,7 +316,7 @@ func (r *Repository) LatestByReportIDs(ctx context.Context, reportIDs []string) 
 		SELECT analysis_run_id, risk_score, safety_risk, operational_impact, affected_scope,
 			urgency, safety_override_triggered, confidence
 		FROM ai_analysis_severity_details
-		WHERE analysis_run_id IN ?`, runIDs).Scan(&sevRows).Error; err != nil {
+		WHERE analysis_run_id IN ?`, completedRunIDs).Scan(&sevRows).Error; err != nil {
 		return nil, err
 	}
 	for _, sev := range sevRows {
@@ -313,7 +341,7 @@ func (r *Repository) LatestByReportIDs(ctx context.Context, reportIDs []string) 
 		SELECT analysis_run_id, department_id, rank, confidence, reason
 		FROM ai_analysis_recommended_departments
 		WHERE analysis_run_id IN ?
-		ORDER BY analysis_run_id, rank ASC`, runIDs).Scan(&deptRows).Error; err != nil {
+		ORDER BY analysis_run_id, rank ASC`, completedRunIDs).Scan(&deptRows).Error; err != nil {
 		return nil, err
 	}
 	for _, dept := range deptRows {

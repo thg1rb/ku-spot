@@ -203,11 +203,11 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	rephraser := &stubRephraser{}
 	analyzer := &stubAnalyzer{}
 	geo := &stubGeocoder{}
-	_, service, err := registerReports(app, db, auth, objects, locations, audits, rephraser, analyzer, geo, clock)
+	_, service, _, err := registerReports(app, db, auth, objects, locations, audits, rephraser, analyzer, geo, clock)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer service.WaitTriage()
+	defer func() { _ = service.WaitTriage(t.Context()) }()
 	_, owner := login(t, app, "owner", "/")
 	_, other := login(t, app, "other", "/")
 	_, reviewer := login(t, app, "reviewer", "/")
@@ -351,7 +351,9 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	if submitted.LatestAIRun == nil || submitted.LatestAIRun.Status != "PENDING" || submitted.LatestAIRun.ReportVersion != 1 {
 		t.Fatalf("expected initial PENDING AI run, got %+v", submitted.LatestAIRun)
 	}
-	service.WaitTriage()
+	if err := service.WaitTriage(ctx); err != nil {
+		t.Fatalf("wait triage v1: %v", err)
+	}
 	v1RunID := submitted.LatestAIRun.ID
 	send(t, app, "POST", path+"/submit", "{}", owner).want(t, 409, "TRANSITION_FORBIDDEN")
 	for _, viewer := range []*http.Cookie{owner, reviewer} {
@@ -380,7 +382,11 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	if err := db.DB(ctx).Raw("SELECT department_id FROM ai_analysis_recommended_departments WHERE analysis_run_id = ? AND rank = 1", v1RunID).Scan(&recDeptID).Error; err != nil || recDeptID != deptID {
 		t.Fatalf("expected persisted recommended department %s, got %q (%v)", deptID, recDeptID, err)
 	}
-	runsMap, err := reportDB.New(db).LatestByReportIDs(ctx, []string{submitted.ID})
+	noEmbMap, err := reportDB.New(db).LatestByReportIDs(ctx, []string{submitted.ID}, false)
+	if err != nil || noEmbMap[submitted.ID].Embedding != nil || noEmbMap[submitted.ID].SeverityDetails == nil {
+		t.Fatalf("expected embedding omitted when includeEmbedding=false, got %+v (%v)", noEmbMap[submitted.ID], err)
+	}
+	runsMap, err := reportDB.New(db).LatestByReportIDs(ctx, []string{submitted.ID}, true)
 	if err != nil || runsMap[submitted.ID].Embedding == nil || len(runsMap[submitted.ID].Embedding.Values) != 3 || runsMap[submitted.ID].Embedding.Values[0] != 0.6 ||
 		runsMap[submitted.ID].SeverityDetails == nil || runsMap[submitted.ID].SeverityDetails.RiskScore != 1.95 ||
 		len(runsMap[submitted.ID].RecommendedDepartments) != 1 || runsMap[submitted.ID].RecommendedDepartments[0].DepartmentID != deptID ||
@@ -394,7 +400,9 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	if edited.Version != 2 || edited.Title != "Cracked sidewalk" {
 		t.Fatalf("version = %d, title = %q", edited.Version, edited.Title)
 	}
-	service.WaitTriage()
+	if err := service.WaitTriage(ctx); err != nil {
+		t.Fatalf("wait triage v2: %v", err)
+	}
 	var v1Outdated bool
 	if err := db.DB(ctx).Raw("SELECT is_outdated FROM ai_analysis_runs WHERE id = ?", v1RunID).Scan(&v1Outdated).Error; err != nil || !v1Outdated {
 		t.Fatalf("expected v1 AI run marked outdated after edit, got %v (%v)", v1Outdated, err)
@@ -416,13 +424,29 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	publicImage := upload(owner)
 	analyzer.setFail(true)
 	direct := readReport(t, send(t, app, "POST", reports, fmt.Sprintf(`{%s,"imageIds":[%q]}`, fields, publicImage.ID), owner), 201, "PENDING_REVIEW")
-	service.WaitTriage()
+	if err := service.WaitTriage(ctx); err != nil {
+		t.Fatalf("wait triage outage: %v", err)
+	}
 	analyzer.setFail(false)
 	failedView := readReport(t, send(t, app, "GET", reports+"/"+direct.ID, "", owner), 200, "PENDING_REVIEW")
 	if failedView.LatestAIRun == nil || failedView.LatestAIRun.Status != "FAILED" || failedView.LatestAIRun.ErrorMessage == nil || *failedView.LatestAIRun.ErrorMessage == "" {
 		t.Fatalf("expected non-blocking FAILED AI run on outage, got %+v", failedView.LatestAIRun)
 	}
-	exec("UPDATE reports SET status='CONFIRMED',ticket_id=? WHERE id=?", uuid.NewString(), direct.ID)
+	staleRunID := uuid.NewString()
+	exec("INSERT INTO ai_analysis_runs (id,report_id,report_version,status,created_at,updated_at) VALUES (?,?,1,'PENDING',?,?)",
+		staleRunID, direct.ID, now.Add(-10*time.Minute), now.Add(-10*time.Minute))
+	if swept, err := service.FailStaleAIRuns(ctx); err != nil || swept != 1 {
+		t.Fatalf("expected 1 stale pending AI run swept, got %d (%v)", swept, err)
+	}
+	var sweptStatus string
+	if err := db.DB(ctx).Raw("SELECT status FROM ai_analysis_runs WHERE id = ?", staleRunID).Scan(&sweptStatus).Error; err != nil || sweptStatus != "FAILED" {
+		t.Fatalf("expected stale run marked FAILED, got %q (%v)", sweptStatus, err)
+	}
+	ticketID := uuid.NewString()
+	exec(`INSERT INTO tickets (id,ticket_number,title,summary,category_id,severity,location_name,lat,lng,confirmed_by)
+		SELECT ?, 'TKT-2027-00001', 'Walkway', 'Broken walkway', id, 'HIGH', 'Campus Gate', 13.85, 100.56, ?
+		FROM categories ORDER BY id LIMIT 1`, ticketID, reviewerID)
+	exec("UPDATE reports SET status='CONFIRMED',ticket_id=? WHERE id=?", ticketID, direct.ID)
 	public := send(t, app, "GET", images+"/"+publicImage.ID, "")
 	public.want(t, 200, "PNG")
 	if !strings.HasPrefix(public.Header.Get("Cache-Control"), "public,") {

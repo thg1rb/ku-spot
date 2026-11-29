@@ -29,12 +29,30 @@ import { aggregateFeedback, feedbackDimensions, feedbackKeys } from "@/lib/domai
 import { canSubmitOrEditFeedback } from "@/lib/domain/permissions";
 import { formatThaiDateTime } from "@/lib/format";
 import { usePrototype } from "@/lib/store/PrototypeStore";
-import type { FeedbackSubmission, PublicActivityEvent, Ticket } from "@/types/domain";
+import type {
+  FeedbackSubmission,
+  PublicActivityEvent,
+  Ticket,
+  TicketDepartmentAssignment,
+} from "@/types/domain";
 
 export function DepartmentProgress({ ticket }: { ticket: Ticket }) {
   const { state } = usePrototype();
-  const total = ticket.departments.length;
-  const count = ticket.departments.filter((item) => item.isCompleted).length;
+  const departments = ticket.departments.map((item) => ({
+    ...item,
+    name:
+      state?.departments.find((dept) => dept.id === item.departmentId)?.name ?? item.departmentId,
+  }));
+  return <DepartmentAssignmentProgress departments={departments} />;
+}
+
+export function DepartmentAssignmentProgress({
+  departments,
+}: {
+  departments: (TicketDepartmentAssignment & { name: string })[];
+}) {
+  const total = departments.length;
+  const count = departments.filter((item) => item.isCompleted).length;
   return (
     <section className="campus-panel grid gap-3 p-4 sm:p-6">
       <h2 className="flex items-center gap-2 font-semibold">
@@ -49,7 +67,7 @@ export function DepartmentProgress({ ticket }: { ticket: Ticket }) {
       </p>
       <ProgressMeter label="หน่วยงานที่ดำเนินการเสร็จแล้ว" value={count} max={total} />
       <ul className="grid gap-2">
-        {ticket.departments.map((item) => {
+        {departments.map((item) => {
           const Icon = item.isCompleted ? CheckCircle2 : Clock;
           return (
             <li
@@ -59,10 +77,7 @@ export function DepartmentProgress({ ticket }: { ticket: Ticket }) {
             >
               <Icon size={19} className="mt-1 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
-                <strong className="text-sm">
-                  {state?.departments.find((dept) => dept.id === item.departmentId)?.name ??
-                    item.departmentId}
-                </strong>
+                <strong className="text-sm">{item.name}</strong>
                 <p className="text-xs">
                   {item.isCompleted
                     ? `เสร็จสิ้นแล้ว · ${formatThaiDateTime(item.completedAt)}`

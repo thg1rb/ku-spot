@@ -211,3 +211,19 @@ func (s *Service) ActiveCategories(ctx context.Context) ([]data.Category, error)
 func (s *Service) ActiveDepartments(ctx context.Context) ([]data.Department, error) {
 	return s.departments.repo.Active(ctx)
 }
+
+func (s *Service) IsActiveCategory(ctx context.Context, id string) (bool, error) {
+	item, err := s.categories.repo.Lock(ctx, id)
+	if errors.Is(err, data.ErrNotFound) {
+		return false, nil
+	}
+	return item.IsActive, err
+}
+
+func (s *Service) IsActiveDepartment(ctx context.Context, id string) (bool, error) {
+	item, err := s.departments.repo.Lock(ctx, id)
+	if errors.Is(err, data.ErrNotFound) {
+		return false, nil
+	}
+	return item.IsActive, err
+}

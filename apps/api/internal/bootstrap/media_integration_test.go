@@ -63,7 +63,7 @@ func mediaUpload(t *testing.T, app *fiber.App, cookie *http.Cookie, origin strin
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}
-	res, err := app.Test(req)
+	res, err := app.Test(req, fiber.TestConfig{Timeout: 15 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +85,13 @@ func TestMediaMigrationPostgres(t *testing.T) {
 		wantAIRuns  bool
 	}{
 		{"down", true, true, true, false},
+		{"down", true, true, true, false},
 		{"down", true, true, false, false},
 		{"down", true, false, false, false},
 		{"down", false, false, false, false},
 		{"up-by-one", true, false, false, false},
 		{"up-by-one", true, true, false, false},
+		{"up-by-one", true, true, true, false},
 		{"up-by-one", true, true, true, false},
 		{"up", true, true, true, true},
 	}
@@ -136,7 +138,7 @@ func TestMediaHTTPPostgres(t *testing.T) {
 		"admin": account("admin@ku.th", "admin"),
 	}}, clock)
 	objects := &failDeleteStore{MemoryStore: storage.NewMemory()}
-	service, _, err := registerReports(app, db, handler, objects, locations, recorder, nil, nil, nil, clock)
+	service, _, _, err := registerReports(app, db, handler, objects, locations, recorder, nil, nil, nil, clock)
 	if err != nil {
 		t.Fatal(err)
 	}

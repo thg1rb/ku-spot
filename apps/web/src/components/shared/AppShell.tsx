@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   BarChart3,
@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -78,7 +78,7 @@ const activeClass = "bg-[var(--color-brand-soft)] text-primary font-medium";
 function workspaceLinks(user: NavUser | null, demoAvailable: boolean): NavLink[] {
   if (!user || isExclusiveAdmin(user)) return [];
   const links: NavLink[] = [{ href: "/my-reports", label: "รายงานของฉัน", icon: FileText }];
-  if (demoAvailable && user.roles.includes("REVIEWER"))
+  if (user.roles.includes("REVIEWER") && !user.roles.includes("ADMINISTRATOR"))
     links.push({ href: "/reviewer", label: "คิวตรวจสอบ", icon: ClipboardCheck });
   if (demoAvailable && user.roles.includes("DEPARTMENT_STAFF"))
     links.push({ href: "/department", label: "งานหน่วยงาน", icon: Wrench });
@@ -310,6 +310,17 @@ function TopNav({ user }: { user: NavUser | null }) {
   );
 }
 
+function PrototypePublicNotice() {
+  const search = useSearchParams();
+  const path = usePathname();
+  if (path.startsWith("/tickets/") && search.get("view") === "live") return null;
+  return (
+    <p className="border-b bg-muted px-4 py-2 text-center text-sm text-muted-foreground">
+      ตัวอย่างข้อมูลปัญหาในวิทยาเขต
+    </p>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { user, state, demoAvailable } = usePrototype();
   const { session } = useLiveSession();
@@ -346,9 +357,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       </a>
       {!portal && <TopNav user={session.user ?? user} />}
       {mode === "prototype-public" && (
-        <p className="border-b bg-muted px-4 py-2 text-center text-sm text-muted-foreground">
-          ตัวอย่างข้อมูลปัญหาในวิทยาเขต
-        </p>
+        <Suspense>
+          <PrototypePublicNotice />
+        </Suspense>
       )}
       <main id="main" tabIndex={-1} className={cn("flex-1", portal && "grid")}>
         {content}
