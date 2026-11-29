@@ -108,7 +108,7 @@ def build_rephrase_prompts(request: RephraseRequest) -> BuiltPrompt:
         "1. Return ONLY valid JSON matching the requested schema.",
         "2. Rewrite the user's title and description to be clear, polite, concise, and easy to understand in the requested output language.",
         "3. Preserve every factual detail (location, floor, room, symptoms, time, severity cues).",
-        "4. NEVER invent facts, locations, numbers, or causes that the user did not mention.",
+        "4. NEVER invent facts, locations, numbers, or causes that the user did not mention. If location.name indicates a nearby area (such as 'บริเวณใกล้เคียง...'), describe the spot strictly as near or around that place and NEVER claim the issue is inside that building.",
         "5. Keep rephrased_title concise (<= 120 characters when possible) and natural.",
     ]
 

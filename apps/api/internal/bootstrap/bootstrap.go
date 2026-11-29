@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/ai"
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/auth"
+	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/geocoder"
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/storage"
 	"github.com/thg1rb/ku-spot/apps/api/internal/config"
 	auditHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/adapters/inbound/http"
@@ -62,9 +65,17 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	uploadTimeout := http.RouteTimeout{
 		Method: fiber.MethodPost, Pattern: "/api/v1" + mediaHTTP.Path, Budget: 25 * time.Second,
 	}
-	app := http.NewServer(db, ai.NewClient(settings.AIURL), uploadTimeout)
+	rephraseTimeout := http.RouteTimeout{
+		Method: fiber.MethodPost, Pattern: "/api/v1/reports/rephrase", Budget: 25 * time.Second,
+	}
+	aiBase := settings.AIBaseURL
+	if aiBase == "" {
+		aiBase = settings.AIURL
+	}
+	aiClient := ai.NewClient(aiBase, settings.AIAPIKey)
+	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout)
 	handler, identityService, masterService, auditService := registerIdentity(app, db, settings.Auth, auth.NewGoogle(settings.Auth), time.Now)
-	mediaService, reportService, err := registerReports(app, db, handler, objects, masterService, auditService, time.Now)
+	mediaService, reportService, err := registerReports(app, db, handler, objects, reportLocations{masterService}, auditService, reportRephraser{aiClient}, geocoder.NewNominatim(""), time.Now)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
@@ -103,6 +114,8 @@ func registerReports(
 	store media.ObjectStore,
 	locations reports.LocationLookup,
 	recorder reports.AuditRecorder,
+	rephraser reports.Rephraser,
+	reverseGeocoder reports.ReverseGeocoder,
 	clock func() time.Time,
 ) (*media.Service, *reports.Service, error) {
 	numbers, err := numbering.New(db, clock)
@@ -111,11 +124,62 @@ func registerReports(
 	}
 	repo := reportDB.New(db)
 	service := media.New(mediaDB.New(db), store, db, reportVisibility{repo}, clock)
-	reportService := reports.New(repo, db, reportMedia{service}, locations, numbers, recorder, reports.NoopTriageHook{}, clock)
+	reportService := reports.New(repo, db, reportMedia{service}, locations, numbers, recorder, reports.NoopTriageHook{}, rephraser, reverseGeocoder, clock)
 	api := app.Group("/api/v1")
 	mediaHTTP.Register(api, service, auth)
 	reportHTTP.Register(api, reportService, auth)
 	return service, reportService, nil
+}
+
+type reportLocations struct {
+	*master.Service
+}
+
+func (l reportLocations) ActiveLocations(ctx context.Context) ([]reportDomain.CampusPoint, error) {
+	rows, err := l.Service.ActiveLocations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	points := make([]reportDomain.CampusPoint, 0, len(rows))
+	for _, row := range rows {
+		points = append(points, reportDomain.CampusPoint{ID: row.ID, Name: row.Name, Lat: row.Lat, Lng: row.Lng})
+	}
+	return points, nil
+}
+
+type reportRephraser struct {
+	client *ai.Client
+}
+
+func (r reportRephraser) Rephrase(ctx context.Context, input reportDomain.RephraseInput) (reportDomain.RephraseResult, error) {
+	var loc *ai.RephraseLocation
+	if input.LocationName != nil || input.LocationDetailNote != nil || input.Lat != nil {
+		var parts []string
+		if input.LocationName != nil && *input.LocationName != "" {
+			parts = append(parts, *input.LocationName)
+		}
+		if input.LocationDetailNote != nil && *input.LocationDetailNote != "" {
+			parts = append(parts, *input.LocationDetailNote)
+		}
+		name := strings.Join(parts, " - ")
+		if utf8.RuneCountInString(name) > 200 {
+			name = string([]rune(name)[:200])
+		}
+		if name != "" || input.Lat != nil {
+			loc = &ai.RephraseLocation{Name: name, Latitude: input.Lat, Longitude: input.Lng}
+		}
+	}
+	res, err := r.client.Rephrase(ctx, ai.RephraseRequest{
+		Domain:      "campus_facilities",
+		Language:    "th",
+		Title:       input.Title,
+		Description: input.Description,
+		Location:    loc,
+	})
+	if err != nil {
+		return reportDomain.RephraseResult{}, err
+	}
+	return reportDomain.RephraseResult{Title: res.RephrasedTitle, Description: res.RephrasedDescription}, nil
 }
 
 type reportVisibility struct {

@@ -45,7 +45,11 @@ export default function PublicReportDetailScreen({ reportNumber }: { reportNumbe
       <CampusHeading
         icon={FileText}
         context="รายละเอียดรายงาน"
-        title={(report.status === "CONFIRMED" && report.aiGeneratedTitle) || "รายละเอียดรายงาน"}
+        title={
+          (report.status === "CONFIRMED" && (report.aiGeneratedTitle || report.title)) ||
+          report.title ||
+          "รายละเอียดรายงาน"
+        }
         badges={
           <>
             <span className="text-sm font-medium" translate="no">

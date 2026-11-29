@@ -24,7 +24,7 @@ export function ReportPreview({ report, username }: { report: Report; username?:
             href={`/reports/${report.reportNumber}`}
             className="inline-flex min-h-11 items-center font-medium hover:underline"
           >
-            {report.aiGeneratedTitle ?? report.reportNumber}
+            {report.aiGeneratedTitle || report.title || report.reportNumber}
           </Link>
           <p className="text-xs text-muted-foreground">
             {username ? `@${username} · ` : ""}

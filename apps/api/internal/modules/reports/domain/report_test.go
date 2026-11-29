@@ -16,23 +16,28 @@ func TestReportValidation(t *testing.T) {
 		draft       bool
 		images      int
 		location    Location
+		title       string
 		description string
 		want        error
 	}{
-		{"empty draft", true, 0, Location{}, "", nil},
-		{"draft note", true, 0, Location{DetailNote: pointer("ห้อง 1")}, "", nil},
-		{"half point", true, 0, Location{Lat: pointer(13.85)}, "", ErrInvalid},
-		{"not finite", true, 0, Location{Lat: pointer(math.NaN()), Lng: pointer(100.56)}, "", ErrInvalid},
-		{"outside", true, 0, Location{Lat: pointer(13.8389), Lng: pointer(100.56)}, "", ErrInvalid},
-		{"southwest", false, 1, Location{Name: pointer(" Gate "), Lat: pointer(13.839), Lng: pointer(100.557)}, " Issue ", nil},
-		{"northeast", false, 5, Location{Name: pointer("Gate"), Lat: pointer(13.858), Lng: pointer(100.580)}, "Issue", nil},
-		{"no images", false, 0, Location{Name: pointer("Gate"), Lat: pointer(13.85), Lng: pointer(100.56)}, "Issue", ErrInvalid},
-		{"six images", true, 6, Location{}, "", ErrInvalid},
-		{"long description", true, 0, Location{}, strings.Repeat("ก", 5001), ErrInvalid},
-		{"long note", true, 0, Location{DetailNote: pointer(strings.Repeat("ก", 256))}, "", ErrInvalid},
+		{"empty draft", true, 0, Location{}, "", "", nil},
+		{"draft title only", true, 0, Location{}, "  Broken light  ", "", nil},
+		{"draft note", true, 0, Location{DetailNote: pointer("ห้อง 1")}, "", "", nil},
+		{"half point", true, 0, Location{Lat: pointer(13.85)}, "", "", ErrInvalid},
+		{"not finite", true, 0, Location{Lat: pointer(math.NaN()), Lng: pointer(100.56)}, "", "", ErrInvalid},
+		{"outside", true, 0, Location{Lat: pointer(13.8389), Lng: pointer(100.56)}, "", "", ErrInvalid},
+		{"southwest", false, 1, Location{Name: pointer(" Gate "), Lat: pointer(13.839), Lng: pointer(100.557)}, " Broken Gate ", " Issue ", nil},
+		{"northeast", false, 5, Location{Name: pointer("Gate"), Lat: pointer(13.858), Lng: pointer(100.580)}, "Broken Gate", "Issue", nil},
+		{"missing title on submit", false, 1, Location{Name: pointer("Gate"), Lat: pointer(13.85), Lng: pointer(100.56)}, "   ", "Issue", ErrInvalid},
+		{"no images", false, 0, Location{Name: pointer("Gate"), Lat: pointer(13.85), Lng: pointer(100.56)}, "Broken Gate", "Issue", ErrInvalid},
+		{"six images", true, 6, Location{}, "", "", ErrInvalid},
+		{"long title", true, 0, Location{}, strings.Repeat("ก", 201), "", ErrInvalid},
+		{"title nul byte", true, 0, Location{}, "bad\x00title", "", ErrInvalid},
+		{"long description", true, 0, Location{}, "", strings.Repeat("ก", 5001), ErrInvalid},
+		{"long note", true, 0, Location{DetailNote: pointer(strings.Repeat("ก", 256))}, "", "", ErrInvalid},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := Report{Description: tc.description, Location: tc.location}
+			r := Report{Title: tc.title, Description: tc.description, Location: tc.location}
 			if err := r.Validate(tc.images, tc.draft); !errors.Is(err, tc.want) {
 				t.Fatalf("got %v, want %v", err, tc.want)
 			}
@@ -78,5 +83,55 @@ func TestReportTransitionsAndVisibility(t *testing.T) {
 		if (err == nil) != (status != Draft && status != Cancelled) {
 			t.Fatalf("reviewer visibility for %s: %v", status, err)
 		}
+	}
+}
+
+func TestRephraseInputValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   RephraseInput
+		want error
+	}{
+		{"valid minimal", RephraseInput{Title: " ไฟดับ ", Description: " ทางเดินมืด "}, nil},
+		{"valid with location", RephraseInput{Title: "ไฟดับ", Description: "มืด", LocationName: pointer(" อาคาร 1 "), Lat: pointer(13.85), Lng: pointer(100.56)}, nil},
+		{"blank title", RephraseInput{Title: "   ", Description: "มืด"}, ErrInvalid},
+		{"blank description", RephraseInput{Title: "ไฟดับ", Description: "   "}, ErrInvalid},
+		{"long title", RephraseInput{Title: strings.Repeat("ก", 201), Description: "มืด"}, ErrInvalid},
+		{"long description", RephraseInput{Title: "ไฟดับ", Description: strings.Repeat("ก", 4001)}, ErrInvalid},
+		{"half coordinates", RephraseInput{Title: "ไฟดับ", Description: "มืด", Lat: pointer(13.85)}, ErrInvalid},
+		{"outside campus", RephraseInput{Title: "ไฟดับ", Description: "มืด", Lat: pointer(13.80), Lng: pointer(100.56)}, ErrInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := tc.in
+			if err := in.Validate(); !errors.Is(err, tc.want) {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolvePinLocation(t *testing.T) {
+	points := []CampusPoint{
+		{ID: "loc-1", Name: "อาคารศูนย์เรียนรวม 3 (ศร.3)", Lat: 13.8476, Lng: 100.5696},
+		{ID: "loc-2", Name: "สำนักหอสมุด", Lat: 13.8455, Lng: 100.5712},
+	}
+	// Exact pin (0m away) -> defined campus location name wins over reverse geocode
+	if got := ResolvePinLocation(13.8476, 100.5696, pointer("ชั้น 2"), points, "อย่างอื่น"); got != "อาคารศูนย์เรียนรวม 3 (ศร.3) - ชั้น 2" {
+		t.Fatalf("exact pin got %q", got)
+	}
+	// Pin at Faculty of Forestry (>250m from DB locations) with OSM reverse geocode -> uses OSM name
+	if got := ResolvePinLocation(13.8525, 100.5718, nil, points, "คณะวนศาสตร์"); got != "คณะวนศาสตร์" {
+		t.Fatalf("reverse geocoded pin got %q", got)
+	}
+	// Pin ~90m north of ศร.3 when reverse geocode returns empty -> nearby prefix
+	if got := ResolvePinLocation(13.8484, 100.5696, nil, points, ""); got != "บริเวณใกล้เคียงอาคารศูนย์เรียนรวม 3 (ศร.3)" {
+		t.Fatalf("nearby pin got %q", got)
+	}
+	// Pin >250m away with no reverse geocode -> detail note only, or empty string (never broad campus name)
+	if got := ResolvePinLocation(13.8570, 100.5790, pointer("ริมถนนประตูพหลฯ"), points, ""); got != "ริมถนนประตูพหลฯ" {
+		t.Fatalf("far pin with note got %q", got)
+	}
+	if got := ResolvePinLocation(13.8570, 100.5790, nil, points, ""); got != "" {
+		t.Fatalf("far pin without note should be empty, got %q", got)
 	}
 }

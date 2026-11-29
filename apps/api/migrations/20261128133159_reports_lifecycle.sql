@@ -5,6 +5,7 @@ CREATE TABLE reports (
     reporter_id uuid NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     status text NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','PENDING_REVIEW','CONFIRMED','REJECTED','CANCELLED')),
     version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+    title text NOT NULL DEFAULT '' CHECK (char_length(title) <= 200),
     description text NOT NULL DEFAULT '',
     location_id uuid NULL REFERENCES campus_locations(id) ON DELETE SET NULL,
     location_name text NULL,
@@ -27,7 +28,7 @@ CREATE TABLE reports (
     CHECK ((ticket_id IS NOT NULL) = (status = 'CONFIRMED')),
     CHECK ((lat IS NULL) = (lng IS NULL)),
     CHECK (lat IS NULL OR (lat BETWEEN 13.839 AND 13.858 AND lng BETWEEN 100.557 AND 100.580)),
-    CHECK (status = 'DRAFT' OR (btrim(description) <> '' AND location_name IS NOT NULL AND btrim(location_name) <> '' AND lat IS NOT NULL AND lng IS NOT NULL)),
+    CHECK (status = 'DRAFT' OR (btrim(title) <> '' AND btrim(description) <> '' AND location_name IS NOT NULL AND btrim(location_name) <> '' AND lat IS NOT NULL AND lng IS NOT NULL)),
     CHECK (reviewed_by IS NULL OR reviewed_by <> reporter_id),
     CHECK (status <> 'REJECTED' OR (rejection_reason IS NOT NULL AND btrim(rejection_reason) <> ''))
 );

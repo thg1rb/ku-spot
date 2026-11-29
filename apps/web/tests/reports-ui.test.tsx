@@ -65,7 +65,8 @@ const pending: ReportDetail = {
   reporterId: "reporter",
   status: "PENDING_REVIEW",
   version: 1,
-  description: "Broken walkway",
+  title: "Broken walkway",
+  description: "Broken walkway near gate",
   location,
   images: [image],
   aiGeneratedTitle: null,
@@ -157,6 +158,7 @@ it("stages an original image in live mode and saves its returned ID on a new dra
     expect(JSON.parse(options.body as string)).toMatchObject({
       imageIds: ["image-id"],
       locationId: "location-id",
+      title: "Draft title",
       description: "Draft notes",
     });
     return Response.json({ ...pending, status: "DRAFT", reportNumber: null }, { status: 201 });
@@ -164,6 +166,7 @@ it("stages an original image in live mode and saves its returned ID on a new dra
   open(<CreateReportScreen />);
   fireEvent.click(await screen.findByRole("button", { name: "Campus Gate" }));
   expect(screen.queryByText("เพิ่มรูปตัวอย่างจำลอง")).toBeNull();
+  fireEvent.change(screen.getByLabelText("หัวข้อรายงาน"), { target: { value: "Draft title" } });
   fireEvent.change(screen.getByLabelText("รายละเอียดปัญหา"), { target: { value: "Draft notes" } });
   fireEvent.change(screen.getByLabelText("รูปภาพประกอบ"), {
     target: { files: [new File(["original"], "original.png", { type: "image/png" })] },
@@ -190,6 +193,7 @@ it("loads, updates, and submits a saved live draft with server attachment IDs", 
     expect([reportURL + "/draft", reportURL + "/submit"]).toContain(path);
     expect(JSON.parse(options.body as string)).toMatchObject({
       imageIds: ["image-id"],
+      title: "Broken walkway",
       locationName: "Campus Gate",
     });
     return Response.json(path.endsWith("/draft") ? draft : pending);
@@ -197,6 +201,7 @@ it("loads, updates, and submits a saved live draft with server attachment IDs", 
   const first = open(<CreateReportScreen draftId="report-id" />);
   await screen.findByRole("button", { name: "Campus Gate" });
   expect(screen.getByDisplayValue("Broken walkway")).toBeTruthy();
+  expect(screen.getByDisplayValue("Broken walkway near gate")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "บันทึกฉบับร่าง" }));
   await waitFor(() => expect(mocks.replace).toHaveBeenCalledTimes(1));
   first.unmount();
@@ -221,16 +226,23 @@ it("looks up a pending edit by report number, reports transition errors, and sav
     expect(path).toBe(reportURL);
     if (options.method !== "PATCH") return Response.json(pending);
     expect(JSON.parse(options.body as string)).toMatchObject({
+      title: "Updated title",
       description: "Updated",
       imageIds: [image.id],
     });
     if (++attempts === 1)
       return Response.json({ error: { code: "TRANSITION_FORBIDDEN" } }, { status: 409 });
-    return Response.json({ ...pending, description: "Updated", version: 2 });
+    return Response.json({
+      ...pending,
+      title: "Updated title",
+      description: "Updated",
+      version: 2,
+    });
   });
   open(<EditPendingReportScreen reportNumber={number} />);
   await screen.findByText(number + " · เวอร์ชัน 1");
   await screen.findByRole("button", { name: "Campus Gate" });
+  fireEvent.change(screen.getByLabelText("หัวข้อรายงาน"), { target: { value: "Updated title" } });
   fireEvent.change(screen.getByLabelText("รายละเอียดปัญหา"), { target: { value: "Updated" } });
   fireEvent.click(screen.getByRole("button", { name: "บันทึกการแก้ไข" }));
   expect(await screen.findByText(/สถานะรายงานเปลี่ยนแล้ว/)).toBeTruthy();
@@ -334,5 +346,109 @@ it("keeps the form usable when staging rejects an image", async () => {
   expect(screen.getByText("แนบแล้ว 0 / 5 ภาพ")).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "บันทึกฉบับร่าง" }).disabled).toBe(
     false,
+  );
+});
+
+it("requires a report title before submitting in live mode", async () => {
+  const fetch = installFetch(() => {
+    throw new Error("should not submit without title");
+  });
+  open(<CreateReportScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Campus Gate" }));
+  fireEvent.change(screen.getByLabelText("รายละเอียดปัญหา"), {
+    target: { value: "Description without title" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "ส่งรายงาน" }));
+  expect(await screen.findByText("กรุณากรอกหัวข้อรายงาน")).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalledWith("/api/v1/reports", expect.anything());
+});
+
+it("shows loading state during AI rephrase, re-sends original raw text on retry, confirms AI processing, and allows undo", async () => {
+  const first = Promise.withResolvers<Response>();
+  const second = Promise.withResolvers<Response>();
+  let calls = 0;
+  installFetch((path, options) => {
+    expect(path).toBe("/api/v1/reports/rephrase");
+    expect(options.method).toBe("POST");
+    expect(JSON.parse(options.body as string)).toMatchObject({
+      title: "ไฟดับ",
+      description: "ทางเดินมืดมาก",
+      locationName: "Campus Gate",
+      lat: 13.85,
+      lng: 100.56,
+    });
+    return ++calls === 1 ? first.promise : second.promise;
+  });
+  open(<CreateReportScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "Campus Gate" }));
+  const rephraseButton = screen.getByRole<HTMLButtonElement>("button", {
+    name: /ให้ AI ช่วยเรียบเรียง/,
+  });
+  expect(rephraseButton.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("หัวข้อรายงาน"), { target: { value: "ไฟดับ" } });
+  fireEvent.change(screen.getByLabelText("รายละเอียดปัญหา"), { target: { value: "ทางเดินมืดมาก" } });
+  expect(rephraseButton.disabled).toBe(false);
+
+  fireEvent.click(rephraseButton);
+  expect(await screen.findByText("AI กำลังเรียบเรียงข้อความ…")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("หัวข้อรายงาน").disabled).toBe(true);
+  expect(screen.getByLabelText<HTMLTextAreaElement>("รายละเอียดปัญหา").disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "ส่งรายงาน" }).disabled).toBe(true);
+
+  first.resolve(
+    Response.json({
+      title: "ไฟส่องสว่างทางเดินบริเวณ Campus Gate ดับ",
+      description: "พบไฟส่องสว่างบริเวณทางเดิน Campus Gate ดับ ทำให้พื้นที่มืดและอาจเกิดอันตราย",
+    }),
+  );
+  expect(
+    await screen.findByText(/ข้อความหัวข้อและรายละเอียดถูกประมวลผลโดย AI กรุณาตรวจสอบความถูกต้องอีกครั้ง/),
+  ).toBeTruthy();
+  expect(screen.getByText("หัวข้อที่อัปเดต")).toBeTruthy();
+  expect(screen.getByText("รายละเอียดที่อัปเดต")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /แก้ไขข้อความด้านบน/ })).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("หัวข้อรายงาน").value).toBe(
+    "ไฟส่องสว่างทางเดินบริเวณ Campus Gate ดับ",
+  );
+  expect(screen.getByLabelText<HTMLTextAreaElement>("รายละเอียดปัญหา").value).toBe(
+    "พบไฟส่องสว่างบริเวณทางเดิน Campus Gate ดับ ทำให้พื้นที่มืดและอาจเกิดอันตราย",
+  );
+
+  // Clicking rephrase again without manual edits must still send the original raw title/description.
+  fireEvent.click(screen.getByRole("button", { name: /ให้ AI ช่วยเรียบเรียง/ }));
+  second.resolve(
+    Response.json({
+      title: "ไฟทางเดิน Campus Gate ดับ (เวอร์ชัน 2)",
+      description: "ไฟทางเดินบริเวณ Campus Gate ดับหลายดวง ช่วงค่ำมืดมาก",
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>("หัวข้อรายงาน").value).toBe(
+      "ไฟทางเดิน Campus Gate ดับ (เวอร์ชัน 2)",
+    ),
+  );
+  expect(calls).toBe(2);
+
+  fireEvent.click(screen.getByRole("button", { name: /ใช้ข้อความเดิม/ }));
+  expect(screen.getByLabelText<HTMLInputElement>("หัวข้อรายงาน").value).toBe("ไฟดับ");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("รายละเอียดปัญหา").value).toBe("ทางเดินมืดมาก");
+});
+
+it("keeps original text intact when AI rephrase is unavailable", async () => {
+  installFetch((path) => {
+    expect(path).toBe("/api/v1/reports/rephrase");
+    return Response.json({ error: { code: "SERVICE_UNAVAILABLE" } }, { status: 503 });
+  });
+  open(<CreateReportScreen />);
+  await screen.findByRole("button", { name: "Campus Gate" });
+  fireEvent.change(screen.getByLabelText("หัวข้อรายงาน"), { target: { value: "ท่อน้ำรั่ว" } });
+  fireEvent.change(screen.getByLabelText("รายละเอียดปัญหา"), {
+    target: { value: "น้ำซึมหน้าห้องน้ำชั้น 2" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /ให้ AI ช่วยเรียบเรียง/ }));
+  expect(await screen.findByText(/ระบบ AI ไม่พร้อมใช้งานชั่วคราว/)).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("หัวข้อรายงาน").value).toBe("ท่อน้ำรั่ว");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("รายละเอียดปัญหา").value).toBe(
+    "น้ำซึมหน้าห้องน้ำชั้น 2",
   );
 });

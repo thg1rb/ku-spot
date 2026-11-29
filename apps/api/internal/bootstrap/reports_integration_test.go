@@ -28,10 +28,10 @@ import (
 )
 
 type reportResponse struct {
-	ID, Status, Description string
-	ReportNumber            *string
-	Version                 int
-	Images                  []struct {
+	ID, Status, Title, Description string
+	ReportNumber                   *string
+	Version                        int
+	Images                         []struct {
 		ID, PreviewURL string
 		SortOrder      int
 	}
@@ -62,6 +62,31 @@ func (a *failingReportAudit) Record(ctx context.Context, e audit.Entry) error {
 	return a.recorder.Record(ctx, e)
 }
 
+type stubRephraser struct {
+	fail      bool
+	lastInput reportDomain.RephraseInput
+}
+
+func (s *stubRephraser) Rephrase(_ context.Context, input reportDomain.RephraseInput) (reportDomain.RephraseResult, error) {
+	s.lastInput = input
+	if s.fail {
+		return reportDomain.RephraseResult{}, errors.New("upstream unavailable")
+	}
+	return reportDomain.RephraseResult{
+		Title:       "Rephrased: " + input.Title,
+		Description: "Rephrased: " + input.Description,
+	}, nil
+}
+
+type stubGeocoder struct {
+	name string
+	err  error
+}
+
+func (g *stubGeocoder) ReverseLookup(_ context.Context, _, _ float64) (string, error) {
+	return g.name, g.err
+}
+
 func TestReportsLifecyclePostgres(t *testing.T) {
 	db := testDatabase(t)
 	ctx := t.Context()
@@ -76,7 +101,9 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	}}, clock)
 	objects := storage.NewMemory()
 	audits := &failingReportAudit{recorder: recorder}
-	_, service, err := registerReports(app, db, auth, objects, locations, audits, clock)
+	rephraser := &stubRephraser{}
+	geo := &stubGeocoder{}
+	_, service, err := registerReports(app, db, auth, objects, reportLocations{locations}, audits, rephraser, geo, clock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,14 +123,52 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 
 	const reports = "/api/v1/reports"
 	const drafts = reports + "/drafts"
+	const rephrasePath = reports + "/rephrase"
 	const list = "/api/v1/my-reports"
 	const images = "/api/v1/media/report-images"
-	const fields = `"description":" Walkway broken ","locationName":" Campus Gate ","lat":13.85,"lng":100.56`
+	const fields = `"title":" Broken walkway ","description":" Walkway broken ","locationName":" Campus Gate ","lat":13.85,"lng":100.56`
 	send(t, app, "GET", list, "").want(t, 401, "UNAUTHENTICATED")
+	send(t, app, "POST", rephrasePath, `{"title":"T","description":"D"}`).want(t, 401, "UNAUTHENTICATED")
+	send(t, app, "POST", rephrasePath, `{"title":"T","description":"D"}`, admin).want(t, 403, "ADMIN_NON_OPERATIONAL")
+	send(t, app, "POST", rephrasePath, `{"title":"T","description":"D"}`, reviewer).want(t, 403, "FORBIDDEN")
+	send(t, app, "POST", rephrasePath, `{"title":null,"description":"D"}`, owner).want(t, 400, "INVALID_REQUEST")
+	send(t, app, "POST", rephrasePath, `{"title":"   ","description":"D"}`, owner).want(t, 422, "VALIDATION_ERROR")
+	exec("INSERT INTO campus_locations (id,name,type,lat,lng,is_active) VALUES (?, 'อาคารศูนย์เรียนรวม 3 (ศร.3)', 'BUILDING', 13.8476, 100.5696, true)", uuid.NewString())
+	send(t, app, "POST", rephrasePath, `{"title":" ไฟดับ ","description":" มืดมาก ","locationName":" ตึกอื่น ","lat":13.8484,"lng":100.5696}`, owner).want(t, 200, `"title":"Rephrased: ไฟดับ"`)
+	if rephraser.lastInput.LocationName == nil || *rephraser.lastInput.LocationName != "บริเวณใกล้เคียงอาคารศูนย์เรียนรวม 3 (ศร.3)" {
+		t.Fatalf("expected nearby pin resolution, got %v", rephraser.lastInput.LocationName)
+	}
+	send(t, app, "POST", rephrasePath, `{"title":" ไฟดับ ","description":" มืดมาก ","locationName":"จุดที่ปักหมุดในวิทยาเขตบางเขน","lat":13.8476,"lng":100.5696}`, owner).want(t, 200, `"title":"Rephrased: ไฟดับ"`)
+	if rephraser.lastInput.LocationName == nil || *rephraser.lastInput.LocationName != "อาคารศูนย์เรียนรวม 3 (ศร.3)" {
+		t.Fatalf("expected exact pin resolution, got %v", rephraser.lastInput.LocationName)
+	}
+	geo.name = "คณะวนศาสตร์"
+	send(t, app, "POST", rephrasePath, `{"title":" ไฟดับ ","description":" มืดมาก ","locationName":"จุดที่ปักหมุดในวิทยาเขตบางเขน","lat":13.8525,"lng":100.5718}`, owner).want(t, 200, `"title":"Rephrased: ไฟดับ"`)
+	if rephraser.lastInput.LocationName == nil || *rephraser.lastInput.LocationName != "คณะวนศาสตร์" {
+		t.Fatalf("expected reverse geocoded faculty name, got %v", rephraser.lastInput.LocationName)
+	}
+	geo.name = ""
+	send(t, app, "POST", rephrasePath, `{"title":" ไฟดับ ","description":" มืดมาก ","locationName":"จุดที่ปักหมุดในวิทยาเขตบางเขน","lat":13.8570,"lng":100.5790}`, owner).want(t, 200, `"title":"Rephrased: ไฟดับ"`)
+	if rephraser.lastInput.LocationName != nil {
+		t.Fatalf("expected nil locationName when no specific match, got %q", *rephraser.lastInput.LocationName)
+	}
+	rephraser.fail = true
+	send(t, app, "POST", rephrasePath, `{"title":"ไฟดับ","description":"มืดมาก"}`, owner).want(t, 503, "SERVICE_UNAVAILABLE")
+	rephraser.fail = false
+	for range 5 {
+		send(t, app, "POST", rephrasePath, `{"title":"ไฟดับ","description":"มืดมาก"}`, owner).want(t, 200, "Rephrased")
+	}
+	send(t, app, "POST", rephrasePath, `{"title":"ไฟดับ","description":"มืดมาก"}`, owner).want(t, 429, "RATE_LIMITED")
+	// A different reporter has an independent bucket, and advancing the window resets the limit.
+	send(t, app, "POST", rephrasePath, `{"title":"ไฟดับ","description":"มืดมาก"}`, other).want(t, 200, "Rephrased")
+	now = now.Add(time.Minute + time.Second)
+	send(t, app, "POST", rephrasePath, `{"title":"ไฟดับ","description":"มืดมาก"}`, owner).want(t, 200, "Rephrased")
+	now = time.Date(2026, 12, 31, 18, 0, 0, 0, time.UTC)
 	send(t, app, "POST", drafts, `{}`, admin).want(t, 403, "ADMIN_NON_OPERATIONAL")
 	send(t, app, "POST", drafts, `{}`, reviewer).want(t, 403, "FORBIDDEN")
 	send(t, app, "POST", drafts, "", owner).want(t, 415, "UNSUPPORTED_MEDIA_TYPE")
 	send(t, app, "POST", drafts, `{"unexpected":1}`, owner).want(t, 400, "INVALID_REQUEST")
+	send(t, app, "POST", drafts, `{"title":null}`, owner).want(t, 400, "INVALID_REQUEST")
 	send(t, app, "POST", drafts, `{"imageIds":["bad"]}`, owner).want(t, 400, "INVALID_REQUEST")
 	req := httptest.NewRequest("POST", drafts, strings.NewReader("{}"))
 	req.AddCookie(owner)
@@ -117,6 +182,7 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 		t.Fatalf("origin status %d", res.StatusCode)
 	}
 	send(t, app, "POST", reports, `{`+fields+`,"imageIds":[]}`, owner).want(t, 422, "VALIDATION_ERROR")
+	send(t, app, "POST", reports, `{"description":"Missing title","locationName":"Gate","lat":13.85,"lng":100.56,"imageIds":["`+uuid.NewString()+`"]}`, owner).want(t, 422, "VALIDATION_ERROR")
 	send(t, app, "POST", drafts, `{"imageIds":["`+uuid.NewString()+`"]}`, owner).want(t, 422, "VALIDATION_ERROR")
 	locationID := uuid.NewString()
 	exec("INSERT INTO campus_locations (id,name,type,lat,lng,is_active) VALUES (?, 'Unavailable Gate', 'BUILDING', 13.85,100.56,false)", locationID)
@@ -165,7 +231,7 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	draft = readReport(t, send(t, app, "PATCH", path+"/draft", patch, owner), 200, "DRAFT")
-	if len(draft.Images) != 1 || draft.Images[0].ID != second.ID || draft.Description != "Walkway broken" {
+	if len(draft.Images) != 1 || draft.Images[0].ID != second.ID || draft.Title != "Broken walkway" || draft.Description != "Walkway broken" {
 		t.Fatalf("draft patch: %+v", draft)
 	}
 	if _, err := objects.Get(ctx, first.StorageKey); !errors.Is(err, storage.ErrObjectNotFound) {
@@ -186,11 +252,12 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	}
 	send(t, app, "GET", images+"/"+second.ID, "", other).want(t, 404, "NOT_FOUND")
 	send(t, app, "PATCH", path, `{`+fields+`}`, other).want(t, 404, "NOT_FOUND")
-	edited := readReport(t, send(t, app, "PATCH", path, `{`+fields+`}`, owner), 200, "PENDING_REVIEW")
-	if edited.Version != 2 {
-		t.Fatalf("version = %d", edited.Version)
+	send(t, app, "PATCH", path, `{"description":"No title","locationName":"Gate","lat":13.85,"lng":100.56}`, owner).want(t, 422, "VALIDATION_ERROR")
+	edited := readReport(t, send(t, app, "PATCH", path, `{"title":" Cracked sidewalk ","description":" Walkway broken ","locationName":" Campus Gate ","lat":13.85,"lng":100.56}`, owner), 200, "PENDING_REVIEW")
+	if edited.Version != 2 || edited.Title != "Cracked sidewalk" {
+		t.Fatalf("version = %d, title = %q", edited.Version, edited.Title)
 	}
-	exact := list + "?status=PENDING_REVIEW&q=broken&reportNumber=" + url.QueryEscape(*submitted.ReportNumber)
+	exact := list + "?status=PENDING_REVIEW&q=sidewalk&reportNumber=" + url.QueryEscape(*submitted.ReportNumber)
 	send(t, app, "GET", exact, "", owner).want(t, 200, `"totalItems":1`)
 	send(t, app, "GET", exact, "", other).want(t, 200, `"totalItems":0`)
 	cancelled := readReport(t, send(t, app, "POST", path+"/cancel", "{}", owner), 200, "CANCELLED")
@@ -219,8 +286,8 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	exec("UPDATE reports SET cancelled_at=? WHERE id=?", cutoff, cancelled.ID)
 	freshCancelledID, pendingID, rejectedID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	insertOld := func(id, number, status string, cancelledAt *time.Time, reason *string) {
-		exec(`INSERT INTO reports (id,reporter_id,report_number,status,description,location_name,lat,lng,created_at,submitted_at,cancelled_at,rejection_reason)
-			VALUES (?,?,?,?,'Issue','Gate',13.85,100.56,?,?,?,?)`, id, ownerID, number, status, cutoff, cutoff, cancelledAt, reason)
+		exec(`INSERT INTO reports (id,reporter_id,report_number,status,title,description,location_name,lat,lng,created_at,submitted_at,cancelled_at,rejection_reason)
+			VALUES (?,?,?,?,'Old issue','Issue','Gate',13.85,100.56,?,?,?,?)`, id, ownerID, number, status, cutoff, cutoff, cancelledAt, reason)
 	}
 	reason := "Test rejection"
 	freshCancellation := cutoff.Add(time.Second)

@@ -29,6 +29,7 @@ func (f *field[T]) UnmarshalJSON(raw []byte) error {
 }
 
 type fields struct {
+	Title              field[string]   `json:"title"`
 	Description        field[string]   `json:"description"`
 	LocationID         field[string]   `json:"locationId"`
 	LocationName       field[string]   `json:"locationName"`
@@ -51,7 +52,8 @@ func decodeInput(c fiber.Ctx) (application.Input, error) {
 	if err := platform.DecodeJSON(c, &body); err != nil {
 		return application.Input{}, err
 	}
-	if body == nil || body.Description.set && body.Description.value == nil ||
+	if body == nil || body.Title.set && body.Title.value == nil ||
+		body.Description.set && body.Description.value == nil ||
 		body.ImageIDs.set && body.ImageIDs.value == nil {
 		return application.Input{}, apperror.Invalid
 	}
@@ -72,9 +74,12 @@ func decodeInput(c fiber.Ctx) (application.Input, error) {
 		}
 	}
 	return application.Input{
-		Complete: body.Description.set && body.LocationName.set && body.Lat.set && body.Lng.set,
+		Complete: body.Title.set && body.Description.set && body.LocationName.set && body.Lat.set && body.Lng.set,
 		ImageIDs: body.ImageIDs.value,
 		Apply: func(r *domain.Report) {
+			if body.Title.set {
+				r.Title = *body.Title.value
+			}
 			if body.Description.set {
 				r.Description = *body.Description.value
 			}
@@ -101,6 +106,7 @@ func Register(router fiber.Router, service *application.Service, auth *identityH
 			identityHTTP.RequireAuth, identityHTTP.RejectAdminOperational, identityHTTP.RequireRoles(identity.Reporter), handler)
 	}
 	write(fiber.MethodPost, "/drafts", create(service.CreateDraft))
+	write(fiber.MethodPost, "/rephrase", rephrase(service))
 	write(fiber.MethodPost, "", create(service.CreateAndSubmit))
 	write(fiber.MethodPatch, "/:id/draft", update(service.UpdateDraft))
 	write(fiber.MethodPost, "/:id/submit", update(service.SubmitDraft))
@@ -121,6 +127,45 @@ func Register(router fiber.Router, service *application.Service, auth *identityH
 		report, err := service.CancelPendingReport(c.Context(), actor, id)
 		return respond(c, report, err, 200)
 	})
+}
+
+type rephraseFields struct {
+	Title              field[string]  `json:"title"`
+	Description        field[string]  `json:"description"`
+	LocationName       field[string]  `json:"locationName"`
+	LocationDetailNote field[string]  `json:"locationDetailNote"`
+	Lat                field[float64] `json:"lat"`
+	Lng                field[float64] `json:"lng"`
+}
+
+func rephrase(service *application.Service) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		var body *rephraseFields
+		if err := platform.DecodeJSON(c, &body); err != nil {
+			return err
+		}
+		if body == nil || body.Title.set && body.Title.value == nil ||
+			body.Description.set && body.Description.value == nil {
+			return apperror.Invalid
+		}
+		var input domain.RephraseInput
+		if body.Title.value != nil {
+			input.Title = *body.Title.value
+		}
+		if body.Description.value != nil {
+			input.Description = *body.Description.value
+		}
+		input.LocationName = body.LocationName.value
+		input.LocationDetailNote = body.LocationDetailNote.value
+		input.Lat = body.Lat.value
+		input.Lng = body.Lng.value
+		actor, _ := identityHTTP.Actor(c)
+		result, err := service.RephraseReport(c.Context(), actor, input)
+		if err != nil {
+			return mapError(err)
+		}
+		return c.Status(200).JSON(fiber.Map{"title": result.Title, "description": result.Description})
+	}
 }
 
 func create(save func(context.Context, identity.User, application.Input) (domain.Report, error)) fiber.Handler {
@@ -210,7 +255,7 @@ func project(r domain.Report) fiber.Map {
 			"sortOrder": img.SortOrder, "previewUrl": img.PreviewURL})
 	}
 	return fiber.Map{"id": r.ID, "reporterId": r.ReporterID, "reportNumber": r.ReportNumber, "status": r.Status, "version": r.Version,
-		"description": r.Description, "location": location, "images": images, "latestAiRun": nil, "aiGeneratedTitle": r.AIGeneratedTitle,
+		"title": r.Title, "description": r.Description, "location": location, "images": images, "latestAiRun": nil, "aiGeneratedTitle": r.AIGeneratedTitle,
 		"requestedTargetTicketId": r.RequestedTargetTicketID, "ticketId": r.TicketID, "rejectionReason": r.RejectionReason,
 		"reviewedBy": r.ReviewedBy, "reviewedAt": r.ReviewedAt, "submittedAt": r.SubmittedAt, "cancelledAt": r.CancelledAt,
 		"createdAt": r.CreatedAt.UTC(), "updatedAt": r.UpdatedAt.UTC()}
@@ -232,6 +277,10 @@ func mapError(err error) error {
 		return apperror.New(422, "LOCATION_UNAVAILABLE", "Select an active campus location.")
 	case errors.Is(err, domain.ErrInvalid), errors.Is(err, media.ErrInvalidBinding), errors.Is(err, media.ErrNotFound):
 		return apperror.New(422, "VALIDATION_ERROR", "Check the report fields and attachments.")
+	case errors.Is(err, domain.ErrRateLimited):
+		return apperror.New(429, "RATE_LIMITED", "Too many AI text assistance requests. Please wait a moment and try again.")
+	case errors.Is(err, domain.ErrAIUnavailable):
+		return apperror.New(503, "SERVICE_UNAVAILABLE", "AI text assistance is currently unavailable.")
 	default:
 		return err
 	}

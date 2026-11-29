@@ -15,6 +15,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0003-identity-session-and-auth-provider.md](0003-identity-session-and-auth-provider.md) | Identity sessions and AuthProvider | Accepted |
 | [0004-media-storage-and-exif-stripping.md](0004-media-storage-and-exif-stripping.md) | Media storage and EXIF stripping | Accepted |
 | [0007-reporter-lifecycle-access.md](0007-reporter-lifecycle-access.md) | Reporter lifecycle access | Accepted |
+| [0008-reporter-authored-report-title.md](0008-reporter-authored-report-title.md) | Reporter-authored Report Title | Accepted |
 
 
 ## Planned ADRs (Create When Implementing)

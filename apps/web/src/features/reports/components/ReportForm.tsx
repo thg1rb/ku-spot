@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getPublicMasterData } from "@/lib/api/masterdata";
@@ -11,8 +11,9 @@ import {
   submitDraftReport,
   createAndSubmitReport,
   editPendingReport,
+  rephraseReportText,
 } from "@/lib/api/reports";
-import { reportErrorMessage } from "../liveReport";
+import { rephraseErrorMessage, reportErrorMessage } from "../liveReport";
 import {
   CheckCircle2,
   FileText,
@@ -28,6 +29,7 @@ import { ActionLabel } from "@/components/shared/ActionFeedback";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { ReportStatusBadge } from "@/components/shared/Badges";
@@ -38,8 +40,9 @@ import { usePrototype } from "@/lib/store/PrototypeStore";
 import type { Report } from "@/types/domain";
 import { ReportFormGuidance, ReportStep } from "./ReportFormGuidance";
 import { ImageUploader } from "./ImageUploader";
+import { RephraseAssistant } from "./RephraseAssistant";
 
-const emptyFields: ReportFields = { description: "", images: [], location: null };
+const emptyFields: ReportFields = { title: "", description: "", images: [], location: null };
 
 export function ReportForm({
   existing,
@@ -56,15 +59,26 @@ export function ReportForm({
   const router = useRouter();
   const masterData = useApiResource(getPublicMasterData, live);
   const [uploading, setUploading] = useState(false);
+  const [rephrasing, setRephrasing] = useState(false);
+  const [rephraseNotice, setRephraseNotice] = useState(false);
+  const [beforeRephrase, setBeforeRephrase] = useState<{
+    title: string;
+    description: string;
+  } | null>(null);
+  const [rephraseError, setRephraseError] = useState("");
   const savingRef = useRef(false);
+  const rephrasingRef = useRef(false);
+  const rephraseController = useRef<AbortController | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const confirmationRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => () => rephraseController.current?.abort(), []);
   const requestedId = existing?.requestedTargetTicketId ?? targetId;
   const target = state?.tickets.find((item) =>
     existing?.requestedTargetTicketId ? item.id === requestedId : item.ticketNumber === requestedId,
   );
   const blockedTarget = !!requestedId && !edit && (!target || !isActiveTicket(target.status));
   const [fields, setFields] = useState<ReportFields>({
+    title: existing?.title ?? "",
     description: existing?.description ?? "",
     images: existing?.images ?? [],
     location: existing?.location ?? target?.location ?? null,
@@ -75,6 +89,7 @@ export function ReportForm({
   const [pending, setPending] = useState<"draft" | "submit" | null>(null);
   const busy = pending !== null;
   const [errors, setErrors] = useState<ReturnType<typeof reportErrors>>({
+    title: undefined,
     description: undefined,
     images: undefined,
     location: undefined,
@@ -88,8 +103,69 @@ export function ReportForm({
   const locationsLoading = live && masterData.result.status === "loading";
   if (!live && !state) return null;
 
+  const rephraseSource = beforeRephrase ?? { title: fields.title, description: fields.description };
+  const trimmedTitle = rephraseSource.title.trim();
+  const trimmedDescription = rephraseSource.description.trim();
+  const descriptionTooLongForAI = [...trimmedDescription].length > 4000;
+  const titleTooLongForAI = [...trimmedTitle].length > 200;
+  const canRephrase =
+    !busy &&
+    !uploading &&
+    !rephrasing &&
+    !blockedTarget &&
+    !!trimmedTitle &&
+    !!trimmedDescription &&
+    !titleTooLongForAI &&
+    !descriptionTooLongForAI;
+
+  async function handleRephrase() {
+    if (!canRephrase || rephrasingRef.current) return;
+    rephrasingRef.current = true;
+    setRephrasing(true);
+    setRephraseError("");
+    const source = beforeRephrase ?? { title: fields.title, description: fields.description };
+    const controller = new AbortController();
+    rephraseController.current = controller;
+    try {
+      let next: { title: string; description: string };
+      if (live) {
+        const location = fields.location;
+        const point = location && inCampus(location) ? location : null;
+        next = await rephraseReportText(
+          {
+            title: source.title,
+            description: source.description,
+            locationName: location?.locationName || null,
+            locationDetailNote: location?.detailNote || null,
+            lat: point?.lat ?? null,
+            lng: point?.lng ?? null,
+          },
+          controller.signal,
+        );
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, 320));
+        if (controller.signal.aborted) return;
+        next = {
+          title: source.title.trim().replace(/\s+/g, " "),
+          description: source.description.trim().replace(/\s+/g, " "),
+        };
+      }
+      if (controller.signal.aborted) return;
+      setBeforeRephrase(source);
+      setFields((current) => ({ ...current, title: next.title, description: next.description }));
+      setErrors((current) => ({ ...current, title: undefined, description: undefined }));
+      setRephraseNotice(true);
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      setRephraseError(rephraseErrorMessage(cause));
+    } finally {
+      rephrasingRef.current = false;
+      if (!controller.signal.aborted) setRephrasing(false);
+    }
+  }
+
   async function save(draft: boolean) {
-    if (savingRef.current || uploading || blockedTarget || locationsLoading) return;
+    if (savingRef.current || uploading || rephrasing || blockedTarget || locationsLoading) return;
     const problems = reportErrors(fields, draft);
     setErrors(problems);
     if (Object.values(problems).some(Boolean)) {
@@ -106,6 +182,7 @@ export function ReportForm({
         const location = fields.location;
         const point = location && inCampus(location) ? location : null;
         const input = {
+          title: fields.title,
           description: fields.description,
           locationId: location?.locationId ?? null,
           locationName: location?.locationName || null,
@@ -196,8 +273,11 @@ export function ReportForm({
                     setReportId(undefined);
                     setSaved(false);
                     setSubmittedNumber(undefined);
+                    setRephraseNotice(false);
+                    setBeforeRephrase(null);
+                    setRephraseError("");
                     requestAnimationFrame(() =>
-                      formRef.current?.querySelector("textarea")?.focus(),
+                      formRef.current?.querySelector<HTMLElement>('input[name="title"]')?.focus(),
                     );
                   }
                 }}
@@ -237,14 +317,42 @@ export function ReportForm({
               number={1}
               icon={FileText}
               title="อธิบายปัญหาที่พบ"
-              hint="ระบุสิ่งที่พบและช่วงเวลาที่เกิดปัญหา เพื่อให้ตรวจสอบได้ง่ายขึ้น"
+              hint="ระบุหัวข้อสั้นๆ พร้อมสิ่งที่พบและช่วงเวลาที่เกิดปัญหา เพื่อให้ตรวจสอบได้ง่ายขึ้น"
             >
+              <Field data-invalid={!!errors.title}>
+                <FieldLabel htmlFor="report-title">หัวข้อรายงาน</FieldLabel>
+                <Input
+                  id="report-title"
+                  name="title"
+                  value={fields.title}
+                  maxLength={200}
+                  disabled={busy || rephrasing}
+                  placeholder="เช่น ไฟทางเดินหน้าอาคารเรียนรวม 1 ดับ"
+                  aria-required="true"
+                  aria-invalid={!!errors.title}
+                  aria-describedby={`report-title-count${errors.title ? " report-title-error" : ""}`}
+                  onChange={(event) => {
+                    const title = event.target.value;
+                    setFields((current) => ({ ...current, title }));
+                    if (beforeRephrase) setBeforeRephrase(null);
+                    if (rephraseNotice) setRephraseNotice(false);
+                    if (rephraseError) setRephraseError("");
+                    if (title.trim() && [...title.trim()].length <= 200)
+                      setErrors((current) => ({ ...current, title: undefined }));
+                  }}
+                />
+                <FieldDescription id="report-title-count" className="text-end tabular-nums">
+                  {[...fields.title].length} / 200 ตัวอักษร
+                </FieldDescription>
+                {errors.title && <FieldError id="report-title-error">{errors.title}</FieldError>}
+              </Field>
               <Field data-invalid={!!errors.description}>
                 <FieldLabel htmlFor="report-description">รายละเอียดปัญหา</FieldLabel>
                 <Textarea
                   id="report-description"
                   name="description"
                   value={fields.description}
+                  disabled={busy || rephrasing}
                   className="min-h-28"
                   placeholder="เช่น ไฟทางเดินหน้าอาคารเรียนรวม 1 ดับ 2 ดวง ช่วงค่ำมืดมาก…"
                   aria-required="true"
@@ -253,6 +361,9 @@ export function ReportForm({
                   onChange={(event) => {
                     const description = event.target.value;
                     setFields((current) => ({ ...current, description }));
+                    if (beforeRephrase) setBeforeRephrase(null);
+                    if (rephraseNotice) setRephraseNotice(false);
+                    if (rephraseError) setRephraseError("");
                     if (description.trim())
                       setErrors((current) => ({ ...current, description: undefined }));
                   }}
@@ -293,7 +404,6 @@ export function ReportForm({
             >
               <CampusMapPicker
                 locations={locations}
-                clearUnavailable={live}
                 value={fields.location}
                 error={errors.location}
                 onChange={(location) => {
@@ -317,9 +427,41 @@ export function ReportForm({
               </Button>
             </div>
           )}
+          <RephraseAssistant
+            title={fields.title}
+            description={fields.description}
+            hasPin={!!fields.location && inCampus(fields.location)}
+            hasRequiredText={!!trimmedTitle && !!trimmedDescription}
+            descriptionTooLong={descriptionTooLongForAI}
+            canRephrase={canRephrase}
+            rephrasing={rephrasing}
+            rephraseNotice={rephraseNotice}
+            hasUndo={!!beforeRephrase}
+            rephraseError={rephraseError}
+            disabled={busy || rephrasing}
+            onRephrase={() => void handleRephrase()}
+            onUndo={() => {
+              if (!beforeRephrase) return;
+              setFields((current) => ({
+                ...current,
+                title: beforeRephrase.title,
+                description: beforeRephrase.description,
+              }));
+              setBeforeRephrase(null);
+              setRephraseNotice(false);
+            }}
+            onFocusTitle={() => {
+              const titleInput = formRef.current?.querySelector<HTMLElement>('input[name="title"]');
+              titleInput?.scrollIntoView({ behavior: "smooth", block: "center" });
+              titleInput?.focus();
+            }}
+          />
           {error && <ErrorNotice message={error} />}
           <div className="flex flex-wrap gap-2 border-t pt-4">
-            <Button type="submit" disabled={busy || uploading || blockedTarget || locationsLoading}>
+            <Button
+              type="submit"
+              disabled={busy || uploading || rephrasing || blockedTarget || locationsLoading}
+            >
               <ActionLabel pending={pending === "submit"}>
                 {edit ? <Save aria-hidden="true" /> : <Send aria-hidden="true" />}
                 {edit ? "บันทึกการแก้ไข" : "ส่งรายงาน"}
@@ -329,7 +471,7 @@ export function ReportForm({
               <Button
                 type="button"
                 variant="outline"
-                disabled={busy || uploading || blockedTarget || locationsLoading}
+                disabled={busy || uploading || rephrasing || blockedTarget || locationsLoading}
                 onClick={() => void save(true)}
               >
                 <ActionLabel pending={pending === "draft"}>

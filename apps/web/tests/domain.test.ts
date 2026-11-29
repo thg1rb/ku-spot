@@ -200,8 +200,12 @@ describe("Freeze 1 permissions, validation and retention", () => {
   it("checks report imagery, campus bounds and username uniqueness", () => {
     expect(Object.values(reportErrors(pending)).filter(Boolean)).toEqual([]);
     expect(
-      Object.values(reportErrors({ description: " ", images: [], location: null })).filter(Boolean),
-    ).toHaveLength(3);
+      Object.values(
+        reportErrors({ title: " ", description: " ", images: [], location: null }),
+      ).filter(Boolean),
+    ).toHaveLength(4);
+    expect(reportErrors({ ...pending, title: "ก".repeat(201) }, true).title).toBeTruthy();
+    expect(reportErrors({ ...pending, title: "" }, true).title).toBeUndefined();
     expect(
       reportErrors({ ...pending, images: Array(6).fill(pending.images[0]) }).images,
     ).toBeTruthy();

@@ -6,12 +6,15 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
 	Address        string
 	DatabaseURL    string
 	AIURL          string
+	AIBaseURL      string
+	AIAPIKey       string
 	Auth           Auth
 	Storage        Storage
 	SwaggerEnabled bool
@@ -57,6 +60,8 @@ func Load() (Config, error) {
 		Address:        net.JoinHostPort("0.0.0.0", strconv.Itoa(port)),
 		DatabaseURL:    databaseURL.String(),
 		AIURL:          aiURL.JoinPath("healthz").String(),
+		AIBaseURL:      strings.TrimRight(aiURL.String(), "/"),
+		AIAPIKey:       strings.TrimSpace(os.Getenv("AI_API_KEY")),
 		Auth:           auth,
 		Storage:        storage,
 	}, nil

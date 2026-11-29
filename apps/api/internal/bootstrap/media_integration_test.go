@@ -90,8 +90,12 @@ func TestMediaMigrationPostgres(t *testing.T) {
 		if got := db.DB(t.Context()).Migrator().HasTable("report_images"); got != (step != 1) {
 			t.Errorf("report_images exists after %s: %t", direction, got)
 		}
-		if db.DB(t.Context()).Migrator().HasTable("reports") != (step == 3) {
+		hasReports := db.DB(t.Context()).Migrator().HasTable("reports")
+		if hasReports != (step == 3) {
 			t.Fatalf("unexpected report table after %s", direction)
+		}
+		if hasReports && !db.DB(t.Context()).Migrator().HasColumn("reports", "title") {
+			t.Fatalf("missing reports.title column after %s", direction)
 		}
 	}
 }
@@ -109,7 +113,7 @@ func TestMediaHTTPPostgres(t *testing.T) {
 		"admin": account("admin@ku.th", "admin"),
 	}}, clock)
 	objects := &failDeleteStore{MemoryStore: storage.NewMemory()}
-	service, _, err := registerReports(app, db, handler, objects, locations, recorder, clock)
+	service, _, err := registerReports(app, db, handler, objects, reportLocations{locations}, recorder, nil, nil, clock)
 	if err != nil {
 		t.Fatal(err)
 	}

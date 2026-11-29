@@ -122,10 +122,11 @@ export interface Report {
   reporterId: string;
   status: ReportStatus;
   version: number; // Starts at 1, increments on every PENDING_REVIEW edit
+  title: string; // User-authored concise title (1..200 chars required on Submit; optional in Draft)
   description: string;
   images: ReportImage[]; // 1..5 required on Submit (BR-RPT-003)
   location: ReportLocation | null; // Mandatory on Submit (BR-RPT-002)
-  aiGeneratedTitle: string | null; // Latest AI-generated title (or Reviewer override)
+  aiGeneratedTitle: string | null; // Optional AI rephrased/suggested title (or Reviewer override)
   requestedTargetTicketId: string | null; // Set when created via UC-RPT-005 (hint only, BR-RPT-015)
   ticketId: string | null; // Populated ONLY when status === 'CONFIRMED' (BR-GEN-005)
   rejectionReason: string | null; // Required when status === 'REJECTED' (BR-REV-007)
