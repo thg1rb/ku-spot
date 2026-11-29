@@ -33,7 +33,7 @@ func TestRephraseReportPreservesNonPlaceholderLocationOnFallback(t *testing.T) {
 	rephraser := &captureRephraser{}
 	service := New(nil, nil, nil, failingLocationLookup{}, nil, nil, NoopTriageHook{}, rephraser, nil, func() time.Time {
 		return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
-	})
+	}, nil)
 	actor := identity.User{ID: "user-1", IsActive: true, Roles: []identity.Role{identity.Reporter}}
 	lat, lng := 13.8525, 100.5718
 

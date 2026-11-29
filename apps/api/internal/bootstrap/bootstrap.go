@@ -32,6 +32,11 @@ import (
 	reportDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/adapters/outbound/postgres"
 	reports "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
 	reportDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	reviewHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/adapters/inbound/http"
+	reviewDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/adapters/outbound/postgres"
+	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
+	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
+	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/numbering"
@@ -40,7 +45,15 @@ import (
 type Application struct {
 	Server      *fiber.App
 	Database    *database.Connection
+	review      *review.Service
 	maintenance maintenance
+}
+
+func (a *Application) Drain(ctx context.Context) error {
+	if a.review == nil {
+		return nil
+	}
+	return a.review.Wait(ctx)
 }
 
 func New(ctx context.Context, settings config.Config) (*Application, error) {
@@ -83,7 +96,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	if settings.GeocoderEnabled {
 		reverseGeocoder = geocoder.NewNominatim(settings.GeocoderBaseURL)
 	}
-	mediaService, reportService, err := registerReports(app, db, handler, objects, reportLocations{masterService}, auditService, reportRephraser{aiClient}, reverseGeocoder, time.Now)
+	mediaService, reportService, reviewService, err := registerReports(app, db, handler, objects, reportLocations{masterService}, auditService, reportRephraser{aiClient}, reverseGeocoder, time.Now)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
@@ -95,7 +108,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 		interval = time.Hour
 	}
 	return &Application{
-		Server: app, Database: db,
+		Server: app, Database: db, review: reviewService,
 		maintenance: maintenance{interval: interval, media: mediaService, identity: identityService, reports: reportService},
 	}, nil
 }
@@ -120,23 +133,27 @@ func registerReports(
 	db *database.Connection,
 	auth *identityHTTP.Handler,
 	store media.ObjectStore,
-	locations reports.LocationLookup,
+	locations reportLocations,
 	recorder reports.AuditRecorder,
 	rephraser reports.Rephraser,
 	reverseGeocoder reports.ReverseGeocoder,
 	clock func() time.Time,
-) (*media.Service, *reports.Service, error) {
+) (*media.Service, *reports.Service, *review.Service, error) {
 	numbers, err := numbering.New(db, clock)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	repo := reportDB.New(db)
+	ticketRepo := ticketDB.New(db)
 	service := media.New(mediaDB.New(db), store, db, reportVisibility{repo}, clock)
-	reportService := reports.New(repo, db, reportMedia{service}, locations, numbers, recorder, reports.NoopTriageHook{}, rephraser, reverseGeocoder, clock)
+	reportService := reports.New(repo, db, reportMedia{service}, locations, numbers, recorder, reports.NoopTriageHook{}, rephraser, reverseGeocoder, clock, tickets.ActiveTickets{Lookup: ticketRepo})
 	api := app.Group("/api/v1")
 	mediaHTTP.Register(api, service, auth)
 	reportHTTP.Register(api, reportService, auth)
-	return service, reportService, nil
+	reviewService := review.New(ticketRepo, repo, reviewDB.New(db), locations, db, numbers, recorder,
+		review.NoopHooks{}, review.NoopHooks{}, clock)
+	reviewHTTP.Register(api, reviewService, auth)
+	return service, reportService, reviewService, nil
 }
 
 type reportLocations struct {

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -23,9 +24,10 @@ type Filter struct {
 }
 
 type Input struct {
-	Apply    func(*domain.Report)
-	ImageIDs *[]string
-	Complete bool
+	Apply                   func(*domain.Report)
+	ImageIDs                *[]string
+	Complete                bool
+	RequestedTargetTicketID **string
 }
 
 type Repository interface {
@@ -53,6 +55,10 @@ type Media interface {
 type LocationLookup interface {
 	IsActiveLocation(context.Context, string) (bool, error)
 	ActiveLocations(context.Context) ([]domain.CampusPoint, error)
+}
+
+type ActiveTicketLookup interface {
+	RequireActiveTicket(context.Context, string) error
 }
 
 type TxManager interface {
@@ -139,10 +145,11 @@ type Service struct {
 	geocoder  ReverseGeocoder
 	limiter   rephraseLimiter
 	now       func() time.Time
+	tickets   ActiveTicketLookup
 }
 
-func New(repo Repository, tx TxManager, media Media, locations LocationLookup, numbers Numbering, recorder AuditRecorder, triage TriageHook, rephraser Rephraser, geocoder ReverseGeocoder, now func() time.Time) *Service {
-	return &Service{repo: repo, tx: tx, media: media, locations: locations, numbers: numbers, audit: recorder, triage: triage, rephraser: rephraser, geocoder: geocoder, now: now}
+func New(repo Repository, tx TxManager, media Media, locations LocationLookup, numbers Numbering, recorder AuditRecorder, triage TriageHook, rephraser Rephraser, geocoder ReverseGeocoder, now func() time.Time, tickets ActiveTicketLookup) *Service {
+	return &Service{repo: repo, tx: tx, media: media, locations: locations, numbers: numbers, audit: recorder, triage: triage, rephraser: rephraser, geocoder: geocoder, now: now, tickets: tickets}
 }
 
 func authorize(actor identity.User, write bool) error {
@@ -260,6 +267,25 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 			report = domain.Report{ID: uuid.NewString(), ReporterID: actor.ID, Status: domain.Draft, Version: 1, CreatedAt: now}
 		} else {
 			var err error
+			if action == "SUBMIT" {
+				// Read the saved hint before acquiring the ticket then report locks.
+				draft, err := s.repo.Find(tx, id, false)
+				if err != nil {
+					return err
+				}
+				if err := draft.Guard(actor.ID, domain.Draft); err != nil {
+					return err
+				}
+				hint := draft.RequestedTargetTicketID
+				if input.RequestedTargetTicketID != nil {
+					hint = *input.RequestedTargetTicketID
+				}
+				if hint != nil {
+					if err := s.requireActiveTicket(tx, *hint); err != nil {
+						return err
+					}
+				}
+			}
 			report, err = s.repo.Find(tx, id, true)
 			if err != nil {
 				return err
@@ -283,6 +309,15 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 			}
 			switch action {
 			case "SUBMIT":
+				if input.RequestedTargetTicketID != nil {
+					report.RequestedTargetTicketID = *input.RequestedTargetTicketID
+				}
+				if id == "" && report.RequestedTargetTicketID != nil {
+					if err := s.requireActiveTicket(tx, *report.RequestedTargetTicketID); err != nil {
+						return err
+					}
+				}
+				details["requestedTargetTicketId"] = report.RequestedTargetTicketID
 				number, err := s.numbers.NextNumber(tx, "RPT")
 				if err != nil {
 					return err
@@ -333,8 +368,18 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 	return report, nil
 }
 
+func (s *Service) requireActiveTicket(ctx context.Context, id string) error {
+	if s.tickets == nil {
+		return errors.New("active ticket lookup is not configured")
+	}
+	return s.tickets.RequireActiveTicket(ctx, id)
+}
+
 func (s *Service) apply(ctx context.Context, report *domain.Report, input Input, action string, creating bool) error {
 	if (action == "EDIT_PENDING" || action == "SUBMIT" && creating) && !input.Complete {
+		return domain.ErrInvalid
+	}
+	if input.RequestedTargetTicketID != nil && action != "SUBMIT" {
 		return domain.ErrInvalid
 	}
 	if input.Apply != nil {

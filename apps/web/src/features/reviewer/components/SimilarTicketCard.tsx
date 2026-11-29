@@ -9,16 +9,20 @@ import type { ReportImage, Ticket } from "@/types/domain";
 export function SimilarTicketCard({
   ticket,
   ranking,
+  hinted = false,
   photo,
   category,
   reportCount,
   selected,
   disabled,
   onSelect,
+  href = `/tickets/${ticket.ticketNumber}`,
 }: {
-  ticket: Ticket;
+  ticket: Pick<Ticket, "ticketNumber" | "status" | "severity" | "title" | "location">;
+  href?: string;
+  hinted?: boolean;
   ranking?: { rank: number; similarity: number };
-  photo?: ReportImage;
+  photo?: Pick<ReportImage, "url" | "alt">;
   category: string;
   reportCount: number;
   selected: boolean;
@@ -33,6 +37,11 @@ export function SimilarTicketCard({
       data-selected={selected}
       className="campus-panel grid min-w-0 gap-2 p-3 data-[selected=true]:border-primary! data-[selected=true]:bg-[var(--color-brand-soft)]! data-[selected=true]:ring-2! data-[selected=true]:ring-primary"
     >
+      {hinted && (
+        <Badge variant="outline" className="justify-self-start">
+          เรื่องที่ผู้แจ้งระบุ · คำแนะนำเบื้องต้น
+        </Badge>
+      )}
       {ranking && (
         <Badge
           variant="outline"
@@ -43,7 +52,7 @@ export function SimilarTicketCard({
         </Badge>
       )}
       <Link
-        href={`/tickets/${ticket.ticketNumber}`}
+        href={href}
         target="_blank"
         rel="noopener noreferrer"
         className="grid min-h-11 min-w-0 gap-3 rounded-lg p-2 text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:grid-cols-[5rem_minmax(0,1fr)]"
@@ -64,7 +73,7 @@ export function SimilarTicketCard({
         </div>
         <div className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-medium text-muted-foreground" translate="no">
+            <span className="font-mono text-sm text-muted-foreground tabular-nums" translate="no">
               {ticket.ticketNumber}
             </span>
             <StatusBadge status={ticket.status} />

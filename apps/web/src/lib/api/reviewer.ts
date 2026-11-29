@@ -1,0 +1,167 @@
+import type {
+  AIAnalysisStatus,
+  PublicActivityType,
+  ReportStatus,
+  Role,
+  Severity,
+  TicketDepartmentAssignment,
+  TicketStatus,
+} from "@/types/domain";
+import { apiFetch, queryString, type PageQuery, type PageResult } from "./client";
+import type { ReportImageAttachment } from "./reports";
+
+export type ReviewerLocation = {
+  locationId: string | null;
+  locationName: string;
+  detailNote: string | null;
+  lat: number;
+  lng: number;
+};
+
+export type ReviewerConfirmedReport = {
+  id: string;
+  reportNumber: string;
+  version: number;
+  title: string;
+  aiGeneratedTitle: string | null;
+  description: string;
+  location: ReviewerLocation;
+  images: ReportImageAttachment[];
+  reporterUsername: string;
+  submittedAt: string;
+};
+
+export type ReviewerQueueItem = ReviewerConfirmedReport & {
+  updatedAt: string;
+  isSelfReported: boolean;
+  requestedTargetTicketId: string | null;
+  requestedTargetTicketNumber: string | null;
+  latestAiRun: null;
+};
+
+export type ReviewerQueueCounts = {
+  pendingCount: number;
+  reviewableCount: number;
+  activeTicketCount: number;
+};
+
+export type ReviewerDepartment = TicketDepartmentAssignment & { name: string };
+export type ReviewerTicketSummary = {
+  id: string;
+  ticketNumber: string;
+  title: string;
+  summary: string;
+  status: TicketStatus;
+  severity: Severity;
+  categoryId: string;
+  categoryName: string;
+  location: ReviewerLocation;
+  departments: ReviewerDepartment[];
+  confirmedReportCount: number;
+  isSelfReported: boolean;
+  thumbnailUrl: string | null;
+  confirmedAt: string;
+  pendingReevaluation: null;
+};
+
+type ReviewerActivity = {
+  id: string;
+  type: PublicActivityType;
+  actorRole: Role | "SYSTEM";
+  departmentId: string | null;
+  departmentName: string | null;
+  oldStatus: TicketStatus | null;
+  newStatus: TicketStatus | null;
+  summary: string;
+  createdAt: string;
+};
+
+export type ReviewerTicketDetail = ReviewerTicketSummary & {
+  reports: ReviewerConfirmedReport[];
+  publicActivities: ReviewerActivity[];
+  reevaluationRevision: number;
+  resolvedAt: string | null;
+  resolutionSummary: string | null;
+};
+
+type QueueFilters = PageQuery & {
+  q?: string;
+  reportNumber?: string;
+  reviewability?: "allowed" | "blocked";
+  aiStatus?: AIAnalysisStatus | "NOT_RUN";
+};
+
+type TicketFilters = PageQuery & { q?: string; status?: TicketStatus; severity?: Severity };
+
+type Confirmation = {
+  expectedVersion: number;
+  reportTitle?: string;
+  categoryId: string;
+  severity: Severity;
+  departmentIds: string[];
+};
+
+export type CorrectConfirmedReportInput = {
+  reportTitle?: string;
+  description: string;
+  location: ReviewerLocation;
+};
+
+type ConfirmResult = { reportId: string; ticketId: string; ticketNumber: string };
+type ReportResult = { reportId: string; status: ReportStatus; version: number };
+type DepartmentResult = { ticketId: string; status: TicketStatus; resolvedAt: string | null };
+
+export function listReviewerQueue(filters: QueueFilters, signal?: AbortSignal) {
+  return apiFetch<PageResult<ReviewerQueueItem> & { counts: ReviewerQueueCounts }>(
+    "/reviewer/queue" + queryString(filters),
+    { signal },
+  );
+}
+
+export function listReviewerTickets(filters: TicketFilters, signal?: AbortSignal) {
+  return apiFetch<PageResult<ReviewerTicketSummary>>("/reviewer/tickets" + queryString(filters), {
+    signal,
+  });
+}
+
+export function getReviewerTicket(ticketNumber: string, signal?: AbortSignal) {
+  return apiFetch<ReviewerTicketDetail>("/reviewer/tickets/" + encodeURIComponent(ticketNumber), {
+    signal,
+  });
+}
+
+function mutate<T>(path: string, method: "POST" | "PATCH" | "PUT", input: object) {
+  return apiFetch<T>("/reviewer/" + path, { method, body: JSON.stringify(input) });
+}
+
+function reportPath(id: string, action: string) {
+  return "reports/" + encodeURIComponent(id) + "/" + action;
+}
+
+export function confirmNewTicket(
+  id: string,
+  input: Confirmation & { title: string; summary: string },
+) {
+  return mutate<ConfirmResult>(reportPath(id, "confirm-new"), "POST", input);
+}
+
+export function confirmExistingTicket(
+  id: string,
+  input: Confirmation & { targetTicketId: string },
+) {
+  return mutate<ConfirmResult>(reportPath(id, "confirm-existing"), "POST", input);
+}
+
+export function rejectReport(id: string, input: { expectedVersion: number; reason: string }) {
+  return mutate<ReportResult>(reportPath(id, "reject"), "POST", input);
+}
+
+export function correctConfirmedReport(id: string, input: CorrectConfirmedReportInput) {
+  return mutate<ReportResult>(reportPath(id, "correction"), "PATCH", input);
+}
+
+export function updateTicketDepartments(id: string, departmentIds: string[]) {
+  return mutate<DepartmentResult>("tickets/" + encodeURIComponent(id) + "/departments", "PUT", {
+    departmentIds,
+  });
+}

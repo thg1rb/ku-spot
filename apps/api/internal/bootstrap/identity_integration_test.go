@@ -199,7 +199,7 @@ type response struct {
 func send(t *testing.T, app *fiber.App, method, path, body string, cookies ...*http.Cookie) response {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	if method == http.MethodPatch || method == http.MethodPost {
+	if method == http.MethodPatch || method == http.MethodPost || method == http.MethodPut {
 		req.Header.Set("Origin", "http://localhost:3000")
 	}
 	for _, cookie := range cookies {

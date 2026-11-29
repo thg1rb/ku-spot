@@ -18,23 +18,23 @@ type Repository struct{ db *database.Connection }
 func New(db *database.Connection) *Repository { return &Repository{db: db} }
 
 type row struct {
-	ID, ReporterID                                                                   string
-	ReportNumber                                                                     *string
-	Status                                                                           domain.Status
-	Version                                                                          int
-	Title, Description                                                               string
-	LocationID, LocationName, LocationDetailNote                                     *string
-	Lat, Lng                                                                         *float64
-	AIGeneratedTitle, RequestedTargetTicketID, TicketID, RejectionReason, ReviewedBy *string
-	ReviewedAt, SubmittedAt, CancelledAt                                             *time.Time
-	CreatedAt, UpdatedAt                                                             time.Time
+	ID, ReporterID                                                                                 string
+	ReportNumber                                                                                   *string
+	Status                                                                                         domain.Status
+	Version                                                                                        int
+	Title, Description                                                                             string
+	LocationID, LocationName, LocationDetailNote                                                   *string
+	Lat, Lng                                                                                       *float64
+	AIGeneratedTitle, RequestedTargetTicketID, TicketID, TicketNumber, RejectionReason, ReviewedBy *string
+	ReviewedAt, SubmittedAt, CancelledAt                                                           *time.Time
+	CreatedAt, UpdatedAt                                                                           time.Time
 }
 
 func (r row) report() domain.Report {
 	return domain.Report{ID: r.ID, ReporterID: r.ReporterID, ReportNumber: r.ReportNumber, Status: r.Status,
 		Version: r.Version, Title: r.Title, Description: r.Description, Location: domain.Location{ID: r.LocationID, Name: r.LocationName, DetailNote: r.LocationDetailNote, Lat: r.Lat, Lng: r.Lng},
 		AIGeneratedTitle: r.AIGeneratedTitle, RequestedTargetTicketID: r.RequestedTargetTicketID,
-		TicketID: r.TicketID, RejectionReason: r.RejectionReason, ReviewedBy: r.ReviewedBy, ReviewedAt: r.ReviewedAt,
+		TicketID: r.TicketID, TicketNumber: r.TicketNumber, RejectionReason: r.RejectionReason, ReviewedBy: r.ReviewedBy, ReviewedAt: r.ReviewedAt,
 		SubmittedAt: r.SubmittedAt, CancelledAt: r.CancelledAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
@@ -46,7 +46,7 @@ func (r *Repository) Insert(ctx context.Context, report domain.Report) error {
 		"status": report.Status, "version": report.Version, "title": report.Title, "description": report.Description,
 		"location_id": report.Location.ID, "location_name": report.Location.Name, "location_detail_note": report.Location.DetailNote,
 		"lat": report.Location.Lat, "lng": report.Location.Lng, "created_at": report.CreatedAt,
-		"updated_at": report.UpdatedAt, "submitted_at": report.SubmittedAt,
+		"updated_at": report.UpdatedAt, "submitted_at": report.SubmittedAt, "requested_target_ticket_id": report.RequestedTargetTicketID,
 	}).Error
 }
 
@@ -55,7 +55,7 @@ func (r *Repository) Update(ctx context.Context, report domain.Report) error {
 		"report_number": report.ReportNumber, "status": report.Status, "version": report.Version, "title": report.Title, "description": report.Description,
 		"location_id": report.Location.ID, "location_name": report.Location.Name, "location_detail_note": report.Location.DetailNote,
 		"lat": report.Location.Lat, "lng": report.Location.Lng, "updated_at": report.UpdatedAt,
-		"submitted_at": report.SubmittedAt, "cancelled_at": report.CancelledAt,
+		"submitted_at": report.SubmittedAt, "cancelled_at": report.CancelledAt, "requested_target_ticket_id": report.RequestedTargetTicketID,
 	}).Error
 }
 
@@ -64,6 +64,9 @@ func (r *Repository) Find(ctx context.Context, id string, lock bool) (domain.Rep
 	query := r.query(ctx).Where("id = ?", id)
 	if lock {
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	if !lock {
+		query = query.Select("reports.*, (SELECT ticket_number FROM tickets WHERE tickets.id = reports.ticket_id) AS ticket_number")
 	}
 	err := query.Take(&record).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -88,7 +91,7 @@ func (r *Repository) List(ctx context.Context, owner string, filter application.
 		return nil, 0, err
 	}
 	var rows []row
-	if err := query.Order("updated_at DESC, id DESC").Limit(page.Size).Offset(page.Offset()).Find(&rows).Error; err != nil {
+	if err := query.Select("reports.*, (SELECT ticket_number FROM tickets WHERE tickets.id = reports.ticket_id) AS ticket_number").Order("updated_at DESC, id DESC").Limit(page.Size).Offset(page.Offset()).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
 	items := make([]domain.Report, 0, len(rows))
@@ -123,4 +126,14 @@ func (r *Repository) LockExpired(ctx context.Context, cutoff time.Time, limit in
 
 func (r *Repository) Delete(ctx context.Context, ids []string) error {
 	return r.db.DB(ctx).Exec("DELETE FROM reports WHERE id IN ?", ids).Error
+}
+
+func (r *Repository) SaveReview(ctx context.Context, report domain.Report) error {
+	return r.query(ctx).Where("id = ?", report.ID).Updates(map[string]any{
+		"status": report.Status, "version": report.Version, "ticket_id": report.TicketID,
+		"ai_generated_title": report.AIGeneratedTitle, "rejection_reason": report.RejectionReason,
+		"reviewed_by": report.ReviewedBy, "reviewed_at": report.ReviewedAt, "updated_at": report.UpdatedAt,
+		"description": report.Description, "location_id": report.Location.ID, "location_name": report.Location.Name,
+		"location_detail_note": report.Location.DetailNote, "lat": report.Location.Lat, "lng": report.Location.Lng,
+	}).Error
 }

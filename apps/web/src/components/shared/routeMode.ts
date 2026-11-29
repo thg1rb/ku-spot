@@ -15,8 +15,8 @@ const exact = new Map<string, RouteMode>([
 ]);
 
 const subtrees: { mode: RouteMode; paths: string[] }[] = [
-  { mode: "live", paths: ["/my-reports"] },
-  { mode: "prototype-only", paths: ["/reviewer", "/department"] },
+  { mode: "live", paths: ["/my-reports", "/reviewer"] },
+  { mode: "prototype-only", paths: ["/department"] },
   { mode: "prototype-public", paths: ["/feed", "/map", "/tickets", "/reports", "/u"] },
 ];
 

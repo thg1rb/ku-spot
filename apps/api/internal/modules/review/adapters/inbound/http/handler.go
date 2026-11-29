@@ -1,0 +1,239 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
+	auth "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/adapters/inbound/http"
+	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	app "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
+	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
+	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
+)
+
+var (
+	reportNumber = regexp.MustCompile(`^RPT-[0-9]{4}-[0-9]{5}$`)
+	ticketNumber = regexp.MustCompile(`^TKT-[0-9]{4}-[0-9]{5}$`)
+)
+
+func RequireReviewer(h *auth.Handler) []any {
+	return []any{h.OptionalAuth, auth.RequireAuth, auth.RejectAdminOperational, auth.RequireRoles(identity.Reviewer)}
+}
+
+func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
+	read := func(path string, fn fiber.Handler) {
+		handlers := append(RequireReviewer(h), fn)
+		router.Get("/reviewer"+path, handlers[0], handlers[1:]...)
+	}
+	write := func(method, path string, fn fiber.Handler) {
+		router.Add([]string{method}, "/reviewer"+path, h.CheckWriteOrigin, append(RequireReviewer(h), fn)...)
+	}
+	read("/queue", func(c fiber.Ctx) error {
+		page, err := pagination.Parse(c.Query("page"), c.Query("pageSize"))
+		if err != nil {
+			return err
+		}
+		filter := app.QueueFilter{Search: strings.TrimSpace(c.Query("q")), ReportNumber: c.Query("reportNumber"),
+			Reviewability: c.Query("reviewability"), AIStatus: c.Query("aiStatus")}
+		if strings.ContainsRune(filter.Search, 0) || filter.ReportNumber != "" && !reportNumber.MatchString(filter.ReportNumber) {
+			return apperror.Invalid
+		}
+		switch filter.Reviewability {
+		case "", "allowed", "blocked":
+		default:
+			return apperror.Invalid
+		}
+		switch filter.AIStatus {
+		case "", "NOT_RUN", "PENDING", "COMPLETED", "FAILED":
+		default:
+			return apperror.Invalid
+		}
+		actor, _ := auth.Actor(c)
+		value, err := s.ListQueue(c.Context(), actor, filter, page)
+		return respond(c, 200, value, err)
+	})
+	read("/tickets", func(c fiber.Ctx) error {
+		page, err := pagination.Parse(c.Query("page"), c.Query("pageSize"))
+		if err != nil {
+			return err
+		}
+		filter := app.TicketFilter{Search: strings.TrimSpace(c.Query("q")), Status: ticket.TicketStatus(c.Query("status")),
+			Severity: ticket.Severity(c.Query("severity"))}
+		if strings.ContainsRune(filter.Search, 0) || filter.Status != "" && !filter.Status.Valid() || filter.Severity != "" && !filter.Severity.Valid() {
+			return apperror.Invalid
+		}
+		actor, _ := auth.Actor(c)
+		value, err := s.ListTickets(c.Context(), actor, filter, page)
+		return respond(c, 200, value, err)
+	})
+	read("/tickets/:ticketNumber", func(c fiber.Ctx) error {
+		number := c.Params("ticketNumber")
+		if !ticketNumber.MatchString(number) {
+			return apperror.Invalid
+		}
+		actor, _ := auth.Actor(c)
+		value, err := s.GetTicket(c.Context(), actor, number)
+		return respond(c, 200, value, err)
+	})
+	write(fiber.MethodPost, "/reports/:id/confirm-new", mutation("id", 201,
+		func(ctx context.Context, actor identity.User, id string, in app.ConfirmNewInput) (app.ConfirmResult, error) {
+			if err := normalizeConfirmation(&in.Confirmation); err != nil {
+				return app.ConfirmResult{}, err
+			}
+			return s.ConfirmNew(ctx, actor, id, in)
+		}))
+	write(fiber.MethodPost, "/reports/:id/confirm-existing", mutation("id", 200,
+		func(ctx context.Context, actor identity.User, id string, in app.ConfirmExistingInput) (app.ConfirmResult, error) {
+			if err := normalizeConfirmation(&in.Confirmation); err != nil {
+				return app.ConfirmResult{}, err
+			}
+			if err := normalizeOptionalID(&in.TargetTicketID); err != nil {
+				return app.ConfirmResult{}, err
+			}
+			return s.ConfirmExisting(ctx, actor, id, in)
+		}))
+	write(fiber.MethodPost, "/reports/:id/reject", mutation("id", 200,
+		func(ctx context.Context, actor identity.User, id string, in rejectRequest) (app.ReportResult, error) {
+			return s.Reject(ctx, actor, id, in.ExpectedVersion, in.Reason)
+		}))
+	write(fiber.MethodPatch, "/reports/:id/correction", mutation("id", 200,
+		func(ctx context.Context, actor identity.User, id string, in correctionRequest) (app.ReportResult, error) {
+			if in.Location.LocationID != nil {
+				if err := normalizeID(in.Location.LocationID); err != nil {
+					return app.ReportResult{}, err
+				}
+			}
+			var title *string
+			if len(in.ReportTitle) > 0 {
+				if err := json.Unmarshal(in.ReportTitle, &title); err != nil || title == nil {
+					return app.ReportResult{}, apperror.Invalid
+				}
+			}
+			return s.Correct(ctx, actor, id, app.Correction{ReportTitle: title, Description: in.Description,
+				Location: report.Location{ID: in.Location.LocationID, Name: in.Location.LocationName,
+					DetailNote: in.Location.DetailNote, Lat: in.Location.Lat, Lng: in.Location.Lng}})
+		}))
+	write(fiber.MethodPut, "/tickets/:ticketId/departments", mutation("ticketId", 200,
+		func(ctx context.Context, actor identity.User, id string, in departmentsRequest) (app.DepartmentResult, error) {
+			if err := normalizeIDs(in.DepartmentIDs); err != nil {
+				return app.DepartmentResult{}, err
+			}
+			return s.ReplaceDepartments(ctx, actor, id, in.DepartmentIDs)
+		}))
+}
+
+type rejectRequest struct {
+	ExpectedVersion int    `json:"expectedVersion"`
+	Reason          string `json:"reason"`
+}
+
+type correctionRequest struct {
+	ReportTitle json.RawMessage `json:"reportTitle"`
+	Description string          `json:"description"`
+	Location    app.Location    `json:"location"`
+}
+
+type departmentsRequest struct {
+	DepartmentIDs []string `json:"departmentIds"`
+}
+
+func mutation[I, O any](param string, status int, fn func(context.Context, identity.User, string, I) (O, error)) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		id := c.Params(param)
+		if err := normalizeID(&id); err != nil {
+			return err
+		}
+		var input *I
+		if err := platform.DecodeJSON(c, &input); err != nil {
+			return err
+		}
+		if input == nil {
+			return apperror.Invalid
+		}
+		actor, _ := auth.Actor(c)
+		value, err := fn(c.Context(), actor, id, *input)
+		return respond(c, status, value, err)
+	}
+}
+
+func normalizeID(raw *string) error {
+	id, err := uuid.Parse(*raw)
+	if err != nil || len(*raw) != 36 || id == uuid.Nil {
+		return apperror.Invalid
+	}
+	*raw = id.String()
+	return nil
+}
+
+func normalizeOptionalID(raw *string) error {
+	if *raw == "" {
+		return nil
+	}
+	return normalizeID(raw)
+}
+
+func normalizeIDs(ids []string) error {
+	for i := range ids {
+		if err := normalizeID(&ids[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func normalizeConfirmation(in *app.Confirmation) error {
+	if err := normalizeOptionalID(&in.CategoryID); err != nil {
+		return err
+	}
+	return normalizeIDs(in.DepartmentIDs)
+}
+
+func respond(c fiber.Ctx, status int, data any, err error) error {
+	if err != nil {
+		return mapError(err)
+	}
+	return c.Status(status).JSON(data)
+}
+
+func mapError(err error) error {
+	var stale domain.StaleVersion
+	switch {
+	case errors.As(err, &stale):
+		e := apperror.New(409, "STALE_REPORT_VERSION", "Reload the report before making a decision.")
+		e.Details = map[string]any{"expectedVersion": stale.Expected, "currentVersion": stale.Current}
+		return e
+	case errors.Is(err, report.ErrAdmin):
+		return auth.AdminNonOperational
+	case errors.Is(err, domain.ErrSoD):
+		return apperror.New(403, "SEPARATION_OF_DUTIES_VIOLATION", "A reporter cannot act as reviewer on their own report or ticket.")
+	case errors.Is(err, report.ErrNotFound), errors.Is(err, ticket.ErrNotFound):
+		return apperror.NotFound
+	case errors.Is(err, ticket.ErrFinal):
+		return apperror.New(409, "TICKET_IS_FINAL", "The ticket is resolved.")
+	case errors.Is(err, report.ErrTransition):
+		return apperror.New(409, "TRANSITION_FORBIDDEN", "The report status does not allow this action.")
+	case errors.Is(err, domain.ErrReasonRequired):
+		return apperror.New(422, "REJECTION_REASON_REQUIRED", "Provide a rejection reason.")
+	case errors.Is(err, ticket.ErrDepartmentRequired):
+		return apperror.New(422, "DEPARTMENT_REQUIRED", "Select at least one department.")
+	case errors.Is(err, domain.ErrDepartmentUnavailable):
+		return apperror.New(422, "DEPARTMENT_UNAVAILABLE", "Select an active department.")
+	case errors.Is(err, domain.ErrCategoryUnavailable):
+		return apperror.New(422, "CATEGORY_UNAVAILABLE", "Select an active category.")
+	case errors.Is(err, report.ErrLocationUnavailable):
+		return apperror.New(422, "LOCATION_UNAVAILABLE", "Select an active campus location.")
+	case errors.Is(err, domain.ErrInvalid), errors.Is(err, report.ErrInvalid):
+		return apperror.New(422, "VALIDATION_ERROR", "Check the reviewer decision fields.")
+	default:
+		return err
+	}
+}
