@@ -1,5 +1,9 @@
 "use client";
 
+import { ReviewerAccess } from "../liveReviewer";
+import { LiveReviewerTicket } from "./LiveReviewerTicket";
+import { CorrectReport, DepartmentManager } from "../components/TicketReviewControls";
+
 import Link from "next/link";
 import { BackButton } from "@/components/shared/BackButton";
 import { CampusHeading } from "@/components/shared/CampusHeading";
@@ -18,15 +22,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
   AccessNotice,
   Choice,
   ErrorNotice,
@@ -38,7 +33,6 @@ import { MultiChoice, TextField } from "@/components/shared/FormControls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { SeverityBadge, severityLabels, StatusBadge } from "@/components/shared/Badges";
 import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
-import { CampusMapPicker } from "@/features/map";
 import { DepartmentProgress, PrivateThread, TicketStatusActions } from "@/features/tickets";
 import {
   canReviewOrManageTicket,
@@ -47,126 +41,7 @@ import {
 } from "@/lib/domain/permissions";
 import { usePrototype } from "@/lib/store/PrototypeStore";
 import type { StoreAction } from "@/lib/store/mutations";
-import type { Report, Severity, Ticket } from "@/types/domain";
-
-function DepartmentManager({ ticket, disabled }: { ticket: Ticket; disabled: boolean }) {
-  const { state, dispatch } = usePrototype();
-  const [ids, setIds] = useState(ticket.departments.map((item) => item.departmentId));
-  const [warning, setWarning] = useState(false);
-  const [error, setError] = useState("");
-  const options = namedOptions(
-    state?.departments.filter(
-      (item) => item.isActive || ticket.departments.some((dept) => dept.departmentId === item.id),
-    ) ?? [],
-  );
-  async function save() {
-    const result = await dispatch({ type: "departments", id: ticket.id, ids });
-    if (result.ok) {
-      setError("");
-      toast.success("อัปเดตหน่วยงานที่รับผิดชอบแล้ว");
-    } else setError(result.message);
-  }
-  return (
-    <section className="grid gap-3 rounded-lg border bg-card p-4">
-      <h2>จัดการหน่วยงาน</h2>
-      <MultiChoice
-        legend="หน่วยงานที่รับผิดชอบ"
-        options={options}
-        selected={ids}
-        onChange={setIds}
-        disabled={disabled}
-      />
-      {error && <ErrorNotice message={error} />}
-      <Button
-        className="justify-self-start"
-        disabled={disabled}
-        onClick={() => {
-          if (
-            ids.length &&
-            ids.every((id) =>
-              ticket.departments.some((item) => item.departmentId === id && item.isCompleted),
-            )
-          )
-            setWarning(true);
-          else save();
-        }}
-      >
-        บันทึกหน่วยงานที่รับผิดชอบ
-      </Button>
-      <AlertDialog open={warning} onOpenChange={setWarning}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>ระบบจะแก้ไขเสร็จสิ้นโดยอัตโนมัติ</AlertDialogTitle>
-            <AlertDialogDescription>
-              หน่วยงานที่เหลือทั้งหมดดำเนินการเสร็จแล้ว ระบบจะเปลี่ยนสถานะเป็นแก้ไขเสร็จแล้วทันที
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>กลับ</AlertDialogCancel>
-            <AlertDialogAction onClick={save}>ยืนยันการเปลี่ยนหน่วยงาน</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </section>
-  );
-}
-
-function CorrectReport({ report, disabled }: { report: Report; disabled: boolean }) {
-  const { dispatch, state } = usePrototype();
-  const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState(report.aiGeneratedTitle ?? "");
-  const [description, setDescription] = useState(report.description);
-  const [location, setLocation] = useState(report.location);
-  const [error, setError] = useState("");
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button disabled={disabled} variant="outline">
-          แก้ไข {report.reportNumber}
-        </Button>
-      </DialogTrigger>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>แก้ไขรายงาน {report.reportNumber}</DialogTitle>
-          <DialogDescription>ระบบจะวิเคราะห์ข้อมูลของเรื่องอีกครั้งหลังบันทึก</DialogDescription>
-        </DialogHeader>
-        <TextField label="ชื่อรายงาน" value={title} onChange={setTitle} required />
-        <TextField
-          label="รายละเอียดปัญหา"
-          value={description}
-          onChange={setDescription}
-          multiline
-          required
-        />
-        <CampusMapPicker
-          locations={state?.locations ?? []}
-          value={location}
-          onChange={setLocation}
-        />
-        {error && <ErrorNotice message={error} />}
-        <DialogFooter>
-          <Button
-            onClick={async () => {
-              const result = await dispatch({
-                type: "correctReport",
-                id: report.id,
-                title,
-                fields: { description, location },
-              });
-              if (result.ok) {
-                setOpen(false);
-                setError("");
-                toast.success("บันทึกรายงานและวิเคราะห์เรื่องใหม่แล้ว");
-              } else setError(result.message);
-            }}
-          >
-            บันทึกรายงานที่แก้ไข
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
+import type { Severity, Ticket } from "@/types/domain";
 
 function Reevaluation({ ticket, disabled }: { ticket: Ticket; disabled: boolean }) {
   const { state, dispatch } = usePrototype();
@@ -308,8 +183,8 @@ function Reevaluation({ ticket, disabled }: { ticket: Ticket; disabled: boolean 
   );
 }
 
-export default function ReviewerTicketScreen({ ticketNumber }: { ticketNumber: string }) {
-  const { state, user } = usePrototype();
+function PrototypeReviewerTicket({ ticketNumber }: { ticketNumber: string }) {
+  const { state, user, dispatch } = usePrototype();
   if (!state || !user?.roles.includes("REVIEWER") || isExclusiveAdmin(user))
     return <AccessNotice loggedIn={!!user} path={`/reviewer/tickets/${ticketNumber}`} />;
   const ticket = state.tickets.find((item) => item.ticketNumber === ticketNumber);
@@ -370,8 +245,13 @@ export default function ReviewerTicketScreen({ ticketNumber }: { ticketNumber: s
           {active && (
             <DepartmentManager
               key={`${user.id}:${ticket.departments.map((item) => item.departmentId).join(",")}`}
-              ticket={ticket}
+              assignments={ticket.departments}
+              departments={state.departments}
               disabled={disabled}
+              save={async (ids) => {
+                const result = await dispatch({ type: "departments", id: ticket.id, ids });
+                return result.ok ? undefined : result.message;
+              }}
             />
           )}
         </div>
@@ -385,7 +265,19 @@ export default function ReviewerTicketScreen({ ticketNumber }: { ticketNumber: s
                   <CorrectReport
                     key={`${report.id}:${report.version}`}
                     report={report}
+                    locations={state.locations}
                     disabled={disabled}
+                    description="ระบบจะวิเคราะห์ข้อมูลของเรื่องอีกครั้งหลังบันทึก"
+                    successMessage="บันทึกรายงานและวิเคราะห์เรื่องใหม่แล้ว"
+                    save={async (title, fields) => {
+                      const result = await dispatch({
+                        type: "correctReport",
+                        id: report.id,
+                        title,
+                        fields,
+                      });
+                      return result.ok ? undefined : result.message;
+                    }}
                   />
                 </div>
               </div>
@@ -395,5 +287,15 @@ export default function ReviewerTicketScreen({ ticketNumber }: { ticketNumber: s
         </div>
       </div>
     </PageFrame>
+  );
+}
+
+export default function ReviewerTicketScreen({ ticketNumber }: { ticketNumber: string }) {
+  return (
+    <ReviewerAccess
+      path={`/reviewer/tickets/${ticketNumber}`}
+      live={(userId) => <LiveReviewerTicket ticketNumber={ticketNumber} key={userId} />}
+      prototype={<PrototypeReviewerTicket ticketNumber={ticketNumber} />}
+    />
   );
 }

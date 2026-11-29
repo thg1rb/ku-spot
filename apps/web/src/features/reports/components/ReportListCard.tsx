@@ -33,6 +33,20 @@ export function AnalysisBadge({
   );
 }
 
+type ListReport = Pick<
+  Report,
+  | "reportNumber"
+  | "status"
+  | "images"
+  | "version"
+  | "location"
+  | "submittedAt"
+  | "updatedAt"
+  | "title"
+  | "aiGeneratedTitle"
+  | "description"
+>;
+
 export function ReportListCard({
   report,
   username,
@@ -40,7 +54,7 @@ export function ReportListCard({
   badges,
   children,
 }: {
-  report: Report;
+  report: ListReport;
   username?: string;
   submitted?: boolean;
   badges?: ReactNode;
@@ -96,7 +110,7 @@ export function ReportListCard({
   );
 }
 
-export function reportListTitle(report: Report, reviewer = false) {
+export function reportListTitle(report: ListReport, reviewer = false) {
   return (
     ((reviewer || report.status === "CONFIRMED") && report.aiGeneratedTitle) ||
     report.title ||

@@ -2,7 +2,7 @@ import { ApiError } from "@/lib/api/client";
 import type { ReportDetail } from "@/lib/api/reports";
 import type { Report } from "@/types/domain";
 
-export function asReport(detail: ReportDetail): Report {
+export function asReport(detail: ReportDetail): Report & Pick<ReportDetail, "ticketNumber"> {
   const { location, images, ...report } = detail;
   return {
     ...report,

@@ -20,6 +20,7 @@ export type ReportDetail = Omit<Report, "images" | "location"> & {
     lng: number | null;
   } | null;
   latestAiRun: null;
+  ticketNumber: string | null;
 };
 
 export type ReportCounts = {
@@ -57,7 +58,11 @@ export type EditPendingReportRequest = SaveDraftRequest & {
   lng: number;
 };
 
-export type SubmitReportRequest = EditPendingReportRequest & { imageIds: string[] };
+export type SubmitDraftRequest = SaveDraftRequest & { requestedTargetTicketId?: string | null };
+export type SubmitReportRequest = EditPendingReportRequest & {
+  imageIds: string[];
+  requestedTargetTicketId?: string | null;
+};
 
 export type RephraseReportRequest = {
   title: string;
@@ -99,7 +104,7 @@ export function createAndSubmitReport(input: SubmitReportRequest) {
   return write("/reports", "POST", input);
 }
 
-export function submitDraftReport(id: string, input: SaveDraftRequest = {}) {
+export function submitDraftReport(id: string, input: SubmitDraftRequest = {}) {
   return write(reportPath(id) + "/submit", "POST", input);
 }
 

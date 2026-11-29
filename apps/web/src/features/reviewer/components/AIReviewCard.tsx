@@ -33,6 +33,7 @@ function OverrideBadge({ changed }: { changed: boolean }) {
 
 export function AIReviewCard({
   run,
+  manual = false,
   candidateNumber,
   fields,
   categories,
@@ -43,6 +44,7 @@ export function AIReviewCard({
   onReset,
 }: {
   run?: AIAnalysisRun;
+  manual?: boolean;
   candidateNumber?: string;
   fields: ReviewedReportFields;
   categories: Category[];
@@ -50,7 +52,7 @@ export function AIReviewCard({
   disabled: boolean;
   compact: boolean;
   onChange: (patch: Partial<ReviewedReportFields>) => void;
-  onReset: () => void;
+  onReset?: () => void;
 }) {
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -88,12 +90,14 @@ export function AIReviewCard({
             tabIndex={-1}
             className="flex min-w-0 items-start gap-2 font-semibold"
           >
-            <Sparkles size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-            ข้อเสนอแนะจาก AI และข้อมูลที่ตรวจสอบ
+            {!manual && <Sparkles size={18} className="mt-0.5 shrink-0" aria-hidden="true" />}
+            {manual ? "ข้อมูลที่ตรวจสอบ" : "ข้อเสนอแนะจาก AI และข้อมูลที่ตรวจสอบ"}
           </h3>
-          <Badge variant="outline" data-tone="neutral" className="max-w-full whitespace-normal">
-            ผู้ตรวจสอบตัดสินใจขั้นสุดท้าย
-          </Badge>
+          {!manual && (
+            <Badge variant="outline" data-tone="neutral" className="max-w-full whitespace-normal">
+              ผู้ตรวจสอบตัดสินใจขั้นสุดท้าย
+            </Badge>
+          )}
         </div>
         {!compact && Object.values(changed).some(Boolean) && (
           <Button
@@ -102,7 +106,7 @@ export function AIReviewCard({
             disabled={disabled}
             className="justify-self-start"
             onClick={() => {
-              onReset();
+              onReset?.();
               headingRef.current?.focus();
             }}
           >
@@ -182,6 +186,7 @@ export function AIReviewCard({
           </div>
           <div className="grid min-w-0 gap-1">
             <ReviewDepartmentPicker
+              label={manual ? "หน่วยงานที่รับผิดชอบ" : undefined}
               options={activeDepartments}
               selected={fields.departmentIds}
               disabled={disabled}

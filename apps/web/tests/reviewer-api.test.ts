@@ -1,0 +1,106 @@
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  confirmExistingTicket,
+  confirmNewTicket,
+  correctConfirmedReport,
+  getReviewerTicket,
+  listReviewerQueue,
+  listReviewerTickets,
+  rejectReport,
+  updateTicketDepartments,
+} from "@/lib/api/reviewer";
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("uses authenticated same-origin requests and encodes Reviewer filters and record paths", async () => {
+  const fetch = vi.fn(async () => Response.json({}));
+  vi.stubGlobal("fetch", fetch);
+  const signal = new AbortController().signal;
+  await listReviewerQueue(
+    { q: "@student", reviewability: "blocked", aiStatus: "NOT_RUN", page: 2, pageSize: 50 },
+    signal,
+  );
+  await listReviewerTickets({ status: "IN_PROGRESS", severity: "HIGH", q: "gate & walk" }, signal);
+  await getReviewerTicket("TKT-2026-00001", signal);
+  expect(fetch.mock.calls).toEqual([
+    [
+      "/api/v1/reviewer/queue?q=%40student&reviewability=blocked&aiStatus=NOT_RUN&page=2&pageSize=50",
+      expect.objectContaining({ signal, credentials: "include", cache: "no-store" }),
+    ],
+    [
+      "/api/v1/reviewer/tickets?status=IN_PROGRESS&severity=HIGH&q=gate+%26+walk",
+      expect.objectContaining({ signal }),
+    ],
+    ["/api/v1/reviewer/tickets/TKT-2026-00001", expect.objectContaining({ signal })],
+  ]);
+});
+
+it("sends the precise HTTP method and fields for each Reviewer write", async () => {
+  const fetch = vi.fn<(path: string, options: RequestInit) => Promise<Response>>(async () =>
+    Response.json({}),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const fields = {
+    expectedVersion: 2,
+    reportTitle: "Gate light",
+    categoryId: "category",
+    severity: "HIGH" as const,
+    departmentIds: ["dept"],
+  };
+  const created = { ...fields, title: "New light issue", summary: "Light is broken" };
+  const linked = { ...fields, targetTicketId: "ticket" };
+  const rejected = { expectedVersion: 2, reason: "Duplicate evidence" };
+  const corrected = {
+    reportTitle: "Updated light",
+    description: "New detail",
+    location: { locationId: null, locationName: "Gate", detailNote: null, lat: 13.85, lng: 100.56 },
+  };
+  await confirmNewTicket("r", created);
+  await confirmExistingTicket("r", linked);
+  await rejectReport("r", rejected);
+  await correctConfirmedReport("r", corrected);
+  await updateTicketDepartments("t", ["dept"]);
+  expect(
+    fetch.mock.calls.map(([path, options]) => [
+      path,
+      options.method,
+      JSON.parse(String(options.body)),
+    ]),
+  ).toEqual([
+    ["/api/v1/reviewer/reports/r/confirm-new", "POST", created],
+    ["/api/v1/reviewer/reports/r/confirm-existing", "POST", linked],
+    ["/api/v1/reviewer/reports/r/reject", "POST", rejected],
+    ["/api/v1/reviewer/reports/r/correction", "PATCH", corrected],
+    ["/api/v1/reviewer/tickets/t/departments", "PUT", { departmentIds: ["dept"] }],
+  ]);
+  for (const [, options] of fetch.mock.calls)
+    expect(new Headers(options.headers).get("Content-Type")).toBe("application/json");
+});
+
+it("preserves HTTP conflict details for explicit stale-version recovery", async () => {
+  const details = { expectedVersion: 1, currentVersion: 2 };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json(
+        {
+          error: {
+            code: "STALE_REPORT_VERSION",
+            message: "Reload",
+            details,
+            requestId: "review-request",
+          },
+        },
+        { status: 409 },
+      ),
+    ),
+  );
+  await expect(
+    rejectReport("report", { expectedVersion: 1, reason: "Invalid" }),
+  ).rejects.toMatchObject({
+    status: 409,
+    code: "STALE_REPORT_VERSION",
+    details,
+    requestId: "review-request",
+  });
+});

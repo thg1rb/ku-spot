@@ -15,10 +15,12 @@ export function SimilarTicketCard({
   selected,
   disabled,
   onSelect,
+  href = `/tickets/${ticket.ticketNumber}`,
 }: {
-  ticket: Ticket;
+  ticket: Pick<Ticket, "ticketNumber" | "status" | "severity" | "title" | "location">;
+  href?: string;
   ranking?: { rank: number; similarity: number };
-  photo?: ReportImage;
+  photo?: Pick<ReportImage, "url" | "alt">;
   category: string;
   reportCount: number;
   selected: boolean;
@@ -43,7 +45,7 @@ export function SimilarTicketCard({
         </Badge>
       )}
       <Link
-        href={`/tickets/${ticket.ticketNumber}`}
+        href={href}
         target="_blank"
         rel="noopener noreferrer"
         className="grid min-h-11 min-w-0 gap-3 rounded-lg p-2 text-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring sm:grid-cols-[5rem_minmax(0,1fr)]"
