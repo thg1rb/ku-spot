@@ -255,10 +255,53 @@ func project(r domain.Report) fiber.Map {
 			"sortOrder": img.SortOrder, "previewUrl": img.PreviewURL})
 	}
 	return fiber.Map{"id": r.ID, "reporterId": r.ReporterID, "reportNumber": r.ReportNumber, "status": r.Status, "version": r.Version,
-		"title": r.Title, "description": r.Description, "location": location, "images": images, "latestAiRun": nil, "aiGeneratedTitle": r.AIGeneratedTitle,
+		"title": r.Title, "description": r.Description, "location": location, "images": images, "latestAiRun": projectAIRun(r.LatestAIRun), "aiGeneratedTitle": r.AIGeneratedTitle,
 		"requestedTargetTicketId": r.RequestedTargetTicketID, "ticketId": r.TicketID, "rejectionReason": r.RejectionReason,
 		"reviewedBy": r.ReviewedBy, "reviewedAt": r.ReviewedAt, "submittedAt": r.SubmittedAt, "cancelledAt": r.CancelledAt,
 		"createdAt": r.CreatedAt.UTC(), "updatedAt": r.UpdatedAt.UTC()}
+}
+
+func projectAIRun(run *domain.AIAnalysisRun) fiber.Map {
+	if run == nil {
+		return nil
+	}
+	depts := run.RecommendedDepartments
+	if depts == nil {
+		depts = []domain.RecommendedDepartment{}
+	}
+	keywords := run.Keywords
+	if keywords == nil {
+		keywords = []string{}
+	}
+	similar := run.SimilarCandidates
+	if similar == nil {
+		similar = []domain.SimilarCandidate{}
+	}
+	return fiber.Map{
+		"id":                       run.ID,
+		"reportId":                 run.ReportID,
+		"reportVersion":            run.ReportVersion,
+		"status":                   run.Status,
+		"isOutdated":               run.IsOutdated,
+		"suggestedCategoryId":      run.SuggestedCategoryID,
+		"categoryConfidence":       run.CategoryConfidence,
+		"categoryReason":           run.CategoryReason,
+		"alternativeCategoryId":    run.AlternativeCategoryID,
+		"suggestedSeverity":        run.SuggestedSeverity,
+		"severityRationale":        run.SeverityRationale,
+		"severityDetails":          run.SeverityDetails,
+		"recommendedDepartmentIds": run.DepartmentIDs(),
+		"recommendedDepartments":   depts,
+		"keywords":                 keywords,
+		"matchDecision":            run.MatchDecision,
+		"candidateTicketId":        run.CandidateTicketID,
+		"candidateSimilarity":      run.CandidateSimilarity,
+		"similarCandidates":        similar,
+		"modelVersion":             run.ModelVersion,
+		"errorMessage":             run.ErrorMessage,
+		"createdAt":                run.CreatedAt.UTC(),
+		"updatedAt":                run.UpdatedAt.UTC(),
+	}
 }
 
 func mapError(err error) error {

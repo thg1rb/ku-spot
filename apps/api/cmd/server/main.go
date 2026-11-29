@@ -27,6 +27,7 @@ func run() (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, app.Database.Close()) }()
+	defer app.WaitTriage(10 * time.Second)
 
 	done := make(chan struct{})
 	go func() {

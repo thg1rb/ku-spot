@@ -82,13 +82,16 @@ func TestMediaMigrationPostgres(t *testing.T) {
 		wantImages  bool
 		wantReports bool
 		wantTitle   bool
+		wantAIRuns  bool
 	}{
-		{"down", true, true, false},
-		{"down", true, false, false},
-		{"down", false, false, false},
-		{"up-by-one", true, false, false},
-		{"up-by-one", true, true, false},
-		{"up", true, true, true},
+		{"down", true, true, true, false},
+		{"down", true, true, false, false},
+		{"down", true, false, false, false},
+		{"down", false, false, false, false},
+		{"up-by-one", true, false, false, false},
+		{"up-by-one", true, true, false, false},
+		{"up-by-one", true, true, true, false},
+		{"up", true, true, true, true},
 	}
 	for _, step := range steps {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
@@ -112,6 +115,11 @@ func TestMediaMigrationPostgres(t *testing.T) {
 				t.Fatalf("reports.title exists after %s: got %t, want %t", step.direction, got, step.wantTitle)
 			}
 		}
+		for _, table := range []string{"ai_analysis_runs", "ai_analysis_severity_details", "ai_analysis_recommended_departments"} {
+			if got := migrator.HasTable(table); got != step.wantAIRuns {
+				t.Fatalf("%s exists after %s: got %t, want %t", table, step.direction, got, step.wantAIRuns)
+			}
+		}
 	}
 }
 
@@ -128,7 +136,7 @@ func TestMediaHTTPPostgres(t *testing.T) {
 		"admin": account("admin@ku.th", "admin"),
 	}}, clock)
 	objects := &failDeleteStore{MemoryStore: storage.NewMemory()}
-	service, _, err := registerReports(app, db, handler, objects, reportLocations{locations}, recorder, nil, nil, clock)
+	service, _, err := registerReports(app, db, handler, objects, locations, recorder, nil, nil, nil, clock)
 	if err != nil {
 		t.Fatal(err)
 	}

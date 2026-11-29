@@ -64,7 +64,6 @@ export function AIReviewCard({
     .filter(Boolean)
     .join(" · ");
   const changed = {
-    title: !!completed && fields.reportTitle !== (completed.generatedReportTitle ?? ""),
     category:
       !!completed && fields.categoryId !== (originalCategory?.isActive ? originalCategory.id : ""),
     severity: !!completed && fields.severity !== (completed.suggestedSeverity ?? ""),
@@ -128,12 +127,6 @@ export function AIReviewCard({
               disabled={disabled}
               onChange={(reportTitle) => onChange({ reportTitle })}
             />
-            <OverrideBadge changed={changed.title} />
-            {changed.title && completed?.generatedReportTitle && (
-              <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                AI แนะนำ · {completed.generatedReportTitle}
-              </p>
-            )}
           </div>
           <div className="grid min-w-0 gap-1">
             <Choice

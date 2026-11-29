@@ -131,18 +131,27 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `report_version` INTEGER NOT NULL
   * `status` TEXT NOT NULL (`PENDING` | `COMPLETED` | `FAILED`)
   * `is_outdated` BOOLEAN NOT NULL DEFAULT FALSE
-  * `generated_report_title` TEXT NULL
-  * `suggested_category_id` UUID NULL REFERENCES `categories(id)`
-  * `category_confidence` SMALLINT NULL CHECK (`category_confidence BETWEEN 0 AND 100`)
-  * `alternative_category_id` UUID NULL REFERENCES `categories(id)`
+  * `suggested_category_id` UUID NULL REFERENCES `categories(id)` ON DELETE SET NULL
+  * `category_confidence` SMALLINT NULL CHECK (`category_confidence BETWEEN 0 AND 100`), `category_reason` TEXT NULL
+  * `alternative_category_id` UUID NULL REFERENCES `categories(id)` ON DELETE SET NULL
   * `suggested_severity` TEXT NULL (`Severity`), `severity_rationale` TEXT NULL
-  * `recommended_department_ids` JSONB NOT NULL DEFAULT `'[]'`
+  * `keywords` TEXT[] NOT NULL DEFAULT `'{}'` *(GIN-indexed for overlap matching)*
+  * `embedding_model` TEXT NULL, `embedding_dimensions` SMALLINT NULL, `embedding_text_version` TEXT NULL, `embedding_values` DOUBLE PRECISION[] NULL
   * `match_decision` TEXT NULL (`MATCHED` | `NO_MATCH`)
-  * `candidate_ticket_id` UUID NULL REFERENCES `tickets(id)`
+  * `candidate_ticket_id` UUID NULL *(FK to `tickets(id)` added in Phase 6)*
   * `candidate_similarity` SMALLINT NULL CHECK (`candidate_similarity BETWEEN 0 AND 100`)
   * `similar_candidates` JSONB NOT NULL DEFAULT `'[]'` *(`[{ticketId, similarity}]` ranked desc)*
-  * `model_version` TEXT NULL, `error_message` TEXT NULL
-  * `created_at` TIMESTAMPTZ NOT NULL
+  * `request_id` TEXT NULL, `model_version` TEXT NULL, `latency_ms` INTEGER NULL, `error_message` TEXT NULL
+  * `created_at` TIMESTAMPTZ NOT NULL, `updated_at` TIMESTAMPTZ NOT NULL
+* **`ai_analysis_severity_details`** *(1:1 normalized severity breakdown per AI analysis run)*
+  * `analysis_run_id` UUID PK REFERENCES `ai_analysis_runs(id)` ON DELETE CASCADE
+  * `risk_score` DOUBLE PRECISION NOT NULL CHECK (`0..3`), `safety_risk` SMALLINT NOT NULL CHECK (`0..3`), `operational_impact` SMALLINT NOT NULL CHECK (`0..3`), `affected_scope` SMALLINT NOT NULL CHECK (`0..3`), `urgency` SMALLINT NOT NULL CHECK (`0..3`)
+  * `safety_override_triggered` BOOLEAN NOT NULL DEFAULT FALSE, `confidence` DOUBLE PRECISION NOT NULL CHECK (`0..1`)
+* **`ai_analysis_recommended_departments`** *(1:N normalized department recommendations with FK to `departments(id)`)*
+  * `analysis_run_id` UUID NOT NULL REFERENCES `ai_analysis_runs(id)` ON DELETE CASCADE
+  * `department_id` UUID NOT NULL REFERENCES `departments(id)` ON DELETE CASCADE
+  * `rank` SMALLINT NOT NULL CHECK (`rank >= 1`), `confidence` DOUBLE PRECISION NOT NULL CHECK (`0..1`), `reason` TEXT NOT NULL DEFAULT `''`
+  * `PRIMARY KEY (analysis_run_id, department_id)`, `UNIQUE (analysis_run_id, rank)`
 * **`ticket_candidates`** *(unpublished draft created on AI `NO_MATCH`; never public, `BR-TKT-009`)*
   * `id` UUID PK, `ai_analysis_run_id` UUID NOT NULL UNIQUE REFERENCES `ai_analysis_runs(id)` ON DELETE CASCADE
   * `report_id` UUID NOT NULL REFERENCES `reports(id)` ON DELETE CASCADE

@@ -492,7 +492,7 @@ export function createSeed(now = Date.now(), existingSequences?: NumberSequences
         candidate.ticketId === tickets[0].id ? { ...candidate, similarity: 87 } : candidate,
       );
     }
-    reports.push({ ...report, aiGeneratedTitle: run.generatedReportTitle });
+    reports.push(report);
     aiRuns.push(run);
   }
   reports.push(

@@ -34,9 +34,9 @@ import { SimilarTicketCard } from "../components/SimilarTicketCard";
 
 type ReviewDecision = Extract<StoreAction, { type: "review" }>["decision"];
 
-function suggestedFields(run?: AIAnalysisRun): ReviewedReportFields {
+function suggestedFields(report: Report, run?: AIAnalysisRun): ReviewedReportFields {
   return {
-    reportTitle: run?.generatedReportTitle ?? "",
+    reportTitle: report.title || report.aiGeneratedTitle || "",
     categoryId: run?.suggestedCategoryId ?? "",
     severity: run?.suggestedSeverity ?? "",
     departmentIds: run?.recommendedDepartmentIds ?? [],
@@ -65,12 +65,9 @@ function DecisionPanel({ report, blocked }: { report: Report; blocked: boolean }
   const [ticketId, setTicketId] = useState(target ?? "");
   const [showManualTickets, setShowManualTickets] = useState(false);
   const newTabRef = useRef<HTMLButtonElement>(null);
-  const [reviewed, setReviewed] = useState(() => ({
-    ...suggestedFields(run),
-    reportTitle: run?.generatedReportTitle ?? report.aiGeneratedTitle ?? "",
-  }));
+  const [reviewed, setReviewed] = useState(() => suggestedFields(report, run));
   const [title, setTitle] = useState(
-    run?.ticketCandidateDraft?.suggestedTitle ?? run?.generatedReportTitle ?? "",
+    run?.ticketCandidateDraft?.suggestedTitle ?? report.title ?? "",
   );
   const [summary, setSummary] = useState(run?.status === "COMPLETED" ? report.description : "");
   const [reason, setReason] = useState("");
@@ -206,10 +203,8 @@ function DecisionPanel({ report, blocked }: { report: Report; blocked: boolean }
             onClick={() => {
               setLoadedVersion(report.version);
               setError("");
-              setReviewed(suggestedFields(run));
-              setTitle(
-                run?.ticketCandidateDraft?.suggestedTitle ?? run?.generatedReportTitle ?? "",
-              );
+              setReviewed(suggestedFields(report, run));
+              setTitle(run?.ticketCandidateDraft?.suggestedTitle ?? report.title ?? "");
               setSummary(run?.status === "COMPLETED" ? report.description : "");
               setTicketId(target ?? "");
             }}
@@ -234,7 +229,7 @@ function DecisionPanel({ report, blocked }: { report: Report; blocked: boolean }
           setError("");
         }}
         onReset={() => {
-          setReviewed(suggestedFields(run));
+          setReviewed(suggestedFields(report, run));
           setError("");
         }}
       />
