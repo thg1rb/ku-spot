@@ -259,7 +259,7 @@ func respond(c fiber.Ctx, status int, value any, err error) error {
 		return c.Status(status).JSON(value)
 	case errors.Is(err, domain.ErrNotFound):
 		return apperror.NotFound
-	case errors.Is(err, domain.ErrUnassigned), errors.Is(err, media.ErrForbidden):
+	case errors.Is(err, domain.ErrUnassigned):
 		return apperror.Forbidden
 	case errors.Is(err, domain.ErrFinal):
 		return final

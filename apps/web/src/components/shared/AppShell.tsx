@@ -328,6 +328,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     path === "/" ||
     /^\/(feed|map|tickets|u)(\/|$)/.test(path) ||
     (path.startsWith("/reports/") && path.replace(/\/+$/, "") !== "/reports/new");
+  const protectedRoute = /^\/(department|reviewer|admin|settings\/profile)(\/|$)/.test(path);
   const portal = mode === "login" || mode === "demo-login";
   const loading = (
     <div className="mx-auto grid max-w-[1200px] gap-4 px-4 py-10" role="status">
@@ -357,7 +358,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         ข้ามไปยังเนื้อหา
       </a>
-      {!portal && <TopNav user={session.user ?? (publicRoute ? null : user)} />}
+      {!portal && <TopNav user={session.user ?? (publicRoute || protectedRoute ? null : user)} />}
       <main id="main" tabIndex={-1} className={cn("flex-1", portal && "grid")}>
         {content}
       </main>

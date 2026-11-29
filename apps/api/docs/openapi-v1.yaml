@@ -46,7 +46,7 @@ paths:
       operationId: listPublicTickets
       tags: ["Public Tickets"]
       summary: "Browse Tickets"
-      description: "Returns published Tickets. Searches number, title, summary, location, category, and departments."
+      description: "Returns published Tickets. Searches each Ticket field independently, including location name, location detail, category, and department names."
       security: [{}, {"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -71,7 +71,7 @@ paths:
       operationId: listPublicMapTickets
       tags: ["Public Tickets"]
       summary: "List campus map markers"
-      description: "Returns all matching markers unless page or pageSize is explicitly supplied."
+      description: "Returns up to 500 matching markers in Feed order unless page or pageSize is explicitly supplied."
       security: [{}, {"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -163,7 +163,7 @@ paths:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketPage"}}}}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/MediaUploadForbidden"}
+        '403': {"$ref": "#/components/responses/DepartmentReadForbidden"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
@@ -180,7 +180,7 @@ paths:
       responses:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketDetail"}}}}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/MediaUploadForbidden"}
+        '403': {"$ref": "#/components/responses/DepartmentReadForbidden"}
         '404': {"$ref": "#/components/responses/NotFound"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
         '500': {"$ref": "#/components/responses/InternalError"}
@@ -202,7 +202,7 @@ paths:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketDetail"}}}}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '403': {"$ref": "#/components/responses/DepartmentWriteForbidden"}
         '404': {"$ref": "#/components/responses/NotFound"}
         '409': {"$ref": "#/components/responses/DepartmentTransitionConflict"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
@@ -225,7 +225,7 @@ paths:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketDetail"}}}}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '403': {"$ref": "#/components/responses/DepartmentWriteForbidden"}
         '404': {"$ref": "#/components/responses/NotFound"}
         '409': {"$ref": "#/components/responses/DepartmentTransitionConflict"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
@@ -249,7 +249,7 @@ paths:
         '201': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentActionResult"}}}}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '403': {"$ref": "#/components/responses/DepartmentWriteForbidden"}
         '404': {"$ref": "#/components/responses/NotFound"}
         '409': {"$ref": "#/components/responses/DepartmentTransitionConflict"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
@@ -275,7 +275,7 @@ paths:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentCompletionResult"}}}}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '403': {"$ref": "#/components/responses/DepartmentWriteForbidden"}
         '404': {"$ref": "#/components/responses/NotFound"}
         '409': {"$ref": "#/components/responses/CompletionConflict"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
@@ -374,7 +374,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/MediaUploadForbidden'
+          $ref: '#/components/responses/DepartmentUploadForbidden'
         '413':
           $ref: '#/components/responses/BodyTooLarge'
         '415':
@@ -388,7 +388,7 @@ paths:
       operationId: getActivityImage
       tags: [Media]
       summary: Preview an activity evidence image
-      description: Staged images require their uploader’s session until expiry. Guests receive 401 for unexpired staged images. Missing, expired, or inaccessible images return 404. Bound activity evidence is public.
+      description: Staged images require their uploader’s session until expiry. Missing, expired, or inaccessible images return 404, including requests without an active session. Bound activity evidence is public.
       security:
       - {}
       - cookieAuth: []
@@ -431,8 +431,6 @@ paths:
                 format: binary
         '400':
           $ref: '#/components/responses/InvalidRequest'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/NotFound'
         '413':
@@ -2196,6 +2194,34 @@ components:
           examples:
             FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
             ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+    DepartmentReadForbidden:
+      description: "Department staff access or assigned department check failed."
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
+            ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+    DepartmentWriteForbidden:
+      description: "Department staff access, assigned department, write origin, or separation of duties check failed."
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
+            ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+            SEPARATION_OF_DUTIES_VIOLATION: {"value": {"error": {"code": "SEPARATION_OF_DUTIES_VIOLATION", "message": "You cannot operate on a ticket you reported.", "details": {}, "requestId": "ku-request-2026"}}}
+    DepartmentUploadForbidden:
+      description: "Department staff access or write origin check failed."
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
+            ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
     ReviewerWriteForbidden:
       description: "The role, write origin, or separation of duties check failed."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
@@ -3175,20 +3201,6 @@ components:
         completedBy: {"type": "string", "format": "uuid", "nullable": true}
         completedAt: {"type": "string", "format": "date-time", "nullable": true}
         completionNote: {"type": "string", "nullable": true}
-    PublicActivityEvent:
-      type: object
-      additionalProperties: false
-      required: ["id", "type", "actorRole", "departmentId", "departmentName", "oldStatus", "newStatus", "summary", "createdAt"]
-      properties:
-        id: {"type": "string", "format": "uuid"}
-        type: {"$ref": "#/components/schemas/PublicActivityType"}
-        actorRole: {"type": "string", "enum": ["REPORTER", "REVIEWER", "DEPARTMENT_STAFF", "ADMINISTRATOR", "SYSTEM"]}
-        departmentName: {"type": "string", "nullable": true}
-        departmentId: {"type": "string", "format": "uuid", "nullable": true}
-        oldStatus: {"type": "string", "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED", null], "nullable": true}
-        newStatus: {"type": "string", "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED", null], "nullable": true}
-        summary: {"type": "string"}
-        createdAt: {"type": "string", "format": "date-time"}
     ReviewerConfirmedReport:
       type: object
       additionalProperties: false
@@ -3288,7 +3300,7 @@ components:
         confirmedAt: {"type": "string", "format": "date-time"}
         pendingReevaluation: {"type": "object", "nullable": true, "enum": [null]}
         reports: {"type": "array", "items": {"$ref": "#/components/schemas/ReviewerConfirmedReport"}}
-        publicActivities: {"type": "array", "items": {"$ref": "#/components/schemas/PublicActivityEvent"}}
+        publicActivities: {"type": "array", "items": {"$ref": "#/components/schemas/PublicTicketActivity"}}
         reevaluationRevision: {"type": "integer", "minimum": 0}
         resolvedAt: {"type": "string", "format": "date-time", "nullable": true}
         resolutionSummary: {"type": "string", "nullable": true}

@@ -17,6 +17,7 @@ import { listDepartmentTickets, type DepartmentTicketCard } from "@/lib/api/depa
 import { useApiResource } from "@/lib/api/useApiResource";
 import { PaginationBar, type PageSize } from "@/components/shared/PaginationBar";
 import { ReportLoading, ReportLoadError } from "@/features/reports/components/ReporterAccess";
+import { formatThaiDateTime } from "@/lib/format";
 import type { Severity } from "@/types/domain";
 import { DepartmentAccess } from "../liveDepartment";
 
@@ -59,7 +60,23 @@ function Dashboard() {
   );
   const resource = useApiResource(load);
   const data = resource.result.status === "ready" ? resource.result.value : undefined;
+  const previous =
+    resource.isRefreshing &&
+    resource.previousValue?.items.every(
+      (ticket) => (ticket.status === "RESOLVED") === (group === "resolved"),
+    )
+      ? resource.previousValue
+      : undefined;
+  const visible = data ?? previous;
   const summary = data?.summary ?? resource.previousValue?.summary;
+
+  function clear() {
+    setQuery("");
+    setSeverity("any");
+    setCategory("any");
+    setLocation("any");
+    setPage(1);
+  }
 
   function list(items: DepartmentTicketCard[]) {
     return items.length ? (
@@ -80,7 +97,13 @@ function Dashboard() {
             {ticket.myDepartmentCompleted && (
               <Badge variant="secondary">หน่วยงานของคุณดำเนินการเสร็จแล้ว</Badge>
             )}
-            <p className="text-sm text-muted-foreground">{ticket.location.locationName}</p>
+            <p className="text-sm text-muted-foreground">
+              {ticket.categoryName} · {ticket.location.locationName}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              {ticket.confirmedReportCount} รายงาน · {ticket.affectedCount} ผู้ได้รับผลกระทบ ·{" "}
+              {formatThaiDateTime(ticket.confirmedAt)}
+            </p>
             <Button asChild variant="outline" className="justify-self-start">
               <Link href={`/department/tickets/${ticket.ticketNumber}`}>
                 เปิดงาน {ticket.ticketNumber}
@@ -104,7 +127,10 @@ function Dashboard() {
             ? [
                 { label: "เรื่องที่เปิดอยู่", value: summary.activeCount },
                 { label: "แก้ไขเสร็จแล้ว", value: summary.resolvedCount },
-                { label: "เรื่องตามตัวกรอง", value: data?.pagination.totalItems ?? 0 },
+                {
+                  label: "เรื่องตามตัวกรอง",
+                  value: (data ?? resource.previousValue)?.pagination.totalItems ?? 0,
+                },
               ]
             : undefined
         }
@@ -117,13 +143,7 @@ function Dashboard() {
           setQuery(value);
           setPage(1);
         }}
-        onClear={() => {
-          setQuery("");
-          setSeverity("any");
-          setCategory("any");
-          setLocation("any");
-          setPage(1);
-        }}
+        onClear={clear}
       >
         <div className="w-full sm:w-40">
           <Choice
@@ -178,17 +198,20 @@ function Dashboard() {
           </TabsTrigger>
         </TabsList>
         <TabsContent value={group}>
-          {resource.result.status === "loading" ? (
-            <ReportLoading />
-          ) : resource.result.status === "error" ? (
-            <ReportLoadError error={resource.result.error} reload={resource.reload} />
-          ) : (
+          {resource.result.status === "error" ? (
+            <div className="grid justify-items-start gap-2">
+              <ReportLoadError error={resource.result.error} reload={resource.reload} />
+              <Button variant="outline" onClick={clear}>
+                ล้างตัวกรอง
+              </Button>
+            </div>
+          ) : visible ? (
             <>
-              {list(resource.result.value.items)}
+              {list(visible.items)}
               <PaginationBar
                 page={page}
                 size={pageSize}
-                total={resource.result.value.pagination.totalItems}
+                total={visible.pagination.totalItems}
                 onPage={setPage}
                 onSize={(size) => {
                   setPageSize(size);
@@ -196,6 +219,8 @@ function Dashboard() {
                 }}
               />
             </>
+          ) : (
+            <ReportLoading />
           )}
         </TabsContent>
       </Tabs>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import Link from "next/link";
 import { Wrench } from "lucide-react";
 import { toast } from "sonner";
@@ -27,6 +27,7 @@ import {
   DepartmentAssignmentProgress,
   PublicActivityTimeline,
 } from "@/features/tickets/components/TicketPanels";
+import { useLiveSession } from "@/features/auth/LiveSession";
 import { ApiError } from "@/lib/api/client";
 import {
   completeDepartmentWork,
@@ -54,12 +55,16 @@ function OperationDialog({
   onUpdated: (ticket: DepartmentTicket) => void;
   onConflict: () => void;
 }) {
+  const { refresh } = useLiveSession();
   const action = useActionFeedback();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [evidence, setEvidence] = useState<ReportImage[]>([]);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const noteHint = useId();
+  const length = [...note].length;
+  const tooLong = length > 2000;
   const heading = complete ? "ยืนยันเสร็จสิ้นในส่วนของหน่วยงาน" : "บันทึกการดำเนินงาน";
   function close() {
     setOpen(false);
@@ -90,7 +95,13 @@ function OperationDialog({
       close();
     } catch (failure) {
       setError(departmentError(failure));
-      if (failure instanceof ApiError && failure.status === 409) {
+      if (
+        failure instanceof ApiError &&
+        failure.status === 401 &&
+        failure.code === "UNAUTHENTICATED"
+      ) {
+        await refresh();
+      } else if (failure instanceof ApiError && failure.status === 409) {
         toast.error(departmentError(failure));
         onConflict();
       }
@@ -102,7 +113,7 @@ function OperationDialog({
       open={open}
       onOpenChange={(value) => {
         if (value) setOpen(true);
-        else if (!action.pending) close();
+        else if (!action.pending && !uploading) close();
       }}
     >
       <DialogTrigger asChild>
@@ -110,7 +121,10 @@ function OperationDialog({
           {heading}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto">
+      <DialogContent
+        className="max-h-[85dvh] overflow-y-auto"
+        showCloseButton={!uploading && !action.pending}
+      >
         <DialogHeader>
           <DialogTitle>{heading}</DialogTitle>
           <DialogDescription>
@@ -124,8 +138,20 @@ function OperationDialog({
           value={note}
           onChange={setNote}
           required={!complete}
+          invalid={tooLong}
+          describedBy={noteHint}
           multiline
         />
+        <div id={noteHint} className="text-sm text-muted-foreground">
+          <p aria-live="polite" className="tabular-nums">
+            {length} / 2000
+          </p>
+          {tooLong && (
+            <p role="alert" className="text-destructive">
+              กรอกได้ไม่เกิน 2,000 ตัวอักษร
+            </p>
+          )}
+        </div>
         <ImageUploader
           images={evidence}
           onChange={setEvidence}
@@ -138,12 +164,7 @@ function OperationDialog({
         {error && <ErrorNotice message={error} />}
         <DialogFooter>
           <Button
-            disabled={
-              action.pending ||
-              uploading ||
-              (!complete && !note.trim()) ||
-              [...note.trim()].length > 2000
-            }
+            disabled={action.pending || uploading || (!complete && !note.trim()) || tooLong}
             onClick={() => void action.run(submit, () => undefined)}
           >
             <ActionLabel pending={action.pending}>
@@ -189,6 +210,7 @@ function Workspace({ ticketNumber }: { ticketNumber: string }) {
 function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reload: () => void }) {
   const [ticket, setTicket] = useState(initial);
   const [error, setError] = useState("");
+  const { refresh } = useLiveSession();
   const action = useActionFeedback();
   const canTransition = ticket.status === "CONFIRMED" || ticket.status === "WAITING_INFORMATION";
   const active = ticket.status !== "RESOLVED";
@@ -200,7 +222,13 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
       setTicket(await change(ticket.id));
     } catch (failure) {
       setError(departmentError(failure));
-      if (failure instanceof ApiError && failure.status === 409) {
+      if (
+        failure instanceof ApiError &&
+        failure.status === 401 &&
+        failure.code === "UNAUTHENTICATED"
+      ) {
+        await refresh();
+      } else if (failure instanceof ApiError && failure.status === 409) {
         toast.error(departmentError(failure));
         reload();
       }

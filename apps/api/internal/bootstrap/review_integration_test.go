@@ -351,6 +351,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		t.Fatalf("no-op generated an audit: %d %v", updateAudits, err)
 	}
 
+	execute("UPDATE ticket_department_assignments SET completion_note='Repaired entrance' WHERE ticket_id=? AND department_id=?", target.TicketID, departments[0])
 	execute("UPDATE tickets SET status='WAITING_INFORMATION' WHERE id=?", target.TicketID)
 	start := make(chan struct{})
 	results := make(chan response, 2)
@@ -369,6 +370,12 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	b.want(t, 409, "TICKET_IS_FINAL")
 	if reviewJSON[review.DepartmentResult](t, a).ResolvedAt == nil {
 		t.Fatal("auto resolution did not set resolvedAt")
+	}
+	workspaceResult := send(t, app, "GET", workspace+"/tickets/"+target.TicketNumber, "", reviewer)
+	workspaceResult.want(t, 200, `"status":"RESOLVED"`)
+	detail := reviewJSON[review.TicketDetail](t, workspaceResult)
+	if detail.ResolutionSummary == nil || !strings.HasSuffix(*detail.ResolutionSummary, ": Repaired entrance") {
+		t.Fatalf("reviewer resolution summary: %+v", detail)
 	}
 	var autoCount int64
 	err := db.DB(ctx).Table("public_activity_events").Where("ticket_id=? AND type='AUTO_RESOLVED' AND actor_role='SYSTEM' AND actor_id IS NULL", target.TicketID).Count(&autoCount).Error

@@ -66,10 +66,7 @@ func (s *ActivityService) GetActivityImage(ctx context.Context, viewer *identity
 		if image.ExpiresAt == nil || !image.ExpiresAt.After(s.media.now()) {
 			return ImageContent{}, domain.ErrNotFound
 		}
-		if viewer == nil || !viewer.IsActive {
-			return ImageContent{}, apperror.Unauthenticated
-		}
-		if viewer.ID != image.UploadedBy {
+		if viewer == nil || !viewer.IsActive || viewer.ID != image.UploadedBy {
 			return ImageContent{}, domain.ErrNotFound
 		}
 	}
@@ -100,10 +97,7 @@ func (s *ActivityService) BindToActivity(ctx context.Context, actorID, activityI
 	images := make(map[string]ActivityImage, len(rows))
 	now := s.media.now()
 	for _, img := range rows {
-		if img.UploadedBy != actorID {
-			return nil, domain.ErrForbidden
-		}
-		if img.ActivityEventID != nil || img.ExpiresAt == nil || !img.ExpiresAt.After(now) {
+		if img.UploadedBy != actorID || img.ActivityEventID != nil || img.ExpiresAt == nil || !img.ExpiresAt.After(now) {
 			return nil, domain.ErrInvalidBinding
 		}
 		images[img.ID] = img

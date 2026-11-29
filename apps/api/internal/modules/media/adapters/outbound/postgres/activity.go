@@ -13,15 +13,34 @@ import (
 
 const activityTable = "activity_evidence_images"
 
-type ActivityImageFields = imageRow
-
 type activityImageRow struct {
-	ActivityImageFields `gorm:"embedded"`
-	ActivityEventID     *string
+	ID, UploadedBy, StorageKey, FileName string
+	ActivityEventID                      *string
+	MIMEType                             string `gorm:"column:mime_type"`
+	SizeBytes, SortOrder                 int
+	EXIFStripped                         bool `gorm:"column:exif_stripped"`
+	ExpiresAt                            *time.Time
+	CreatedAt                            time.Time
+}
+
+func (row activityImageRow) image() application.ActivityImage {
+	return application.ActivityImage{
+		ActivityEventID: row.ActivityEventID,
+		ReportImage: domain.ReportImage{
+			ID: row.ID, UploadedBy: row.UploadedBy, StorageKey: row.StorageKey, FileName: row.FileName,
+			MIMEType: row.MIMEType, SizeBytes: row.SizeBytes, SortOrder: row.SortOrder,
+			EXIFStripped: row.EXIFStripped, ExpiresAt: row.ExpiresAt, CreatedAt: row.CreatedAt,
+		},
+	}
 }
 
 func (r *Repository) InsertActivity(ctx context.Context, img domain.ReportImage) error {
-	return r.db.DB(ctx).Table(activityTable).Omit("ReportID").Create(&activityImageRow{ActivityImageFields: imageRow(img)}).Error
+	row := activityImageRow{
+		ID: img.ID, UploadedBy: img.UploadedBy, StorageKey: img.StorageKey, FileName: img.FileName,
+		MIMEType: img.MIMEType, SizeBytes: img.SizeBytes, SortOrder: img.SortOrder,
+		EXIFStripped: img.EXIFStripped, ExpiresAt: img.ExpiresAt, CreatedAt: img.CreatedAt,
+	}
+	return r.db.DB(ctx).Table(activityTable).Create(&row).Error
 }
 
 func (r *Repository) ActivityByID(ctx context.Context, id string) (application.ActivityImage, error) {
@@ -30,7 +49,7 @@ func (r *Repository) ActivityByID(ctx context.Context, id string) (application.A
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		err = domain.ErrNotFound
 	}
-	return application.ActivityImage{ReportImage: domain.ReportImage(row.ActivityImageFields), ActivityEventID: row.ActivityEventID}, err
+	return row.image(), err
 }
 
 func (r *Repository) LockActivityImages(ctx context.Context, ids []string) ([]application.ActivityImage, error) {
@@ -42,7 +61,7 @@ func (r *Repository) LockActivityImages(ctx context.Context, ids []string) ([]ap
 	}
 	result := make([]application.ActivityImage, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, application.ActivityImage{ReportImage: domain.ReportImage(row.ActivityImageFields), ActivityEventID: row.ActivityEventID})
+		result = append(result, row.image())
 	}
 	return result, nil
 }

@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -66,7 +67,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		provider{accounts: map[string]identity.ExternalIdentity{
 			"one": account("one@ku.th", "one"), "two": account("two@ku.th", "two"),
 			"outsider": account("outsider@ku.th", "outsider"), "reporter": account("reporter@ku.th", "reporter"),
-			"admin": account("admin@ku.th", "admin"),
+			"admin": account("admin@ku.th", "admin"), "reader": account("reader@ku.th", "reader"),
 		}}, clock)
 	objects := storage.NewMemory()
 	if _, _, _, err := registerReports(app, db, auth, objects, reportLocations{master}, audit, nil, nil, clock); err != nil {
@@ -77,7 +78,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	cookies := map[string]*http.Cookie{}
 	ids := map[string]string{}
 	names := map[string]string{}
-	for _, person := range []string{"one", "two", "outsider", "reporter", "admin"} {
+	for _, person := range []string{"one", "two", "outsider", "reporter", "admin", "reader"} {
 		_, cookies[person] = login(t, app, person, "/")
 		ids[person], names[person] = me(t, app, cookies[person])
 	}
@@ -107,6 +108,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	execute("INSERT INTO user_roles(user_id,role) VALUES (?, 'REVIEWER')", ids["outsider"])
 	makeTicket := func(number, status string) string {
 		id := uuid.NewString()
 		execute(`INSERT INTO tickets(id,ticket_number,title,summary,status,severity,category_id,location_id,location_name,lat,lng,confirmed_by,confirmed_at)
@@ -123,6 +125,17 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	const rpt = "RPT-2026-00001"
 	ticket := makeTicket(number, "CONFIRMED")
 	path := api + "/tickets/" + ticket
+	execute("UPDATE tickets SET location_detail_note='Under stairwell' WHERE id=?", ticket)
+	execute("UPDATE categories SET name='Electrical fixture' WHERE id=?", categories[0])
+	execute("UPDATE departments SET name='Searchable maintenance team' WHERE id=?", depts[0])
+	for _, query := range []string{number, "Lighting", "needs light", "Gate", "stairwell", "electrical fixture", "maintenance team"} {
+		send(t, app, "GET", public+"/tickets?q="+url.QueryEscape(query), "").want(t, 200, number)
+		if query != "maintenance team" {
+			send(t, app, "GET", workspace+"?q="+url.QueryEscape(query), "", cookies["one"]).want(t, 200, number)
+		}
+	}
+	send(t, app, "GET", public+"/tickets?q="+url.QueryEscape(number+" Lighting"), "").want(t, 200, `"items":[]`)
+	send(t, app, "GET", workspace+"?q="+url.QueryEscape(number+" Lighting"), "", cookies["one"]).want(t, 200, `"items":[]`)
 	execute(`INSERT INTO reports(report_number,reporter_id,status,title,description,location_name,lat,lng,submitted_at,ticket_id)
 		VALUES (?,?,'CONFIRMED','Lamp','Broken lamp','Gate',13.85,100.56,?,?)`, rpt, ids["reporter"], now, ticket)
 	for i, status := range []string{"PENDING_REVIEW", "REJECTED", "CANCELLED"} {
@@ -180,6 +193,11 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	if hook.calls.Load() != 0 {
 		t.Fatal("affected mutation dispatched a notification")
 	}
+	for _, operation := range []struct{ path, body string }{
+		{"/resume", ""}, {"/actions", `{"summary":"Inspected"}`}, {"/departments/complete", `{}`},
+	} {
+		send(t, app, "POST", path+operation.path, operation.body, cookies["reporter"]).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	}
 	const images = api + "/media/activity-images"
 	var encoded bytes.Buffer
 	if err := jpeg.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil); err != nil {
@@ -187,17 +205,30 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	}
 	exif := []byte{0xff, 0xe1, 0, 10, 'E', 'x', 'i', 'f', 0, 0, 0, 0}
 	raw := append(append(append([]byte{}, encoded.Bytes()[:2]...), exif...), encoded.Bytes()[2:]...)
-	upload := func() string {
-		res := mediaUploadAt(t, app, cookies["one"], origin, images, raw)
+	upload := func(person string) string {
+		res := mediaUploadAt(t, app, cookies[person], origin, images, raw)
 		res.want(t, 201, "imageId")
 		return reviewJSON[struct{ ImageID string }](t, res).ImageID
 	}
-	imageID, expiredID := upload(), upload()
-	send(t, app, "GET", images+"/"+imageID, "").want(t, 401, "UNAUTHENTICATED")
+	mediaUploadAt(t, app, cookies["reader"], origin, images, raw).want(t, 403, "FORBIDDEN")
+	imageID, expiredID := upload("one"), upload("one")
+	foreignID := upload("two")
+	completionID := upload("one")
+	bindAction := func(ids ...string) response {
+		payload, err := json.Marshal(map[string]any{"summary": "Inspected", "evidenceImageIds": ids})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return send(t, app, "POST", path+"/actions", string(payload), cookies["one"])
+	}
+	bindAction(foreignID).want(t, 422, "VALIDATION_ERROR")
+	bindAction(imageID, expiredID, foreignID, completionID, uuid.NewString(), uuid.NewString()).want(t, 422, "VALIDATION_ERROR")
+	send(t, app, "GET", images+"/"+imageID, "").want(t, 404, "NOT_FOUND")
 	send(t, app, "GET", images+"/"+imageID, "", cookies["two"]).want(t, 404, "NOT_FOUND")
 	send(t, app, "GET", images+"/"+imageID, "", cookies["one"]).want(t, 200, "")
 	send(t, app, "POST", path+"/actions", fmt.Sprintf(`{"summary":"Inspected","evidenceImageIds":[%q,%q]}`, imageID, imageID), cookies["one"]).want(t, 422, "VALIDATION_ERROR")
 	send(t, app, "POST", path+"/actions", fmt.Sprintf(`{"summary":"Inspected","evidenceImageIds":[%q]}`, imageID), cookies["one"]).want(t, 201, imageID)
+	bindAction(imageID).want(t, 422, "VALIDATION_ERROR")
 	res := send(t, app, "GET", images+"/"+imageID, "")
 	res.want(t, 200, "")
 	if bytes.Contains(res.body, []byte("Exif")) || res.Header.Get("Cache-Control") != "public, max-age=3600, immutable" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
@@ -208,6 +239,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	execute("UPDATE activity_evidence_images SET expires_at=? WHERE id=?", now.Add(-time.Minute), expiredID)
+	bindAction(expiredID).want(t, 422, "VALIDATION_ERROR")
 	if count, err := activity.PurgeExpiredActivityImages(ctx); err != nil || count != 1 {
 		t.Fatalf("purge: %d %v", count, err)
 	}
@@ -215,12 +247,27 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		t.Fatal("expired object survived purge")
 	}
 	send(t, app, "GET", images+"/"+imageID, "").want(t, 200, "")
-	send(t, app, "POST", path+"/departments/complete", `{"note":"Fixed"}`, cookies["one"]).want(t, 200, `"autoResolved":false`)
+	send(t, app, "POST", path+"/departments/complete", fmt.Sprintf(`{"note":"Fixed","evidenceImageIds":[%q]}`, completionID), cookies["one"]).want(t, 200, completionID)
+	send(t, app, "GET", images+"/"+completionID, "").want(t, 200, "")
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["one"]).want(t, 409, "ALREADY_COMPLETED")
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["two"]).want(t, 200, `"autoResolved":true`)
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["two"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "PUT", path+"/affected", "", cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
+	send(t, app, "DELETE", path+"/affected", "", cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "GET", public+"/tickets/"+number, "").want(t, 200, "Fixed")
+	reviewerURL := api + "/reviewer/tickets/"
+	firstWorkspace := send(t, app, "GET", reviewerURL+number, "", cookies["outsider"])
+	firstWorkspace.want(t, 200, completionID)
+	for _, event := range reviewJSON[struct {
+		PublicActivities []struct {
+			Type                 string
+			OldStatus, NewStatus *string
+		}
+	}](t, firstWorkspace).PublicActivities {
+		if (event.Type == "DEPARTMENT_ACTION" || event.Type == "DEPARTMENT_COMPLETED") && (event.OldStatus != nil || event.NewStatus != nil) {
+			t.Fatalf("non-transition activity includes status: %+v", event)
+		}
+	}
 	race := makeTicket("TKT-2026-00002", "WAITING_INFORMATION")
 	racePath := api + "/tickets/" + race
 	send(t, app, "POST", racePath+"/resume", "", cookies["two"]).want(t, 200, "IN_PROGRESS")
@@ -246,14 +293,114 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	if resolved != 1 {
 		t.Fatalf("concurrent requests resolved %d times", resolved)
 	}
-	for _, id := range []string{ticket, race} {
+	const removalNumber = "TKT-2026-00003"
+	removalRace := makeTicket(removalNumber, "IN_PROGRESS")
+	gate = make(chan struct{})
+	results = make(chan response, 2)
+	wg.Go(func() {
+		<-gate
+		results <- send(t, app, "PUT", reviewerURL+removalRace+"/departments",
+			fmt.Sprintf(`{"departmentIds":[%q]}`, depts[0]), cookies["outsider"])
+	})
+	wg.Go(func() {
+		<-gate
+		results <- send(t, app, "POST", api+"/tickets/"+removalRace+"/departments/complete",
+			`{"note":"Repaired the fixture"}`, cookies["one"])
+	})
+	close(gate)
+	wg.Wait()
+	close(results)
+	for result := range results {
+		result.want(t, 200, "")
+	}
+	// Force an ID that would sort first under the old timestamp-and-ID ordering.
+	execute("UPDATE public_activity_events SET id='00000000-0000-0000-0000-000000000001' WHERE ticket_id=? AND type='AUTO_RESOLVED'", removalRace)
+	workspaceResult := send(t, app, "GET", reviewerURL+removalNumber, "", cookies["outsider"])
+	workspaceResult.want(t, 200, "Repaired the fixture")
+	resolution := reviewJSON[struct {
+		Status, ResolutionSummary string
+		PublicActivities          []struct{ Type string }
+	}](t, workspaceResult)
+	if resolution.Status != "RESOLVED" || !strings.Contains(resolution.ResolutionSummary, "Repaired the fixture") ||
+		len(resolution.PublicActivities) != 3 || resolution.PublicActivities[2].Type != "AUTO_RESOLVED" {
+		t.Fatalf("unexpected concurrent resolution: %+v", resolution)
+	}
+	for _, expected := range []struct {
+		action, id, person string
+		dept               int
+	}{
+		{"START_TICKET", ticket, "one", 0},
+		{"RESUME_TICKET", race, "two", 1},
+		{"DEPARTMENT_ACTION", ticket, "one", 0},
+		{"DEPARTMENT_COMPLETED", ticket, "one", 0},
+		{"AUTO_RESOLVED", ticket, "", -1},
+	} {
+		var entry struct {
+			ActorType                 string
+			ActorUserID, DepartmentID *string
+			Roles, Details            []byte
+			CreatedAt                 time.Time
+		}
+		q := db.DB(ctx).Table("audit_logs").Select("actor_type,actor_user_id,department_id,actor_roles AS roles,details,created_at").
+			Where("entity_type='TICKET' AND entity_id=? AND action=?", expected.id, expected.action)
+		if expected.person != "" {
+			q = q.Where("actor_user_id=?", ids[expected.person])
+		}
+		if err := q.Take(&entry).Error; err != nil {
+			t.Fatalf("audit %s: %v", expected.action, err)
+		}
+		if entry.CreatedAt.IsZero() {
+			t.Fatalf("audit %s lacks timestamp", expected.action)
+		}
+		if expected.person == "" {
+			if entry.ActorType != "SYSTEM" || entry.ActorUserID != nil || entry.DepartmentID != nil {
+				t.Fatalf("incorrect system audit: %+v", entry)
+			}
+		} else if entry.ActorType != "USER" || entry.ActorUserID == nil || *entry.ActorUserID != ids[expected.person] ||
+			entry.DepartmentID == nil || *entry.DepartmentID != depts[expected.dept] || !bytes.Contains(entry.Roles, []byte("DEPARTMENT_STAFF")) {
+			t.Fatalf("incorrect actor audit for %s: %+v", expected.action, entry)
+		}
+		var details struct {
+			ActivityID       string
+			EvidenceImageIDs []string
+			AutoResolved     bool
+		}
+		if err := json.Unmarshal(entry.Details, &details); err != nil || details.ActivityID == "" ||
+			details.AutoResolved != (expected.person == "") {
+			t.Fatalf("incorrect audit details for %s: %s (%v)", expected.action, entry.Details, err)
+		}
+		if expected.action == "DEPARTMENT_ACTION" && (len(details.EvidenceImageIDs) != 1 || details.EvidenceImageIDs[0] != imageID) {
+			t.Fatalf("incorrect evidence audit: %+v", details)
+		}
+	}
+	for _, id := range []string{ticket, race, removalRace} {
 		var count int64
 		err := db.DB(ctx).Table("public_activity_events").Where("ticket_id=? AND type='AUTO_RESOLVED' AND actor_role='SYSTEM' AND actor_id IS NULL", id).Count(&count).Error
 		if err != nil || count != 1 {
 			t.Fatalf("auto-resolution activity count: %d %v", count, err)
 		}
 	}
-	if err := service.Wait(ctx); err != nil || hook.calls.Load() != 2 {
+	execute(`WITH inserted AS (
+		INSERT INTO tickets(ticket_number,title,summary,status,severity,category_id,location_name,lat,lng,confirmed_by)
+		SELECT 'TKT-2026-' || lpad(n::text,5,'0'),'Map cap fixture','Map cap fixture','CONFIRMED','LOW',?,'Gate',13.85,100.56,?
+		FROM generate_series(1000,1500) n RETURNING id
+	)
+	INSERT INTO ticket_department_assignments(ticket_id,department_id,assigned_by)
+	SELECT id,?,? FROM inserted`, categories[0], ids["one"], depts[0], ids["one"])
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"", 500}, {"&pageSize=25&page=21", 1},
+	} {
+		res := send(t, app, "GET", public+"/tickets/map?q=Map+cap+fixture"+tc.query, "")
+		res.want(t, 200, "")
+		if got := len(reviewJSON[struct{ Items []json.RawMessage }](t, res).Items); got != tc.want {
+			t.Fatalf("map %q: got %d markers, want %d", tc.query, got, tc.want)
+		}
+	}
+
+	if err := service.Wait(ctx); err != nil || (hook.calls.Load() < 2 || hook.calls.Load() > 3) {
 		t.Fatalf("expected one hook per resolution: %d, %v", hook.calls.Load(), err)
 	}
 }

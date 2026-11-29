@@ -47,10 +47,13 @@ const ticket: DepartmentTicket = {
 const workspace = "/api/v1/department/tickets";
 const detail = workspace + "/" + ticket.ticketNumber;
 const command = "/api/v1/tickets/" + ticket.id;
-function fetchWith(handler: (path: string, options: RequestInit) => Response, auth = true) {
+function fetchWith(
+  handler: (path: string, options: RequestInit) => Response | Promise<Response>,
+  auth: boolean | (() => boolean) = true,
+) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
-      return auth
+      return (typeof auth === "function" ? auth() : auth)
         ? Response.json({
             id: "staff",
             roles: ["DEPARTMENT_STAFF"],
@@ -162,4 +165,64 @@ it("uses staged activity evidence and displays auto-resolution from the server r
   fireEvent.click(dialog.getByRole("button", { name: "ยืนยันเสร็จสิ้น" }));
   await screen.findByText("Repairs complete");
   expect(screen.queryByRole("button", { name: "บันทึกการดำเนินงาน" })).toBeNull();
+});
+
+it("counts Unicode characters, validates the limit, and keeps the dialog open during upload", async () => {
+  const staged = Promise.withResolvers<Response>();
+  fetchWith((path) => {
+    if (path === detail) return Response.json({ ...ticket, status: "IN_PROGRESS" });
+    return staged.promise;
+  });
+  open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: "บันทึกการดำเนินงาน" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const notes = dialog.getByLabelText("รายละเอียดการดำเนินงาน");
+  const save = dialog.getByRole<HTMLButtonElement>("button", { name: "บันทึกการดำเนินงาน" });
+  expect(dialog.getByText("0 / 2000")).toBeTruthy();
+  fireEvent.change(notes, { target: { value: "🙂".repeat(2001) } });
+  expect(dialog.getByText("2001 / 2000")).toBeTruthy();
+  expect(dialog.getByRole("alert").textContent).toContain("2,000");
+  expect(notes.getAttribute("aria-invalid")).toBe("true");
+  expect(save.disabled).toBe(true);
+  fireEvent.change(notes, { target: { value: "🙂".repeat(2000) } });
+  expect(dialog.getByText("2000 / 2000")).toBeTruthy();
+  expect(save.disabled).toBe(false);
+  fireEvent.change(dialog.getByLabelText(/รูปภาพประกอบ/), {
+    target: { files: [new File(["png"], "photo.png", { type: "image/png" })] },
+  });
+  expect(save.disabled).toBe(true);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  staged.resolve(
+    Response.json({
+      imageId: "evidence",
+      fileName: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 10,
+      previewUrl: "/api/v1/media/activity-images/evidence",
+    }),
+  );
+  await dialog.findByAltText("photo.png");
+  expect(save.disabled).toBe(false);
+});
+
+it("refreshes the live session when start work reports an expired session", async () => {
+  let expired = false;
+  const fetch = fetchWith(
+    (path) => {
+      if (path === detail) return Response.json(ticket);
+      expired = true;
+      return Response.json(
+        { error: { code: "UNAUTHENTICATED", message: "Expired", details: {}, requestId: "test" } },
+        { status: 401 },
+      );
+    },
+    () => !expired,
+  );
+  open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: "เริ่มดำเนินการ" }));
+  await waitFor(() =>
+    expect(fetch.mock.calls.filter(([path]) => path === "/api/v1/me")).toHaveLength(2),
+  );
+  expect(await screen.findByRole("link", { name: /เข้าสู่ระบบ/ })).toBeTruthy();
 });

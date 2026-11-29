@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
+	"time"
 
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
@@ -24,25 +26,30 @@ const cardColumns = `t.id,t.ticket_number,t.title,t.summary,t.status,t.severity,
 	JOIN report_images i ON i.report_id=first_report.id ORDER BY i.sort_order,i.id LIMIT 1) AS thumbnail_id`
 
 type cardRow struct {
-	app.TicketCard        `gorm:"embedded"`
-	app.Location          `gorm:"embedded"`
-	ThumbnailID           *string
-	ResolutionSummary     *string
-	MyDepartmentCompleted bool
-	IsSelfReported        bool
+	ID, TicketNumber, Title, Summary, CategoryID, CategoryName string
+	Status                                                     domain.TicketStatus
+	Severity                                                   domain.Severity
+	LocationName                                               string
+	LocationID, DetailNote                                     *string
+	Lat, Lng                                                   float64
+	ReportCount, AffectedCount                                 int64
+	ConfirmedAt                                                time.Time
+	ResolvedAt                                                 *time.Time
+	ThumbnailID, ResolutionSummary                             *string
+	MyDepartmentCompleted, IsSelfReported                      bool
 }
 
 func (row cardRow) card(departments []app.Department) app.TicketCard {
-	card := row.TicketCard
-	card.ThumbnailURL = preview(row.ThumbnailID)
-	card.Location = row.Location
-	card.Departments = departments
-	if card.Departments == nil {
-		card.Departments = []app.Department{}
+	if departments == nil {
+		departments = []app.Department{}
 	}
-	card.ConfirmedAt = card.ConfirmedAt.UTC()
-	card.ResolvedAt = utcTime(card.ResolvedAt)
-	return card
+	return app.TicketCard{
+		ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
+		Status: row.Status, Severity: row.Severity, CategoryID: row.CategoryID, CategoryName: row.CategoryName,
+		Location:    app.Location{LocationID: row.LocationID, LocationName: row.LocationName, DetailNote: row.DetailNote, Lat: row.Lat, Lng: row.Lng},
+		Departments: departments, ReportCount: row.ReportCount, AffectedCount: row.AffectedCount,
+		ThumbnailURL: preview(row.ThumbnailID), ConfirmedAt: row.ConfirmedAt.UTC(), ResolvedAt: utcTime(row.ResolvedAt),
+	}
 }
 
 func preview(id *string) *string {
@@ -78,12 +85,20 @@ func filterTickets(query *gorm.DB, f app.Filter, public bool) *gorm.DB {
 		query = query.Where("t.confirmed_at<?", *f.Until)
 	}
 	if f.Search != "" {
-		search := "t.ticket_number,t.title,t.summary,t.location_name"
-		if public {
-			search += `,c.name, (SELECT string_agg(d.name, ' ') FROM ticket_department_assignments a
-				JOIN departments d ON d.id=a.department_id WHERE a.ticket_id=t.id)`
+		fields := []string{"t.ticket_number", "t.title", "t.summary", "t.location_name", "t.location_detail_note", "c.name"}
+		predicates := make([]string, 0, len(fields)+1)
+		args := make([]any, 0, len(fields)+1)
+		for _, field := range fields {
+			predicates = append(predicates, "strpos(lower("+field+"), lower(?)) > 0")
+			args = append(args, f.Search)
 		}
-		query = query.Where("strpos(lower(concat_ws(' ', "+search+")),lower(?))>0", f.Search)
+		if public {
+			predicates = append(predicates, `EXISTS (SELECT 1 FROM ticket_department_assignments a
+				JOIN departments d ON d.id = a.department_id
+				WHERE a.ticket_id = t.id AND strpos(lower(d.name), lower(?)) > 0)`)
+			args = append(args, f.Search)
+		}
+		query = query.Where("("+strings.Join(predicates, " OR ")+")", args...)
 	}
 	return query
 }
@@ -135,6 +150,8 @@ func (r *Repository) ListPublic(ctx context.Context, f app.Filter, page paginati
 	return pagination.New(page, items, total), err
 }
 
+const maxMapMarkers = 500
+
 func (r *Repository) ListMap(ctx context.Context, f app.Filter, page *pagination.Query) ([]app.Marker, error) {
 	rows := []app.Marker{}
 	query := filterTickets(r.ticketQuery(ctx), f, true).
@@ -142,6 +159,8 @@ func (r *Repository) ListMap(ctx context.Context, f app.Filter, page *pagination
 		Order("t.confirmed_at DESC,t.id DESC")
 	if page != nil {
 		query = query.Offset(page.Offset()).Limit(page.Size)
+	} else {
+		query = query.Limit(maxMapMarkers)
 	}
 	err := query.Scan(&rows).Error
 	for i := range rows {
@@ -168,8 +187,12 @@ func (r *Repository) FindDetail(ctx context.Context, number string) (app.TicketD
 
 func (r *Repository) activities(ctx context.Context, id string) ([]app.Activity, error) {
 	var rows []struct {
-		app.Activity
-		EvidenceJSON []byte
+		ID, ActorRole, Summary       string
+		Type                         domain.PublicActivityType
+		DepartmentID, DepartmentName *string
+		OldStatus, NewStatus         *domain.TicketStatus
+		CreatedAt                    time.Time
+		EvidenceJSON                 []byte
 	}
 	err := r.db.DB(ctx).Table("public_activity_events e").Select(`e.id,e.type,e.actor_role,e.department_id,
 		d.name AS department_name,e.old_status,e.new_status,e.summary,e.evidence_images AS evidence_json,e.created_at`).
@@ -180,11 +203,15 @@ func (r *Repository) activities(ctx context.Context, id string) ([]app.Activity,
 	}
 	result := make([]app.Activity, 0, len(rows))
 	for _, row := range rows {
-		if err := json.Unmarshal(row.EvidenceJSON, &row.Activity.EvidenceImages); err != nil {
+		var images []media.PublicEvidenceImage
+		if err := json.Unmarshal(row.EvidenceJSON, &images); err != nil {
 			return nil, err
 		}
-		row.CreatedAt = row.CreatedAt.UTC()
-		result = append(result, row.Activity)
+		result = append(result, app.Activity{
+			ID: row.ID, Type: row.Type, ActorRole: row.ActorRole, Summary: row.Summary,
+			DepartmentID: row.DepartmentID, DepartmentName: row.DepartmentName, OldStatus: row.OldStatus,
+			NewStatus: row.NewStatus, CreatedAt: row.CreatedAt.UTC(), EvidenceImages: images,
+		})
 	}
 	return result, nil
 }

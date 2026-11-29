@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ApiError } from "@/lib/api/client";
 import { getPublicMasterData } from "@/lib/api/masterdata";
 import type { PublicTicket } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
@@ -75,7 +76,11 @@ export function ReportForm({
   const formRef = useRef<HTMLFormElement>(null);
   const confirmationRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => () => rephraseController.current?.abort(), []);
-  const requestedId = liveTarget?.id ?? existing?.requestedTargetTicketId ?? targetId;
+  const [targetState, setTargetState] = useState<"attached" | "final" | "detached">("attached");
+  const requestedId =
+    targetState === "detached"
+      ? undefined
+      : (liveTarget?.id ?? existing?.requestedTargetTicketId ?? targetId);
   const target =
     liveTarget ??
     (!live
@@ -85,7 +90,9 @@ export function ReportForm({
             : item.ticketNumber === requestedId,
         )
       : undefined);
-  const blockedTarget = !!requestedId && !edit && (target ? !isActiveTicket(target.status) : !live);
+  const blockedTarget =
+    targetState === "final" ||
+    (!!requestedId && !edit && (target ? !isActiveTicket(target.status) : !live));
   const [fields, setFields] = useState<ReportFields>({
     title: existing?.title ?? "",
     description: existing?.description ?? "",
@@ -214,9 +221,12 @@ export function ReportForm({
           };
           if (edit && reportId) await editPendingReport(reportId, submission);
           else {
-            const targeted = liveTarget
-              ? { ...submission, requestedTargetTicketId: liveTarget.id }
-              : submission;
+            const targeted =
+              targetState === "detached"
+                ? { ...submission, requestedTargetTicketId: null }
+                : liveTarget
+                  ? { ...submission, requestedTargetTicketId: liveTarget.id }
+                  : submission;
             if (reportId) await submitDraftReport(reportId, targeted);
             else await createAndSubmitReport(targeted);
           }
@@ -224,7 +234,16 @@ export function ReportForm({
         toast.success(draft ? "บันทึกฉบับร่างแล้ว" : edit ? "บันทึกการแก้ไขแล้ว" : "ส่งรายงานแล้ว");
         router.replace("/my-reports");
       } catch (error) {
-        setError(reportErrorMessage(error));
+        if (
+          requestedId &&
+          error instanceof ApiError &&
+          error.status === 409 &&
+          error.code === "TICKET_IS_FINAL"
+        ) {
+          setTargetState("final");
+        } else {
+          setError(reportErrorMessage(error));
+        }
         setPending(null);
         savingRef.current = false;
       }
@@ -309,15 +328,34 @@ export function ReportForm({
   return (
     <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <div className="grid min-w-0 gap-4">
-        {requestedId && (
+        {targetState === "final" ? (
           <Alert>
             <Info aria-hidden="true" />
-            <AlertDescription>
-              {blockedTarget
-                ? "เรื่องที่เลือกสิ้นสุดแล้วหรือไม่พบ กรุณาเริ่มรายงานใหม่"
-                : `รายงานเพิ่มเติมสำหรับเรื่อง ${target?.ticketNumber ?? ""} ผู้ตรวจสอบจะพิจารณาการจัดกลุ่มขั้นสุดท้าย`}
+            <AlertDescription className="grid justify-items-start gap-2">
+              เรื่องนี้แก้ไขเสร็จแล้วและไม่เปิดรับรายงานเพิ่มเติม
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setTargetState("detached");
+                  setError("");
+                }}
+              >
+                ส่งเป็นรายงานใหม่
+              </Button>
             </AlertDescription>
           </Alert>
+        ) : (
+          requestedId && (
+            <Alert>
+              <Info aria-hidden="true" />
+              <AlertDescription>
+                {blockedTarget
+                  ? "เรื่องที่เลือกสิ้นสุดแล้วหรือไม่พบ กรุณาเริ่มรายงานใหม่"
+                  : `รายงานเพิ่มเติมสำหรับเรื่อง ${target?.ticketNumber ?? ""} ผู้ตรวจสอบจะพิจารณาการจัดกลุ่มขั้นสุดท้าย`}
+              </AlertDescription>
+            </Alert>
+          )
         )}
         <form
           ref={formRef}

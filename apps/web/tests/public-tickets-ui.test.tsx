@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
@@ -11,6 +11,9 @@ import CreateReportScreen from "@/features/reports/screens/CreateReportScreen";
 import PublicReportDetailScreen from "@/features/reports/screens/PublicReportDetailScreen";
 import TicketDetailScreen from "@/features/tickets/screens/TicketDetailScreen";
 import type { PublicReport, PublicTicket } from "@/lib/api/publicTickets";
+
+const notices = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+vi.mock("sonner", () => ({ toast: notices }));
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), query: "" }));
 vi.mock("next/navigation", () => ({
@@ -107,10 +110,13 @@ const ticket: PublicTicket = {
 const pagination = { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 };
 const publicPath = "/api/v1/public";
 const ticketURL = publicPath + "/tickets/" + ticket.ticketNumber;
-function fetchWith(handler: (path: string, options: RequestInit) => Response, auth = false) {
+function fetchWith(
+  handler: (path: string, options: RequestInit) => Response,
+  auth: boolean | (() => boolean) = false,
+) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
-      return auth
+      return (typeof auth === "function" ? auth() : auth)
         ? Response.json({ id: "viewer", username: "viewer", roles: ["REPORTER"], isActive: true })
         : new Response(null, { status: 401 });
     if (path === publicPath + "/master-data")
@@ -130,7 +136,7 @@ afterEach(() => {
   navigation.query = "";
 });
 
-it("shows the guest Feed, carries filters to the Map, and navigates from a live marker", async () => {
+it("shows the guest Feed, carries filters to the Map, and previews a live marker", async () => {
   const fetch = fetchWith((path) =>
     Response.json({
       items: path.includes("/map") ? [{ ...ticket, ...location }] : [ticket],
@@ -148,7 +154,15 @@ it("shows the guest Feed, carries filters to the Map, and navigates from a live 
   feed.unmount();
   open(<CampusMapScreen />);
   fireEvent.click(await screen.findByRole("button", { name: "Marker: Gate lighting" }));
-  expect(navigation.push).toHaveBeenCalledWith("/tickets/" + ticket.ticketNumber);
+  const preview = within(await screen.findByRole("region", { name: ticket.title }));
+  expect(preview.getByText(ticket.ticketNumber)).toBeTruthy();
+  expect(preview.getByText(ticket.categoryName)).toBeTruthy();
+  expect(preview.getByText(location.locationName)).toBeTruthy();
+  expect(preview.getByText(/1 รายงาน/)).toBeTruthy();
+  expect(preview.getByRole("link", { name: "ดูรายละเอียดเรื่อง" }).getAttribute("href")).toBe(
+    "/tickets/" + ticket.ticketNumber,
+  );
+  expect(navigation.push).not.toHaveBeenCalled();
   const mapURL = fetch.mock.calls.find(([path]) =>
     path.startsWith(publicPath + "/tickets/map"),
   )?.[0];
@@ -230,4 +244,88 @@ it("submits the resolved live Ticket UUID as an advisory target", async () => {
       imageIds: [image.id],
     });
   });
+});
+
+it.each([
+  [409, "TICKET_IS_FINAL", /เรื่องนี้แก้ไขเสร็จแล้ว/],
+  [401, "UNAUTHENTICATED", /เซสชันหมดอายุ/],
+] as const)("recovers when marking affected returns %s", async (status, code, message) => {
+  let failed = false;
+  const fetch = fetchWith(
+    (path) => {
+      if (path.endsWith("/affected")) {
+        failed = true;
+        return Response.json(
+          { error: { code, message: code, details: {}, requestId: "test" } },
+          { status },
+        );
+      }
+      return Response.json({
+        ...ticket,
+        status: failed && status === 409 ? "RESOLVED" : ticket.status,
+      });
+    },
+    () => !failed || status !== 401,
+  );
+  open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: /ฉันได้รับผลกระทบ/ }));
+  await waitFor(() => expect(notices.error).toHaveBeenCalledWith(expect.stringMatching(message)));
+  if (status === 409) {
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name: /ฉันได้รับผลกระทบ/ });
+    expect(button.disabled).toBe(true);
+    expect(fetch.mock.calls.filter(([path]) => path === ticketURL).length).toBeGreaterThan(1);
+  } else {
+    const link = await screen.findByRole("link", { name: /ฉันได้รับผลกระทบ/ });
+    expect(link.getAttribute("href")).toMatch(/^\/login\?/);
+    expect(fetch.mock.calls.filter(([path]) => path === "/api/v1/me")).toHaveLength(2);
+  }
+});
+
+it("detaches a newly resolved target without losing entered fields or staged evidence", async () => {
+  const submissions: unknown[] = [];
+  fetchWith((path, options) => {
+    if (path === ticketURL) return Response.json(ticket);
+    if (path === "/api/v1/media/report-images")
+      return Response.json({ ...image, imageId: image.id });
+    submissions.push(JSON.parse(options.body as string));
+    if (submissions.length === 1)
+      return Response.json(
+        {
+          error: { code: "TICKET_IS_FINAL", message: "Resolved", details: {}, requestId: "test" },
+        },
+        { status: 409 },
+      );
+    return Response.json({ id: report.id, reportNumber: report.reportNumber });
+  }, true);
+  open(<CreateReportScreen targetId={ticket.ticketNumber} />);
+  const title = "Another broken lamp";
+  const description = "Two replacements needed at the gate.";
+  fireEvent.change(await screen.findByLabelText("หัวข้อรายงาน"), { target: { value: title } });
+  fireEvent.change(screen.getByLabelText("รายละเอียดปัญหา"), { target: { value: description } });
+  fireEvent.change(screen.getByLabelText("รูปภาพประกอบ"), {
+    target: { files: [new File(["photo"], "photo.png", { type: "image/png" })] },
+  });
+  await screen.findByAltText("photo.png");
+  fireEvent.click(screen.getByRole("button", { name: "ส่งรายงาน" }));
+  fireEvent.click(await screen.findByRole("button", { name: "ส่งเป็นรายงานใหม่" }));
+  expect(screen.getByDisplayValue(title)).toBeTruthy();
+  expect(screen.getByDisplayValue(description)).toBeTruthy();
+  expect(screen.getByAltText("photo.png")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "ส่งรายงาน" }));
+  await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/my-reports"));
+  expect(submissions).toEqual([
+    expect.objectContaining({
+      requestedTargetTicketId: ticket.id,
+      title,
+      description,
+      imageIds: [image.id],
+    }),
+    expect.objectContaining({
+      requestedTargetTicketId: null,
+      title,
+      description,
+      imageIds: [image.id],
+      locationName: location.locationName,
+    }),
+  ]);
 });

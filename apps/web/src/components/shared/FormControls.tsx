@@ -18,6 +18,8 @@ export function TextField({
   type,
   inputMode,
   readOnly,
+  invalid,
+  describedBy,
 }: {
   label: string;
   value: string;
@@ -28,6 +30,8 @@ export function TextField({
   type?: string;
   inputMode?: React.ComponentProps<"input">["inputMode"];
   readOnly?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
 }) {
   const id = useId();
   const props = {
@@ -37,12 +41,14 @@ export function TextField({
     readOnly,
     inputMode,
     "aria-required": required,
+    "aria-invalid": invalid,
+    "aria-describedby": describedBy,
     name: id,
     onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       onChange(event.target.value),
   };
   return (
-    <Field className="min-w-0">
+    <Field className="min-w-0" data-invalid={invalid}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       {multiline ? <Textarea {...props} /> : <Input {...props} type={type} />}
     </Field>

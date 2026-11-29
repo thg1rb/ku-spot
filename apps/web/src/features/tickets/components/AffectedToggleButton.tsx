@@ -5,6 +5,7 @@ import Link from "next/link";
 import { HandHeart } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useLiveSession } from "@/features/auth/LiveSession";
 import { loginLink } from "@/components/shared/Controls";
 import { ApiError } from "@/lib/api/client";
 import { markTicketAffected, unmarkTicketAffected, type Affected } from "@/lib/api/publicTickets";
@@ -28,6 +29,7 @@ export function AffectedToggleButton({
   onChange: (result: Affected) => void;
   onConflict: () => void;
 }) {
+  const { refresh } = useLiveSession();
   const [pending, setPending] = useState(false);
   const [pop, setPop] = useState(0);
   const label = marked && active ? "ยกเลิกการระบุว่าได้รับผลกระทบ" : "ฉันได้รับผลกระทบ";
@@ -65,8 +67,23 @@ export function AffectedToggleButton({
           onChange(await (marked ? unmarkTicketAffected(ticketId) : markTicketAffected(ticketId)));
           setPop((value) => value + 1);
         } catch (error) {
-          if (error instanceof ApiError && error.code === "TICKET_IS_FINAL") onConflict();
-          toast.error("ไม่สามารถอัปเดตสถานะผู้ได้รับผลกระทบได้");
+          if (
+            error instanceof ApiError &&
+            error.status === 409 &&
+            error.code === "TICKET_IS_FINAL"
+          ) {
+            toast.error("เรื่องนี้แก้ไขเสร็จแล้ว ระบบจะอัปเดตสถานะเรื่อง");
+            onConflict();
+          } else if (
+            error instanceof ApiError &&
+            error.status === 401 &&
+            error.code === "UNAUTHENTICATED"
+          ) {
+            toast.error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง");
+            await refresh();
+          } else {
+            toast.error("ไม่สามารถอัปเดตสถานะผู้ได้รับผลกระทบได้");
+          }
         } finally {
           setPending(false);
         }

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -245,8 +246,12 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 		}
 		current := t.Status
 		activityID := uuid.NewString()
+		var eventOld, eventNew *domain.TicketStatus
+		if old != current {
+			eventOld, eventNew = &old, &current
+		}
 		if err := s.store.AppendActivity(tx, domain.PublicActivityEvent{ID: activityID, TicketID: id, Type: event,
-			ActorID: &actor.ID, ActorRole: string(identity.Staff), DepartmentID: actor.DepartmentID, OldStatus: &old, NewStatus: &current, Summary: text, CreatedAt: now}); err != nil {
+			ActorID: &actor.ID, ActorRole: string(identity.Staff), DepartmentID: actor.DepartmentID, OldStatus: eventOld, NewStatus: eventNew, Summary: text, CreatedAt: now}); err != nil {
 			return err
 		}
 		if len(ids) > 0 {
@@ -258,23 +263,24 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 				return err
 			}
 		}
-		if err := s.record(tx, id, string(op), actor, old, current); err != nil {
-			return err
-		}
 		if op == Complete {
 			updated, err := s.store.Assignments(tx, id)
 			if err != nil {
 				return err
 			}
 			result.AutoResolved = t.ResolveCompleted(updated, now)
-			if result.AutoResolved {
-				if err := s.store.AppendActivity(tx, domain.PublicActivityEvent{TicketID: id, Type: domain.AutoResolved,
-					ActorRole: "SYSTEM", OldStatus: &current, NewStatus: &t.Status, Summary: domain.DefaultResolutionSummary, CreatedAt: now}); err != nil {
-					return err
-				}
-				if err := s.record(tx, id, "AUTO_RESOLVED", identity.User{}, current, t.Status); err != nil {
-					return err
-				}
+		}
+		if err := s.record(tx, id, string(op), actor, old, current, activityID, ids, result.AutoResolved); err != nil {
+			return err
+		}
+		if result.AutoResolved {
+			resolvedID := uuid.NewString()
+			if err := s.store.AppendActivity(tx, domain.PublicActivityEvent{ID: resolvedID, TicketID: id, Type: domain.AutoResolved,
+				ActorRole: "SYSTEM", OldStatus: &current, NewStatus: &t.Status, Summary: domain.DefaultResolutionSummary, CreatedAt: now}); err != nil {
+				return err
+			}
+			if err := s.record(tx, id, "AUTO_RESOLVED", identity.User{}, current, t.Status, resolvedID, nil, true); err != nil {
+				return err
 			}
 		}
 		t.UpdatedAt = now
@@ -296,9 +302,10 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 	return result, err
 }
 
-func (s *Service) record(ctx context.Context, id, action string, actor identity.User, old, current domain.TicketStatus) error {
+func (s *Service) record(ctx context.Context, id, action string, actor identity.User, old, current domain.TicketStatus, activityID string, evidenceIDs []string, autoResolved bool) error {
 	entry := audit.Entry{EntityType: "TICKET", EntityID: id, Action: action, ActorType: "SYSTEM",
-		Details: map[string]any{"oldStatus": old, "newStatus": current}}
+		Details: map[string]any{"oldStatus": old, "newStatus": current, "activityId": activityID,
+			"evidenceImageIds": append([]string{}, evidenceIDs...), "autoResolved": autoResolved}}
 	if actor.ID != "" {
 		entry.ActorType = "USER"
 		entry.ActorUserID = &actor.ID
@@ -320,8 +327,14 @@ func (s *Service) dispatch(ctx context.Context, id string) {
 		case s.slots <- struct{}{}:
 			defer func() { <-s.slots }()
 		case <-hookCtx.Done():
+			slog.Warn("ticket post-commit hook skipped due to concurrency limit timeout", "ticketId", id)
 			return
 		}
+		defer func() {
+			if value := recover(); value != nil {
+				slog.Error("ticket post-commit hook panicked", "ticketId", id, "panic", value)
+			}
+		}()
 		s.notify.OnResolved(hookCtx, id)
 	}()
 }

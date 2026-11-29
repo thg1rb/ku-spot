@@ -42,8 +42,8 @@ type TicketCard struct {
 	Severity      domain.Severity     `json:"severity"`
 	CategoryID    string              `json:"categoryId"`
 	CategoryName  string              `json:"categoryName"`
-	Location      Location            `json:"location" gorm:"-"`
-	Departments   []Department        `json:"departments" gorm:"-"`
+	Location      Location            `json:"location"`
+	Departments   []Department        `json:"departments"`
 	ReportCount   int64               `json:"reportCount"`
 	AffectedCount int64               `json:"affectedCount"`
 	ThumbnailURL  *string             `json:"thumbnailUrl"`
@@ -82,7 +82,7 @@ type ReportPreview struct {
 type PublicReport struct {
 	ReportPreview
 	ReporterUsername string                      `json:"reporterUsername"`
-	Location         Location                    `json:"location" gorm:"-"`
+	Location         Location                    `json:"location"`
 	Images           []media.PublicEvidenceImage `json:"images"`
 }
 
@@ -101,7 +101,7 @@ type Activity struct {
 	OldStatus      *domain.TicketStatus        `json:"oldStatus"`
 	NewStatus      *domain.TicketStatus        `json:"newStatus"`
 	Summary        string                      `json:"summary"`
-	EvidenceImages []media.PublicEvidenceImage `json:"evidenceImages" gorm:"-"`
+	EvidenceImages []media.PublicEvidenceImage `json:"evidenceImages"`
 	CreatedAt      time.Time                   `json:"createdAt"`
 }
 

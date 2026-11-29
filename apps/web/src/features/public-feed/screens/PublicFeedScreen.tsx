@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { CampusMap } from "@/features/map";
 import { ReportLoading, ReportLoadError } from "@/features/reports/components/ReporterAccess";
@@ -39,9 +39,14 @@ import {
 } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PaginationBar, type PageSize } from "@/components/shared/PaginationBar";
-import { severityLabels, ticketStatusLabels } from "@/components/shared/Badges";
+import {
+  SeverityBadge,
+  StatusBadge,
+  severityLabels,
+  ticketStatusLabels,
+} from "@/components/shared/Badges";
 import { isExclusiveAdmin } from "@/lib/domain/permissions";
-import { TicketCard, ticketGrid } from "../components/TicketCard";
+import { CategoryBadge, TicketCard, ticketGrid } from "../components/TicketCard";
 
 const active = ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION"];
 const blank = {
@@ -137,7 +142,7 @@ const availableStatuses = Object.keys(ticketStatusLabels);
 
 export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "map" }) {
   const map = mode === "map";
-  const router = useRouter();
+  const [selectedNumber, setSelectedNumber] = useState<string>();
   const params = useSearchParams();
   const { session } = useLiveSession();
   const user = session.user;
@@ -191,8 +196,10 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
   const markers = useApiResource(loadMap, enabled && map);
   const result = map ? markers.result : feed.result;
   const reload = map ? markers.reload : feed.reload;
-  const feedPage = feed.result.status === "ready" ? feed.result.value : undefined;
-  const pins = markers.result.status === "ready" ? markers.result.value.items : [];
+  const feedPage = feed.result.status === "ready" ? feed.result.value : feed.previousValue;
+  const pins =
+    (markers.result.status === "ready" ? markers.result.value : markers.previousValue)?.items ?? [];
+  const selected = pins.find((item) => item.ticketNumber === selectedNumber);
   const total = map ? pins.length : (feedPage?.pagination.totalItems ?? 0);
   const count =
     [filters.severity, filters.category, filters.department, filters.location].filter(
@@ -205,6 +212,7 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
     );
   function update(value: Filters) {
     setFilters(value);
+    setSelectedNumber(undefined);
     setPage(1);
   }
   function clear() {
@@ -248,6 +256,7 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
+                setSelectedNumber(undefined);
                 setPage(1);
               }}
             />
@@ -300,11 +309,22 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
         <p className="text-sm text-muted-foreground">เรียงตามเวลาที่ยืนยันล่าสุด</p>
       </div>
       {!validRange ? (
-        <EmptyState title="วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด" />
-      ) : enabled && result.status === "loading" ? (
+        <EmptyState title="วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด">
+          <Button variant="outline" onClick={clear}>
+            ล้างตัวกรอง
+          </Button>
+        </EmptyState>
+      ) : enabled &&
+        result.status === "loading" &&
+        !(map ? markers.previousValue : feed.previousValue) ? (
         <ReportLoading />
       ) : enabled && result.status === "error" ? (
-        <ReportLoadError error={result.error} reload={reload} />
+        <div className="grid justify-items-start gap-2">
+          <ReportLoadError error={result.error} reload={reload} />
+          <Button variant="outline" onClick={clear}>
+            ล้างตัวกรอง
+          </Button>
+        </div>
       ) : map && pins.length ? (
         <section className="campus-panel grid gap-3 p-3">
           <CampusMap
@@ -314,17 +334,35 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
               lng: item.lng,
               label: item.title,
             }))}
-            onSelect={(number) => router.push("/tickets/" + encodeURIComponent(number))}
+            onSelect={setSelectedNumber}
           />
-          <ul className="flex flex-wrap gap-3">
-            {pins.map((item) => (
-              <li key={item.id}>
-                <Link className="text-primary underline" href={`/tickets/${item.ticketNumber}`}>
-                  {item.title}
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <div aria-live="polite">
+            {selected && (
+              <section
+                className="grid gap-2 rounded-lg border p-4"
+                aria-labelledby="map-ticket-title"
+              >
+                <span className="text-sm text-muted-foreground">{selected.ticketNumber}</span>
+                <h3 id="map-ticket-title" className="font-semibold">
+                  {selected.title}
+                </h3>
+                <div className="flex flex-wrap gap-2">
+                  <StatusBadge status={selected.status} />
+                  <SeverityBadge level={selected.severity} />
+                  <CategoryBadge categoryId={selected.categoryId} name={selected.categoryName} />
+                </div>
+                <p className="text-sm">{selected.locationName}</p>
+                <p className="text-sm text-muted-foreground">
+                  {selected.reportCount} รายงาน · {selected.affectedCount} ผู้ได้รับผลกระทบ
+                </p>
+                <Button asChild variant="outline" className="justify-self-start">
+                  <Link href={`/tickets/${encodeURIComponent(selected.ticketNumber)}`}>
+                    ดูรายละเอียดเรื่อง
+                  </Link>
+                </Button>
+              </section>
+            )}
+          </div>
         </section>
       ) : feedPage?.items.length ? (
         <div className={ticketGrid}>
