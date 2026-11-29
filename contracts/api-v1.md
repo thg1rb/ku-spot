@@ -57,7 +57,7 @@ Cookie-authenticated identity writes require a same-origin `Origin` or, when it 
 | Method & Path | Query / Behavior |
 | --- | --- |
 | `GET /api/v1/public/tickets` | Public Feed (`UC-PUB-001`, `UC-PUB-002`). Defaults: Active Tickets (`CONFIRMED,IN_PROGRESS,WAITING_INFORMATION`), sort `confirmed_at DESC`, `pageSize=25`. Params: `q` (search Ticket Number, Title, Description, Location, Category, Department), `status` (comma-separated), `severity`, `categoryId`, `departmentId`, `locationId`, `dateFrom`, `dateTo`, `page`, `pageSize` (`25|50|100`). |
-| `GET /api/v1/public/tickets/map` | Lightweight markers for `UC-MAP-001` (`ticketNumber`, `title`, `status`, `severity`, `lat`, `lng`, `locationName`, `categoryId`). Accepts same filters as Feed. |
+| `GET /api/v1/public/tickets/map` | Lightweight markers for `UC-MAP-001` (`ticketNumber`, `title`, `status`, `severity`, `lat`, `lng`, `locationName`, `categoryId`). Accepts the same query parameters as Feed. Returns all matching markers unless page or pageSize is supplied, in which case it applies the Feed page window. |
 | `GET /api/v1/public/tickets/:ticketNumber` | Ticket Detail (`UC-PUB-003`): core fields, `departments` (with per-dept completion status), linked `CONFIRMED` reports (`reportNumber`, `aiGeneratedTitle`, `thumbnailUrl`, `reporterUsername`, `submittedAt`), `reportCount`, `affectedCount`, `viewerHasMarkedAffected` (if logged in), `publicActivities`, `resolutionSummary`, and `feedbackAggregate`. |
 | `GET /api/v1/public/reports/:reportNumber` | Public Report Detail (`UC-PUB-004`). Returns `404` unless `status == 'CONFIRMED'`. Fields: `reportNumber`, `ticketNumber`, `reporterUsername` (current), `description`, `images` (EXIF-stripped), `location`, `submittedAt`. |
 | `GET /api/v1/public/users/:username` | Public Reporter Profile (`UC-PUB-005`): `username` + paginated list of their `CONFIRMED` public reports. |
@@ -132,11 +132,19 @@ All require `DEPARTMENT_STAFF` (for assigned Department) or `REVIEWER` where not
 | Method & Path | Role | Behavior & Rules |
 | --- | --- | --- |
 | `GET /api/v1/department/tickets` | Dept Staff | `UC-DEP-001`. Active (and filterable Final) Tickets assigned to caller's single Department. |
+| `GET /api/v1/department/tickets/:ticketNumber` | Assigned Dept Staff | Ticket workspace with assignment progress, self-report eligibility, counts, and public activity with evidence. Returns 403 for unassigned staff. |
 | `POST /api/v1/tickets/:ticketId/start` | Assigned Dept Staff | `UC-TKT-001`. `CONFIRMED → IN_PROGRESS`. |
 | `POST /api/v1/tickets/:ticketId/resume` | Assigned Dept Staff | `UC-TKT-003`. `WAITING_INFORMATION → IN_PROGRESS`. |
 | `POST /api/v1/tickets/:ticketId/actions` | Assigned Dept Staff | `UC-DEP-002`. Records operational update + optional EXIF-stripped evidence images onto Public Activity Timeline. |
-| `POST /api/v1/tickets/:ticketId/departments/complete` | Assigned Dept Staff | `UC-DEP-003`. Acquires `SELECT ... FOR UPDATE` on Ticket; Ticket must be `IN_PROGRESS`. Marks caller's Department `isCompleted = true` with optional `note`. Re-checks all assignments under the lock; if all assigned departments are complete, transitions Ticket to `RESOLVED` immediately (`UC-TKT-004`), appends a single `AUTO_RESOLVED` activity, commits, and dispatches `RESOLVED` Email once. |
+| `POST /api/v1/tickets/:ticketId/departments/complete` | Assigned Dept Staff | `UC-DEP-003`. Acquires `SELECT ... FOR UPDATE` on Ticket; Ticket must be `IN_PROGRESS`. Marks caller's Department `isCompleted = true` with optional `note`. Re-checks all assignments under the lock; if all assigned departments are complete, transitions Ticket to `RESOLVED` immediately (`UC-TKT-004`), appends a single `AUTO_RESOLVED` activity, commits, and dispatches the Phase 6 `RESOLVED` notification hook once. |
 | `GET /api/v1/department/analytics` | Dept Staff | `UC-DEP-004`. Scoped strictly to caller's single Department. |
+
+Department list uses standard pagination and supports `group=active|resolved` (default active) or comma-separated `status`, plus `severity`, `categoryId`, `locationId`, and `q`. The result includes an unfiltered department summary. Start and resume return the updated workspace. Actions accept `{ summary, evidenceImageIds? }` and return `{ activity, ticket }` (201). Completion accepts `{ note?, evidenceImageIds? }` and returns the updated workspace with `autoResolved`. Summary is required, and both text fields have a 2000-character limit. Evidence IDs are distinct and ordered, with at most five per command.
+
+| Method & Path | Role | Behavior |
+| --- | --- | --- |
+| `POST /api/v1/media/activity-images` | Dept Staff | Upload one multipart `file` (201). Same file limits and upload response shape as report images. Images are EXIF-stripped and staged for 24 hours. |
+| `GET /api/v1/media/activity-images/:imageId` | Optional session | Staged images require the uploader's session. Guests receive 401, and expired or inaccessible images return 404. Bound images use the public binary response headers documented for report media. |
 
 ---
 
@@ -151,7 +159,7 @@ All require `DEPARTMENT_STAFF` (for assigned Department) or `REVIEWER` where not
 | `POST /api/v1/tickets/:ticketId/thread/request-info` | Any active `REVIEWER` or Assigned `DEPARTMENT_STAFF` (**Not** a Confirmed Reporter of Ticket) | `UC-THR-001` / `UC-TKT-002`. **Status-transition command only** — allowed strictly when Ticket is **`CONFIRMED` or `IN_PROGRESS`** (returns `409 TRANSITION_FORBIDDEN` if already `WAITING_INFORMATION` or `RESOLVED`). Posts the opening question into `thread_messages`, transitions Ticket → `WAITING_INFORMATION`, appends ONE public `STATUS_CHANGED` activity (without thread text), writes Audit Log, and sends ONE `WAITING_INFORMATION` Major Event Email to Ticket Reporters. |
 | `POST /api/v1/tickets/:ticketId/thread/messages` | Authorized Thread Participant | `UC-THR-002`. Allowed **only when Ticket status is `WAITING_INFORMATION`** (returns `409 THREAD_READ_ONLY` otherwise). Used for all follow-up messages while in `WAITING_INFORMATION` — including Reporter replies and any additional Reviewer/Department follow-up questions. Appends private message + Audit Log; records `authorRole = "REPORTER"` if caller has a Confirmed Report on the Ticket, else `"REVIEWER"` or `"DEPARTMENT_STAFF"`; does **not** emit duplicate `STATUS_CHANGED` events or duplicate `WAITING_INFORMATION` emails. |
 | `PUT /api/v1/tickets/:ticketId/affected` | Auth non-Admin | `UC-AFF-001`. Marks caller affected on an **Active Ticket** (idempotent). Returns `409 TICKET_IS_FINAL` on Final Tickets. |
-| `DELETE /api/v1/tickets/:ticketId/affected` | Auth non-Admin | `UC-AFF-001`. Unmarks caller affected while Ticket is Active. |
+| `DELETE /api/v1/tickets/:ticketId/affected` | Auth non-Admin | `UC-AFF-001`. Idempotently unmarks caller affected while Ticket is Active. Both methods return `{ ticketId, marked, affectedCount }`. |
 | `PUT /api/v1/tickets/:ticketId/feedback` | Confirmed Reporter of Ticket | `UC-FBK-001` / `UC-FBK-002`. Upserts caller's multi-dimensional feedback (`1..5` per dimension) on a **`RESOLVED` Ticket only**. Recalculates aggregates. |
 
 ---

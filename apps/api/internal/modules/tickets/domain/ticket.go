@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
@@ -144,4 +145,83 @@ func (t *Ticket) Resolve(now time.Time) {
 	t.Status = Resolved
 	t.ResolvedAt = &now
 	t.UpdatedAt = now
+}
+
+var (
+	ErrUnassigned         = errors.New("department is not assigned")
+	ErrSeparationOfDuties = errors.New("ticket was reported by actor")
+	ErrTransition         = errors.New("ticket transition forbidden")
+	ErrAlreadyCompleted   = errors.New("department already completed")
+)
+
+func (t Ticket) CheckDepartment(departmentID string, assignments []DepartmentAssignment, isReporter bool) (DepartmentAssignment, error) {
+	for _, assignment := range assignments {
+		if assignment.DepartmentID == departmentID {
+			if isReporter {
+				return DepartmentAssignment{}, ErrSeparationOfDuties
+			}
+			return assignment, nil
+		}
+	}
+	return DepartmentAssignment{}, ErrUnassigned
+}
+
+func (t Ticket) RequireStatus(status TicketStatus) error {
+	if err := t.RequireActive(); err != nil {
+		return err
+	}
+	if t.Status != status {
+		return ErrTransition
+	}
+	return nil
+}
+
+func (t *Ticket) Start(now time.Time) error  { return t.begin(Confirmed, now) }
+func (t *Ticket) Resume(now time.Time) error { return t.begin(WaitingInformation, now) }
+
+func (t *Ticket) begin(from TicketStatus, now time.Time) error {
+	if err := t.RequireStatus(from); err != nil {
+		return err
+	}
+	t.Status = InProgress
+	t.UpdatedAt = now
+	return nil
+}
+
+func (t Ticket) Complete(assignment *DepartmentAssignment, actor string, note *string, now time.Time) error {
+	if err := t.RequireStatus(InProgress); err != nil {
+		return err
+	}
+	if assignment.IsCompleted {
+		return ErrAlreadyCompleted
+	}
+	assignment.IsCompleted = true
+	assignment.CompletedBy = &actor
+	assignment.CompletedAt = &now
+	assignment.CompletionNote = note
+	return nil
+}
+
+const DefaultResolutionSummary = "หน่วยงานที่รับผิดชอบดำเนินการเสร็จครบแล้ว"
+
+func (t *Ticket) ResolveCompleted(assignments []DepartmentAssignment, now time.Time) bool {
+	if !IsActive(t.Status) || len(assignments) == 0 {
+		return false
+	}
+	var notes []string
+	for _, assignment := range assignments {
+		if !assignment.IsCompleted {
+			return false
+		}
+		if assignment.CompletionNote != nil && strings.TrimSpace(*assignment.CompletionNote) != "" {
+			notes = append(notes, assignment.Name+": "+strings.TrimSpace(*assignment.CompletionNote))
+		}
+	}
+	summary := DefaultResolutionSummary
+	if len(notes) > 0 {
+		summary = strings.Join(notes, "\n")
+	}
+	t.ResolutionSummary = &summary
+	t.Resolve(now)
+	return true
 }

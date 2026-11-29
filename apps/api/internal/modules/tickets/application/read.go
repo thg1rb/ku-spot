@@ -1,0 +1,166 @@
+package application
+
+import (
+	"context"
+	"time"
+
+	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
+)
+
+type Filter struct {
+	Search, CategoryID, LocationID, DepartmentID string
+	Statuses                                     []domain.TicketStatus
+	Severity                                     domain.Severity
+	From, Until                                  *time.Time
+}
+
+type Location struct {
+	LocationID   *string `json:"locationId"`
+	LocationName string  `json:"locationName"`
+	DetailNote   *string `json:"detailNote"`
+	Lat          float64 `json:"lat"`
+	Lng          float64 `json:"lng"`
+}
+
+type Department struct {
+	DepartmentID   string     `json:"departmentId"`
+	DepartmentName string     `json:"departmentName"`
+	IsCompleted    bool       `json:"isCompleted"`
+	CompletedAt    *time.Time `json:"completedAt"`
+	CompletionNote *string    `json:"completionNote"`
+}
+
+type TicketCard struct {
+	ID            string              `json:"id"`
+	TicketNumber  string              `json:"ticketNumber"`
+	Title         string              `json:"title"`
+	Summary       string              `json:"summary"`
+	Status        domain.TicketStatus `json:"status"`
+	Severity      domain.Severity     `json:"severity"`
+	CategoryID    string              `json:"categoryId"`
+	CategoryName  string              `json:"categoryName"`
+	Location      Location            `json:"location" gorm:"-"`
+	Departments   []Department        `json:"departments" gorm:"-"`
+	ReportCount   int64               `json:"reportCount"`
+	AffectedCount int64               `json:"affectedCount"`
+	ThumbnailURL  *string             `json:"thumbnailUrl"`
+	ConfirmedAt   time.Time           `json:"confirmedAt"`
+	ResolvedAt    *time.Time          `json:"resolvedAt"`
+}
+
+type Marker struct {
+	ID            string              `json:"id"`
+	TicketNumber  string              `json:"ticketNumber"`
+	Title         string              `json:"title"`
+	Status        domain.TicketStatus `json:"status"`
+	Severity      domain.Severity     `json:"severity"`
+	Lat           float64             `json:"lat"`
+	Lng           float64             `json:"lng"`
+	LocationName  string              `json:"locationName"`
+	CategoryID    string              `json:"categoryId"`
+	CategoryName  string              `json:"categoryName"`
+	ReportCount   int64               `json:"reportCount"`
+	AffectedCount int64               `json:"affectedCount"`
+	ConfirmedAt   time.Time           `json:"confirmedAt"`
+}
+
+type ReportPreview struct {
+	ID               string    `json:"id"`
+	ReportNumber     string    `json:"reportNumber"`
+	TicketNumber     string    `json:"ticketNumber"`
+	Title            string    `json:"title"`
+	AIGeneratedTitle *string   `json:"aiGeneratedTitle"`
+	Description      string    `json:"description"`
+	ThumbnailURL     *string   `json:"thumbnailUrl"`
+	LocationName     string    `json:"locationName"`
+	SubmittedAt      time.Time `json:"submittedAt"`
+}
+
+type PublicReport struct {
+	ReportPreview
+	ReporterUsername string                      `json:"reporterUsername"`
+	Location         Location                    `json:"location" gorm:"-"`
+	Images           []media.PublicEvidenceImage `json:"images"`
+}
+
+type Profile struct {
+	Username             string `json:"username"`
+	ConfirmedReportCount int64  `json:"confirmedReportCount"`
+	pagination.Result[ReportPreview]
+}
+
+type Activity struct {
+	ID             string                      `json:"id"`
+	Type           domain.PublicActivityType   `json:"type"`
+	ActorRole      string                      `json:"actorRole"`
+	DepartmentID   *string                     `json:"departmentId"`
+	DepartmentName *string                     `json:"departmentName"`
+	OldStatus      *domain.TicketStatus        `json:"oldStatus"`
+	NewStatus      *domain.TicketStatus        `json:"newStatus"`
+	Summary        string                      `json:"summary"`
+	EvidenceImages []media.PublicEvidenceImage `json:"evidenceImages" gorm:"-"`
+	CreatedAt      time.Time                   `json:"createdAt"`
+}
+
+type TicketDetail struct {
+	TicketCard
+	ResolutionSummary *string    `json:"resolutionSummary"`
+	PublicActivities  []Activity `json:"publicActivities"`
+}
+
+type Category struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+type PublicDetail struct {
+	TicketDetail
+	Category                     Category       `json:"category"`
+	Reports                      []PublicReport `json:"reports"`
+	ViewerHasMarkedAffected      bool           `json:"viewerHasMarkedAffected"`
+	ViewerCanManageAsReviewer    bool           `json:"viewerCanManageAsReviewer"`
+	ViewerCanOperateAsDepartment bool           `json:"viewerCanOperateAsDepartment"`
+	FeedbackAggregate            *struct{}      `json:"feedbackAggregate"`
+}
+
+type DepartmentCard struct {
+	TicketCard
+	ConfirmedReportCount  int64 `json:"confirmedReportCount"`
+	MyDepartmentCompleted bool  `json:"myDepartmentCompleted"`
+	IsSelfReported        bool  `json:"isSelfReported"`
+}
+
+type DepartmentSummary struct {
+	DepartmentID   string `json:"departmentId"`
+	DepartmentName string `json:"departmentName"`
+	ActiveCount    int64  `json:"activeCount"`
+	ResolvedCount  int64  `json:"resolvedCount"`
+}
+
+type DepartmentList struct {
+	pagination.Result[DepartmentCard]
+	Summary DepartmentSummary `json:"summary"`
+}
+
+type DepartmentDetail struct {
+	TicketDetail
+	MyAssignment               Department `json:"myAssignment"`
+	IsSelfReported             bool       `json:"isSelfReported"`
+	IsLastIncompleteDepartment bool       `json:"isLastIncompleteDepartment"`
+	ConfirmedReportCount       int64      `json:"confirmedReportCount"`
+}
+
+type Readers interface {
+	ListPublic(context.Context, Filter, pagination.Query) (pagination.Result[TicketCard], error)
+	ListMap(context.Context, Filter, *pagination.Query) ([]Marker, error)
+	FindDetail(context.Context, string) (TicketDetail, error)
+	PublicReports(context.Context, string) ([]PublicReport, error)
+	PublicReport(context.Context, string) (PublicReport, error)
+	PublicProfile(context.Context, string, pagination.Query) (Profile, error)
+	ListDepartment(context.Context, identity.User, Filter, pagination.Query) (DepartmentList, error)
+	IsMarked(context.Context, string, string) (bool, error)
+	IsConfirmedReporter(context.Context, string, string) (bool, error)
+}

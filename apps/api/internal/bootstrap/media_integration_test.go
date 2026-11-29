@@ -45,6 +45,11 @@ func (s *failDeleteStore) Delete(ctx context.Context, key string) error {
 
 func mediaUpload(t *testing.T, app *fiber.App, cookie *http.Cookie, origin string, data []byte) response {
 	t.Helper()
+	return mediaUploadAt(t, app, cookie, origin, imagePath, data)
+}
+
+func mediaUploadAt(t *testing.T, app *fiber.App, cookie *http.Cookie, origin, path string, data []byte) response {
+	t.Helper()
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
 	file, err := writer.CreateFormFile("file", "test.jpg")
@@ -57,7 +62,7 @@ func mediaUpload(t *testing.T, app *fiber.App, cookie *http.Cookie, origin strin
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, imagePath, &body)
+	req := httptest.NewRequest(http.MethodPost, path, &body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	req.Header.Set("Origin", origin)
 	if cookie != nil {
@@ -79,21 +84,22 @@ func TestMediaMigrationPostgres(t *testing.T) {
 	db, dsn := testDatabaseWithURL(t)
 	steps := []struct {
 		direction   string
+		version     string
 		wantImages  bool
 		wantReports bool
 		wantTitle   bool
 	}{
-		{"down", true, true, true},
-		{"down", true, true, false},
-		{"down", true, false, false},
-		{"down", false, false, false},
-		{"up-by-one", true, false, false},
-		{"up-by-one", true, true, false},
-		{"up", true, true, true},
+		{"down-to", "20261129065721", true, true, true},
+		{"down-to", "20261128133159", true, true, false},
+		{"down-to", "20261128082659", true, false, false},
+		{"down-to", "20261128061015", false, false, false},
+		{"up-to", "20261128082659", true, false, false},
+		{"up-to", "20261128133159", true, true, false},
+		{"up-to", "20261129060000", true, true, true},
 	}
 	for _, step := range steps {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-		command := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", step.direction)
+		command := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", step.direction, step.version)
 		command.Dir = "../.."
 		command.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
 		output, err := command.CombinedOutput()

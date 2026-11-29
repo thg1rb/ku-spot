@@ -72,6 +72,11 @@ func (s *Service) StageReportImage(
 	if slices.Contains(actor.Roles, identity.Administrator) {
 		return domain.ReportImage{}, ErrAdminOperational
 	}
+	return s.stageImage(ctx, actor.ID, fileName, raw, "reports", s.repo.Insert)
+}
+
+func (s *Service) stageImage(ctx context.Context, actorID, fileName string, raw []byte, prefix string,
+	insert func(context.Context, domain.ReportImage) error) (domain.ReportImage, error) {
 	if s.store == nil {
 		return domain.ReportImage{}, ErrStorageUnavailable
 	}
@@ -85,10 +90,10 @@ func (s *Service) StageReportImage(
 	now := s.now().UTC()
 	expiry := now.Add(domain.StageLifetime)
 	id := uuid.NewString()
-	key := fmt.Sprintf("reports/%s/%s%s", now.Format("2006/01"), id, domain.Extension(contentType))
+	key := fmt.Sprintf("%s/%s/%s%s", prefix, now.Format("2006/01"), id, domain.Extension(contentType))
 	img := domain.ReportImage{
 		ID:           id,
-		UploadedBy:   actor.ID,
+		UploadedBy:   actorID,
 		StorageKey:   key,
 		FileName:     domain.SanitizeFileName(fileName, contentType),
 		MIMEType:     contentType,
@@ -100,7 +105,7 @@ func (s *Service) StageReportImage(
 	if err := s.store.Put(ctx, key, contentType, data); err != nil {
 		return domain.ReportImage{}, fmt.Errorf("%w: %w", ErrStorageUnavailable, err)
 	}
-	if err := s.repo.Insert(ctx, img); err != nil {
+	if err := insert(ctx, img); err != nil {
 		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 		defer cancel()
 		if cleanupErr := s.store.Delete(cleanupCtx, key); cleanupErr != nil {
@@ -140,6 +145,10 @@ func (s *Service) GetReportImage(ctx context.Context, viewer *identity.User, id 
 	if !domain.CanRead(img, visibility, viewer) {
 		return ImageContent{}, domain.ErrNotFound
 	}
+	return s.readImage(ctx, img, img.ReportID != nil && visibility.Status == domain.Confirmed)
+}
+
+func (s *Service) readImage(ctx context.Context, img domain.ReportImage, isPublic bool) (ImageContent, error) {
 	if s.store == nil {
 		return ImageContent{}, ErrStorageUnavailable
 	}
@@ -151,7 +160,6 @@ func (s *Service) GetReportImage(ctx context.Context, viewer *identity.User, id 
 		return ImageContent{}, fmt.Errorf("%w: %w", ErrStorageUnavailable, err)
 	}
 	fileName := img.FileName
-	isPublic := img.ReportID != nil && visibility.Status == domain.Confirmed
 	if isPublic {
 		fileName = img.ID + domain.Extension(img.MIMEType)
 	}
@@ -227,6 +235,10 @@ func (s *Service) BindToReport(ctx context.Context, actorID, reportID string, im
 }
 
 func (s *Service) PurgeExpiredStagedImages(ctx context.Context) (int, error) {
+	return s.purgeExpired(ctx, s.repo.DeleteExpired)
+}
+
+func (s *Service) purgeExpired(ctx context.Context, deleteExpired func(context.Context, time.Time, int) ([]string, error)) (int, error) {
 	if s.store == nil {
 		return 0, nil
 	}
@@ -236,7 +248,7 @@ func (s *Service) PurgeExpiredStagedImages(ctx context.Context) (int, error) {
 	for {
 		count := 0
 		err := s.tx.WithTx(ctx, func(ctx context.Context) error {
-			keys, err := s.repo.DeleteExpired(ctx, cutoff, batchSize)
+			keys, err := deleteExpired(ctx, cutoff, batchSize)
 			if err != nil {
 				return err
 			}

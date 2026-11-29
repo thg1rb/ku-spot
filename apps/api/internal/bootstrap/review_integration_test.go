@@ -56,7 +56,11 @@ func TestReviewMigrationPostgres(t *testing.T) {
 	verify(2)
 	for _, direction := range []string{"down", "up"} {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-		cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", direction)
+		target := "20261129065721"
+		if direction == "down" {
+			target = "20261129060000"
+		}
+		cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", direction+"-to", target)
 		cmd.Dir = "../.."
 		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
 		output, err := cmd.CombinedOutput()

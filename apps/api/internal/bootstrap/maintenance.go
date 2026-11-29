@@ -14,6 +14,7 @@ import (
 type maintenance struct {
 	interval time.Duration
 	media    *media.Service
+	activity *media.ActivityService
 	identity *identity.Service
 	reports  *reports.Service
 }
@@ -44,6 +45,17 @@ func (m maintenance) run(ctx context.Context) {
 		slog.Error("purge expired staged images", "deleted", images, "error", apperror.Diagnostic(err))
 	} else {
 		slog.Info("purged expired staged images", "deleted", images)
+	}
+
+	if m.activity != nil {
+		ctx, cancel := context.WithTimeout(ctx, time.Minute)
+		count, err := m.activity.PurgeExpiredActivityImages(ctx)
+		cancel()
+		if err != nil {
+			slog.Error("purge expired activity images", "deleted", count, "error", apperror.Diagnostic(err))
+		} else {
+			slog.Info("purged expired activity images", "deleted", count)
+		}
 	}
 
 	sessionCtx, cancelSessions := context.WithTimeout(ctx, 15*time.Second)
