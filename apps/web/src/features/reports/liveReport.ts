@@ -3,7 +3,8 @@ import type { ReportDetail } from "@/lib/api/reports";
 import type { Report } from "@/types/domain";
 
 export function asReport(detail: ReportDetail): Report & Pick<ReportDetail, "ticketNumber"> {
-  const { location, images, ...report } = detail;
+  const { location, images, latestAiRun: _latestAiRun, ...report } = detail;
+  void _latestAiRun;
   return {
     ...report,
     images: images.map(({ previewUrl, fileName, ...image }) => ({

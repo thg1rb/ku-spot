@@ -54,21 +54,17 @@ func TestReviewMigrationPostgres(t *testing.T) {
 		}
 	}
 	verify(2)
-	for _, direction := range []string{"down", "up"} {
+	for _, args := range [][]string{{"down-to", "20261129060000"}, {"up"}} {
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-		target := "20261129065721"
-		if direction == "down" {
-			target = "20261129060000"
-		}
-		cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", direction+"-to", target)
+		cmd := exec.CommandContext(ctx, "go", append([]string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}, args...)...)
 		cmd.Dir = "../.."
 		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
 		output, err := cmd.CombinedOutput()
 		cancel()
 		if err != nil {
-			t.Fatalf("goose %s: %v\n%s", direction, err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
+			t.Fatalf("goose %v: %v\n%s", args, err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
 		}
-		if direction == "down" {
+		if args[0] == "down-to" {
 			verify(0)
 		} else {
 			verify(2)
@@ -88,7 +84,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		"reviewer": account("reviewer@ku.th", "reviewer"), "admin": account("admin@ku.th", "admin"),
 	}}, clock)
 	recorder := &reviewAuditGate{failingReportAudit: &failingReportAudit{recorder: audit}}
-	if _, _, _, err := registerReports(app, db, auth, storage.NewMemory(), reportLocations{master}, recorder, nil, nil, clock); err != nil {
+	if _, _, _, err := registerReports(app, db, auth, storage.NewMemory(), master, recorder, nil, nil, nil, clock); err != nil {
 		t.Fatal(err)
 	}
 	_, owner := login(t, app, "owner", "/")

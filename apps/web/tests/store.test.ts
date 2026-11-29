@@ -135,11 +135,12 @@ it.each(["existing", "new"] as const)("audits verified fields for a %s Ticket", 
 it("compares department selections without treating reordering as an AI override", () => {
   const seed = { ...seeded(), currentUserId: "usr-rev1" };
   const id = "seed-report-12";
+  const report = seed.reports.find((item) => item.id === id)!;
   const run = seed.aiRuns.find((item) => item.reportId === id)!;
   const decision = {
     kind: "existing" as const,
     ticketId: seed.tickets[0].id,
-    reportTitle: run.generatedReportTitle!,
+    reportTitle: report.title,
     categoryId: run.suggestedCategoryId!,
     severity: run.suggestedSeverity!,
     departmentIds: run.recommendedDepartmentIds.toReversed(),

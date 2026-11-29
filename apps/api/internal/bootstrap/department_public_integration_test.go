@@ -34,7 +34,7 @@ func TestPhase6MigrationPostgres(t *testing.T) {
 		args    []string
 		present bool
 	}{
-		{nil, true}, {[]string{"down-to", "20261129065721"}, false}, {[]string{"up-to", "20261129110647"}, true},
+		{nil, true}, {[]string{"down-to", "20261129065911"}, false}, {[]string{"up-to", "20261129110647"}, true},
 	} {
 		if len(step.args) > 0 {
 			args := append([]string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}, step.args...)
@@ -70,7 +70,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 			"admin": account("admin@ku.th", "admin"), "reader": account("reader@ku.th", "reader"),
 		}}, clock)
 	objects := storage.NewMemory()
-	if _, _, _, err := registerReports(app, db, auth, objects, reportLocations{master}, audit, nil, nil, clock); err != nil {
+	if _, _, _, err := registerReports(app, db, auth, objects, master, audit, nil, nil, nil, clock); err != nil {
 		t.Fatal(err)
 	}
 	hook := &resolutionHook{}

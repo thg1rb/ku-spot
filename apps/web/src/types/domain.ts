@@ -100,7 +100,6 @@ export interface AIAnalysisRun {
   reportVersion: number;
   status: AIAnalysisStatus;
   isOutdated: boolean; // Set true whenever PENDING_REVIEW is edited (BR-RPT-010)
-  generatedReportTitle: string | null;
   suggestedCategoryId: string | null;
   categoryConfidence: number | null; // Integer 0..100 (%) (BR-AI-008)
   alternativeCategoryId: string | null;

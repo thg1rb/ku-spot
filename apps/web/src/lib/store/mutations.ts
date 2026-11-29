@@ -263,7 +263,7 @@ export function applyAction(
       },
       "AI_SERVICE",
     );
-    return { ...report, aiGeneratedTitle: run.generatedReportTitle };
+    return report;
   }
 
   function reevaluation(ticket: Ticket, report: Report) {

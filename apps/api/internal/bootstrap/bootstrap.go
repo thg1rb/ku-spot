@@ -52,14 +52,17 @@ type Application struct {
 }
 
 func (a *Application) Drain(ctx context.Context) error {
-	var result error
+	var err error
 	if a.review != nil {
-		result = a.review.Wait(ctx)
+		err = errors.Join(err, a.review.Wait(ctx))
 	}
 	if a.tickets != nil {
-		result = errors.Join(result, a.tickets.Wait(ctx))
+		err = errors.Join(err, a.tickets.Wait(ctx))
 	}
-	return result
+	if a.maintenance.reports != nil {
+		err = errors.Join(err, a.maintenance.reports.WaitTriage(ctx))
+	}
+	return err
 }
 
 func New(ctx context.Context, settings config.Config) (*Application, error) {
@@ -103,11 +106,13 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	if settings.GeocoderEnabled {
 		reverseGeocoder = geocoder.NewNominatim(settings.GeocoderBaseURL)
 	}
-	mediaService, reportService, reviewService, err := registerReports(app, db, handler, objects, reportLocations{masterService}, auditService, reportRephraser{aiClient}, reverseGeocoder, time.Now)
+	aiAdapter := reportAI{aiClient}
+	mediaService, reportService, reviewService, err := registerReports(app, db, handler, objects, masterService, auditService, aiAdapter, aiAdapter, reverseGeocoder, time.Now)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	ticketService, activityService := registerTicketOperations(app, db, handler, objects, auditService, tickets.NoopNotification{}, time.Now)
+	reportService.SetBaseContext(ctx)
 	if settings.SwaggerEnabled {
 		http.RegisterSwagger(app)
 	}
@@ -141,9 +146,10 @@ func registerReports(
 	db *database.Connection,
 	auth *identityHTTP.Handler,
 	store media.ObjectStore,
-	locations reportLocations,
+	masterService *master.Service,
 	recorder reports.AuditRecorder,
 	rephraser reports.Rephraser,
+	analyzer reports.Analyzer,
 	reverseGeocoder reports.ReverseGeocoder,
 	clock func() time.Time,
 ) (*media.Service, *reports.Service, *review.Service, error) {
@@ -153,12 +159,18 @@ func registerReports(
 	}
 	repo := reportDB.New(db)
 	ticketRepo := ticketDB.New(db)
+	masterData := reportMasterData{masterService}
 	service := media.New(mediaDB.New(db), store, db, reportVisibility{repo}, clock)
-	reportService := reports.New(repo, db, reportMedia{service}, locations, numbers, recorder, reports.NoopTriageHook{}, rephraser, reverseGeocoder, clock, tickets.ActiveTickets{Lookup: ticketRepo})
+	mediaAdapter := reportMedia{service}
+	var triage reports.TriageHook
+	if analyzer != nil {
+		triage = reports.NewTriageRunner(repo, analyzer, masterData, masterData, reverseGeocoder, mediaAdapter, recorder, clock)
+	}
+	reportService := reports.New(repo, db, mediaAdapter, masterData, numbers, recorder, triage, rephraser, reverseGeocoder, clock, tickets.ActiveTickets{Lookup: ticketRepo})
 	api := app.Group("/api/v1")
 	mediaHTTP.Register(api, service, auth)
 	reportHTTP.Register(api, reportService, auth)
-	reviewService := review.New(ticketRepo, repo, reviewDB.New(db), locations, db, numbers, recorder,
+	reviewService := review.New(ticketRepo, repo, reviewDB.New(db), masterData, db, numbers, recorder,
 		review.NoopHooks{}, review.NoopHooks{}, clock)
 	reviewHTTP.Register(api, reviewService, auth)
 	return service, reportService, reviewService, nil
@@ -176,12 +188,12 @@ func registerTicketOperations(
 	return ticketService, activity
 }
 
-type reportLocations struct {
+type reportMasterData struct {
 	*master.Service
 }
 
-func (l reportLocations) ActiveLocations(ctx context.Context) ([]reportDomain.CampusPoint, error) {
-	rows, err := l.Service.ActiveLocations(ctx)
+func (m reportMasterData) ActiveLocations(ctx context.Context) ([]reportDomain.CampusPoint, error) {
+	rows, err := m.Service.ActiveLocations(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -192,11 +204,35 @@ func (l reportLocations) ActiveLocations(ctx context.Context) ([]reportDomain.Ca
 	return points, nil
 }
 
-type reportRephraser struct {
+func (m reportMasterData) ActiveCategories(ctx context.Context) ([]reports.TaxonomyCategory, error) {
+	rows, err := m.Service.ActiveCategories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]reports.TaxonomyCategory, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, reports.TaxonomyCategory{ID: row.ID, Name: row.Name, Description: row.Description})
+	}
+	return out, nil
+}
+
+func (m reportMasterData) ActiveDepartments(ctx context.Context) ([]reports.TaxonomyDepartment, error) {
+	rows, err := m.Service.ActiveDepartments(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]reports.TaxonomyDepartment, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, reports.TaxonomyDepartment{ID: row.ID, Name: row.Name, ResponsibilityScope: row.ResponsibilityScope})
+	}
+	return out, nil
+}
+
+type reportAI struct {
 	client *ai.Client
 }
 
-func (r reportRephraser) Rephrase(ctx context.Context, input reportDomain.RephraseInput) (reportDomain.RephraseResult, error) {
+func (a reportAI) Rephrase(ctx context.Context, input reportDomain.RephraseInput) (reportDomain.RephraseResult, error) {
 	var loc *ai.RephraseLocation
 	if input.LocationName != nil || input.LocationDetailNote != nil || input.Lat != nil {
 		var parts []string
@@ -214,7 +250,7 @@ func (r reportRephraser) Rephrase(ctx context.Context, input reportDomain.Rephra
 			loc = &ai.RephraseLocation{Name: name, Latitude: input.Lat, Longitude: input.Lng}
 		}
 	}
-	res, err := r.client.Rephrase(ctx, ai.RephraseRequest{
+	res, err := a.client.Rephrase(ctx, ai.RephraseRequest{
 		Domain:      "campus_facilities",
 		Language:    "th",
 		Title:       input.Title,
@@ -225,6 +261,100 @@ func (r reportRephraser) Rephrase(ctx context.Context, input reportDomain.Rephra
 		return reportDomain.RephraseResult{}, err
 	}
 	return reportDomain.RephraseResult{Title: res.RephrasedTitle, Description: res.RephrasedDescription}, nil
+}
+
+func (a reportAI) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+	var loc *ai.RephraseLocation
+	if input.LocationName != nil || input.Lat != nil {
+		var name string
+		if input.LocationName != nil {
+			name = *input.LocationName
+		}
+		if name != "" || input.Lat != nil {
+			loc = &ai.RephraseLocation{Name: name, Latitude: input.Lat, Longitude: input.Lng}
+		}
+	}
+	imgs := make([]ai.AnalyzeImageInput, 0, len(input.Images))
+	for _, img := range input.Images {
+		imgs = append(imgs, ai.AnalyzeImageInput{MIMEType: img.MIMEType, DataBase64: img.DataBase64})
+	}
+	cats := make([]ai.CategoryOption, 0, len(input.Categories))
+	for _, cat := range input.Categories {
+		cats = append(cats, ai.CategoryOption{Code: cat.ID, Name: cat.Name, Description: cat.Description})
+	}
+	depts := make([]ai.DepartmentOption, 0, len(input.Departments))
+	for _, dept := range input.Departments {
+		depts = append(depts, ai.DepartmentOption{Code: dept.ID, Name: dept.Name, ResponsibilityScope: dept.ResponsibilityScope})
+	}
+	res, err := a.client.Analyze(ctx, ai.AnalyzeRequest{
+		Domain:   "campus_facilities",
+		Language: "th",
+		Tasks:    input.Tasks,
+		Item: ai.AnalyzeItemInput{
+			Title:       input.Title,
+			Description: input.Description,
+			Location:    loc,
+			Images:      imgs,
+		},
+		Taxonomy: ai.AnalyzeTaxonomyInput{
+			Categories:  cats,
+			Departments: depts,
+		},
+	})
+	if err != nil {
+		return reports.AnalyzeOutput{}, err
+	}
+	out := reports.AnalyzeOutput{
+		RequestID: res.RequestID,
+		Provider:  res.Provider,
+		Model:     res.Model,
+		LatencyMS: res.LatencyMS,
+		Keywords:  res.Keywords,
+	}
+	if res.Classification != nil {
+		alts := make([]string, 0, len(res.Classification.Alternatives))
+		for _, alt := range res.Classification.Alternatives {
+			alts = append(alts, alt.CategoryCode)
+		}
+		out.Classification = &reports.AnalyzeClassification{
+			CategoryCode:     res.Classification.CategoryCode,
+			Confidence:       res.Classification.Confidence,
+			AlternativeCodes: alts,
+			Reason:           res.Classification.Reason,
+		}
+	}
+	if res.Severity != nil {
+		out.Severity = &reports.AnalyzeSeverity{
+			Level:                   res.Severity.Level,
+			RiskScore:               res.Severity.RiskScore,
+			SafetyRisk:              res.Severity.Factors.SafetyRisk,
+			OperationalImpact:       res.Severity.Factors.OperationalImpact,
+			AffectedScope:           res.Severity.Factors.AffectedScope,
+			Urgency:                 res.Severity.Factors.Urgency,
+			SafetyOverrideTriggered: res.Severity.SafetyOverrideTriggered,
+			Confidence:              res.Severity.Confidence,
+			Reason:                  res.Severity.Reason,
+		}
+	}
+	if len(res.RecommendedDepartments) > 0 {
+		out.RecommendedDepartments = make([]reports.AnalyzeDepartment, 0, len(res.RecommendedDepartments))
+		for _, rec := range res.RecommendedDepartments {
+			out.RecommendedDepartments = append(out.RecommendedDepartments, reports.AnalyzeDepartment{
+				DepartmentCode: rec.DepartmentCode,
+				Confidence:     rec.Confidence,
+				Reason:         rec.Reason,
+			})
+		}
+	}
+	if res.Embedding != nil {
+		out.Embedding = &reportDomain.Embedding{
+			Model:       res.Embedding.Model,
+			Dimensions:  res.Embedding.Dimensions,
+			TextVersion: res.Embedding.TextVersion,
+			Values:      res.Embedding.Values,
+		}
+	}
+	return out, nil
 }
 
 type reportVisibility struct {
@@ -256,4 +386,16 @@ func (m reportMedia) ListByReportIDs(ctx context.Context, ids []string) (map[str
 		})
 	}
 	return items, nil
+}
+
+func (m reportMedia) ReadByReportID(ctx context.Context, reportID string, maxTotalBytes int) ([]reports.RawReportImage, error) {
+	rows, err := m.Service.ReadByReportID(ctx, reportID, maxTotalBytes)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]reports.RawReportImage, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, reports.RawReportImage{MIMEType: row.MIMEType, Data: row.Data})
+	}
+	return out, nil
 }

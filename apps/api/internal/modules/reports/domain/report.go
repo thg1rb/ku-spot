@@ -179,6 +179,7 @@ type Report struct {
 	ReviewedAt, SubmittedAt, CancelledAt                                                           *time.Time
 	CreatedAt, UpdatedAt                                                                           time.Time
 	Images                                                                                         []AttachedImage
+	LatestAIRun                                                                                    *AIAnalysisRun
 }
 
 type ReportCounts struct {

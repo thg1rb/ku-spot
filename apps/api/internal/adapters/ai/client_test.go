@@ -84,3 +84,103 @@ func TestClientRephraseFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestClientAnalyze(t *testing.T) {
+	var gotKey string
+	var gotBody AnalyzeRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/triage/analyze" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		gotKey = r.Header.Get("X-API-Key")
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"request_id": "req-analyze-1",
+			"provider": "gemini",
+			"model": "gemini-2.5-flash",
+			"latency_ms": 640,
+			"classification": {
+				"category_code": "cat-1",
+				"category_name": "ไฟฟ้าและแสงสว่าง",
+				"confidence": 0.94,
+				"alternatives": [{"category_code": "cat-2", "category_name": "ความปลอดภัย", "confidence": 0.61}],
+				"reason": "พบกลิ่นไหม้จากตู้ไฟ"
+			},
+			"severity": {
+				"level": "CRITICAL",
+				"risk_score": 2.65,
+				"factors": {"safety_risk": 3, "operational_impact": 2, "affected_scope": 2, "urgency": 3},
+				"safety_override_triggered": true,
+				"confidence": 0.91,
+				"reason": "เสี่ยงไฟช็อตและอัคคีภัย"
+			},
+			"recommended_departments": [
+				{"department_code": "dept-1", "department_name": "กองอาคาร", "confidence": 0.95, "reason": "ดูแลระบบไฟฟ้า"}
+			],
+			"keywords": ["ตู้ไฟ", "กลิ่นไหม้"],
+			"embedding": {
+				"model": "gemini-embedding-001",
+				"dimensions": 3,
+				"text_version": "v1",
+				"values": [0.6, 0.8, 0.0]
+			}
+		}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "secret-key")
+	lat, lng := 13.8476, 100.5696
+	res, err := client.Analyze(t.Context(), AnalyzeRequest{
+		Tasks: []string{"classify", "severity", "departments", "keywords", "embed"},
+		Item: AnalyzeItemInput{
+			Title:       "ตู้ไฟมีกลิ่นไหม้",
+			Description: "หน้าลิฟต์ชั้น 2 ศร.3",
+			Location:    &RephraseLocation{Name: "ศร.3", Latitude: &lat, Longitude: &lng},
+			Images:      []AnalyzeImageInput{{MIMEType: "image/png", DataBase64: "iVBORw0KGgo="}},
+		},
+		Taxonomy: AnalyzeTaxonomyInput{
+			Categories:  []CategoryOption{{Code: "cat-1", Name: "ไฟฟ้า", Description: "ระบบไฟ"}},
+			Departments: []DepartmentOption{{Code: "dept-1", Name: "กองอาคาร", ResponsibilityScope: "ซ่อมบำรุง"}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Analyze failed: %v", err)
+	}
+	if gotKey != "secret-key" || gotBody.Domain != "campus_facilities" || gotBody.Language != "th" || len(gotBody.Item.Images) != 1 {
+		t.Fatalf("unexpected request: key=%q body=%+v", gotKey, gotBody)
+	}
+	if res.RequestID != "req-analyze-1" || res.Classification == nil || res.Classification.CategoryCode != "cat-1" ||
+		res.Severity == nil || res.Severity.Level != "CRITICAL" || !res.Severity.SafetyOverrideTriggered ||
+		len(res.RecommendedDepartments) != 1 || len(res.Keywords) != 2 || res.Embedding == nil || len(res.Embedding.Values) != 3 {
+		t.Fatalf("unexpected response: %+v", res)
+	}
+}
+
+func TestClientAnalyzeFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{"unauthorized", http.StatusUnauthorized, `{"error":{"code":"unauthorized_client"}}`},
+		{"validation", http.StatusUnprocessableEntity, `{"error":{"code":"validation_error"}}`},
+		{"unavailable", http.StatusServiceUnavailable, `{"error":{"code":"provider_unavailable"}}`},
+		{"invalid json", http.StatusOK, `{bad`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			client := NewClient(server.URL, "")
+			if _, err := client.Analyze(t.Context(), AnalyzeRequest{Tasks: []string{"severity"}, Item: AnalyzeItemInput{Title: "T", Description: "D"}}); !errors.Is(err, ErrUnavailable) {
+				t.Fatalf("got %v, want ErrUnavailable", err)
+			}
+		})
+	}
+}

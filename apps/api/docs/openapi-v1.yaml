@@ -4187,6 +4187,74 @@ components:
         sizeBytes: {"type": "integer", "minimum": 1, "maximum": 10485760}
         sortOrder: {"type": "integer", "minimum": 0}
         previewUrl: {"type": "string", "pattern": "^/api/v1/media/report-images/"}
+    AIAnalysisStatus:
+      type: "string"
+      enum: ["PENDING", "COMPLETED", "FAILED"]
+    AIMatchDecision:
+      type: "string"
+      enum: ["MATCHED", "NO_MATCH"]
+    SeverityFactors:
+      type: "object"
+      additionalProperties: false
+      required: ["safetyRisk", "operationalImpact", "affectedScope", "urgency"]
+      properties:
+        safetyRisk: {"type": "integer", "minimum": 0, "maximum": 3}
+        operationalImpact: {"type": "integer", "minimum": 0, "maximum": 3}
+        affectedScope: {"type": "integer", "minimum": 0, "maximum": 3}
+        urgency: {"type": "integer", "minimum": 0, "maximum": 3}
+    SeverityDetails:
+      type: "object"
+      additionalProperties: false
+      required: ["riskScore", "factors", "safetyOverrideTriggered", "confidence"]
+      properties:
+        riskScore: {"type": "number", "format": "double", "minimum": 0, "maximum": 3}
+        factors: {$ref: "#/components/schemas/SeverityFactors"}
+        safetyOverrideTriggered: {"type": "boolean"}
+        confidence: {"type": "number", "format": "double", "minimum": 0, "maximum": 1}
+    RecommendedDepartment:
+      type: "object"
+      additionalProperties: false
+      required: ["departmentId", "confidence", "reason"]
+      properties:
+        departmentId: {"type": "string", "format": "uuid"}
+        confidence: {"type": "number", "format": "double", "minimum": 0, "maximum": 1}
+        reason: {"type": "string"}
+    SimilarCandidate:
+      type: "object"
+      additionalProperties: false
+      required: ["ticketId", "similarity"]
+      properties:
+        ticketId: {"type": "string", "format": "uuid"}
+        similarity: {"type": "number", "format": "double", "minimum": 0, "maximum": 100}
+    AIAnalysisRun:
+      type: "object"
+      additionalProperties: false
+      required: ["id", "reportId", "reportVersion", "status", "isOutdated", "suggestedCategoryId", "categoryConfidence", "categoryReason", "alternativeCategoryId", "suggestedSeverity", "severityRationale", "severityDetails", "recommendedDepartmentIds", "recommendedDepartments", "keywords", "matchDecision", "candidateTicketId", "candidateSimilarity", "similarCandidates", "modelVersion", "errorMessage", "createdAt", "updatedAt"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        reportId: {"type": "string", "format": "uuid"}
+        reportVersion: {"type": "integer", "minimum": 1}
+        status: {$ref: "#/components/schemas/AIAnalysisStatus"}
+        isOutdated: {"type": "boolean"}
+        suggestedCategoryId: {"type": "string", "format": "uuid", "nullable": true}
+        categoryConfidence: {"type": "integer", "minimum": 0, "maximum": 100, "nullable": true}
+        categoryReason: {"type": "string", "nullable": true}
+        alternativeCategoryId: {"type": "string", "format": "uuid", "nullable": true}
+        suggestedSeverity: {"allOf": [{$ref: "#/components/schemas/Severity"}], "nullable": true}
+        severityRationale: {"type": "string", "nullable": true}
+        severityDetails: {"allOf": [{$ref: "#/components/schemas/SeverityDetails"}], "nullable": true}
+        recommendedDepartmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}}
+        recommendedDepartments: {"type": "array", "items": {$ref: "#/components/schemas/RecommendedDepartment"}}
+        keywords: {"type": "array", "items": {"type": "string"}}
+        matchDecision: {"allOf": [{$ref: "#/components/schemas/AIMatchDecision"}], "nullable": true}
+        candidateTicketId: {"type": "string", "format": "uuid", "nullable": true}
+        candidateSimilarity: {"type": "integer", "minimum": 0, "maximum": 100, "nullable": true}
+        similarCandidates: {"type": "array", "items": {$ref: "#/components/schemas/SimilarCandidate"}}
+        modelVersion: {"type": "string", "nullable": true}
+        errorMessage: {"type": "string", "nullable": true}
+        createdAt: {"type": "string", "format": "date-time"}
+        updatedAt: {"type": "string", "format": "date-time"}
+      nullable: true
     ReportDetail:
       type: "object"
       additionalProperties: false
@@ -4201,7 +4269,7 @@ components:
         description: {"type": "string"}
         location: {$ref: "#/components/schemas/ReportLocation"}
         images: {"type": "array", "maxItems": 5, "items": {$ref: "#/components/schemas/ReportImageAttachment"}}
-        latestAiRun: {"type": "object", "nullable": true, "enum": [null]}
+        latestAiRun: {$ref: "#/components/schemas/AIAnalysisRun"}
         requestedTargetTicketId: {"type": "string", "format": "uuid", "nullable": true}
         ticketId: {"type": "string", "format": "uuid", "nullable": true}
         ticketNumber: {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$", "nullable": true}

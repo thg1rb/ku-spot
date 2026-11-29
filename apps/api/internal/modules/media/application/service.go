@@ -302,6 +302,40 @@ func (s *Service) StorageKeysByReportIDs(ctx context.Context, reportIDs []string
 	return keys, nil
 }
 
+type RawImage struct {
+	MIMEType string
+	Data     []byte
+}
+
+// ReadByReportID loads sanitized report image bytes up to maxTotalBytes (best-effort for AI triage).
+func (s *Service) ReadByReportID(ctx context.Context, reportID string, maxTotalBytes int) ([]RawImage, error) {
+	if s.store == nil {
+		return nil, nil
+	}
+	rows, err := s.repo.ListByReportIDs(ctx, []string{reportID})
+	if err != nil {
+		return nil, err
+	}
+	images := make([]RawImage, 0, len(rows))
+	total := 0
+	for _, img := range rows {
+		if maxTotalBytes > 0 && img.SizeBytes > 0 && total+img.SizeBytes > maxTotalBytes {
+			continue
+		}
+		data, err := s.store.Get(ctx, img.StorageKey)
+		if err != nil {
+			slog.Warn("skip unreadable report image for AI triage", "image_id", img.ID, "error", apperror.Diagnostic(err))
+			continue
+		}
+		if maxTotalBytes > 0 && total+len(data) > maxTotalBytes {
+			continue
+		}
+		total += len(data)
+		images = append(images, RawImage{MIMEType: img.MIMEType, Data: data})
+	}
+	return images, nil
+}
+
 // DeleteObjects is best-effort cleanup and must be called outside the SQL transaction.
 func (s *Service) DeleteObjects(ctx context.Context, keys []string) {
 	if len(keys) == 0 {

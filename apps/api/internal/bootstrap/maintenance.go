@@ -25,6 +25,7 @@ func (a *Application) RunMaintenance(ctx context.Context) {
 	retention := time.NewTicker(24 * time.Hour)
 	defer retention.Stop()
 	a.maintenance.purgeReports(ctx)
+	a.maintenance.sweepStaleAIRuns(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -59,12 +60,28 @@ func (m maintenance) run(ctx context.Context) {
 	}
 
 	sessionCtx, cancelSessions := context.WithTimeout(ctx, 15*time.Second)
-	defer cancelSessions()
 	sessions, err := m.identity.PurgeExpiredSessions(sessionCtx)
+	cancelSessions()
 	if err != nil {
 		slog.Error("purge expired sessions", "deleted", sessions, "error", apperror.Diagnostic(err))
 	} else {
 		slog.Info("purged expired sessions", "deleted", sessions)
+	}
+
+	m.sweepStaleAIRuns(ctx)
+}
+
+func (m maintenance) sweepStaleAIRuns(ctx context.Context) {
+	if m.reports == nil {
+		return
+	}
+	sweepCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	failed, err := m.reports.FailStaleAIRuns(sweepCtx)
+	if err != nil {
+		slog.Error("sweep stale pending AI analysis runs", "failed", failed, "error", apperror.Diagnostic(err))
+	} else if failed > 0 {
+		slog.Warn("marked stale pending AI analysis runs failed", "failed", failed)
 	}
 }
 
