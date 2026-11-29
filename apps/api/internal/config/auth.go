@@ -27,7 +27,7 @@ func loadAuth() (Auth, error) {
 		SessionSecret:        os.Getenv("AUTH_SESSION_SECRET"),
 		GoogleClientID:       strings.TrimSpace(os.Getenv("GOOGLE_OAUTH_CLIENT_ID")),
 		GoogleClientSecret:   strings.TrimSpace(os.Getenv("GOOGLE_OAUTH_CLIENT_SECRET")),
-		GoogleAllowedDomain:  envDefault("GOOGLE_OAUTH_ALLOWED_DOMAIN", "ku.th"),
+		GoogleAllowedDomain:  strings.ToLower(envDefault("GOOGLE_OAUTH_ALLOWED_DOMAIN", "ku.th")),
 		BootstrapAdminEmails: []string{},
 	}
 	base, err := url.Parse(a.AppBaseURL)
@@ -54,8 +54,8 @@ func loadAuth() (Auth, error) {
 	if a.GoogleRedirectURL != a.AppBaseURL+"/api/v1/auth/callback" {
 		return Auth{}, errors.New("GOOGLE_OAUTH_REDIRECT_URL must point to APP_BASE_URL/api/v1/auth/callback")
 	}
-	if a.GoogleAllowedDomain != "ku.th" {
-		return Auth{}, errors.New("GOOGLE_OAUTH_ALLOWED_DOMAIN must be ku.th")
+	if a.GoogleAllowedDomain != "ku.th" && a.GoogleAllowedDomain != "*" {
+		return Auth{}, errors.New("GOOGLE_OAUTH_ALLOWED_DOMAIN must be ku.th or *")
 	}
 	if (a.SessionSecret != "" || a.GoogleEnabled()) && len(strings.TrimSpace(a.SessionSecret)) < 32 {
 		return Auth{}, errors.New("AUTH_SESSION_SECRET must contain at least 32 characters when set or when OAuth is enabled")
@@ -66,7 +66,16 @@ func loadAuth() (Auth, error) {
 			continue
 		}
 		local, domain, found := strings.Cut(email, "@")
-		if !found || domain != a.GoogleAllowedDomain || local == "" || strings.ContainsAny(local, " \t\r\n") {
+		validDomain := domain == a.GoogleAllowedDomain
+		if a.GoogleAllowedDomain == "*" {
+			validDomain = domain != "" && strings.Contains(domain, ".") &&
+				!strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".") &&
+				!strings.ContainsAny(domain, "@ \t\r\n")
+		}
+		if !found || !validDomain || local == "" || strings.ContainsAny(local, " \t\r\n") {
+			if a.GoogleAllowedDomain == "*" {
+				return Auth{}, errors.New("BOOTSTRAP_ADMIN_EMAILS must contain valid email addresses")
+			}
 			return Auth{}, errors.New("BOOTSTRAP_ADMIN_EMAILS must contain valid @ku.th addresses")
 		}
 		a.BootstrapAdminEmails = append(a.BootstrapAdminEmails, email)
