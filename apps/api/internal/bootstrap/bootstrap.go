@@ -51,6 +51,10 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	if !settings.Auth.GoogleEnabled() {
 		slog.Info("Google OAuth is disabled because credentials are incomplete")
 	}
+	if settings.Auth.AllowsAnyGoogleDomain() {
+		slog.Warn("Google OAuth domain restriction is disabled for local testing; any verified Google account can sign in",
+			"allowed_domain", settings.Auth.GoogleAllowedDomain, "app_base_url", settings.Auth.AppBaseURL)
+	}
 	var objects media.ObjectStore
 	if settings.Storage.Enabled() {
 		s3, err := storage.NewS3(settings.Storage)

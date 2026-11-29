@@ -47,14 +47,21 @@ func NewGoogle(settings config.Auth) *Google {
 	}
 }
 
-func (g *Google) enabled() bool { return g.oauth.ClientID != "" && g.oauth.ClientSecret != "" }
+func (g *Google) enabled() bool        { return g.oauth.ClientID != "" && g.oauth.ClientSecret != "" }
+func (g *Google) allowAnyDomain() bool { return g.domain == "*" }
 
 func (g *Google) AuthorizationURL(state, verifier, nonce string) (string, error) {
 	if !g.enabled() {
 		return "", application.ErrProviderUnavailable
 	}
-	return g.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oidc.Nonce(nonce),
-		oauth2.SetAuthURLParam("hd", g.domain)), nil
+	opts := []oauth2.AuthCodeOption{
+		oauth2.S256ChallengeOption(verifier),
+		oidc.Nonce(nonce),
+	}
+	if g.domain != "" && !g.allowAnyDomain() {
+		opts = append(opts, oauth2.SetAuthURLParam("hd", g.domain))
+	}
+	return g.oauth.AuthCodeURL(state, opts...), nil
 }
 
 type googleClaims struct {
@@ -130,9 +137,16 @@ func (g *Google) verifyToken(ctx context.Context, raw string) (*oidc.IDToken, er
 func (g *Google) normalize(subject string, claims googleClaims) (domain.ExternalIdentity, error) {
 	email := strings.ToLower(strings.TrimSpace(claims.Email))
 	local, domainName, valid := strings.Cut(email, "@")
-	campus := valid && local != "" && strings.EqualFold(domainName, g.domain)
-	if subject == "" || !campus || !claims.Verified || !strings.EqualFold(claims.HostedDomain, g.domain) {
+	if subject == "" || !valid || local == "" || domainName == "" || !claims.Verified ||
+		strings.ContainsAny(local, " \t\r\n") || strings.ContainsAny(domainName, "@ \t\r\n") {
 		return domain.ExternalIdentity{}, application.ErrProviderIdentity
+	}
+	hostedDomain := strings.ToLower(strings.TrimSpace(claims.HostedDomain))
+	if !g.allowAnyDomain() {
+		if !strings.EqualFold(domainName, g.domain) || !strings.EqualFold(hostedDomain, g.domain) {
+			return domain.ExternalIdentity{}, application.ErrProviderIdentity
+		}
+		hostedDomain = strings.ToLower(g.domain)
 	}
 	name := strings.TrimSpace(claims.Name)
 	if name == "" {
@@ -140,6 +154,6 @@ func (g *Google) normalize(subject string, claims googleClaims) (domain.External
 	}
 	return domain.ExternalIdentity{
 		Provider: "GOOGLE", SubjectID: subject, Email: email, EmailVerified: claims.Verified,
-		HostedDomain: strings.ToLower(g.domain), RealName: name, AvatarURL: claims.Picture,
+		HostedDomain: hostedDomain, RealName: name, AvatarURL: claims.Picture,
 	}, nil
 }
