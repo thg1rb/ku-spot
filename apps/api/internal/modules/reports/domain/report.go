@@ -41,7 +41,7 @@ var (
 
 const (
 	ExactLocationRadiusMeters  = 35.0
-	nearbyLocationRadiusMeters = 250.0
+	NearbyLocationRadiusMeters = 250.0
 )
 
 type CampusPoint struct {
@@ -84,7 +84,7 @@ func FormatPinLocation(nearest *CampusPoint, distanceMeters float64, detailNote 
 		parts = append(parts, strings.TrimSpace(nearest.Name))
 	case reverseName != "":
 		parts = append(parts, reverseName)
-	case nearest != nil && distanceMeters <= nearbyLocationRadiusMeters:
+	case nearest != nil && distanceMeters <= NearbyLocationRadiusMeters:
 		parts = append(parts, "บริเวณใกล้เคียง"+strings.TrimSpace(nearest.Name))
 	}
 	if detailNote != nil {

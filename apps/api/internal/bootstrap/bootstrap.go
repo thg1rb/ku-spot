@@ -75,7 +75,11 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	aiClient := ai.NewClient(aiBase, settings.AIAPIKey)
 	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout)
 	handler, identityService, masterService, auditService := registerIdentity(app, db, settings.Auth, auth.NewGoogle(settings.Auth), time.Now)
-	mediaService, reportService, err := registerReports(app, db, handler, objects, reportLocations{masterService}, auditService, reportRephraser{aiClient}, geocoder.NewNominatim(""), time.Now)
+	var reverseGeocoder reports.ReverseGeocoder
+	if settings.GeocoderEnabled {
+		reverseGeocoder = geocoder.NewNominatim(settings.GeocoderBaseURL)
+	}
+	mediaService, reportService, err := registerReports(app, db, handler, objects, reportLocations{masterService}, auditService, reportRephraser{aiClient}, reverseGeocoder, time.Now)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}

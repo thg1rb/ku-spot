@@ -196,6 +196,8 @@ func (s *Service) RephraseReport(ctx context.Context, actor identity.User, input
 		return domain.RephraseResult{}, domain.ErrRateLimited
 	}
 	if input.Lat != nil && input.Lng != nil {
+		origName := input.LocationName
+		origDetail := input.LocationDetailNote
 		var points []domain.CampusPoint
 		if s.locations != nil {
 			var err error
@@ -218,7 +220,13 @@ func (s *Service) RephraseReport(ctx context.Context, actor identity.User, input
 				reverseName = name
 			}
 		}
-		resolved := domain.FormatPinLocation(nearestPtr, dist, input.LocationDetailNote, reverseName)
+		resolved := domain.FormatPinLocation(nearestPtr, dist, origDetail, reverseName)
+		hasResolvedPlace := (found && dist <= domain.NearbyLocationRadiusMeters) || strings.TrimSpace(reverseName) != ""
+		if !hasResolvedPlace && origName != nil {
+			if fallback := strings.TrimSpace(*origName); fallback != "" && !isPlaceholderLocation(fallback) {
+				resolved = domain.FormatPinLocation(nil, 0, origDetail, fallback)
+			}
+		}
 		if resolved != "" {
 			input.LocationName = &resolved
 		} else {
@@ -456,5 +464,14 @@ func (s *Service) PurgeExpiredReports(ctx context.Context) (domain.ReportCounts,
 		if batch.Total < batchSize {
 			return total, nil
 		}
+	}
+}
+
+func isPlaceholderLocation(name string) bool {
+	switch strings.TrimSpace(name) {
+	case "จุดที่ปักหมุดในวิทยาเขตบางเขน", "วิทยาเขตบางเขน":
+		return true
+	default:
+		return false
 	}
 }

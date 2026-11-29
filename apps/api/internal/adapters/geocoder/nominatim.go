@@ -3,6 +3,7 @@ package geocoder
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,20 +15,47 @@ import (
 )
 
 const (
-	defaultBaseURL = "https://nominatim.openstreetmap.org"
-	requestTimeout = 3 * time.Second
-	maxBodyBytes   = 64 << 10
-	maxCacheSize   = 512
-	userAgent      = "KU-Spot/1.0 (+https://github.com/thg1rb/ku-spot)"
+	defaultBaseURL     = "https://nominatim.openstreetmap.org"
+	requestTimeout     = 1800 * time.Millisecond
+	minRequestInterval = time.Second
+	maxRateWait        = 1200 * time.Millisecond
+	cacheTTL           = 24 * time.Hour
+	maxBodyBytes       = 64 << 10
+	maxCacheSize       = 512
+	userAgent          = "KU-Spot/1.0 (+https://github.com/thg1rb/ku-spot)"
 )
 
-// Nominatim performs best-effort reverse geocoding via OpenStreetMap Nominatim.
-type Nominatim struct {
-	http    *http.Client
-	baseURL string
+var ErrRateLimited = errors.New("nominatim global rate limit exceeded")
 
-	mu    sync.RWMutex
-	cache map[string]string
+type cacheEntry struct {
+	name      string
+	expiresAt time.Time
+}
+
+type inflightCall struct {
+	done chan struct{}
+	name string
+	err  error
+}
+
+// Nominatim performs best-effort reverse geocoding via OpenStreetMap Nominatim with
+// singleflight deduplication, bounded TTL caching, and global <= 1 req/s pacing.
+type Nominatim struct {
+	http         *http.Client
+	baseURL      string
+	timeout      time.Duration
+	ttl          time.Duration
+	maxCacheSize int
+	minInterval  time.Duration
+	maxWait      time.Duration
+	now          func() time.Time
+
+	mu       sync.Mutex
+	cache    map[string]cacheEntry
+	inflight map[string]*inflightCall
+
+	rateMu      sync.Mutex
+	nextAllowed time.Time
 }
 
 func NewNominatim(baseURL string) *Nominatim {
@@ -40,8 +68,15 @@ func NewNominatim(baseURL string) *Nominatim {
 			Timeout:       requestTimeout,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
-		baseURL: clean,
-		cache:   make(map[string]string),
+		baseURL:      clean,
+		timeout:      requestTimeout,
+		ttl:          cacheTTL,
+		maxCacheSize: maxCacheSize,
+		minInterval:  minRequestInterval,
+		maxWait:      maxRateWait,
+		now:          time.Now,
+		cache:        make(map[string]cacheEntry),
+		inflight:     make(map[string]*inflightCall),
 	}
 }
 
@@ -55,13 +90,110 @@ type nominatimResponse struct {
 // or an empty string if only roads or broad campus/district/city names are available.
 func (n *Nominatim) ReverseLookup(ctx context.Context, lat, lng float64) (string, error) {
 	key := fmt.Sprintf("%.4f,%.4f", lat, lng)
-	n.mu.RLock()
-	if cached, ok := n.cache[key]; ok {
-		n.mu.RUnlock()
-		return cached, nil
-	}
-	n.mu.RUnlock()
+	now := n.now()
 
+	n.mu.Lock()
+	if entry, ok := n.cache[key]; ok {
+		if now.Before(entry.expiresAt) {
+			n.mu.Unlock()
+			return entry.name, nil
+		}
+		delete(n.cache, key)
+	}
+	if existing, ok := n.inflight[key]; ok {
+		n.mu.Unlock()
+		select {
+		case <-existing.done:
+			return existing.name, existing.err
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	call := &inflightCall{done: make(chan struct{})}
+	n.inflight[key] = call
+	n.mu.Unlock()
+
+	fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), n.timeout)
+	name, err := n.fetch(fetchCtx, lat, lng)
+	cancel()
+
+	n.mu.Lock()
+	if err == nil {
+		n.putCacheLocked(key, name, n.now())
+	}
+	call.name, call.err = name, err
+	delete(n.inflight, key)
+	close(call.done)
+	n.mu.Unlock()
+
+	if err != nil {
+		return "", err
+	}
+	return name, nil
+}
+
+func (n *Nominatim) putCacheLocked(key, name string, now time.Time) {
+	if len(n.cache) >= n.maxCacheSize {
+		for k, entry := range n.cache {
+			if !now.Before(entry.expiresAt) {
+				delete(n.cache, k)
+			}
+		}
+	}
+	if len(n.cache) >= n.maxCacheSize {
+		var oldestKey string
+		var oldestExp time.Time
+		first := true
+		for k, entry := range n.cache {
+			if first || entry.expiresAt.Before(oldestExp) {
+				oldestKey = k
+				oldestExp = entry.expiresAt
+				first = false
+			}
+		}
+		if !first {
+			delete(n.cache, oldestKey)
+		}
+	}
+	n.cache[key] = cacheEntry{name: name, expiresAt: now.Add(n.ttl)}
+}
+
+func (n *Nominatim) waitRateSlot(ctx context.Context) error {
+	if n.minInterval <= 0 {
+		return nil
+	}
+	n.rateMu.Lock()
+	now := n.now()
+	var wait time.Duration
+	if now.Before(n.nextAllowed) {
+		wait = n.nextAllowed.Sub(now)
+		if wait > n.maxWait {
+			n.rateMu.Unlock()
+			return ErrRateLimited
+		}
+		n.nextAllowed = n.nextAllowed.Add(n.minInterval)
+	} else {
+		n.nextAllowed = now.Add(n.minInterval)
+	}
+	n.rateMu.Unlock()
+
+	if wait <= 0 {
+		return nil
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (n *Nominatim) fetch(ctx context.Context, lat, lng float64) (string, error) {
+	if err := n.waitRateSlot(ctx); err != nil {
+		return "", err
+	}
 	endpoint, err := url.Parse(n.baseURL + "/reverse")
 	if err != nil {
 		return "", err
@@ -103,15 +235,7 @@ func (n *Nominatim) ReverseLookup(ctx context.Context, lat, lng float64) (string
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return "", err
 	}
-	name := pickSpecificName(parsed)
-
-	n.mu.Lock()
-	if len(n.cache) >= maxCacheSize {
-		clear(n.cache)
-	}
-	n.cache[key] = name
-	n.mu.Unlock()
-	return name, nil
+	return pickSpecificName(parsed), nil
 }
 
 func pickSpecificName(res nominatimResponse) string {

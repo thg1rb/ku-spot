@@ -28,7 +28,11 @@ from ku_spot_ai.api.schemas import (
 )
 from ku_spot_ai.bootstrap import API_TITLE, API_VERSION, create_app
 from ku_spot_ai.config import Settings
-from ku_spot_ai.prompts.triage import EMBEDDING_TASK_INSTRUCTION, EMBEDDING_TEXT_VERSION
+from ku_spot_ai.prompts.triage import (
+    EMBEDDING_TASK_INSTRUCTION,
+    EMBEDDING_TEXT_VERSION,
+    build_rephrase_prompts,
+)
 from ku_spot_ai.providers.base import (
     EmbeddingProviderResult,
     ProviderError,
@@ -410,6 +414,20 @@ def test_rephrase_requires_both_title_and_description() -> None:
     assert body["rephrased_title"].startswith("ตู้ควบคุมไฟฟ้า")
     assert fake.generate_calls == 1
     assert fake.embed_calls == 0
+
+
+def test_rephrase_prompt_preserves_nearby_landmark_wording() -> None:
+    req = RephraseRequest(
+        domain="campus_facilities",
+        language="th",
+        title="น้ำท่วมทางเดิน",
+        description="น้ำขังบนทางเท้าเดินผ่านลำบาก",
+        location={"name": "บริเวณใกล้เคียงอาคารศูนย์เรียนรวม 3 (ศร.3)"},
+    )
+    prompt = build_rephrase_prompts(req)
+    assert "บริเวณใกล้เคียง..." in prompt.system_instruction
+    assert "NEVER claim the issue is inside that building" in prompt.system_instruction
+    assert "บริเวณใกล้เคียงอาคารศูนย์เรียนรวม 3 (ศร.3)" in prompt.user_text
 
 
 def test_analyze_report_returns_category_severity_and_unit_vector() -> None:

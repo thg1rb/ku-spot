@@ -1,10 +1,13 @@
 package geocoder
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestNominatimReverseLookup(t *testing.T) {
@@ -34,6 +37,7 @@ func TestNominatimReverseLookup(t *testing.T) {
 	defer server.Close()
 
 	client := NewNominatim(server.URL)
+	client.minInterval = 0
 
 	// Specific faculty name + cache hit on second call
 	got, err := client.ReverseLookup(t.Context(), 13.8525, 100.5718)
@@ -60,5 +64,128 @@ func TestNominatimReverseLookup(t *testing.T) {
 	// Upstream failure -> error returned cleanly
 	if _, err := client.ReverseLookup(t.Context(), 13.8410, 100.5610); err == nil {
 		t.Fatal("expected error on 503")
+	}
+}
+
+func TestNominatimSingleflightDeduplication(t *testing.T) {
+	var hits atomic.Int32
+	gate := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		<-gate
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"category":"amenity","name":"คณะวนศาสตร์"}`))
+	}))
+	defer server.Close()
+
+	client := NewNominatim(server.URL)
+	client.minInterval = 0
+
+	const callers = 8
+	var wg sync.WaitGroup
+	results := make([]string, callers)
+	errs := make([]error, callers)
+	for i := range callers {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			results[idx], errs[idx] = client.ReverseLookup(t.Context(), 13.8525, 100.5718)
+		}(i)
+	}
+	time.Sleep(40 * time.Millisecond)
+	close(gate)
+	wg.Wait()
+
+	if hits.Load() != 1 {
+		t.Fatalf("expected 1 upstream request via singleflight, got %d", hits.Load())
+	}
+	for i := range callers {
+		if errs[i] != nil || results[i] != "คณะวนศาสตร์" {
+			t.Fatalf("caller %d: got %q err=%v", i, results[i], errs[i])
+		}
+	}
+}
+
+func TestNominatimGlobalRateLimit(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"category":"building","name":"อาคารทดสอบ"}`))
+	}))
+	defer server.Close()
+
+	client := NewNominatim(server.URL)
+	client.minInterval = 80 * time.Millisecond
+	client.maxWait = 90 * time.Millisecond
+
+	start := time.Now()
+	if got, err := client.ReverseLookup(t.Context(), 13.8501, 100.5701); err != nil || got != "อาคารทดสอบ" {
+		t.Fatalf("first call failed: %q err=%v", got, err)
+	}
+	// Second distinct key waits for the pacing interval and succeeds.
+	if got, err := client.ReverseLookup(t.Context(), 13.8502, 100.5702); err != nil || got != "อาคารทดสอบ" {
+		t.Fatalf("second call failed: %q err=%v", got, err)
+	}
+	if elapsed := time.Since(start); elapsed < 70*time.Millisecond {
+		t.Fatalf("expected global pacing >= 70ms, elapsed %v", elapsed)
+	}
+
+	// Burst exceeding maxWait fails fast with ErrRateLimited without hitting upstream.
+	client.minInterval = time.Second
+	client.maxWait = 20 * time.Millisecond
+	client.nextAllowed = time.Now().Add(500 * time.Millisecond)
+	before := hits.Load()
+	if _, err := client.ReverseLookup(t.Context(), 13.8503, 100.5703); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("expected ErrRateLimited, got %v", err)
+	}
+	if hits.Load() != before {
+		t.Fatalf("expected no upstream hit when rate-limited")
+	}
+}
+
+func TestNominatimCacheTTLAndEviction(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"category":"building","name":"อาคาร ` + r.URL.Query().Get("lat") + `"}`))
+	}))
+	defer server.Close()
+
+	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	client := NewNominatim(server.URL)
+	client.minInterval = 0
+	client.ttl = time.Hour
+	client.maxCacheSize = 2
+	client.now = func() time.Time { return now }
+
+	if _, err := client.ReverseLookup(t.Context(), 13.8511, 100.5701); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(10 * time.Minute)
+	if _, err := client.ReverseLookup(t.Context(), 13.8512, 100.5702); err != nil {
+		t.Fatal(err)
+	}
+	// Inserting a 3rd entry evicts only the oldest entry (13.8511), keeping 13.8512 cached.
+	now = now.Add(10 * time.Minute)
+	if _, err := client.ReverseLookup(t.Context(), 13.8513, 100.5703); err != nil {
+		t.Fatal(err)
+	}
+	before := hits.Load()
+	if _, err := client.ReverseLookup(t.Context(), 13.8512, 100.5702); err != nil {
+		t.Fatal(err)
+	}
+	if hits.Load() != before {
+		t.Fatalf("expected second entry to remain cached after single-entry eviction")
+	}
+
+	// Advancing past TTL expires the cached entry and re-fetches.
+	now = now.Add(2 * time.Hour)
+	if _, err := client.ReverseLookup(t.Context(), 13.8512, 100.5702); err != nil {
+		t.Fatal(err)
+	}
+	if hits.Load() != before+1 {
+		t.Fatalf("expected cache expiration after TTL")
 	}
 }

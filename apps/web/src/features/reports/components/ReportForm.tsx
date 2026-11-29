@@ -449,6 +449,7 @@ export function ReportForm({
               }));
               setBeforeRephrase(null);
               setRephraseNotice(false);
+              setRephraseError("");
             }}
             onFocusTitle={() => {
               const titleInput = formRef.current?.querySelector<HTMLElement>('input[name="title"]');

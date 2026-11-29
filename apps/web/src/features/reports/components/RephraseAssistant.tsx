@@ -45,14 +45,14 @@ export function RephraseAssistant({
         : "ปรับภาษาให้กระชับและสุภาพโดยไม่เติมข้อเท็จจริงใหม่ (ปักหมุดหรือเลือกสถานที่ด้านบนเพิ่มเพื่อให้ระบุตำแหน่งแม่นยำขึ้น)";
 
   return (
-    <div className="grid gap-3 rounded-xl border border-[#c7d2fe] bg-[var(--color-indigo-bg)]/70 p-3 sm:p-4">
+    <div className="grid gap-3 rounded-xl border border-[var(--color-indigo-border)] bg-[var(--color-indigo-bg)]/70 p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="grid min-w-0 gap-0.5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant="outline"
               data-tone="indigo"
-              className="border-[#a5b4fc] bg-white font-semibold tracking-wide"
+              className="border-[var(--color-indigo-border-strong)] bg-white font-semibold tracking-wide"
             >
               <Sparkles aria-hidden="true" /> AI Assistant
             </Badge>
@@ -68,7 +68,7 @@ export function RephraseAssistant({
           disabled={!canRephrase}
           aria-busy={rephrasing}
           onClick={onRephrase}
-          className="shrink-0 enabled:border-[#4f46e5] enabled:bg-[var(--color-indigo)] enabled:text-white enabled:shadow-xs enabled:hover:bg-[#3730a3] enabled:hover:text-white"
+          className="shrink-0 enabled:border-[var(--color-indigo-action-border)] enabled:bg-[var(--color-indigo)] enabled:text-white enabled:shadow-xs enabled:hover:bg-[var(--color-indigo-hover)] enabled:hover:text-white"
         >
           {rephrasing ? (
             <>
@@ -87,7 +87,7 @@ export function RephraseAssistant({
         <div
           role="status"
           aria-live="polite"
-          className="campus-enter grid gap-3 rounded-lg border border-[#a5b4fc] bg-white p-3 text-sm text-foreground"
+          className="campus-enter grid gap-3 rounded-lg border border-[var(--color-indigo-border-strong)] bg-white p-3 text-sm text-foreground"
         >
           <p className="flex min-w-0 items-start gap-2 font-medium text-[var(--color-indigo)]">
             <Sparkles size={16} className="mt-1 shrink-0" aria-hidden="true" />
