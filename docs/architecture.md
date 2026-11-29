@@ -156,7 +156,7 @@ All `/api/v1/*` business API error responses use one consistent JSON structure (
 | `413` | `PAYLOAD_TOO_LARGE` | HTTP body exceeds 12 MiB or raw/decoded JSON exceeds 4 MiB |
 | `415` | `UNSUPPORTED_MEDIA_TYPE` | Endpoint receives an unsupported media type or content encoding |
 | `409` | `STALE_REPORT_VERSION`, `STALE_REEVALUATION`, `TRANSITION_FORBIDDEN`, `TICKET_IS_FINAL`, `THREAD_READ_ONLY`, `USERNAME_TAKEN`, `ALREADY_COMPLETED` | Optimistic lock mismatch (`BR-RPT-012`), stale/outdated AI re-evaluation apply, invalid state transition, mutating Final (`RESOLVED`) Ticket, posting to Thread outside `WAITING_INFORMATION`, duplicate username |
-| `422` | `VALIDATION_ERROR`, `LOCATION_UNAVAILABLE`, `REJECTION_REASON_REQUIRED`, `DEPARTMENT_REQUIRED`, `EXCLUSIVE_ADMIN_CONFLICT`, `SINGLE_DEPARTMENT_LIMIT` | Missing mandatory domain fields or role/department constraint violation |
+| `422` | `VALIDATION_ERROR`, `LOCATION_UNAVAILABLE`, `REJECTION_REASON_REQUIRED`, `CATEGORY_UNAVAILABLE`, `DEPARTMENT_UNAVAILABLE`, `DEPARTMENT_REQUIRED`, `EXCLUSIVE_ADMIN_CONFLICT`, `SINGLE_DEPARTMENT_LIMIT` | Missing mandatory domain fields or role/department constraint violation |
 | `429` | `RATE_LIMITED` | Caller exceeded the per-user rate limit (e.g., AI text assistance requests) |
 | `503` | `SERVICE_UNAVAILABLE` | Unexpected downstream outage on `/api/v1/*` business routes (not used by `/readyz`, which returns `{ "status": "unavailable", "checks": { ... } }`) |
 

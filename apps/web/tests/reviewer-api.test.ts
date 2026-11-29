@@ -104,3 +104,26 @@ it("preserves HTTP conflict details for explicit stale-version recovery", async 
     requestId: "review-request",
   });
 });
+
+it("preserves historical projection names and final Ticket conflict codes", async () => {
+  const data = {
+    categoryId: "disabled-category",
+    categoryName: "Historical category",
+    publicActivities: [{ departmentName: "Historical department" }],
+  };
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(data))
+    .mockResolvedValueOnce(
+      Response.json(
+        { error: { code: "TICKET_IS_FINAL", message: "Resolved", details: {}, requestId: "test" } },
+        { status: 409 },
+      ),
+    );
+  vi.stubGlobal("fetch", fetch);
+  await expect(getReviewerTicket("TKT-2026-00001")).resolves.toEqual(data);
+  await expect(updateTicketDepartments("ticket", ["department"])).rejects.toMatchObject({
+    status: 409,
+    code: "TICKET_IS_FINAL",
+  });
+});

@@ -3,6 +3,9 @@ package postgres
 import (
 	"context"
 	"errors"
+	"time"
+
+	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
@@ -15,20 +18,43 @@ type Repository struct{ db *database.Connection }
 func New(db *database.Connection) *Repository { return &Repository{db: db} }
 
 type ticketRow struct {
-	ID, TicketNumber     string
-	Status               domain.TicketStatus
-	ReevaluationRevision int
+	ID, TicketNumber, Title, Summary, CategoryID, ConfirmedBy string
+	Status                                                    domain.TicketStatus
+	Severity                                                  domain.Severity
+	LocationID, LocationName, LocationDetailNote              *string
+	Lat, Lng                                                  *float64
+	ConfirmedAt, CreatedAt, UpdatedAt                         time.Time
+	ReevaluationRevision                                      int
+	ResolvedAt                                                *time.Time
+	ResolutionSummary                                         *string
 }
 
 func (r *Repository) Lock(ctx context.Context, id string) (domain.Ticket, error) {
 	var row ticketRow
-	err := r.db.DB(ctx).Table("tickets").Select("tickets.*").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&row).Error
+	err := r.db.DB(ctx).Table("tickets").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return domain.Ticket{}, domain.ErrNotFound
 	}
-	return domain.Ticket{ID: row.ID, TicketNumber: row.TicketNumber, Status: row.Status,
-		ReevaluationRevision: row.ReevaluationRevision}, err
+	if err != nil {
+		return domain.Ticket{}, err
+	}
+	return domain.Ticket{
+		ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
+		Status: row.Status, CategoryID: row.CategoryID, Severity: row.Severity,
+		Location:    report.Location{ID: row.LocationID, Name: row.LocationName, DetailNote: row.LocationDetailNote, Lat: row.Lat, Lng: row.Lng},
+		ConfirmedBy: row.ConfirmedBy, ConfirmedAt: row.ConfirmedAt, ReevaluationRevision: row.ReevaluationRevision,
+		ResolvedAt: row.ResolvedAt, ResolutionSummary: row.ResolutionSummary, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+	}, nil
+}
 
+func (r *Repository) LockStatusForShare(ctx context.Context, id string) (domain.TicketStatus, error) {
+	var row struct{ Status domain.TicketStatus }
+	err := r.db.DB(ctx).Table("tickets").Select("status").Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("id = ?", id).Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", domain.ErrNotFound
+	}
+	return row.Status, err
 }
 
 func (r *Repository) Insert(ctx context.Context, t domain.Ticket) error {
@@ -47,11 +73,27 @@ func (r *Repository) SaveState(ctx context.Context, t domain.Ticket) error {
 	}).Error
 }
 
+type assignmentRow struct {
+	TicketID, DepartmentID, Name, AssignedBy string
+	AssignedAt                               time.Time
+	IsCompleted                              bool
+	CompletedBy, CompletionNote              *string
+	CompletedAt                              *time.Time
+}
+
 func (r *Repository) Assignments(ctx context.Context, id string) ([]domain.DepartmentAssignment, error) {
-	items := []domain.DepartmentAssignment{}
+	var rows []assignmentRow
 	err := r.db.DB(ctx).Table("ticket_department_assignments AS a").Select("a.*, d.name").
 		Joins("JOIN departments d ON d.id = a.department_id").Where("a.ticket_id = ?", id).
-		Order("a.department_id").Scan(&items).Error
+		Order("LOWER(d.name), a.department_id").Scan(&rows).Error
+	items := make([]domain.DepartmentAssignment, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, domain.DepartmentAssignment{
+			TicketID: row.TicketID, DepartmentID: row.DepartmentID, Name: row.Name, AssignedBy: row.AssignedBy,
+			AssignedAt: row.AssignedAt, IsCompleted: row.IsCompleted, CompletedBy: row.CompletedBy,
+			CompletedAt: row.CompletedAt, CompletionNote: row.CompletionNote,
+		})
+	}
 	return items, err
 }
 

@@ -49,7 +49,7 @@ func parseID(input string) (string, error) {
 	return id.String(), nil
 }
 
-func decodeInput(c fiber.Ctx) (application.Input, error) {
+func decodeInput(c fiber.Ctx, allowTargetHint bool) (application.Input, error) {
 	var body *fields
 	if err := platform.DecodeJSON(c, &body); err != nil {
 		return application.Input{}, err
@@ -77,6 +77,9 @@ func decodeInput(c fiber.Ctx) (application.Input, error) {
 	}
 	var requested **string
 	if body.RequestedTargetTicketID.set {
+		if !allowTargetHint {
+			return application.Input{}, apperror.Invalid
+		}
 		requested = &body.RequestedTargetTicketID.value
 		if *requested != nil {
 			id, err := parseID(**requested)
@@ -119,12 +122,12 @@ func Register(router fiber.Router, service *application.Service, auth *identityH
 		router.Add([]string{method}, "/reports"+path, auth.CheckWriteOrigin, auth.OptionalAuth,
 			identityHTTP.RequireAuth, identityHTTP.RejectAdminOperational, identityHTTP.RequireRoles(identity.Reporter), handler)
 	}
-	write(fiber.MethodPost, "/drafts", create(service.CreateDraft))
+	write(fiber.MethodPost, "/drafts", create(service.CreateDraft, false))
 	write(fiber.MethodPost, "/rephrase", rephrase(service))
-	write(fiber.MethodPost, "", create(service.CreateAndSubmit))
-	write(fiber.MethodPatch, "/:id/draft", update(service.UpdateDraft))
-	write(fiber.MethodPost, "/:id/submit", update(service.SubmitDraft))
-	write(fiber.MethodPatch, "/:id", update(service.EditPendingReport))
+	write(fiber.MethodPost, "", create(service.CreateAndSubmit, true))
+	write(fiber.MethodPatch, "/:id/draft", update(service.UpdateDraft, false))
+	write(fiber.MethodPost, "/:id/submit", update(service.SubmitDraft, true))
+	write(fiber.MethodPatch, "/:id", update(service.EditPendingReport, false))
 	write(fiber.MethodPost, "/:id/cancel", func(c fiber.Ctx) error {
 		id, err := parseID(c.Params("id"))
 		if err != nil {
@@ -182,9 +185,9 @@ func rephrase(service *application.Service) fiber.Handler {
 	}
 }
 
-func create(save func(context.Context, identity.User, application.Input) (domain.Report, error)) fiber.Handler {
+func create(save func(context.Context, identity.User, application.Input) (domain.Report, error), allowTargetHint bool) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		input, err := decodeInput(c)
+		input, err := decodeInput(c, allowTargetHint)
 		if err != nil {
 			return err
 		}
@@ -194,13 +197,13 @@ func create(save func(context.Context, identity.User, application.Input) (domain
 	}
 }
 
-func update(save func(context.Context, identity.User, string, application.Input) (domain.Report, error)) fiber.Handler {
+func update(save func(context.Context, identity.User, string, application.Input) (domain.Report, error), allowTargetHint bool) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		id, err := parseID(c.Params("id"))
 		if err != nil {
 			return err
 		}
-		input, err := decodeInput(c)
+		input, err := decodeInput(c, allowTargetHint)
 		if err != nil {
 			return err
 		}

@@ -3,9 +3,11 @@ package application
 import (
 	"context"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	audit "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
@@ -172,11 +174,15 @@ func (s *Service) checkTicket(ctx context.Context, id, actorID string) (ticket.T
 	if err := t.RequireActive(); err != nil {
 		return t, err
 	}
-	ids, err := s.workspace.ConfirmedReporterIDs(ctx, id)
+	return t, s.checkTicketSoD(ctx, id, actorID)
+}
+
+func (s *Service) checkTicketSoD(ctx context.Context, ticketID, actorID string) error {
+	ids, err := s.workspace.ConfirmedReporterIDs(ctx, ticketID)
 	if err != nil {
-		return t, err
+		return err
 	}
-	return t, domain.CheckTicketSoD(actorID, ids)
+	return domain.CheckTicketSoD(actorID, ids)
 }
 
 func (s *Service) assignment(ctx context.Context, ticketID, departmentID, actorID string, now time.Time) error {
@@ -225,6 +231,10 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 		now := s.now().UTC()
 		activity := ticket.PublicActivityEvent{ActorID: &actor.ID, ActorRole: "REVIEWER", CreatedAt: now}
 		action := "CONFIRM_EXISTING"
+		reportNumber := ""
+		if r.ReportNumber != nil {
+			reportNumber = *r.ReportNumber
+		}
 		if target == "" {
 			title, err = domain.RequiredText(title, 200)
 			if err != nil {
@@ -250,14 +260,14 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 				}
 			}
 			action = "CONFIRM_NEW"
-			activity.Type, activity.Summary, activity.NewStatus = ticket.TicketConfirmed, "ยืนยันเรื่องจากรายงานแล้ว", &t.Status
+			activity.Type, activity.Summary, activity.NewStatus = ticket.TicketConfirmed, "ยืนยันเรื่องจากรายงาน "+reportNumber, &t.Status
 		} else {
 			t.ReevaluationRevision++
 			t.UpdatedAt = now
 			if err := s.tickets.SaveState(tx, t); err != nil {
 				return err
 			}
-			activity.Type, activity.Summary = ticket.ReportAttached, "เพิ่มรายงานที่ตรวจสอบแล้วในเรื่องนี้"
+			activity.Type, activity.Summary = ticket.ReportAttached, "เพิ่มรายงาน "+reportNumber+" ในเรื่องนี้"
 		}
 		r.Status, r.TicketID, r.AIGeneratedTitle = report.Confirmed, &t.ID, &reviewedTitle
 		r.ReviewedBy, r.ReviewedAt, r.UpdatedAt = &actor.ID, &now, now
@@ -287,7 +297,7 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 	if target != "" {
 		s.dispatchReevaluation(ctx, t, reportID)
 	}
-	dispatch(ctx, func(ctx context.Context) {
+	dispatch(ctx, t.ID, reportID, func(ctx context.Context) {
 		s.notify.OnMajorEvent(ctx, MajorEvent{Type: event, TicketID: t.ID, ReportID: reportID})
 	})
 	return ConfirmResult{ReportID: reportID, TicketID: t.ID, TicketNumber: t.TicketNumber}, nil
@@ -321,7 +331,7 @@ func (s *Service) Reject(ctx context.Context, actor identity.User, id string, ex
 		if reason == "" {
 			return domain.ErrReasonRequired
 		}
-		if strings.ContainsRune(reason, 0) {
+		if strings.ContainsRune(reason, 0) || utf8.RuneCountInString(reason) > 1000 {
 			return domain.ErrInvalid
 		}
 		now := s.now().UTC()
@@ -352,6 +362,7 @@ func (s *Service) Correct(ctx context.Context, actor identity.User, id string, i
 	}
 	var result ReportResult
 	var t ticket.Ticket
+	changed := false
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
 		r, err := s.reports.Find(tx, id, false)
 		if err != nil {
@@ -360,8 +371,11 @@ func (s *Service) Correct(ctx context.Context, actor identity.User, id string, i
 		if r.Status != report.Confirmed || r.TicketID == nil {
 			return report.ErrTransition
 		}
-		t, err = s.checkTicket(tx, *r.TicketID, actor.ID)
+		t, err = s.tickets.Lock(tx, *r.TicketID)
 		if err != nil {
+			return err
+		}
+		if err := t.RequireActive(); err != nil {
 			return err
 		}
 		r, err = s.reports.Find(tx, id, true)
@@ -374,7 +388,11 @@ func (s *Service) Correct(ctx context.Context, actor identity.User, id string, i
 		if err := domain.CheckReportSoD(actor.ID, r.ReporterID); err != nil {
 			return err
 		}
-		before := reportSnapshot(r)
+		if err := s.checkTicketSoD(tx, t.ID, actor.ID); err != nil {
+			return err
+		}
+		previous := r
+		previousLocationID := r.Location.ID
 		r.Description, r.Location = in.Description, in.Location
 		if in.ReportTitle != nil {
 			title, err := domain.RequiredText(*in.ReportTitle, 200)
@@ -386,7 +404,12 @@ func (s *Service) Correct(ctx context.Context, actor identity.User, id string, i
 		if err := r.ValidateContent(false); err != nil {
 			return err
 		}
-		if r.Location.ID != nil {
+		result = ReportResult{id, r.Status, r.Version}
+		if reflect.DeepEqual(previous.AIGeneratedTitle, r.AIGeneratedTitle) &&
+			previous.Description == r.Description && reflect.DeepEqual(previous.Location, r.Location) {
+			return nil
+		}
+		if r.Location.ID != nil && (previousLocationID == nil || *previousLocationID != *r.Location.ID) {
 			active, err := s.refs.IsActiveLocation(tx, *r.Location.ID)
 			if err != nil {
 				return err
@@ -396,6 +419,7 @@ func (s *Service) Correct(ctx context.Context, actor identity.User, id string, i
 			}
 		}
 		now := s.now().UTC()
+		changed = true
 		r.Version++
 		r.UpdatedAt = now
 		t.ReevaluationRevision++
@@ -408,10 +432,10 @@ func (s *Service) Correct(ctx context.Context, actor identity.User, id string, i
 		}
 		result = ReportResult{id, r.Status, r.Version}
 		return s.record(tx, actor, "REPORT", id, "CORRECT_CONFIRMED", map[string]any{
-			"reporterId": r.ReporterID, "ticketId": t.ID, "before": before, "after": reportSnapshot(r),
+			"reporterId": r.ReporterID, "ticketId": t.ID, "before": reportSnapshot(previous), "after": reportSnapshot(r),
 		})
 	})
-	if err == nil {
+	if err == nil && changed {
 		s.dispatchReevaluation(ctx, t, id)
 	}
 	return result, err
@@ -438,6 +462,10 @@ func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, i
 		change, err := t.PlanReplacement(current, ids)
 		if err != nil {
 			return err
+		}
+		if len(change.Added) == 0 && len(change.Removed) == 0 && !change.AutoResolve {
+			result = DepartmentResult{id, t.Status, t.ResolvedAt}
+			return nil
 		}
 		if err := s.validateDepartments(tx, change.Added); err != nil {
 			return err
@@ -467,7 +495,9 @@ func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, i
 		for _, a := range current {
 			before = append(before, a.DepartmentID)
 		}
-		if err := s.record(tx, actor, "TICKET", id, "UPDATE_DEPARTMENTS", map[string]any{"before": before, "after": ids}); err != nil {
+		if err := s.record(tx, actor, "TICKET", id, "UPDATE_DEPARTMENTS", map[string]any{
+			"before": before, "after": ids, "added": append([]string{}, change.Added...), "removed": append([]string{}, change.Removed...),
+		}); err != nil {
 			return err
 		}
 		if change.AutoResolve {
@@ -481,34 +511,32 @@ func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, i
 				return err
 			}
 		}
-		if len(change.Added)+len(change.Removed) > 0 || change.AutoResolve {
-			t.UpdatedAt = now
-			if err := s.tickets.SaveState(tx, t); err != nil {
-				return err
-			}
+		t.UpdatedAt = now
+		if err := s.tickets.SaveState(tx, t); err != nil {
+			return err
 		}
 		result = DepartmentResult{id, t.Status, t.ResolvedAt}
 		return nil
 	})
 	if err == nil && result.Status == ticket.Resolved {
-		dispatch(ctx, func(ctx context.Context) { s.notify.OnMajorEvent(ctx, MajorEvent{Type: "RESOLVED", TicketID: id}) })
+		dispatch(ctx, id, "", func(ctx context.Context) { s.notify.OnMajorEvent(ctx, MajorEvent{Type: "RESOLVED", TicketID: id}) })
 	}
 	return result, err
 }
 
 func (s *Service) dispatchReevaluation(ctx context.Context, t ticket.Ticket, reportID string) {
-	dispatch(ctx, func(ctx context.Context) {
+	dispatch(ctx, t.ID, reportID, func(ctx context.Context) {
 		s.reevaluate.OnTicketConfirmedReportChanged(ctx, t.ID, reportID, t.ReevaluationRevision)
 	})
 }
 
-func dispatch(ctx context.Context, hook func(context.Context)) {
+func dispatch(ctx context.Context, ticketID, reportID string, hook func(context.Context)) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
 		defer cancel()
 		defer func() {
-			if recover() != nil {
-				slog.Error("review post-commit hook panicked")
+			if value := recover(); value != nil {
+				slog.Error("review post-commit hook panicked", "ticketId", ticketID, "reportId", reportID, "panic", value)
 			}
 		}()
 		hook(ctx)

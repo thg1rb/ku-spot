@@ -144,53 +144,72 @@ func (w *Workspace) images(ctx context.Context, ids []string) (map[string][]app.
 }
 
 type ticketRow struct {
-	ID, TicketNumber, Title, Summary, CategoryID string
-	Status                                       ticket.TicketStatus
-	Severity                                     ticket.Severity
-	PlaceColumns                                 `gorm:"embedded"`
-	ConfirmedReportCount                         int64
-	IsSelfReported                               bool
-	ThumbnailURL                                 *string
-	ConfirmedAt                                  time.Time
-	ReevaluationRevision                         int
-	ResolvedAt                                   *time.Time
-	ResolutionSummary                            *string
+	ID, TicketNumber, Title, Summary, CategoryID, CategoryName string
+	Status                                                     ticket.TicketStatus
+	Severity                                                   ticket.Severity
+	PlaceColumns                                               `gorm:"embedded"`
+	ConfirmedReportCount                                       int64
+	IsSelfReported                                             bool
+	ThumbnailURL                                               *string
+	ConfirmedAt                                                time.Time
+	ReevaluationRevision                                       int
+	ResolvedAt                                                 *time.Time
+	ResolutionSummary                                          *string
 }
 
-const ticketColumns = `t.*,
+const ticketColumns = `t.*, c.name AS category_name,
 	(SELECT count(*) FROM reports r WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED') AS confirmed_report_count,
 	EXISTS (SELECT 1 FROM reports r WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED' AND r.reporter_id = ?) AS is_self_reported,
 	(SELECT '/api/v1/media/report-images/' || i.id::text FROM reports r
 	 JOIN report_images i ON i.report_id = r.id WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED'
 	 ORDER BY r.submitted_at, r.id, i.sort_order, i.id LIMIT 1) AS thumbnail_url`
 
-func summary(r ticketRow, assignments map[string][]ticket.DepartmentAssignment) app.TicketSummary {
+func summary(r ticketRow, assignments map[string][]app.TicketDepartment) app.TicketSummary {
 	departments := assignments[r.ID]
 	if departments == nil {
-		departments = []ticket.DepartmentAssignment{}
+		departments = []app.TicketDepartment{}
 	}
 	return app.TicketSummary{ID: r.ID, TicketNumber: r.TicketNumber, Title: r.Title, Summary: r.Summary,
-		Status: r.Status, Severity: r.Severity, CategoryID: r.CategoryID, Location: r.location(), Departments: departments,
+		Status: r.Status, Severity: r.Severity, CategoryID: r.CategoryID, CategoryName: r.CategoryName, Location: r.location(), Departments: departments,
 		ConfirmedReportCount: r.ConfirmedReportCount, IsSelfReported: r.IsSelfReported, ThumbnailURL: r.ThumbnailURL, ConfirmedAt: r.ConfirmedAt}
 }
 
-func (w *Workspace) assignments(ctx context.Context, ids []string) (map[string][]ticket.DepartmentAssignment, error) {
-	out := make(map[string][]ticket.DepartmentAssignment, len(ids))
+type assignmentRow struct {
+	TicketID, DepartmentID, Name, AssignedBy string
+	AssignedAt                               time.Time
+	IsCompleted                              bool
+	CompletedBy, CompletionNote              *string
+	CompletedAt                              *time.Time
+}
+
+type activityRow struct {
+	ID, ActorRole, Summary       string
+	Type                         ticket.PublicActivityType
+	DepartmentID, DepartmentName *string
+	OldStatus, NewStatus         *ticket.TicketStatus
+	CreatedAt                    time.Time
+}
+
+func (w *Workspace) assignments(ctx context.Context, ids []string) (map[string][]app.TicketDepartment, error) {
+	out := make(map[string][]app.TicketDepartment, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
-	var rows []ticket.DepartmentAssignment
+	var rows []assignmentRow
 	err := w.db.DB(ctx).Table("ticket_department_assignments a").Select("a.*, d.name").
 		Joins("JOIN departments d ON d.id = a.department_id").Where("a.ticket_id IN ?", ids).
-		Order("a.department_id").Scan(&rows).Error
+		Order("LOWER(d.name), a.department_id").Scan(&rows).Error
 	for _, row := range rows {
-		out[row.TicketID] = append(out[row.TicketID], row)
+		out[row.TicketID] = append(out[row.TicketID], app.TicketDepartment{
+			DepartmentID: row.DepartmentID, Name: row.Name, AssignedBy: row.AssignedBy, AssignedAt: row.AssignedAt,
+			IsCompleted: row.IsCompleted, CompletedBy: row.CompletedBy, CompletedAt: row.CompletedAt, CompletionNote: row.CompletionNote,
+		})
 	}
 	return out, err
 }
 
 func (w *Workspace) Tickets(ctx context.Context, actor string, filter app.TicketFilter, page pagination.Query) ([]app.TicketSummary, int64, error) {
-	q := w.db.DB(ctx).Table("tickets t")
+	q := w.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id")
 	if filter.Status == "" {
 		q = q.Where("t.status IN " + activeStatuses)
 	} else {
@@ -229,7 +248,7 @@ func (w *Workspace) Tickets(ctx context.Context, actor string, filter app.Ticket
 
 func (w *Workspace) Ticket(ctx context.Context, actor, number string) (app.TicketDetail, error) {
 	var row ticketRow
-	err := w.db.DB(ctx).Table("tickets t").Select(ticketColumns, actor).Where("t.ticket_number = ?", number).Take(&row).Error
+	err := w.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id").Select(ticketColumns, actor).Where("t.ticket_number = ?", number).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return app.TicketDetail{}, ticket.ErrNotFound
 	}
@@ -258,8 +277,18 @@ func (w *Workspace) Ticket(ctx context.Context, actor, number string) (app.Ticke
 	for _, r := range reports {
 		entries = append(entries, reportEntry(r, images))
 	}
-	activities := []ticket.PublicActivityEvent{}
-	err = w.db.DB(ctx).Table("public_activity_events").Where("ticket_id = ?", row.ID).Order("created_at, id").Scan(&activities).Error
+	var activityRows []activityRow
+	err = w.db.DB(ctx).Table("public_activity_events e").Select("e.*, d.name AS department_name").
+		Joins("LEFT JOIN departments d ON d.id = e.department_id").
+		Where("e.ticket_id = ?", row.ID).Order("e.created_at, e.id").Scan(&activityRows).Error
+	activities := make([]app.PublicActivity, 0, len(activityRows))
+	for _, event := range activityRows {
+		activities = append(activities, app.PublicActivity{
+			ID: event.ID, Type: event.Type, ActorRole: event.ActorRole, Summary: event.Summary,
+			DepartmentID: event.DepartmentID, DepartmentName: event.DepartmentName, OldStatus: event.OldStatus,
+			NewStatus: event.NewStatus, CreatedAt: event.CreatedAt,
+		})
+	}
 	return app.TicketDetail{TicketSummary: summary(row, assignments), Reports: entries, PublicActivities: activities,
 		ReevaluationRevision: row.ReevaluationRevision, ResolvedAt: row.ResolvedAt, ResolutionSummary: row.ResolutionSummary}, err
 }

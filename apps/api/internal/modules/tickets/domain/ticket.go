@@ -36,21 +36,21 @@ var (
 )
 
 type Ticket struct {
-	ID                   string          `json:"id"`
-	TicketNumber         string          `json:"ticketNumber"`
-	Title                string          `json:"title"`
-	Summary              string          `json:"summary"`
-	Status               TicketStatus    `json:"status"`
-	CategoryID           string          `json:"categoryId"`
-	Severity             Severity        `json:"severity"`
-	Location             report.Location `gorm:"-" json:"-"`
-	ConfirmedBy          string          `json:"-"`
-	ConfirmedAt          time.Time       `json:"confirmedAt"`
-	ReevaluationRevision int             `json:"reevaluationRevision"`
-	ResolvedAt           *time.Time      `json:"resolvedAt"`
-	ResolutionSummary    *string         `json:"resolutionSummary"`
-	CreatedAt            time.Time       `json:"-"`
-	UpdatedAt            time.Time       `json:"-"`
+	ID                   string
+	TicketNumber         string
+	Title                string
+	Summary              string
+	Status               TicketStatus
+	CategoryID           string
+	Severity             Severity
+	Location             report.Location
+	ConfirmedBy          string
+	ConfirmedAt          time.Time
+	ReevaluationRevision int
+	ResolvedAt           *time.Time
+	ResolutionSummary    *string
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
 }
 
 func (t Ticket) RequireActive() error {
@@ -61,15 +61,15 @@ func (t Ticket) RequireActive() error {
 }
 
 type DepartmentAssignment struct {
-	TicketID       string     `json:"-"`
-	DepartmentID   string     `json:"departmentId"`
-	Name           string     `json:"name"`
-	AssignedBy     string     `json:"assignedBy"`
-	AssignedAt     time.Time  `json:"assignedAt"`
-	IsCompleted    bool       `json:"isCompleted"`
-	CompletedBy    *string    `json:"completedBy"`
-	CompletedAt    *time.Time `json:"completedAt"`
-	CompletionNote *string    `json:"completionNote"`
+	TicketID       string
+	DepartmentID   string
+	Name           string
+	AssignedBy     string
+	AssignedAt     time.Time
+	IsCompleted    bool
+	CompletedBy    *string
+	CompletedAt    *time.Time
+	CompletionNote *string
 }
 
 type PublicActivityType string
@@ -86,16 +86,16 @@ const (
 )
 
 type PublicActivityEvent struct {
-	ID           string             `json:"id"`
-	TicketID     string             `json:"-"`
-	Type         PublicActivityType `json:"type"`
-	ActorID      *string            `json:"-"`
-	ActorRole    string             `json:"actorRole"`
-	DepartmentID *string            `json:"departmentId"`
-	OldStatus    *TicketStatus      `json:"oldStatus"`
-	NewStatus    *TicketStatus      `json:"newStatus"`
-	Summary      string             `json:"summary"`
-	CreatedAt    time.Time          `json:"createdAt"`
+	ID           string
+	TicketID     string
+	Type         PublicActivityType
+	ActorID      *string
+	ActorRole    string
+	DepartmentID *string
+	OldStatus    *TicketStatus
+	NewStatus    *TicketStatus
+	Summary      string
+	CreatedAt    time.Time
 }
 
 func DistinctDepartments(ids []string) ([]string, error) {

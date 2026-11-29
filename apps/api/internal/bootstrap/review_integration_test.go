@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,10 +18,24 @@ import (
 	"github.com/google/uuid"
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/storage"
 	"github.com/thg1rb/ku-spot/apps/api/internal/config"
+	auditDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
+	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
 	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 )
+
+type reviewAuditGate struct {
+	*failingReportAudit
+	onConfirm func()
+}
+
+func (a *reviewAuditGate) Record(ctx context.Context, entry auditDomain.Entry) error {
+	if entry.Action == "CONFIRM_NEW" && a.onConfirm != nil {
+		a.onConfirm()
+	}
+	return a.failingReportAudit.Record(ctx, entry)
+}
 
 func TestReviewMigrationPostgres(t *testing.T) {
 	db, dsn := testDatabaseWithURL(t)
@@ -68,7 +83,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		"owner": account("owner@ku.th", "owner"), "dual": account("dual@ku.th", "dual"),
 		"reviewer": account("reviewer@ku.th", "reviewer"), "admin": account("admin@ku.th", "admin"),
 	}}, clock)
-	recorder := &failingReportAudit{recorder: audit}
+	recorder := &reviewAuditGate{failingReportAudit: &failingReportAudit{recorder: audit}}
 	if _, _, err := registerReports(app, db, auth, storage.NewMemory(), reportLocations{master}, recorder, nil, nil, clock); err != nil {
 		t.Fatal(err)
 	}
@@ -147,6 +162,12 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		t.Fatalf("unexpected stale-version details: %v", details)
 	}
 	confirm(first.ID, "confirm-new", newPayload(2), reviewer).want(t, 422, "DEPARTMENT_REQUIRED")
+	execute("UPDATE categories SET is_active=false WHERE id=?", categories[0])
+	confirm(first.ID, "confirm-new", newPayload(2, departments[0]), reviewer).want(t, 422, "CATEGORY_UNAVAILABLE")
+	execute("UPDATE categories SET is_active=true WHERE id=?", categories[0])
+	execute("UPDATE departments SET is_active=false WHERE id=?", departments[1])
+	confirm(first.ID, "confirm-new", newPayload(2, departments[1]), reviewer).want(t, 422, "DEPARTMENT_UNAVAILABLE")
+	execute("UPDATE departments SET is_active=true WHERE id=?", departments[1])
 	recorder.fail = true
 	confirm(first.ID, "confirm-new", newPayload(2, departments[0], departments[1]), reviewer).want(t, 500, "INTERNAL_ERROR")
 	recorder.fail = false
@@ -156,6 +177,42 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	created.want(t, 201, "TKT-2026-00001")
 	target := reviewJSON[review.ConfirmResult](t, created)
 	ticketPath := workspace + "/tickets/" + target.TicketNumber
+	t.Run("shared advisory ticket lookup", func(t *testing.T) {
+		repo := ticketDB.New(db)
+		lockCtx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+		defer cancel()
+		err := db.WithTx(lockCtx, func(tx context.Context) error {
+			if _, err := repo.LockStatusForShare(tx, target.TicketID); err != nil {
+				return err
+			}
+			// Start the second transaction from the root context so the first share lock stays held.
+			return db.WithTx(lockCtx, func(other context.Context) error {
+				_, err := repo.LockStatusForShare(other, target.TicketID)
+				return err
+			})
+		})
+		if err != nil {
+			t.Fatalf("parallel share lock blocked: %v", err)
+		}
+	})
+	confirm(first.ID, "confirm-new", newPayload(2, departments[0]), reviewer).want(t, 409, "TRANSITION_FORBIDDEN")
+	confirm(first.ID, "reject", `{"expectedVersion":2,"reason":"confirmed"}`, reviewer).want(t, 409, "TRANSITION_FORBIDDEN")
+	categoryName := send(t, app, "GET", ticketPath, "", reviewer)
+	categoryName.want(t, 200, "categoryName")
+	originalCategory := reviewJSON[review.TicketDetail](t, categoryName).CategoryName
+	if originalCategory == "" {
+		t.Fatal("category name is empty")
+	}
+	execute("UPDATE categories SET is_active=false WHERE id=?", categories[0])
+	for _, path := range []string{ticketPath, workspace + "/tickets"} {
+		projection := send(t, app, "GET", path, "", reviewer)
+		projection.want(t, 200, `"categoryName":`+fmt.Sprintf("%q", originalCategory))
+		for _, forbidden := range []string{`"email"`, `"realName"`, "@ku.th"} {
+			if strings.Contains(string(projection.body), forbidden) {
+				t.Fatalf("identity leaked in %s: %s", path, projection.body)
+			}
+		}
+	}
 	send(t, app, "GET", api+"/media/report-images/"+imageID, "").want(t, 200, "PNG")
 	send(t, app, "GET", reports+"/"+first.ID, "", dual).want(t, 200, `"ticketNumber":"TKT-2026-00001"`)
 	send(t, app, "GET", api+"/my-reports", "", dual).want(t, 200, `"ticketNumber":"TKT-2026-00001"`)
@@ -169,6 +226,16 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	attach := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"categoryId":%q,"severity":"LOW","departmentIds":[%q]}`,
 		target.TicketID, categories[1], departments[2])
 	confirm(second.ID, "confirm-existing", attach, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	send(t, app, "POST", reports+"/drafts", fmt.Sprintf(`{"requestedTargetTicketId":%q}`, target.TicketID), owner).want(t, 400, "INVALID_REQUEST")
+	send(t, app, "PATCH", reports+"/"+second.ID, fmt.Sprintf(`{"requestedTargetTicketId":%q}`, target.TicketID), owner).want(t, 400, "INVALID_REQUEST")
+	selfPending := readReport(t, submit(reviewer, upload(reviewer), nil), 201, "PENDING_REVIEW")
+	confirm(selfPending.ID, "confirm-existing", attach, reviewer).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	execute("UPDATE categories SET is_active=false WHERE id=?", categories[1])
+	confirm(second.ID, "confirm-existing", attach, reviewer).want(t, 422, "CATEGORY_UNAVAILABLE")
+	execute("UPDATE categories SET is_active=true WHERE id=?", categories[1])
+	execute("UPDATE departments SET is_active=false WHERE id=?", departments[2])
+	confirm(second.ID, "confirm-existing", attach, reviewer).want(t, 422, "DEPARTMENT_UNAVAILABLE")
+	execute("UPDATE departments SET is_active=true WHERE id=?", departments[2])
 	confirm(second.ID, "confirm-existing", attach, reviewer).want(t, 200, target.TicketNumber)
 	got := send(t, app, "GET", ticketPath, "", reviewer)
 	got.want(t, 200, "TICKET_CONFIRMED")
@@ -178,14 +245,28 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		len(ticket.Reports) != 2 || ticket.ConfirmedReportCount != 2 || len(ticket.PublicActivities) != 2 || ticket.ThumbnailURL == nil {
 		t.Fatalf("unexpected ticket after attaching report: %s", got.body)
 	}
-	correction := `{"reportTitle":"Updated title","description":"Updated detail","location":{"locationName":"Gate","lat":13.85,"lng":100.56}}`
+	var locations []string
+	if err := db.DB(ctx).Table("campus_locations").Order("id").Limit(2).Pluck("id", &locations).Error; err != nil {
+		t.Fatal(err)
+	}
+	execute("UPDATE reports SET location_id=? WHERE id=?", locations[0], second.ID)
+	execute("UPDATE campus_locations SET is_active=false WHERE id IN ?", locations)
+	correctAt := func(locationID string) string {
+		return fmt.Sprintf(`{"reportTitle":"Updated title","description":"Updated detail","location":{"locationId":%q,"locationName":"Gate","lat":13.85,"lng":100.56}}`, locationID)
+	}
+	correction := correctAt(locations[0])
 	correctionPath := workspace + "/reports/" + second.ID + "/correction"
 	send(t, app, "PATCH", correctionPath, correction, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	send(t, app, "PATCH", workspace+"/reports/"+first.ID+"/correction", correction, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	send(t, app, "PATCH", workspace+"/reports/"+selfPending.ID+"/correction", correction, dual).want(t, 409, "TRANSITION_FORBIDDEN")
+	send(t, app, "PATCH", correctionPath, correctAt(locations[1]), reviewer).want(t, 422, "LOCATION_UNAVAILABLE")
+	send(t, app, "PATCH", correctionPath, correction, reviewer).want(t, 200, `"version":2`)
 	send(t, app, "PATCH", correctionPath, correction, reviewer).want(t, 200, `"version":2`)
 	send(t, app, "GET", ticketPath, "", reviewer).want(t, 200, `"reevaluationRevision":2`)
 
 	reject := readReport(t, submit(dual, upload(dual), nil), 201, "PENDING_REVIEW")
 	confirm(reject.ID, "reject", `{"expectedVersion":1,"reason":" "}`, reviewer).want(t, 422, "REJECTION_REASON_REQUIRED")
+	confirm(reject.ID, "reject", fmt.Sprintf(`{"expectedVersion":1,"reason":%q}`, strings.Repeat("ก", 1001)), reviewer).want(t, 422, "VALIDATION_ERROR")
 	confirm(reject.ID, "reject", `{"expectedVersion":1,"reason":"outside scope"}`, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	confirm(reject.ID, "reject", `{"expectedVersion":2,"reason":"outside scope"}`, reviewer).want(t, 409, "STALE_REPORT_VERSION")
 	confirm(reject.ID, "reject", `{"expectedVersion":1,"reason":"outside scope"}`, reviewer).want(t, 200, "REJECTED")
@@ -198,18 +279,74 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	}
 	execute("UPDATE ticket_department_assignments SET is_completed=true, completed_by=?, completed_at=now(), completion_note='verified' WHERE ticket_id=? AND department_id=?",
 		reviewerID, target.TicketID, departments[0])
-	execute("UPDATE departments SET is_active=false WHERE id=?", departments[0])
+	execute("UPDATE departments SET is_active=false WHERE id IN ?", []string{departments[0], departments[3]})
+	send(t, app, "PUT", replacePath, `{"departmentIds":[]}`, reviewer).want(t, 422, "DEPARTMENT_REQUIRED")
+	send(t, app, "PUT", replacePath, replace(departments[0], departments[3]), reviewer).want(t, 422, "DEPARTMENT_UNAVAILABLE")
+	noOpTime := clock().Add(-time.Hour)
+	execute("UPDATE tickets SET updated_at=? WHERE id=?", noOpTime, target.TicketID)
+	send(t, app, "PUT", replacePath, replace(departments[1], departments[0]), reviewer).want(t, 200, "CONFIRMED")
+	var updatedAt time.Time
+	if err := db.DB(ctx).Table("tickets").Select("updated_at").Where("id=?", target.TicketID).Scan(&updatedAt).Error; err != nil || !updatedAt.Equal(noOpTime) {
+		t.Fatalf("department no-op changed updated_at: %v %v", updatedAt, err)
+	}
 	send(t, app, "PUT", replacePath, replace(departments[0]), dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	send(t, app, "PUT", replacePath, replace(departments[0], departments[2]), reviewer).want(t, 200, "CONFIRMED")
 	got = send(t, app, "GET", ticketPath, "", reviewer)
 	got.want(t, 200, "DEPARTMENT_ADDED")
 	got.want(t, 200, "DEPARTMENT_REMOVED")
 	ticket = reviewJSON[review.TicketDetail](t, got)
-	if len(ticket.Departments) != 2 || !ticket.Departments[0].IsCompleted || ticket.Departments[0].CompletionNote == nil ||
-		*ticket.Departments[0].CompletionNote != "verified" || ticket.Departments[0].CompletedBy == nil ||
-		*ticket.Departments[0].CompletedBy != reviewerID || ticket.Departments[1].IsCompleted {
-		t.Fatalf("completion metadata did not survive replacement: %s", got.body)
+	if len(ticket.Departments) != 2 || strings.ToLower(ticket.Departments[0].Name) > strings.ToLower(ticket.Departments[1].Name) {
+		t.Fatalf("unexpected department ordering: %s", got.body)
 	}
+	for _, assignment := range ticket.Departments {
+		if assignment.DepartmentID == departments[0] {
+			if !assignment.IsCompleted || assignment.CompletionNote == nil || *assignment.CompletionNote != "verified" ||
+				assignment.CompletedBy == nil || *assignment.CompletedBy != reviewerID {
+				t.Fatalf("completion metadata did not survive replacement: %+v", assignment)
+			}
+		} else if assignment.IsCompleted {
+			t.Fatalf("new assignment is completed: %+v", assignment)
+		}
+	}
+	for _, event := range ticket.PublicActivities {
+		if event.DepartmentID != nil && (event.DepartmentName == nil || *event.DepartmentName == "") {
+			t.Fatalf("missing department name: %+v", event)
+		}
+	}
+	type auditPayload struct{ Details, Roles string }
+	getAudit := func(id, action string) auditPayload {
+		t.Helper()
+		var row auditPayload
+		err := db.DB(ctx).Table("audit_logs").Select("details::text AS details, actor_roles::text AS roles").
+			Where("entity_id=? AND action=?", id, action).Order("created_at, id").Take(&row).Error
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row
+	}
+	replacementAudit := getAudit(target.TicketID, "UPDATE_DEPARTMENTS")
+	var diff map[string][]string
+	if err := json.Unmarshal([]byte(replacementAudit.Details), &diff); err != nil {
+		t.Fatal(err)
+	}
+	for key, expected := range map[string][]string{
+		"before": {departments[0], departments[1]}, "after": {departments[0], departments[2]},
+		"added": {departments[2]}, "removed": {departments[1]},
+	} {
+		slices.Sort(diff[key])
+		slices.Sort(expected)
+		if !slices.Equal(diff[key], expected) {
+			t.Fatalf("unexpected %s in audit: %+v", key, diff)
+		}
+	}
+	if !strings.Contains(replacementAudit.Roles, "REVIEWER") || !strings.Contains(replacementAudit.Roles, "REPORTER") {
+		t.Fatalf("missing actor roles: %s", replacementAudit.Roles)
+	}
+	var updateAudits int64
+	if err := db.DB(ctx).Table("audit_logs").Where("entity_id=? AND action='UPDATE_DEPARTMENTS'", target.TicketID).Count(&updateAudits).Error; err != nil || updateAudits != 1 {
+		t.Fatalf("no-op generated an audit: %d %v", updateAudits, err)
+	}
+
 	execute("UPDATE tickets SET status='WAITING_INFORMATION' WHERE id=?", target.TicketID)
 	start := make(chan struct{})
 	results := make(chan response, 2)
@@ -253,6 +390,75 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	confirm(draft.ID, "confirm-existing", attach, reviewer).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "GET", workspace+"/tickets", "", reviewer).want(t, 200, `"items":[]`)
 	send(t, app, "GET", workspace+"/tickets?status=RESOLVED", "", reviewer).want(t, 200, target.TicketNumber)
+	execute("UPDATE categories SET is_active=true WHERE id=?", categories[0])
+
+	// Hold the confirmation transaction open as the other reviewer begins a competing request.
+	// The losing action must re-read the report state after the winner commits.
+	for _, opposingAction := range []string{"confirm-new", "reject"} {
+		t.Run("concurrent "+opposingAction, func(t *testing.T) {
+			candidate := readReport(t, submit(owner, upload(owner), nil), 201, "PENDING_REVIEW")
+			execute("UPDATE reports SET requested_target_ticket_id=? WHERE id=?", target.TicketID, candidate.ID)
+			payload := newPayload(1, departments[1], departments[2])
+			opposingPayload := payload
+			if opposingAction == "reject" {
+				opposingPayload = `{"expectedVersion":1,"reason":"outside scope"}`
+			}
+			atAudit := make(chan struct{})
+			release := make(chan struct{})
+			recorder.onConfirm = func() {
+				close(atAudit)
+				<-release
+			}
+			results := make(chan response, 2)
+			var before, after int64
+			if err := db.DB(ctx).Table("tickets").Count(&before).Error; err != nil {
+				t.Fatal(err)
+			}
+			go func() { results <- confirm(candidate.ID, "confirm-new", payload, reviewer) }()
+			select {
+			case <-atAudit:
+			case <-time.After(3 * time.Second):
+				close(release)
+				t.Fatal("confirmation did not reach audit while holding the report lock")
+			}
+			competing := make(chan struct{})
+			go func() {
+				close(competing)
+				results <- confirm(candidate.ID, opposingAction, opposingPayload, dual)
+			}()
+			<-competing
+			close(release)
+			winner, loser := <-results, <-results
+			recorder.onConfirm = nil
+			if winner.StatusCode == 409 {
+				winner, loser = loser, winner
+			}
+			loser.want(t, 409, "TRANSITION_FORBIDDEN")
+			if err := db.DB(ctx).Table("tickets").Count(&after).Error; err != nil {
+				t.Fatal(err)
+			}
+			winner.want(t, 201, "ticketNumber")
+			if after != before+1 {
+				t.Fatalf("should create exactly one ticket: %d → %d", before, after)
+			}
+			raceTicket := reviewJSON[review.ConfirmResult](t, winner)
+			overrides := getAudit(candidate.ID, "CONFIRM_NEW")
+			var details struct{ Overrides map[string]bool }
+			if err := json.Unmarshal([]byte(overrides.Details), &details); err != nil || !details.Overrides["targetTicketId"] {
+				t.Fatalf("missing overridden hint in audit: %s (%v)", overrides.Details, err)
+			}
+			execute("UPDATE tickets SET status='IN_PROGRESS' WHERE id=?", raceTicket.TicketID)
+			execute("UPDATE ticket_department_assignments SET is_completed=true, completed_by=?, completed_at=now() WHERE ticket_id=? AND department_id=?",
+				reviewerID, raceTicket.TicketID, departments[1])
+			send(t, app, "PUT", workspace+"/tickets/"+raceTicket.TicketID+"/departments", replace(departments[1]), reviewer).want(t, 200, "RESOLVED")
+			var resolvedCount int64
+			err := db.DB(ctx).Table("public_activity_events").Where("ticket_id=? AND type='AUTO_RESOLVED' AND old_status='IN_PROGRESS' AND new_status='RESOLVED'", raceTicket.TicketID).Count(&resolvedCount).Error
+			if err != nil || resolvedCount != 1 {
+				t.Fatalf("in-progress auto-resolution events: %d %v", resolvedCount, err)
+			}
+		})
+	}
+
 }
 
 func reviewJSON[T any](t *testing.T, result response) T {

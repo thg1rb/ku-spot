@@ -81,7 +81,11 @@ export function ReportListCard({
       <div className="grid min-w-0 content-start gap-2 [overflow-wrap:anywhere]">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-muted-foreground">
-            {report.reportNumber ?? "ฉบับร่าง"}
+            {report.reportNumber ? (
+              <span className="font-mono tabular-nums">{report.reportNumber}</span>
+            ) : (
+              "ฉบับร่าง"
+            )}
             {username && ` · @${username}`}
           </span>
           <ReportStatusBadge status={report.status} />

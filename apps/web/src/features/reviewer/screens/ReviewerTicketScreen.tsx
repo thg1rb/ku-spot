@@ -250,7 +250,7 @@ function PrototypeReviewerTicket({ ticketNumber }: { ticketNumber: string }) {
               disabled={disabled}
               save={async (ids) => {
                 const result = await dispatch({ type: "departments", id: ticket.id, ids });
-                return result.ok ? undefined : result.message;
+                return result.ok ? {} : { error: result.message };
               }}
             />
           )}

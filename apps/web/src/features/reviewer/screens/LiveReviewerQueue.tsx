@@ -37,7 +37,7 @@ import {
   reviewerLocation,
 } from "../liveReviewer";
 
-const activeStatuses = labelOptions(ticketStatusLabels).filter(({ value }) => value !== "RESOLVED");
+const ticketStatuses = labelOptions(ticketStatusLabels);
 const aiOptions = [
   allResults,
   { value: "NOT_RUN", label: "ยังไม่มีผลวิเคราะห์" },
@@ -63,7 +63,7 @@ function TicketRow({ ticket }: { ticket: ReviewerTicketSummary }) {
       )}
       <div className="grid min-w-0 content-start gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-muted-foreground" translate="no">
+          <span className="font-mono text-sm text-muted-foreground tabular-nums" translate="no">
             {ticket.ticketNumber}
           </span>
           <StatusBadge status={ticket.status} />
@@ -104,30 +104,32 @@ function TicketRow({ ticket }: { ticket: ReviewerTicketSummary }) {
 
 export function LiveReviewerQueue() {
   const [tab, setTab] = useState("pending");
-  const [query, setQuery] = useState("");
+  const [queueQuery, setQueueQuery] = useState("");
+  const [ticketQuery, setTicketQuery] = useState("");
   const [ai, setAi] = useState("all");
   const [reviewability, setReviewability] = useState("all");
   const [status, setStatus] = useState("all");
   const [severity, setSeverity] = useState("all");
-  const q = useDebouncedValue(query.trim());
+  const reportSearch = useDebouncedValue(queueQuery.trim());
+  const ticketSearch = useDebouncedValue(ticketQuery.trim());
   const {
     requestedPage: queuePage,
     size: queueSize,
     controls: queueControls,
-  } = usePagination(JSON.stringify([q, ai, reviewability]));
+  } = usePagination(JSON.stringify([reportSearch, ai, reviewability]));
   const {
     requestedPage: ticketPage,
     size: ticketSize,
     controls: ticketControls,
-  } = usePagination(JSON.stringify([q, status, severity]));
+  } = usePagination(JSON.stringify([ticketSearch, status, severity]));
   const showTickets = tab === "tickets";
   const queue = useApiResource(
     useCallback(
       (signal: AbortSignal) =>
         listReviewerQueue(
           {
-            q: showTickets ? undefined : q,
-            page: showTickets ? 1 : queuePage,
+            q: reportSearch,
+            page: queuePage,
             pageSize: queueSize,
             reviewability:
               reviewability === "all" ? undefined : (reviewability as "allowed" | "blocked"),
@@ -135,7 +137,7 @@ export function LiveReviewerQueue() {
           },
           signal,
         ),
-      [q, queuePage, queueSize, ai, reviewability, showTickets],
+      [reportSearch, queuePage, queueSize, ai, reviewability],
     ),
   );
   const tickets = useApiResource(
@@ -143,7 +145,7 @@ export function LiveReviewerQueue() {
       (signal: AbortSignal) =>
         listReviewerTickets(
           {
-            q,
+            q: ticketSearch,
             page: ticketPage,
             pageSize: ticketSize,
             status: status === "all" ? undefined : (status as TicketStatus),
@@ -151,7 +153,7 @@ export function LiveReviewerQueue() {
           },
           signal,
         ),
-      [q, ticketPage, ticketSize, status, severity],
+      [ticketSearch, ticketPage, ticketSize, status, severity],
     ),
     showTickets,
   );
@@ -174,18 +176,22 @@ export function LiveReviewerQueue() {
         }
       />
       <ResultFilters
-        query={query}
-        onQuery={setQuery}
+        query={showTickets ? ticketQuery : queueQuery}
+        onQuery={showTickets ? setTicketQuery : setQueueQuery}
         label={showTickets ? "ค้นหาเรื่อง" : "ค้นหารายงาน"}
         placeholder={
           showTickets ? "เลขเรื่อง หัวข้อ สถานที่ หรือชื่อผู้แจ้ง" : "เลขรายงาน หัวข้อ สถานที่ หรือชื่อผู้แจ้ง"
         }
         onClear={() => {
-          setQuery("");
-          setAi("all");
-          setReviewability("all");
-          setStatus("all");
-          setSeverity("all");
+          if (showTickets) {
+            setTicketQuery("");
+            setStatus("all");
+            setSeverity("all");
+          } else {
+            setQueueQuery("");
+            setAi("all");
+            setReviewability("all");
+          }
         }}
       >
         {showTickets ? (
@@ -193,7 +199,7 @@ export function LiveReviewerQueue() {
             <Choice
               label="สถานะเรื่อง"
               value={status}
-              options={[allResults, ...activeStatuses]}
+              options={[{ value: "all", label: "ทั้งหมด (เรื่องที่เปิดอยู่)" }, ...ticketStatuses]}
               onChange={setStatus}
             />
             <Choice
@@ -225,11 +231,11 @@ export function LiveReviewerQueue() {
             รอตรวจสอบ
           </TabsTrigger>
           <TabsTrigger value="tickets" count={counts?.activeTicketCount}>
-            เรื่องที่เปิดอยู่
+            เรื่อง
           </TabsTrigger>
         </TabsList>
         <TabsContent value="pending" className="grid gap-4">
-          {queue.result.status === "loading" && (
+          {queue.result.status === "loading" && !queuePageData && (
             <Skeleton role="status" aria-label="กำลังโหลดรายงาน" className="h-24" />
           )}
           {queue.result.status === "error" && (
@@ -255,11 +261,21 @@ export function LiveReviewerQueue() {
                   username={report.reporterUsername}
                   submitted
                   badges={
-                    report.isSelfReported && (
-                      <Badge variant="outline">
-                        <LockKeyhole aria-hidden="true" /> รายงานของคุณ
-                      </Badge>
-                    )
+                    <>
+                      {report.isSelfReported && (
+                        <Badge variant="outline">
+                          <LockKeyhole aria-hidden="true" /> รายงานของคุณ
+                        </Badge>
+                      )}
+                      {report.requestedTargetTicketNumber && (
+                        <Badge variant="outline">
+                          ผู้แจ้งระบุ{" "}
+                          <span className="font-mono tabular-nums">
+                            {report.requestedTargetTicketNumber}
+                          </span>
+                        </Badge>
+                      )}
+                    </>
                   }
                 >
                   <Button asChild variant="outline" className="justify-self-start">
@@ -273,12 +289,13 @@ export function LiveReviewerQueue() {
           )}
           {queuePageData && (
             <PaginationBar
+              disabled={queue.isRefreshing}
               {...queueControls(queuePageData.pagination.totalItems, queuePageData.pagination.page)}
             />
           )}
         </TabsContent>
         <TabsContent value="tickets" className="grid gap-4">
-          {tickets.result.status === "loading" && (
+          {tickets.result.status === "loading" && !ticketsPageData && (
             <Skeleton role="status" aria-label="กำลังโหลดเรื่อง" className="h-24" />
           )}
           {tickets.result.status === "error" && (
@@ -288,7 +305,7 @@ export function LiveReviewerQueue() {
             />
           )}
           {tickets.result.status === "ready" && ticketsPageData?.items.length === 0 && (
-            <EmptyState title="ไม่พบเรื่องที่เปิดอยู่ที่ตรงกับตัวกรอง" />
+            <EmptyState title="ไม่พบเรื่องที่ตรงกับตัวกรอง" />
           )}
           {!!ticketsPageData?.items.length && (
             <ul className="grid gap-3">
@@ -299,6 +316,7 @@ export function LiveReviewerQueue() {
           )}
           {ticketsPageData && (
             <PaginationBar
+              disabled={tickets.isRefreshing}
               {...ticketControls(
                 ticketsPageData.pagination.totalItems,
                 ticketsPageData.pagination.page,

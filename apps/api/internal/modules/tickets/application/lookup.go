@@ -7,15 +7,15 @@ import (
 )
 
 type Lookup interface {
-	Lock(context.Context, string) (domain.Ticket, error)
+	LockStatusForShare(context.Context, string) (domain.TicketStatus, error)
 }
 
 type ActiveTickets struct{ Lookup }
 
 func (t ActiveTickets) RequireActiveTicket(ctx context.Context, id string) error {
-	ticket, err := t.Lock(ctx, id)
+	status, err := t.LockStatusForShare(ctx, id)
 	if err != nil {
 		return err
 	}
-	return ticket.RequireActive()
+	return (domain.Ticket{Status: status}).RequireActive()
 }

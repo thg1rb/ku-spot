@@ -64,30 +64,54 @@ type QueueResult struct {
 	Counts QueueCounts `json:"counts"`
 }
 
+type TicketDepartment struct {
+	DepartmentID   string     `json:"departmentId"`
+	Name           string     `json:"name"`
+	AssignedBy     string     `json:"assignedBy"`
+	AssignedAt     time.Time  `json:"assignedAt"`
+	IsCompleted    bool       `json:"isCompleted"`
+	CompletedBy    *string    `json:"completedBy"`
+	CompletedAt    *time.Time `json:"completedAt"`
+	CompletionNote *string    `json:"completionNote"`
+}
+
+type PublicActivity struct {
+	ID             string                    `json:"id"`
+	Type           ticket.PublicActivityType `json:"type"`
+	ActorRole      string                    `json:"actorRole"`
+	DepartmentID   *string                   `json:"departmentId"`
+	DepartmentName *string                   `json:"departmentName"`
+	OldStatus      *ticket.TicketStatus      `json:"oldStatus"`
+	NewStatus      *ticket.TicketStatus      `json:"newStatus"`
+	Summary        string                    `json:"summary"`
+	CreatedAt      time.Time                 `json:"createdAt"`
+}
+
 type TicketSummary struct {
-	ID                   string                        `json:"id"`
-	TicketNumber         string                        `json:"ticketNumber"`
-	Title                string                        `json:"title"`
-	Summary              string                        `json:"summary"`
-	Status               ticket.TicketStatus           `json:"status"`
-	Severity             ticket.Severity               `json:"severity"`
-	CategoryID           string                        `json:"categoryId"`
-	Location             Location                      `json:"location"`
-	Departments          []ticket.DepartmentAssignment `json:"departments"`
-	ConfirmedReportCount int64                         `json:"confirmedReportCount"`
-	IsSelfReported       bool                          `json:"isSelfReported"`
-	ThumbnailURL         *string                       `json:"thumbnailUrl"`
-	ConfirmedAt          time.Time                     `json:"confirmedAt"`
-	PendingReevaluation  *struct{}                     `json:"pendingReevaluation"`
+	ID                   string              `json:"id"`
+	TicketNumber         string              `json:"ticketNumber"`
+	Title                string              `json:"title"`
+	Summary              string              `json:"summary"`
+	Status               ticket.TicketStatus `json:"status"`
+	Severity             ticket.Severity     `json:"severity"`
+	CategoryID           string              `json:"categoryId"`
+	CategoryName         string              `json:"categoryName"`
+	Location             Location            `json:"location"`
+	Departments          []TicketDepartment  `json:"departments"`
+	ConfirmedReportCount int64               `json:"confirmedReportCount"`
+	IsSelfReported       bool                `json:"isSelfReported"`
+	ThumbnailURL         *string             `json:"thumbnailUrl"`
+	ConfirmedAt          time.Time           `json:"confirmedAt"`
+	PendingReevaluation  *struct{}           `json:"pendingReevaluation"`
 }
 
 type TicketDetail struct {
 	TicketSummary
-	Reports              []ReportEntry                `json:"reports"`
-	PublicActivities     []ticket.PublicActivityEvent `json:"publicActivities"`
-	ReevaluationRevision int                          `json:"reevaluationRevision"`
-	ResolvedAt           *time.Time                   `json:"resolvedAt"`
-	ResolutionSummary    *string                      `json:"resolutionSummary"`
+	Reports              []ReportEntry    `json:"reports"`
+	PublicActivities     []PublicActivity `json:"publicActivities"`
+	ReevaluationRevision int              `json:"reevaluationRevision"`
+	ResolvedAt           *time.Time       `json:"resolvedAt"`
+	ResolutionSummary    *string          `json:"resolutionSummary"`
 }
 
 type QueueFilter struct{ Search, ReportNumber, Reviewability, AIStatus string }

@@ -32,7 +32,8 @@ import type {
   Report,
   TicketDepartmentAssignment,
 } from "@/types/domain";
-import { reviewerErrorMessage } from "../liveReviewer";
+import { sameDepartmentSelection } from "@/lib/domain/validation";
+import { exceedsLength, reviewerErrorIs, reviewerErrorMessage } from "../liveReviewer";
 
 type SaveResult = Promise<string | undefined>;
 
@@ -41,11 +42,13 @@ export function DepartmentManager({
   departments,
   disabled,
   save,
+  onFinal,
 }: {
   assignments: (TicketDepartmentAssignment & { name?: string })[];
   departments: Department[];
   disabled: boolean;
-  save: (ids: string[]) => SaveResult;
+  save: (ids: string[]) => Promise<{ error?: string; resolved?: boolean }>;
+  onFinal?: () => void;
 }) {
   const [ids, setIds] = useState(assignments.map(({ departmentId }) => departmentId));
   const [warning, setWarning] = useState(false);
@@ -62,16 +65,24 @@ export function DepartmentManager({
       .map(({ departmentId, name }) => ({ id: departmentId, name: name ?? departmentId })),
   ]);
 
+  const unchanged = sameDepartmentSelection(
+    ids,
+    assignments.map(({ departmentId }) => departmentId),
+  );
   async function submit() {
-    if (disabled || writing.current) return;
+    if (disabled || unchanged || writing.current) return;
     writing.current = true;
     setBusy(true);
     setError("");
     try {
-      const message = await save(ids);
-      if (message) setError(message);
-      else toast.success("อัปเดตหน่วยงานที่รับผิดชอบแล้ว");
+      const { error, resolved } = await save(ids);
+      if (error) setError(error);
+      else
+        toast.success(
+          resolved ? "อัปเดตหน่วยงานแล้ว และระบบปิดเรื่องเป็นแก้ไขเสร็จแล้ว" : "อัปเดตหน่วยงานที่รับผิดชอบแล้ว",
+        );
     } catch (cause) {
+      if (reviewerErrorIs(cause, "TICKET_IS_FINAL")) onFinal?.();
       setError(reviewerErrorMessage(cause));
     } finally {
       writing.current = false;
@@ -92,7 +103,7 @@ export function DepartmentManager({
       {error && <ErrorNotice message={error} />}
       <Button
         className="justify-self-start"
-        disabled={disabled || busy}
+        disabled={disabled || busy || unchanged}
         onClick={() => {
           if (!ids.length) setError("กรุณาเลือกอย่างน้อยหนึ่งหน่วยงาน");
           else if (
@@ -132,6 +143,7 @@ export function CorrectReport({
   disabled,
   save,
   description = "แก้ไขชื่อ รายละเอียด หรือจุดที่พบปัญหา",
+  onFinal,
   successMessage = "บันทึกรายงานที่แก้ไขแล้ว",
 }: {
   report: Pick<Report, "reportNumber" | "title" | "aiGeneratedTitle"> & CorrectionFields;
@@ -140,6 +152,7 @@ export function CorrectReport({
   save: (title: string, fields: CorrectionFields) => SaveResult;
   description?: string;
   successMessage?: string;
+  onFinal?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(report.aiGeneratedTitle ?? report.title);
@@ -149,10 +162,23 @@ export function CorrectReport({
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
 
+  function changeOpen(next: boolean) {
+    if (writing.current) return;
+    setOpen(next);
+    setTitle(report.aiGeneratedTitle ?? report.title);
+    setDetails(report.description);
+    setLocation(report.location);
+    setError("");
+  }
+
   async function submit() {
     if (disabled || writing.current) return;
     if (!title.trim() || !details.trim() || !location) {
       setError("กรุณากรอกชื่อ รายละเอียด และสถานที่");
+      return;
+    }
+    if (exceedsLength(title, 200) || exceedsLength(details, 5000)) {
+      setError("ชื่อรายงานต้องไม่เกิน 200 ตัวอักษร และรายละเอียดต้องไม่เกิน 5,000 ตัวอักษร");
       return;
     }
     writing.current = true;
@@ -166,6 +192,7 @@ export function CorrectReport({
         toast.success(successMessage);
       }
     } catch (cause) {
+      if (reviewerErrorIs(cause, "TICKET_IS_FINAL")) onFinal?.();
       setError(reviewerErrorMessage(cause));
     } finally {
       writing.current = false;
@@ -174,7 +201,7 @@ export function CorrectReport({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
         <Button disabled={disabled} variant="outline">
           แก้ไข {report.reportNumber}
@@ -195,7 +222,15 @@ export function CorrectReport({
             required
             disabled={busy}
           />
-          <CampusMapPicker locations={locations} value={location} onChange={setLocation} />
+          <div inert={busy}>
+            <CampusMapPicker
+              locations={locations}
+              value={location}
+              onChange={(value) => {
+                if (!writing.current) setLocation(value);
+              }}
+            />
+          </div>
         </FieldGroup>
         {error && <ErrorNotice message={error} />}
         <DialogFooter>

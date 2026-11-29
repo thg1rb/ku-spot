@@ -21,11 +21,11 @@ CREATE TABLE tickets (
     updated_at timestamptz NOT NULL DEFAULT now(),
     CHECK ((resolved_at IS NOT NULL) = (status = 'RESOLVED'))
 );
-CREATE INDEX tickets_status_confirmed_idx ON tickets (status, confirmed_at DESC);
+CREATE INDEX tickets_status_confirmed_idx ON tickets (status, confirmed_at DESC, id DESC);
 CREATE INDEX tickets_category_status_idx ON tickets (category_id, status);
 CREATE INDEX tickets_severity_status_idx ON tickets (severity, status);
 CREATE INDEX tickets_location_idx ON tickets (location_id);
-CREATE INDEX tickets_confirmed_idx ON tickets (confirmed_at DESC);
+CREATE INDEX tickets_confirmed_idx ON tickets (confirmed_at DESC, id DESC);
 
 CREATE TABLE ticket_department_assignments (
     ticket_id uuid NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
@@ -37,7 +37,7 @@ CREATE TABLE ticket_department_assignments (
     completed_at timestamptz,
     completion_note text,
     PRIMARY KEY (ticket_id, department_id),
-    CHECK (is_completed = (completed_at IS NOT NULL))
+    CHECK (is_completed = (completed_at IS NOT NULL) AND is_completed = (completed_by IS NOT NULL))
 );
 CREATE INDEX ticket_assignments_department_completed_idx ON ticket_department_assignments (department_id, is_completed);
 
@@ -51,7 +51,7 @@ CREATE TABLE public_activity_events (
     old_status text CHECK (old_status IN ('CONFIRMED','IN_PROGRESS','WAITING_INFORMATION','RESOLVED')),
     new_status text CHECK (new_status IN ('CONFIRMED','IN_PROGRESS','WAITING_INFORMATION','RESOLVED')),
     summary text NOT NULL CHECK (btrim(summary) <> ''),
-    evidence_images jsonb NOT NULL DEFAULT '[]'::jsonb,
+    evidence_images jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(evidence_images) = 'array'),
     created_at timestamptz NOT NULL DEFAULT now(),
     CHECK ((actor_role = 'SYSTEM') = (actor_id IS NULL))
 );

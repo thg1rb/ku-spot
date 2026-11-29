@@ -1,5 +1,5 @@
 import { useId, useRef } from "react";
-import { AlertCircle, RotateCcw, Sparkles } from "lucide-react";
+import { AlertCircle, RotateCcw } from "lucide-react";
 import { SeverityBadge, severityLabels } from "@/components/shared/Badges";
 import { Choice, labelOptions, namedOptions } from "@/components/shared/Controls";
 import { TextField } from "@/components/shared/FormControls";
@@ -90,7 +90,6 @@ export function AIReviewCard({
             tabIndex={-1}
             className="flex min-w-0 items-start gap-2 font-semibold"
           >
-            {!manual && <Sparkles size={18} className="mt-0.5 shrink-0" aria-hidden="true" />}
             {manual ? "ข้อมูลที่ตรวจสอบ" : "ข้อเสนอแนะจาก AI และข้อมูลที่ตรวจสอบ"}
           </h3>
           {!manual && (
@@ -112,6 +111,11 @@ export function AIReviewCard({
           >
             <RotateCcw aria-hidden="true" data-icon="inline-start" /> คืนค่าตามที่ AI แนะนำ
           </Button>
+        )}
+        {manual && (
+          <p className="text-sm text-muted-foreground">
+            คำแนะนำจาก AI ยังไม่เปิดใช้งาน คุณสามารถตรวจสอบและกรอกข้อมูลด้วยตนเองได้
+          </p>
         )}
         {run?.status === "FAILED" && (
           <Alert data-tone="warning">

@@ -54,6 +54,7 @@ export type ReviewerTicketSummary = {
   status: TicketStatus;
   severity: Severity;
   categoryId: string;
+  categoryName: string;
   location: ReviewerLocation;
   departments: ReviewerDepartment[];
   confirmedReportCount: number;
@@ -68,6 +69,7 @@ type ReviewerActivity = {
   type: PublicActivityType;
   actorRole: Role | "SYSTEM";
   departmentId: string | null;
+  departmentName: string | null;
   oldStatus: TicketStatus | null;
   newStatus: TicketStatus | null;
   summary: string;

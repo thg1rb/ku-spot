@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -280,7 +281,7 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 					hint = *input.RequestedTargetTicketID
 				}
 				if hint != nil {
-					if err := s.tickets.RequireActiveTicket(tx, *hint); err != nil {
+					if err := s.requireActiveTicket(tx, *hint); err != nil {
 						return err
 					}
 				}
@@ -312,7 +313,7 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 					report.RequestedTargetTicketID = *input.RequestedTargetTicketID
 				}
 				if id == "" && report.RequestedTargetTicketID != nil {
-					if err := s.tickets.RequireActiveTicket(tx, *report.RequestedTargetTicketID); err != nil {
+					if err := s.requireActiveTicket(tx, *report.RequestedTargetTicketID); err != nil {
 						return err
 					}
 				}
@@ -365,6 +366,13 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 	}
 	s.media.DeleteObjects(ctx, detached)
 	return report, nil
+}
+
+func (s *Service) requireActiveTicket(ctx context.Context, id string) error {
+	if s.tickets == nil {
+		return errors.New("active ticket lookup is not configured")
+	}
+	return s.tickets.RequireActiveTicket(ctx, id)
 }
 
 func (s *Service) apply(ctx context.Context, report *domain.Report, input Input, action string, creating bool) error {

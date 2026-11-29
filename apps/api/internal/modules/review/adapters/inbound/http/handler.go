@@ -115,7 +115,7 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 			var title *string
 			if len(in.ReportTitle) > 0 {
 				if err := json.Unmarshal(in.ReportTitle, &title); err != nil || title == nil {
-					return app.ReportResult{}, domain.ErrInvalid
+					return app.ReportResult{}, apperror.Invalid
 				}
 			}
 			return s.Correct(ctx, actor, id, app.Correction{ReportTitle: title, Description: in.Description,

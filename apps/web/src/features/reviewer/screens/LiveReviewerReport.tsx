@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ClipboardCheck } from "lucide-react";
 import { toast } from "sonner";
@@ -40,6 +41,9 @@ import { AIReviewCard, type ReviewedReportFields } from "../components/AIReviewC
 import { SimilarTicketCard } from "../components/SimilarTicketCard";
 import {
   ReviewerError,
+  ReviewerNotFound,
+  exceedsLength,
+  validReviewerNumber,
   reviewerErrorMessage,
   reviewerImages,
   reviewerLocation,
@@ -48,16 +52,16 @@ import {
 const staleWarning = "รายงานนี้ถูกผู้แจ้งแก้ไขระหว่างที่คุณกำลังตรวจสอบ กรุณาโหลดข้อมูลล่าสุดก่อนยืนยันหรือปฏิเสธ";
 
 function EligibleTargets({
-  number,
+  hint,
+  unavailableTargets,
   selected,
   onSelect,
-  data,
   disabled,
 }: {
-  number: string | null;
+  hint: ReturnType<typeof useApiResource<ReviewerTicketSummary | null>>;
+  unavailableTargets: string[];
   selected?: ReviewerTicketSummary;
   onSelect: (ticket: ReviewerTicketSummary) => void;
-  data: PublicMasterData;
   disabled: boolean;
 }) {
   const [search, setSearch] = useState("");
@@ -70,34 +74,33 @@ function EligibleTargets({
       [q, requestedPage, size],
     ),
   );
-  const hint = useApiResource(
-    useCallback(
-      (signal: AbortSignal) => (number ? getReviewerTicket(number, signal) : Promise.resolve(null)),
-      [number],
-    ),
-    !!number,
-  );
   const page = targets.result.status === "ready" ? targets.result.value : undefined;
   const requested = hint.result.status === "ready" ? hint.result.value : null;
   const matches =
-    page?.items.filter((ticket) => !ticket.isSelfReported && isActiveTicket(ticket.status)) ?? [];
-  const showHint =
+    page?.items.filter(
+      (ticket) =>
+        !ticket.isSelfReported &&
+        isActiveTicket(ticket.status) &&
+        ticket.id !== requested?.id &&
+        !unavailableTargets.includes(ticket.id),
+    ) ?? [];
+  const pinned =
     requested &&
     !requested.isSelfReported &&
     isActiveTicket(requested.status) &&
-    !matches.some((item) => item.id === requested.id);
+    !unavailableTargets.includes(requested.id)
+      ? requested
+      : null;
 
-  function card(ticket: ReviewerTicketSummary) {
+  function card(ticket: ReviewerTicketSummary, hinted = false) {
     return (
       <SimilarTicketCard
         key={ticket.id}
         ticket={{ ...ticket, location: reviewerLocation(ticket.location) }}
         href={`/reviewer/tickets/${ticket.ticketNumber}`}
         photo={ticket.thumbnailUrl ? { url: ticket.thumbnailUrl, alt: "" } : undefined}
-        category={
-          data.categories.find(({ id }) => id === ticket.categoryId)?.name ??
-          "ประเภทปัญหาไม่พร้อมใช้งาน"
-        }
+        category={ticket.categoryName}
+        hinted={hinted}
         reportCount={ticket.confirmedReportCount}
         selected={selected?.id === ticket.id}
         disabled={disabled}
@@ -111,11 +114,23 @@ function EligibleTargets({
       <TextField label="ค้นหาเรื่องที่เปิดอยู่" value={search} onChange={setSearch} disabled={disabled} />
       {selected && (
         <p className="text-sm">
-          เรื่องที่เลือก {selected.ticketNumber} · {selected.title}
+          เรื่องที่เลือก <span className="font-mono tabular-nums">{selected.ticketNumber}</span> ·{" "}
+          {selected.title}
         </p>
       )}
-      {requested && (requested.isSelfReported || !isActiveTicket(requested.status)) && (
-        <p className="text-sm text-muted-foreground">เรื่องที่ผู้แจ้งระบุไม่สามารถเลือกได้</p>
+      {hint.result.status === "error" && (
+        <ReviewerError
+          message={`โหลดเรื่องที่ผู้แจ้งระบุไม่สำเร็จ · ${reviewerErrorMessage(hint.result.error)}`}
+          retry={hint.reload}
+        />
+      )}
+      {requested?.status === "RESOLVED" && (
+        <p className="text-sm text-muted-foreground">เรื่องที่ผู้แจ้งระบุแก้ไขเสร็จแล้ว ไม่สามารถผูกเพิ่มได้</p>
+      )}
+      {requested?.isSelfReported && (
+        <p className="text-sm text-muted-foreground">
+          คุณเป็นผู้แจ้งในเรื่องนี้ จึงไม่สามารถผูกเข้าเรื่องเดิมได้ตามหลัก Separation of Duties
+        </p>
       )}
       {targets.result.status === "loading" && (
         <Skeleton role="status" aria-label="กำลังโหลดเรื่อง" className="h-24" />
@@ -127,10 +142,10 @@ function EligibleTargets({
         />
       )}
       <ul className="grid gap-2">
-        {showHint && card(requested)}
-        {matches.map(card)}
+        {pinned && card(pinned, true)}
+        {matches.map((ticket) => card(ticket))}
       </ul>
-      {page && !matches.length && !showHint && <EmptyState title="ไม่พบเรื่องในหน้านี้ที่คุณสามารถเลือกได้" />}
+      {page && !matches.length && !pinned && <EmptyState title="ไม่พบเรื่องในหน้านี้ที่คุณสามารถเลือกได้" />}
       {page && <PaginationBar {...controls(page.pagination.totalItems, page.pagination.page)} />}
     </div>
   );
@@ -156,13 +171,31 @@ function Decisions({
   const [title, setTitle] = useState(report.title);
   const [summary, setSummary] = useState(report.description);
   const [reason, setReason] = useState("");
-  const [selected, setSelected] = useState<ReviewerTicketSummary>();
+  const [manualTarget, setManualTarget] = useState<ReviewerTicketSummary>();
+  const [unavailableTargets, setUnavailableTargets] = useState<string[]>([]);
+  const hintNumber = report.requestedTargetTicketNumber;
+  const hint = useApiResource(
+    useCallback(
+      (signal: AbortSignal) =>
+        hintNumber ? getReviewerTicket(hintNumber, signal) : Promise.resolve(null),
+      [hintNumber],
+    ),
+    mode === "existing" && !!hintNumber && !report.isSelfReported,
+  );
+  const requested = hint.result.status === "ready" ? hint.result.value : null;
+  const selection =
+    manualTarget ??
+    (requested && !requested.isSelfReported && isActiveTicket(requested.status)
+      ? requested
+      : undefined);
+  const selected = selection && !unavailableTargets.includes(selection.id) ? selection : undefined;
   const [targetRefresh, setTargetRefresh] = useState(0);
   const [error, setError] = useState("");
-  const [stale, setStale] = useState(false);
+  const [stale, setStale] = useState<{ expected: number; current?: number }>();
+  const [transitioned, setTransitioned] = useState(false);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
-  const disabled = report.isSelfReported || stale || busy;
+  const disabled = report.isSelfReported || !!stale || transitioned || busy;
 
   async function decide() {
     if (disabled || writing.current) return;
@@ -182,6 +215,18 @@ function Decisions({
     }
     if (mode === "existing" && !selected) {
       setError("กรุณาเลือกเรื่องที่เปิดอยู่");
+      return;
+    }
+    if (mode === "reject" && exceedsLength(reason, 1000)) {
+      setError("เหตุผลที่ปฏิเสธต้องไม่เกิน 1,000 ตัวอักษร");
+      return;
+    }
+    if (mode !== "reject" && exceedsLength(reportTitle, 200)) {
+      setError("ชื่อรายงานต้องไม่เกิน 200 ตัวอักษร");
+      return;
+    }
+    if (mode === "new" && (exceedsLength(title, 200) || exceedsLength(summary, 5000))) {
+      setError("ชื่อเรื่องต้องไม่เกิน 200 ตัวอักษร และสรุปปัญหาต้องไม่เกิน 5,000 ตัวอักษร");
       return;
     }
     if (mode === "new" && (!title.trim() || !summary.trim())) {
@@ -207,14 +252,23 @@ function Decisions({
       }
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === "STALE_REPORT_VERSION") {
-        setStale(true);
+        const { expectedVersion, currentVersion } = cause.details;
+        setStale({
+          expected: typeof expectedVersion === "number" ? expectedVersion : report.version,
+          current: typeof currentVersion === "number" ? currentVersion : undefined,
+        });
+      } else if (cause instanceof ApiError && cause.code === "TRANSITION_FORBIDDEN") {
+        setTransitioned(true);
+        setError(reviewerErrorMessage(cause));
       } else {
         setError(reviewerErrorMessage(cause));
         if (
           cause instanceof ApiError &&
           ["TICKET_IS_FINAL", "SEPARATION_OF_DUTIES_VIOLATION", "NOT_FOUND"].includes(cause.code)
         ) {
-          setSelected(undefined);
+          if (selected) setUnavailableTargets((ids) => [...ids, selected.id]);
+          setManualTarget(undefined);
+          if (hintNumber) hint.reload();
           setTargetRefresh((version) => version + 1);
         }
       }
@@ -225,12 +279,20 @@ function Decisions({
   }
 
   return (
-    <section className="grid min-w-0 content-start gap-3 rounded-lg border bg-card p-4">
+    <section className="campus-panel grid min-w-0 content-start gap-3 p-4">
       <h2 className="font-semibold">ผลการตรวจสอบ</h2>
-      <p className="text-sm tabular-nums">กำลังตรวจสอบเวอร์ชัน v{report.version}</p>
+      <p className="text-sm tabular-nums">
+        กำลังตรวจสอบเวอร์ชัน <span className="font-mono tabular-nums">v{report.version}</span>
+      </p>
       {stale && (
         <>
-          <ErrorNotice message={staleWarning} />
+          <ErrorNotice
+            message={
+              stale.current === undefined
+                ? staleWarning
+                : `${staleWarning} คุณกำลังตรวจ v${stale.expected} แต่เวอร์ชันล่าสุดคือ v${stale.current}`
+            }
+          />
           <Button variant="outline" className="justify-self-start" onClick={reload}>
             โหลดข้อมูลล่าสุด
           </Button>
@@ -278,14 +340,17 @@ function Decisions({
             />
           </FieldGroup>
         </TabsContent>
-        <TabsContent value="existing">
+        <TabsContent value="existing" className="grid gap-3">
+          <p className="text-sm text-muted-foreground">
+            ประเภทปัญหา ความรุนแรง และหน่วยงานที่ยืนยันจะบันทึกในประวัติการตรวจสอบรายงาน โดยเรื่องเดิมยังใช้ข้อมูลเดิม
+          </p>
           {!report.isSelfReported && (
             <EligibleTargets
               key={targetRefresh}
-              number={report.requestedTargetTicketNumber}
+              hint={hint}
+              unavailableTargets={unavailableTargets}
               selected={selected}
-              onSelect={setSelected}
-              data={data}
+              onSelect={setManualTarget}
               disabled={disabled}
             />
           )}
@@ -302,6 +367,11 @@ function Decisions({
         </TabsContent>
       </Tabs>
       {error && <ErrorNotice message={error} />}
+      {transitioned && (
+        <Button asChild variant="outline" className="justify-self-start">
+          <Link href="/reviewer">กลับคิวตรวจสอบ</Link>
+        </Button>
+      )}
       <Button className="justify-self-start" disabled={disabled} onClick={() => void decide()}>
         {busy
           ? "กำลังบันทึก…"
@@ -316,6 +386,11 @@ function Decisions({
 }
 
 export function LiveReviewerReport({ reportNumber }: { reportNumber: string }) {
+  if (!validReviewerNumber(reportNumber, "RPT")) return <ReviewerNotFound record="report" />;
+  return <ReviewerReportResource reportNumber={reportNumber} />;
+}
+
+function ReviewerReportResource({ reportNumber }: { reportNumber: string }) {
   const resource = useApiResource(
     useCallback(
       (signal: AbortSignal) =>
@@ -362,7 +437,7 @@ function ReportReview({
         icon={ClipboardCheck}
         badges={
           <>
-            <span className="text-sm font-medium" translate="no">
+            <span className="font-mono text-sm tabular-nums" translate="no">
               {report.reportNumber}
             </span>
             <ReportStatusBadge status="PENDING_REVIEW" />
@@ -383,7 +458,7 @@ function ReportReview({
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{report.description}</p>
           <EvidenceGallery images={reviewerImages(report.images)} />
           <p>
-            {report.location.locationName} {report.location.detailNote}
+            {[report.location.locationName, report.location.detailNote].filter(Boolean).join(" · ")}
           </p>
           <CampusMap point={reviewerLocation(report.location)} />
         </section>

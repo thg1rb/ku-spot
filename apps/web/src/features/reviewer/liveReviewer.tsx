@@ -1,5 +1,7 @@
 "use client";
 
+import { BackButton } from "@/components/shared/BackButton";
+import { EmptyState } from "@/components/shared/EmptyState";
 import type { ReactNode } from "react";
 import { AccessNotice, ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { Button } from "@/components/ui/button";
@@ -79,4 +81,25 @@ export function reviewerImages(images: ReportImageAttachment[]) {
 
 export function reviewerLocation(location: ReviewerLocation) {
   return { ...location, detailNote: location.detailNote ?? undefined };
+}
+
+export function validReviewerNumber(number: string, kind: "RPT" | "TKT") {
+  return (kind === "RPT" ? /^RPT-[0-9]{4}-[0-9]{5}$/ : /^TKT-[0-9]{4}-[0-9]{5}$/).test(number);
+}
+
+export function ReviewerNotFound({ record }: { record: "report" | "ticket" }) {
+  return (
+    <PageFrame>
+      <BackButton href="/reviewer" label="กลับคิวตรวจสอบ" />
+      <EmptyState title={record === "report" ? "ไม่พบรายงานรอตรวจสอบ" : "ไม่พบเรื่องที่ระบุ"} />
+    </PageFrame>
+  );
+}
+
+export function reviewerErrorIs(error: unknown, code: string) {
+  return error instanceof ApiError && error.code === code;
+}
+
+export function exceedsLength(value: string, limit: number) {
+  return [...value.trim()].length > limit;
 }

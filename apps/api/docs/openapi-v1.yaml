@@ -1464,7 +1464,7 @@ paths:
       operationId: getReviewerTicket
       tags: [Reviewer]
       summary: "Read a Reviewer ticket"
-      description: "Includes confirmed Reports, assignments, and public activities."
+      description: "Includes confirmed Reports, name-ordered assignments, category name, and public activities with department names."
       security:
       - cookieAuth: []
       parameters:
@@ -1560,7 +1560,7 @@ paths:
       operationId: rejectReport
       tags: [Reviewer]
       summary: "Reject a pending report"
-      description: "Requires the current report version and a non-empty rejection reason."
+      description: "Requires the current report version and a trimmed rejection reason of 1 to 1000 Unicode characters."
       security:
       - cookieAuth: []
       parameters:
@@ -2453,11 +2453,12 @@ components:
     PublicActivityEvent:
       type: object
       additionalProperties: false
-      required: ["id", "type", "actorRole", "departmentId", "oldStatus", "newStatus", "summary", "createdAt"]
+      required: ["id", "type", "actorRole", "departmentId", "departmentName", "oldStatus", "newStatus", "summary", "createdAt"]
       properties:
         id: {"type": "string", "format": "uuid"}
         type: {"$ref": "#/components/schemas/PublicActivityType"}
         actorRole: {"type": "string", "enum": ["REPORTER", "REVIEWER", "DEPARTMENT_STAFF", "ADMINISTRATOR", "SYSTEM"]}
+        departmentName: {"type": "string", "nullable": true}
         departmentId: {"type": "string", "format": "uuid", "nullable": true}
         oldStatus: {"type": "string", "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED", null], "nullable": true}
         newStatus: {"type": "string", "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED", null], "nullable": true}
@@ -2517,7 +2518,7 @@ components:
     ReviewerTicketSummary:
       type: object
       additionalProperties: false
-      required: ["id", "ticketNumber", "title", "summary", "status", "severity", "categoryId", "location", "departments", "confirmedReportCount", "isSelfReported", "thumbnailUrl", "confirmedAt", "pendingReevaluation"]
+      required: ["id", "ticketNumber", "title", "summary", "status", "severity", "categoryId", "categoryName", "location", "departments", "confirmedReportCount", "isSelfReported", "thumbnailUrl", "confirmedAt", "pendingReevaluation"]
       properties:
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}
@@ -2525,6 +2526,7 @@ components:
         summary: {"type": "string", "minLength": 1, "maxLength": 5000}
         status: {"$ref": "#/components/schemas/TicketStatus"}
         severity: {"$ref": "#/components/schemas/Severity"}
+        categoryName: {"type": "string"}
         categoryId: {"type": "string", "format": "uuid"}
         location: {"$ref": "#/components/schemas/ReviewerLocation"}
         departments: {"type": "array", "items": {"$ref": "#/components/schemas/TicketDepartmentAssignment"}}
@@ -2543,7 +2545,7 @@ components:
     ReviewerTicketDetail:
       type: object
       additionalProperties: false
-      required: ["id", "ticketNumber", "title", "summary", "status", "severity", "categoryId", "location", "departments", "confirmedReportCount", "isSelfReported", "thumbnailUrl", "confirmedAt", "pendingReevaluation", "reports", "publicActivities", "reevaluationRevision", "resolvedAt", "resolutionSummary"]
+      required: ["id", "ticketNumber", "title", "summary", "status", "severity", "categoryId", "categoryName", "location", "departments", "confirmedReportCount", "isSelfReported", "thumbnailUrl", "confirmedAt", "pendingReevaluation", "reports", "publicActivities", "reevaluationRevision", "resolvedAt", "resolutionSummary"]
       properties:
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}
@@ -2551,6 +2553,7 @@ components:
         summary: {"type": "string", "minLength": 1, "maxLength": 5000}
         status: {"$ref": "#/components/schemas/TicketStatus"}
         severity: {"$ref": "#/components/schemas/Severity"}
+        categoryName: {"type": "string"}
         categoryId: {"type": "string", "format": "uuid"}
         location: {"$ref": "#/components/schemas/ReviewerLocation"}
         departments: {"type": "array", "items": {"$ref": "#/components/schemas/TicketDepartmentAssignment"}}
@@ -2593,7 +2596,7 @@ components:
       required: ["expectedVersion", "reason"]
       properties:
         expectedVersion: {"type": "integer", "minimum": 1}
-        reason: {"type": "string", "minLength": 1}
+        reason: {"type": "string", "minLength": 1, "maxLength": 1000}
     CorrectConfirmedReportRequest:
       type: object
       additionalProperties: false
