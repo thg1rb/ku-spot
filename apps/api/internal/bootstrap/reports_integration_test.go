@@ -269,7 +269,11 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 
 	publicImage := upload(owner)
 	direct := readReport(t, send(t, app, "POST", reports, fmt.Sprintf(`{%s,"imageIds":[%q]}`, fields, publicImage.ID), owner), 201, "PENDING_REVIEW")
-	exec("UPDATE reports SET status='CONFIRMED',ticket_id=? WHERE id=?", uuid.NewString(), direct.ID)
+	ticketID := uuid.NewString()
+	exec(`INSERT INTO tickets (id,ticket_number,title,summary,category_id,severity,location_name,lat,lng,confirmed_by)
+		SELECT ?, 'TKT-2027-00001', 'Walkway', 'Broken walkway', id, 'HIGH', 'Campus Gate', 13.85, 100.56, ?
+		FROM categories ORDER BY id LIMIT 1`, ticketID, reviewerID)
+	exec("UPDATE reports SET status='CONFIRMED',ticket_id=? WHERE id=?", ticketID, direct.ID)
 	public := send(t, app, "GET", images+"/"+publicImage.ID, "")
 	public.want(t, 200, "PNG")
 	if !strings.HasPrefix(public.Header.Get("Cache-Control"), "public,") {

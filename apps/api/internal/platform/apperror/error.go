@@ -4,6 +4,7 @@ type Error struct {
 	Status  int
 	Code    string
 	Message string
+	Details map[string]any
 }
 
 func (e *Error) Error() string { return e.Message }

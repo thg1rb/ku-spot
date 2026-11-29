@@ -93,8 +93,12 @@ func handleError(c fiber.Ctx, err error) error {
 		c.Set("X-Request-Id", id)
 	}
 	c.Set("Cache-Control", "no-store")
+	details := apiError.Details
+	if details == nil {
+		details = map[string]any{}
+	}
 	return c.Status(status).JSON(fiber.Map{"error": fiber.Map{
-		"code": apiError.Code, "message": apiError.Message, "details": fiber.Map{},
+		"code": apiError.Code, "message": apiError.Message, "details": details,
 		"requestId": c.GetRespHeader("X-Request-Id"),
 	}})
 }

@@ -83,6 +83,7 @@ func TestMediaMigrationPostgres(t *testing.T) {
 		wantReports bool
 		wantTitle   bool
 	}{
+		{"down", true, true, true},
 		{"down", true, true, false},
 		{"down", true, false, false},
 		{"down", false, false, false},

@@ -13,6 +13,7 @@ import (
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
@@ -29,14 +30,15 @@ func (f *field[T]) UnmarshalJSON(raw []byte) error {
 }
 
 type fields struct {
-	Title              field[string]   `json:"title"`
-	Description        field[string]   `json:"description"`
-	LocationID         field[string]   `json:"locationId"`
-	LocationName       field[string]   `json:"locationName"`
-	LocationDetailNote field[string]   `json:"locationDetailNote"`
-	Lat                field[float64]  `json:"lat"`
-	Lng                field[float64]  `json:"lng"`
-	ImageIDs           field[[]string] `json:"imageIds"`
+	Title                   field[string]   `json:"title"`
+	Description             field[string]   `json:"description"`
+	LocationID              field[string]   `json:"locationId"`
+	LocationName            field[string]   `json:"locationName"`
+	LocationDetailNote      field[string]   `json:"locationDetailNote"`
+	Lat                     field[float64]  `json:"lat"`
+	Lng                     field[float64]  `json:"lng"`
+	RequestedTargetTicketID field[string]   `json:"requestedTargetTicketId"`
+	ImageIDs                field[[]string] `json:"imageIds"`
 }
 
 func parseID(input string) (string, error) {
@@ -73,9 +75,21 @@ func decodeInput(c fiber.Ctx) (application.Input, error) {
 			(*body.ImageIDs.value)[i] = id
 		}
 	}
+	var requested **string
+	if body.RequestedTargetTicketID.set {
+		requested = &body.RequestedTargetTicketID.value
+		if *requested != nil {
+			id, err := parseID(**requested)
+			if err != nil {
+				return application.Input{}, err
+			}
+			*requested = &id
+		}
+	}
 	return application.Input{
-		Complete: body.Title.set && body.Description.set && body.LocationName.set && body.Lat.set && body.Lng.set,
-		ImageIDs: body.ImageIDs.value,
+		RequestedTargetTicketID: requested,
+		Complete:                body.Title.set && body.Description.set && body.LocationName.set && body.Lat.set && body.Lng.set,
+		ImageIDs:                body.ImageIDs.value,
 		Apply: func(r *domain.Report) {
 			if body.Title.set {
 				r.Title = *body.Title.value
@@ -256,7 +270,7 @@ func project(r domain.Report) fiber.Map {
 	}
 	return fiber.Map{"id": r.ID, "reporterId": r.ReporterID, "reportNumber": r.ReportNumber, "status": r.Status, "version": r.Version,
 		"title": r.Title, "description": r.Description, "location": location, "images": images, "latestAiRun": nil, "aiGeneratedTitle": r.AIGeneratedTitle,
-		"requestedTargetTicketId": r.RequestedTargetTicketID, "ticketId": r.TicketID, "rejectionReason": r.RejectionReason,
+		"requestedTargetTicketId": r.RequestedTargetTicketID, "ticketId": r.TicketID, "ticketNumber": r.TicketNumber, "rejectionReason": r.RejectionReason,
 		"reviewedBy": r.ReviewedBy, "reviewedAt": r.ReviewedAt, "submittedAt": r.SubmittedAt, "cancelledAt": r.CancelledAt,
 		"createdAt": r.CreatedAt.UTC(), "updatedAt": r.UpdatedAt.UTC()}
 }
@@ -269,7 +283,9 @@ func mapError(err error) error {
 		return identityHTTP.AdminNonOperational
 	case errors.Is(err, domain.ErrForbidden), errors.Is(err, media.ErrForbidden):
 		return apperror.Forbidden
-	case errors.Is(err, domain.ErrNotFound):
+	case errors.Is(err, ticket.ErrFinal):
+		return apperror.New(409, "TICKET_IS_FINAL", "The ticket is resolved.")
+	case errors.Is(err, domain.ErrNotFound), errors.Is(err, ticket.ErrNotFound):
 		return apperror.NotFound
 	case errors.Is(err, domain.ErrTransition):
 		return apperror.New(409, "TRANSITION_FORBIDDEN", "The current report status does not allow this action.")

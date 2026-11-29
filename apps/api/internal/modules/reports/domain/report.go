@@ -169,16 +169,16 @@ type AttachedImage struct {
 }
 
 type Report struct {
-	ID, ReporterID                                                                   string
-	ReportNumber                                                                     *string
-	Status                                                                           Status
-	Version                                                                          int
-	Title, Description                                                               string
-	Location                                                                         Location
-	AIGeneratedTitle, RequestedTargetTicketID, TicketID, RejectionReason, ReviewedBy *string
-	ReviewedAt, SubmittedAt, CancelledAt                                             *time.Time
-	CreatedAt, UpdatedAt                                                             time.Time
-	Images                                                                           []AttachedImage
+	ID, ReporterID                                                                                 string
+	ReportNumber                                                                                   *string
+	Status                                                                                         Status
+	Version                                                                                        int
+	Title, Description                                                                             string
+	Location                                                                                       Location
+	AIGeneratedTitle, RequestedTargetTicketID, TicketID, TicketNumber, RejectionReason, ReviewedBy *string
+	ReviewedAt, SubmittedAt, CancelledAt                                                           *time.Time
+	CreatedAt, UpdatedAt                                                                           time.Time
+	Images                                                                                         []AttachedImage
 }
 
 type ReportCounts struct {
@@ -206,6 +206,13 @@ func CanViewReport(report Report, viewer Viewer) error {
 }
 
 func (r *Report) Validate(imageCount int, draft bool) error {
+	if imageCount < 0 || imageCount > 5 || !draft && imageCount == 0 {
+		return ErrInvalid
+	}
+	return r.ValidateContent(draft)
+}
+
+func (r *Report) ValidateContent(draft bool) error {
 	r.Title = strings.TrimSpace(r.Title)
 	r.Description = strings.TrimSpace(r.Description)
 	if utf8.RuneCountInString(r.Title) > 200 || strings.ContainsRune(r.Title, 0) ||
@@ -220,10 +227,7 @@ func (r *Report) Validate(imageCount int, draft bool) error {
 	if l.Lat != nil && !(*l.Lat >= 13.839 && *l.Lat <= 13.858 && *l.Lng >= 100.557 && *l.Lng <= 100.580) {
 		return ErrInvalid
 	}
-	if imageCount < 0 || imageCount > 5 {
-		return ErrInvalid
-	}
-	if !draft && (r.Title == "" || r.Description == "" || l.Name == nil || *l.Name == "" || l.Lat == nil || imageCount == 0) {
+	if !draft && (r.Title == "" || r.Description == "" || l.Name == nil || *l.Name == "" || l.Lat == nil) {
 		return ErrInvalid
 	}
 	return nil

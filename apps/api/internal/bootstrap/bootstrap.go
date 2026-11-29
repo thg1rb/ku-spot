@@ -32,6 +32,11 @@ import (
 	reportDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/adapters/outbound/postgres"
 	reports "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
 	reportDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	reviewHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/adapters/inbound/http"
+	reviewDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/adapters/outbound/postgres"
+	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
+	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
+	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/numbering"
@@ -120,7 +125,7 @@ func registerReports(
 	db *database.Connection,
 	auth *identityHTTP.Handler,
 	store media.ObjectStore,
-	locations reports.LocationLookup,
+	locations reportLocations,
 	recorder reports.AuditRecorder,
 	rephraser reports.Rephraser,
 	reverseGeocoder reports.ReverseGeocoder,
@@ -131,11 +136,15 @@ func registerReports(
 		return nil, nil, err
 	}
 	repo := reportDB.New(db)
+	ticketRepo := ticketDB.New(db)
 	service := media.New(mediaDB.New(db), store, db, reportVisibility{repo}, clock)
-	reportService := reports.New(repo, db, reportMedia{service}, locations, numbers, recorder, reports.NoopTriageHook{}, rephraser, reverseGeocoder, clock)
+	reportService := reports.New(repo, db, reportMedia{service}, locations, numbers, recorder, reports.NoopTriageHook{}, rephraser, reverseGeocoder, clock, tickets.ActiveTickets{Lookup: ticketRepo})
 	api := app.Group("/api/v1")
 	mediaHTTP.Register(api, service, auth)
 	reportHTTP.Register(api, reportService, auth)
+	reviewService := review.New(ticketRepo, repo, reviewDB.New(db), locations, db, numbers, recorder,
+		review.NoopHooks{}, review.NoopHooks{}, clock)
+	reviewHTTP.Register(api, reviewService, auth)
 	return service, reportService, nil
 }
 
