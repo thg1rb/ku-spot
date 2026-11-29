@@ -1,8 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
-import { ListFilter, Map, Plus, Search } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useLiveSession } from "@/features/auth/LiveSession";
+import { CampusMap } from "@/features/map";
+import { ReportLoading, ReportLoadError } from "@/features/reports/components/ReporterAccess";
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { queryString } from "@/lib/api/client";
+import { getPublicMasterData, type PublicMasterData } from "@/lib/api/masterdata";
+import {
+  listPublicMapTickets,
+  listPublicTickets,
+  type PublicFilters,
+} from "@/lib/api/publicTickets";
+import { useApiResource } from "@/lib/api/useApiResource";
+import type { Severity } from "@/types/domain";
+import { List, ListFilter, Map, Plus, Search } from "lucide-react";
 import { CampusHeading } from "@/components/shared/CampusHeading";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -26,9 +40,7 @@ import {
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PaginationBar, type PageSize } from "@/components/shared/PaginationBar";
 import { severityLabels, ticketStatusLabels } from "@/components/shared/Badges";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import { isExclusiveAdmin } from "@/lib/domain/permissions";
-import type { PrototypeState } from "@/data/seed";
 import { TicketCard, ticketGrid } from "../components/TicketCard";
 
 const active = ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION"];
@@ -49,7 +61,7 @@ function FilterFields({
   value,
   onChange,
 }: {
-  state: PrototypeState;
+  state: PublicMasterData;
   value: Filters;
   onChange: (item: Filters) => void;
 }) {
@@ -120,15 +132,68 @@ function FilterFields({
   );
 }
 
-export default function PublicFeedScreen() {
-  const { state, user } = usePrototype();
-  const [query, setQuery] = useState("");
-  const [filters, setFilters] = useState<Filters>(blank);
+const emptyMaster: PublicMasterData = { categories: [], departments: [], locations: [] };
+const availableStatuses = Object.keys(ticketStatusLabels);
+
+export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "map" }) {
+  const map = mode === "map";
+  const router = useRouter();
+  const params = useSearchParams();
+  const { session } = useLiveSession();
+  const user = session.user;
+  const [query, setQuery] = useState(() => params.get("q") ?? "");
+  const [filters, setFilters] = useState<Filters>(() => {
+    const statuses = params
+      .get("status")
+      ?.split(",")
+      .filter((status) => availableStatuses.includes(status));
+    const severity = params.get("severity") ?? "";
+    return {
+      statuses: statuses?.length ? statuses : active,
+      severity: severity in severityLabels ? severity : "any",
+      category: params.get("categoryId") || "any",
+      department: params.get("departmentId") || "any",
+      location: params.get("locationId") || "any",
+      from: params.get("dateFrom") || "",
+      to: params.get("dateTo") || "",
+    };
+  });
   const [desktopFilters, setDesktopFilters] = useState(false);
   const [size, setSize] = useState<PageSize>(25);
   const [page, setPage] = useState(1);
-  if (!state) return null;
-
+  const search = useDebouncedValue(query.trim());
+  const master = useApiResource(getPublicMasterData);
+  const state = master.result.status === "ready" ? master.result.value : emptyMaster;
+  const filterQuery = useMemo<PublicFilters>(
+    () => ({
+      q: search,
+      status: filters.statuses.join(","),
+      severity: filters.severity === "any" ? undefined : (filters.severity as Severity),
+      categoryId: filters.category === "any" ? undefined : filters.category,
+      departmentId: filters.department === "any" ? undefined : filters.department,
+      locationId: filters.location === "any" ? undefined : filters.location,
+      dateFrom: filters.from,
+      dateTo: filters.to,
+    }),
+    [filters, search],
+  );
+  const load = useCallback(
+    (signal: AbortSignal) => listPublicTickets({ ...filterQuery, page, pageSize: size }, signal),
+    [filterQuery, page, size],
+  );
+  const loadMap = useCallback(
+    (signal: AbortSignal) => listPublicMapTickets(filterQuery, signal),
+    [filterQuery],
+  );
+  const validRange = !filters.from || !filters.to || filters.from <= filters.to;
+  const enabled = filters.statuses.length > 0 && validRange;
+  const feed = useApiResource(load, enabled && !map);
+  const markers = useApiResource(loadMap, enabled && map);
+  const result = map ? markers.result : feed.result;
+  const reload = map ? markers.reload : feed.reload;
+  const feedPage = feed.result.status === "ready" ? feed.result.value : undefined;
+  const pins = markers.result.status === "ready" ? markers.result.value.items : [];
+  const total = map ? pins.length : (feedPage?.pagination.totalItems ?? 0);
   const count =
     [filters.severity, filters.category, filters.department, filters.location].filter(
       (item) => item !== "any",
@@ -138,48 +203,6 @@ export default function PublicFeedScreen() {
       filters.statuses.length !== active.length ||
         !active.every((item) => filters.statuses.includes(item)),
     );
-  const queryText = query.trim().toLowerCase();
-  const results = state.tickets
-    .filter((ticket) => {
-      if (!filters.statuses.includes(ticket.status)) return false;
-      if (filters.severity !== "any" && ticket.severity !== filters.severity) return false;
-      if (filters.category !== "any" && ticket.categoryId !== filters.category) return false;
-      if (
-        filters.department !== "any" &&
-        !ticket.departments.some((item) => item.departmentId === filters.department)
-      )
-        return false;
-      if (filters.location !== "any" && ticket.location.locationId !== filters.location)
-        return false;
-      if (
-        filters.from &&
-        Date.parse(ticket.confirmedAt) < Date.parse(filters.from + "T00:00:00+07:00")
-      )
-        return false;
-      if (
-        filters.to &&
-        Date.parse(ticket.confirmedAt) > Date.parse(filters.to + "T23:59:59.999+07:00")
-      )
-        return false;
-      const category = state.categories.find((item) => item.id === ticket.categoryId)?.name ?? "";
-      const departments = state.departments
-        .filter((item) => ticket.departments.some((dept) => dept.departmentId === item.id))
-        .map((item) => item.name);
-      const descriptions = state.reports
-        .filter((item) => item.status === "CONFIRMED" && item.ticketId === ticket.id)
-        .map((item) => item.description);
-      return [
-        ticket.ticketNumber,
-        ticket.title,
-        ticket.summary,
-        ticket.location.locationName,
-        category,
-        ...departments,
-        ...descriptions,
-      ].some((field) => field.toLowerCase().includes(queryText));
-    })
-    .toSorted((a, b) => b.confirmedAt.localeCompare(a.confirmedAt));
-  const visiblePage = Math.min(page, Math.max(1, Math.ceil(results.length / size)));
   function update(value: Filters) {
     setFilters(value);
     setPage(1);
@@ -192,26 +215,13 @@ export default function PublicFeedScreen() {
   return (
     <PageFrame wide>
       <CampusHeading
-        title="รายการปัญหาในมหาวิทยาลัย"
+        title={map ? "แผนที่ปัญหาวิทยาเขตบางเขน" : "รายการปัญหาในมหาวิทยาลัย"}
         context="มหาวิทยาลัยเกษตรศาสตร์ · วิทยาเขตบางเขน"
-        stats={[
-          {
-            label: "เรื่องที่เปิดอยู่",
-            value: state.tickets.filter((ticket) => active.includes(ticket.status)).length,
-          },
-          {
-            label: "แก้ไขเสร็จแล้ว",
-            value: state.tickets.filter((ticket) => ticket.status === "RESOLVED").length,
-          },
-          {
-            label: "รายงานที่ยืนยันแล้ว",
-            value: state.reports.filter((report) => report.status === "CONFIRMED").length,
-          },
-        ]}
       >
         <Button variant="outline" asChild>
-          <Link href="/map">
-            <Map aria-hidden="true" /> แผนที่ปัญหา
+          <Link href={(map ? "/feed" : "/map") + queryString({ ...filterQuery, q: query.trim() })}>
+            {map ? <List aria-hidden="true" /> : <Map aria-hidden="true" />}
+            {map ? "รายการปัญหา" : "แผนที่ปัญหา"}
           </Link>
         </Button>
         {!isExclusiveAdmin(user) && (
@@ -279,17 +289,47 @@ export default function PublicFeedScreen() {
           </div>
         )}
       </section>
+      {master.result.status === "error" && (
+        <ReportLoadError error={master.result.error} reload={master.reload} />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2>
-          {count ? "ผลการค้นหา" : "เรื่องที่เปิดอยู่"}{" "}
-          <span className="text-sm text-muted-foreground">({results.length})</span>
+          {count || query ? "ผลการค้นหา" : "เรื่องที่เปิดอยู่"}{" "}
+          <span className="text-sm text-muted-foreground">({total})</span>
         </h2>
         <p className="text-sm text-muted-foreground">เรียงตามเวลาที่ยืนยันล่าสุด</p>
       </div>
-      {results.length ? (
+      {!validRange ? (
+        <EmptyState title="วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด" />
+      ) : enabled && result.status === "loading" ? (
+        <ReportLoading />
+      ) : enabled && result.status === "error" ? (
+        <ReportLoadError error={result.error} reload={reload} />
+      ) : map && pins.length ? (
+        <section className="campus-panel grid gap-3 p-3">
+          <CampusMap
+            pins={pins.map((item) => ({
+              id: item.ticketNumber,
+              lat: item.lat,
+              lng: item.lng,
+              label: item.title,
+            }))}
+            onSelect={(number) => router.push("/tickets/" + encodeURIComponent(number))}
+          />
+          <ul className="flex flex-wrap gap-3">
+            {pins.map((item) => (
+              <li key={item.id}>
+                <Link className="text-primary underline" href={`/tickets/${item.ticketNumber}`}>
+                  {item.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : feedPage?.items.length ? (
         <div className={ticketGrid}>
-          {results.slice((visiblePage - 1) * size, visiblePage * size).map((ticket, index) => (
-            <TicketCard key={ticket.id} ticket={ticket} state={state} eager={index < 5} />
+          {feedPage.items.map((ticket, index) => (
+            <TicketCard key={ticket.id} ticket={ticket} eager={index < 5} />
           ))}
         </div>
       ) : (
@@ -299,16 +339,18 @@ export default function PublicFeedScreen() {
           </Button>
         </EmptyState>
       )}
-      <PaginationBar
-        page={visiblePage}
-        size={size}
-        total={results.length}
-        onPage={setPage}
-        onSize={(value) => {
-          setSize(value);
-          setPage(1);
-        }}
-      />
+      {!map && enabled && feedPage && (
+        <PaginationBar
+          page={page}
+          size={size}
+          total={total}
+          onPage={setPage}
+          onSize={(value) => {
+            setSize(value);
+            setPage(1);
+          }}
+        />
+      )}
     </PageFrame>
   );
 }

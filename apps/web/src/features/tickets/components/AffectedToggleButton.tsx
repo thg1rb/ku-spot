@@ -6,7 +6,8 @@ import { HandHeart } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { loginLink } from "@/components/shared/Controls";
-import { usePrototype } from "@/lib/store/PrototypeStore";
+import { ApiError } from "@/lib/api/client";
+import { markTicketAffected, unmarkTicketAffected, type Affected } from "@/lib/api/publicTickets";
 
 export function AffectedToggleButton({
   active,
@@ -14,14 +15,20 @@ export function AffectedToggleButton({
   count,
   ticketId,
   ticketNumber,
+  signedIn,
+  onChange,
+  onConflict,
 }: {
   active: boolean;
   marked: boolean;
   count: number;
   ticketId: string;
   ticketNumber: string;
+  signedIn: boolean;
+  onChange: (result: Affected) => void;
+  onConflict: () => void;
 }) {
-  const { user, dispatch } = usePrototype();
+  const [pending, setPending] = useState(false);
   const [pop, setPop] = useState(0);
   const label = marked && active ? "ยกเลิกการระบุว่าได้รับผลกระทบ" : "ฉันได้รับผลกระทบ";
   const content = (
@@ -40,7 +47,7 @@ export function AffectedToggleButton({
       </span>
     </>
   );
-  if (active && !user)
+  if (active && !signedIn)
     return (
       <Button asChild>
         <Link href={loginLink(`/tickets/${ticketNumber}`)}>{content}</Link>
@@ -49,13 +56,20 @@ export function AffectedToggleButton({
   return (
     <Button
       className="transition-[scale]"
-      disabled={!active}
+      disabled={!active || pending}
       aria-pressed={marked}
       variant={marked ? "default" : "outline"}
       onClick={async () => {
-        const result = await dispatch({ type: "affected", id: ticketId });
-        if (result.ok) setPop((value) => value + 1);
-        else toast.error(result.message);
+        setPending(true);
+        try {
+          onChange(await (marked ? unmarkTicketAffected(ticketId) : markTicketAffected(ticketId)));
+          setPop((value) => value + 1);
+        } catch (error) {
+          if (error instanceof ApiError && error.code === "TICKET_IS_FINAL") onConflict();
+          toast.error("ไม่สามารถอัปเดตสถานะผู้ได้รับผลกระทบได้");
+        } finally {
+          setPending(false);
+        }
       }}
     >
       {content}

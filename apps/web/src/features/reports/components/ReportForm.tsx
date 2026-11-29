@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { getPublicMasterData } from "@/lib/api/masterdata";
+import type { PublicTicket } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
 import {
   createDraftReport,
@@ -47,11 +48,13 @@ const emptyFields: ReportFields = { title: "", description: "", images: [], loca
 export function ReportForm({
   existing,
   targetId,
+  liveTarget,
   edit = false,
   live = false,
 }: {
   existing?: Report;
   targetId?: string;
+  liveTarget?: PublicTicket;
   edit?: boolean;
   live?: boolean;
 }) {
@@ -72,16 +75,24 @@ export function ReportForm({
   const formRef = useRef<HTMLFormElement>(null);
   const confirmationRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => () => rephraseController.current?.abort(), []);
-  const requestedId = existing?.requestedTargetTicketId ?? targetId;
-  const target = state?.tickets.find((item) =>
-    existing?.requestedTargetTicketId ? item.id === requestedId : item.ticketNumber === requestedId,
-  );
-  const blockedTarget = !!requestedId && !edit && (!target || !isActiveTicket(target.status));
+  const requestedId = liveTarget?.id ?? existing?.requestedTargetTicketId ?? targetId;
+  const target =
+    liveTarget ??
+    (!live
+      ? state?.tickets.find((item) =>
+          existing?.requestedTargetTicketId
+            ? item.id === requestedId
+            : item.ticketNumber === requestedId,
+        )
+      : undefined);
+  const blockedTarget = !!requestedId && !edit && (target ? !isActiveTicket(target.status) : !live);
   const [fields, setFields] = useState<ReportFields>({
     title: existing?.title ?? "",
     description: existing?.description ?? "",
     images: existing?.images ?? [],
-    location: existing?.location ?? target?.location ?? null,
+    location:
+      existing?.location ??
+      (target ? { ...target.location, detailNote: target.location.detailNote ?? undefined } : null),
   });
   const [reportId, setReportId] = useState(existing?.id);
   const [saved, setSaved] = useState(false);
@@ -202,8 +213,13 @@ export function ReportForm({
             lng: location.lng,
           };
           if (edit && reportId) await editPendingReport(reportId, submission);
-          else if (reportId) await submitDraftReport(reportId, submission);
-          else await createAndSubmitReport(submission);
+          else {
+            const targeted = liveTarget
+              ? { ...submission, requestedTargetTicketId: liveTarget.id }
+              : submission;
+            if (reportId) await submitDraftReport(reportId, targeted);
+            else await createAndSubmitReport(targeted);
+          }
         }
         toast.success(draft ? "บันทึกฉบับร่างแล้ว" : edit ? "บันทึกการแก้ไขแล้ว" : "ส่งรายงานแล้ว");
         router.replace("/my-reports");
@@ -268,7 +284,7 @@ export function ReportForm({
               <Link
                 href="/reports/new"
                 onNavigate={() => {
-                  if (!existing && !targetId && !edit) {
+                  if (!existing && !targetId && !liveTarget && !edit) {
                     setFields(emptyFields);
                     setReportId(undefined);
                     setSaved(false);

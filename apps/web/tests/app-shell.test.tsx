@@ -8,7 +8,7 @@ import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import { PrototypeStoreProvider, usePrototype } from "@/lib/store/PrototypeStore";
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/department",
+  usePathname: () => "/department/analytics",
   useRouter: () => ({ push: vi.fn() }),
 }));
 

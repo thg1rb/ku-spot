@@ -27,6 +27,7 @@ import { ErrorNotice } from "@/components/shared/Controls";
 import { EvidenceGallery } from "@/features/reports";
 import { aggregateFeedback, feedbackDimensions, feedbackKeys } from "@/lib/domain/analytics";
 import { canSubmitOrEditFeedback } from "@/lib/domain/permissions";
+import { asReportImage, type PublicActivity } from "@/lib/api/publicTickets";
 import { formatThaiDateTime } from "@/lib/format";
 import { usePrototype } from "@/lib/store/PrototypeStore";
 import type {
@@ -49,7 +50,10 @@ export function DepartmentProgress({ ticket }: { ticket: Ticket }) {
 export function DepartmentAssignmentProgress({
   departments,
 }: {
-  departments: (TicketDepartmentAssignment & { name: string })[];
+  departments: (Pick<
+    TicketDepartmentAssignment,
+    "departmentId" | "isCompleted" | "completedAt" | "completionNote"
+  > & { name: string })[];
 }) {
   const total = departments.length;
   const count = departments.filter((item) => item.isCompleted).length;
@@ -83,6 +87,9 @@ export function DepartmentAssignmentProgress({
                     ? `เสร็จสิ้นแล้ว · ${formatThaiDateTime(item.completedAt)}`
                     : "รอดำเนินการให้เสร็จสิ้น"}
                 </p>
+                {item.completionNote && (
+                  <p className="whitespace-pre-wrap text-sm">{item.completionNote}</p>
+                )}
               </div>
             </li>
           );
@@ -102,7 +109,7 @@ const eventStyles = {
   AUTO_RESOLVED: { Icon: BadgeCheck, tone: "success" },
 };
 
-function activityStyle(event: PublicActivityEvent) {
+function activityStyle(event: Pick<PublicActivityEvent, "type" | "newStatus">) {
   if (event.type !== "STATUS_CHANGED") return eventStyles[event.type];
   if (event.newStatus === "WAITING_INFORMATION")
     return { Icon: MessageSquareWarning, tone: "waiting" };
@@ -110,10 +117,11 @@ function activityStyle(event: PublicActivityEvent) {
   return { Icon: RefreshCw, tone: "info" };
 }
 
-export function PublicActivityTimeline({ ticket }: { ticket: Ticket }) {
-  const { state } = usePrototype();
-  const events = state?.publicActivities.filter((item) => item.ticketId === ticket.id) ?? [];
-  const ordered = events.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt));
+export function PublicActivityTimeline({ events }: { events: PublicActivity[] }) {
+  const ordered = events.map((item) => ({
+    ...item,
+    evidenceImages: item.evidenceImages.map(asReportImage),
+  }));
   return (
     <section className="campus-panel grid gap-4 p-4 sm:p-6">
       <h2 className="font-semibold">ไทม์ไลน์การดำเนินงาน (สาธารณะ)</h2>
@@ -121,7 +129,7 @@ export function PublicActivityTimeline({ ticket }: { ticket: Ticket }) {
         {ordered.map((item) => {
           const { Icon, tone } = activityStyle(item);
           const actor =
-            state?.departments.find((dept) => dept.id === item.departmentId)?.name ??
+            item.departmentName ??
             (item.actorRole === "SYSTEM"
               ? "ระบบ"
               : item.actorRole === "DEPARTMENT_STAFF"
@@ -172,9 +180,6 @@ export function PublicActivityTimeline({ ticket }: { ticket: Ticket }) {
           );
         })}
       </ol>
-      {ticket.resolutionSummary && (
-        <p className="whitespace-pre-wrap border-t pt-3 text-sm">{ticket.resolutionSummary}</p>
-      )}
     </section>
   );
 }

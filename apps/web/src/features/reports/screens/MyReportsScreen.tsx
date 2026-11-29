@@ -250,9 +250,7 @@ function ReportList({
               "ticketNumber" in report &&
               typeof report.ticketNumber === "string" && (
                 <Button asChild variant="outline" className="justify-self-start">
-                  <Link href={`/tickets/${report.ticketNumber}?view=live`}>
-                    ดูเรื่อง {report.ticketNumber}
-                  </Link>
+                  <Link href={`/tickets/${report.ticketNumber}`}>ดูเรื่อง {report.ticketNumber}</Link>
                 </Button>
               )}
             {!live &&

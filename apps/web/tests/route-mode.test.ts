@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { getRouteMode } from "@/components/shared/routeMode";
 
 it.each([
-  ["/", "login"],
+  ["/", "live"],
   ["/login/", "login"],
   ["/login/select-account", "demo-login"],
   ["/admin", "live"],
@@ -17,10 +17,14 @@ it.each([
   ["/reviewer", "live"],
   ["/reviewer/reports/item", "live"],
   ["/reviewer/tickets/item", "live"],
+  ["/department", "live"],
+  ["/department/tickets/item", "live"],
+  ["/map", "live"],
+  ["/tickets/item", "live"],
   ["/department/analytics", "prototype-only"],
-  ["/feed", "prototype-public"],
-  ["/reports/record", "prototype-public"],
-  ["/u/account", "prototype-public"],
-  ["/reports/new-record", "prototype-public"],
+  ["/feed", "live"],
+  ["/reports/record", "live"],
+  ["/u/account", "live"],
+  ["/reports/new-record", "live"],
   ["/departmental", "other"],
 ])("classifies %s as %s", (path, mode) => expect(getRouteMode(path)).toBe(mode));

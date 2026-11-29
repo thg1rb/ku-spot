@@ -9,6 +9,8 @@ import { PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/client";
+import { getPublicTicket, type PublicTicket } from "@/lib/api/publicTickets";
+import { isActiveTicket } from "@/lib/domain/permissions";
 import { getReport } from "@/lib/api/reports";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { usePrototype } from "@/lib/store/PrototypeStore";
@@ -28,10 +30,12 @@ function DraftUnavailable() {
 function CreateForm({
   draft,
   targetId,
+  liveTarget,
   live,
 }: {
   draft?: Report;
   targetId?: string;
+  liveTarget?: PublicTicket;
   live?: boolean;
 }) {
   return (
@@ -42,7 +46,7 @@ function CreateForm({
         subtitle={reportRoutingHint}
         icon={FilePlus2}
       />
-      <ReportForm existing={draft} targetId={targetId} live={live} />
+      <ReportForm existing={draft} targetId={targetId} liveTarget={liveTarget} live={live} />
     </PageFrame>
   );
 }
@@ -61,7 +65,15 @@ function DemoCreateForm({ draftId, targetId }: { draftId?: string; targetId?: st
   );
 }
 
-function LiveDraftForm({ draftId, userId }: { draftId: string; userId: string }) {
+function LiveDraftForm({
+  draftId,
+  userId,
+  liveTarget,
+}: {
+  draftId: string;
+  userId: string;
+  liveTarget?: PublicTicket;
+}) {
   const load = useCallback((signal: AbortSignal) => getReport(draftId, signal), [draftId]);
   const { result, reload } = useApiResource(load);
   if (result.status === "loading") return <ReportLoading />;
@@ -71,9 +83,45 @@ function LiveDraftForm({ draftId, userId }: { draftId: string; userId: string })
     return <ReportLoadError error={result.error} reload={reload} />;
   }
   return result.value.status === "DRAFT" && result.value.reporterId === userId ? (
-    <CreateForm live draft={asReport(result.value)} />
+    <CreateForm live draft={asReport(result.value)} liveTarget={liveTarget} />
   ) : (
     <DraftUnavailable />
+  );
+}
+
+function LiveTargetForm({
+  targetId,
+  draftId,
+  userId,
+}: {
+  targetId: string;
+  draftId?: string;
+  userId: string;
+}) {
+  const load = useCallback((signal: AbortSignal) => getPublicTicket(targetId, signal), [targetId]);
+  const { result, reload } = useApiResource(load);
+  if (result.status === "loading") return <ReportLoading />;
+  if (
+    result.status === "error" &&
+    !(result.error instanceof ApiError && result.error.status === 404)
+  ) {
+    return <ReportLoadError error={result.error} reload={reload} />;
+  }
+  if (result.status !== "ready" || !isActiveTicket(result.value.status)) {
+    return (
+      <PageFrame>
+        <EmptyState title="เรื่องนี้ไม่เปิดรับรายงานเพิ่มเติม">
+          <Button asChild>
+            <Link href="/reports/new">แจ้งปัญหาใหม่</Link>
+          </Button>
+        </EmptyState>
+      </PageFrame>
+    );
+  }
+  return draftId ? (
+    <LiveDraftForm draftId={draftId} userId={userId} liveTarget={result.value} />
+  ) : (
+    <CreateForm live liveTarget={result.value} />
   );
 }
 
@@ -84,27 +132,18 @@ export default function CreateReportScreen({
   draftId?: string;
   targetId?: string;
 }) {
-  const query = targetId
-    ? `?targetTicketNumber=${encodeURIComponent(targetId)}`
-    : draftId
-      ? `?draftId=${encodeURIComponent(draftId)}`
-      : "";
+  const params = new URLSearchParams();
+  if (draftId) params.set("draftId", draftId);
+  if (targetId) params.set("targetTicketNumber", targetId);
+  const query = params.size ? "?" + params.toString() : "";
   return (
-    <ReporterAccess path={`/reports/new${query}`} write>
+    <ReporterAccess path={`/reports/new${query}`} write allowDemo={!targetId}>
       {({ live, userId }) => {
-        const key = `${userId}:${draftId ?? targetId ?? ""}`;
+        const key = `${userId}:${draftId ?? ""}:${targetId ?? ""}`;
         if (!live) return <DemoCreateForm key={key} draftId={draftId} targetId={targetId} />;
-        if (draftId) return <LiveDraftForm key={key} draftId={draftId} userId={userId} />;
         if (targetId)
-          return (
-            <PageFrame>
-              <EmptyState title="ยังไม่สามารถส่งรายงานเพิ่มเติมจากเรื่องนี้ได้">
-                <Button asChild>
-                  <Link href="/reports/new">แจ้งปัญหาใหม่</Link>
-                </Button>
-              </EmptyState>
-            </PageFrame>
-          );
+          return <LiveTargetForm key={key} targetId={targetId} draftId={draftId} userId={userId} />;
+        if (draftId) return <LiveDraftForm key={key} draftId={draftId} userId={userId} />;
         return <CreateForm key={key} live />;
       }}
     </ReporterAccess>

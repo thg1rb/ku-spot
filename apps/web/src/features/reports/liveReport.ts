@@ -25,6 +25,8 @@ export function asReport(detail: ReportDetail): Report & Pick<ReportDetail, "tic
 export function reportErrorMessage(error: unknown) {
   if (error instanceof ApiError) {
     switch (error.code) {
+      case "TICKET_IS_FINAL":
+        return "เรื่องนี้แก้ไขเสร็จแล้วและไม่เปิดรับรายงานเพิ่มเติม";
       case "TRANSITION_FORBIDDEN":
         return "สถานะรายงานเปลี่ยนแล้ว กรุณาตรวจสอบสถานะล่าสุดในรายงานของฉัน";
       case "LOCATION_UNAVAILABLE":

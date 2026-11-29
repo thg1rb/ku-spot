@@ -7,7 +7,7 @@ export const accountChooserPath = "/login/select-account";
 export const googleSignInLabel = "เข้าสู่ระบบด้วยบัญชี Google (@ku.th)";
 
 export function isAuthPortal(path: string) {
-  return path === "/" || path === signInPath || path === accountChooserPath;
+  return path === signInPath || path === accountChooserPath;
 }
 
 export function safeReturnPath(next: string | undefined) {
