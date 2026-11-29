@@ -60,6 +60,61 @@ func TestAuthorizationParameters(t *testing.T) {
 	}
 }
 
+func TestWildcardDomainClaimsAndAuthorization(t *testing.T) {
+	google := NewGoogle(config.Auth{
+		GoogleClientID: "test-client", GoogleClientSecret: "test-secret", GoogleAllowedDomain: "*",
+	})
+	target, err := google.AuthorizationURL("state", "verifier", "nonce")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := url.Parse(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Query().Has("hd") {
+		t.Fatalf("expected hd parameter to be omitted for wildcard domain, got %v", parsed.Query())
+	}
+
+	for _, tc := range []struct {
+		email, hd, wantHD string
+		verified, allowed bool
+	}{
+		{"tester@gmail.com", "", "", true, true},
+		{"sample@ku.th", "KU.TH", "ku.th", true, true},
+		{"ext@org.example", "org.example", "org.example", true, true},
+		{"tester@gmail.com", "", "", false, false},
+		{"not-an-email", "", "", true, false},
+		{"a@b@c.com", "", "", true, false},
+		{"user name@gmail.com", "", "", true, false},
+	} {
+		got, err := google.normalize("subject", googleClaims{Email: tc.email, HostedDomain: tc.hd, Verified: tc.verified})
+		if tc.allowed {
+			if err != nil || got.Provider != "GOOGLE" || got.SubjectID != "subject" || got.HostedDomain != tc.wantHD {
+				t.Fatalf("wildcard identity %#v: got %#v (%v)", tc, got, err)
+			}
+		} else if !errors.Is(err, application.ErrProviderIdentity) {
+			t.Fatalf("wildcard rejected %#v: got %v", tc, err)
+		}
+	}
+
+	emptyDomain := NewGoogle(config.Auth{GoogleClientID: "test-client", GoogleClientSecret: "test-secret"})
+	emptyTarget, err := emptyDomain.AuthorizationURL("state", "verifier", "nonce")
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyParsed, err := url.Parse(emptyTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if emptyParsed.Query().Has("hd") {
+		t.Fatalf("expected hd parameter to be omitted for empty domain, got %v", emptyParsed.Query())
+	}
+	if _, err := emptyDomain.normalize("subject", googleClaims{Email: "sample@ku.th", HostedDomain: "ku.th", Verified: true}); !errors.Is(err, application.ErrProviderIdentity) {
+		t.Fatalf("expected empty domain to reject identity, got %v", err)
+	}
+}
+
 func TestNormalizedClaims(t *testing.T) {
 	google := NewGoogle(config.Auth{GoogleAllowedDomain: "ku.th"})
 	for _, tc := range []struct{ name, want string }{{"  Campus User  ", "Campus User"}, {" \t ", "sample"}} {
