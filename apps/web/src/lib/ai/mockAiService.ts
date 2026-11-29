@@ -196,7 +196,6 @@ export function analyzeReport(
     return {
       ...base,
       status: "FAILED",
-      generatedReportTitle: null,
       suggestedCategoryId: null,
       alternativeCategoryId: null,
       categoryConfidence: null,
@@ -216,7 +215,6 @@ export function analyzeReport(
   return {
     ...base,
     status: "COMPLETED",
-    generatedReportTitle: candidate.suggestedTitle,
     suggestedCategoryId: candidate.suggestedCategoryId || null,
     categoryConfidence: candidate.categoryConfidence,
     alternativeCategoryId: candidate.alternativeCategoryId,

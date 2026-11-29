@@ -2,7 +2,7 @@ COMPOSE = docker compose
 DEV = $(COMPOSE) -f compose.yaml -f compose.dev.yaml
 GOOSE = go run github.com/pressly/goose/v3/cmd/goose@v3.30.1
 
-.PHONY: env up dev logs ps down check check-compose check-web check-api check-ai format smoke smoke-outage migration-create migrate
+.PHONY: env up dev logs ps down check check-compose check-web check-api check-ai format smoke smoke-outage migration-create migrate migrate-down migrate-redo
 
 env:
 	@for dir in . apps/web apps/api apps/ai; do if [ ! -f "$$dir/.env" ]; then cp "$$dir/.env.example" "$$dir/.env" || exit; fi; done
@@ -57,3 +57,15 @@ migrate:
 		override="$${MIGRATION_DATABASE_URL:-}"; \
 		set -a; if [ -f .env ]; then . ./.env; fi; \
 		GOOSE_DRIVER=postgres GOOSE_DBSTRING="$${override:-$${MIGRATION_DATABASE_URL:-$$DATABASE_URL}}" $(GOOSE) -dir migrations up
+
+migrate-down:
+	cd apps/api && \
+		override="$${MIGRATION_DATABASE_URL:-}"; \
+		set -a; if [ -f .env ]; then . ./.env; fi; \
+		GOOSE_DRIVER=postgres GOOSE_DBSTRING="$${override:-$${MIGRATION_DATABASE_URL:-$$DATABASE_URL}}" $(GOOSE) -dir migrations down
+
+migrate-redo:
+	cd apps/api && \
+		override="$${MIGRATION_DATABASE_URL:-}"; \
+		set -a; if [ -f .env ]; then . ./.env; fi; \
+		GOOSE_DRIVER=postgres GOOSE_DBSTRING="$${override:-$${MIGRATION_DATABASE_URL:-$$DATABASE_URL}}" $(GOOSE) -dir migrations redo

@@ -1,5 +1,51 @@
-import type { Report, ReportStatus } from "@/types/domain";
+import type {
+  AIAnalysisStatus,
+  AIMatchDecision,
+  Report,
+  ReportStatus,
+  Severity,
+} from "@/types/domain";
 import { apiFetch, queryString, type PageQuery, type PageResult } from "./client";
+
+export type AIAnalysisRunDetail = {
+  id: string;
+  reportId: string;
+  reportVersion: number;
+  status: AIAnalysisStatus;
+  isOutdated: boolean;
+  suggestedCategoryId: string | null;
+  categoryConfidence: number | null;
+  categoryReason: string | null;
+  alternativeCategoryId: string | null;
+  suggestedSeverity: Severity | null;
+  severityRationale: string | null;
+  severityDetails: {
+    riskScore: number;
+    factors: {
+      safetyRisk: number;
+      operationalImpact: number;
+      affectedScope: number;
+      urgency: number;
+    };
+    safetyOverrideTriggered: boolean;
+    confidence: number;
+  } | null;
+  recommendedDepartmentIds: string[];
+  recommendedDepartments: {
+    departmentId: string;
+    confidence: number;
+    reason: string;
+  }[];
+  keywords: string[];
+  matchDecision: AIMatchDecision | null;
+  candidateTicketId: string | null;
+  candidateSimilarity: number | null;
+  similarCandidates: { ticketId: string; similarity: number }[];
+  modelVersion: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
 
 export type ReportImageAttachment = {
   id: string;
@@ -19,7 +65,7 @@ export type ReportDetail = Omit<Report, "images" | "location"> & {
     lat: number | null;
     lng: number | null;
   } | null;
-  latestAiRun: null;
+  latestAiRun: AIAnalysisRunDetail | null;
   ticketNumber: string | null;
 };
 

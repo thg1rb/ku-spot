@@ -43,6 +43,99 @@ type RephraseResponse struct {
 	RephrasedDescription string `json:"rephrased_description"`
 }
 
+type AnalyzeImageInput struct {
+	MIMEType   string `json:"mime_type"`
+	DataBase64 string `json:"data_base64"`
+}
+
+type AnalyzeItemInput struct {
+	Title       string              `json:"title"`
+	Description string              `json:"description"`
+	Location    *RephraseLocation   `json:"location,omitempty"`
+	Images      []AnalyzeImageInput `json:"images,omitempty"`
+}
+
+type CategoryOption struct {
+	Code        string `json:"code"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+type DepartmentOption struct {
+	Code                string `json:"code"`
+	Name                string `json:"name"`
+	ResponsibilityScope string `json:"responsibility_scope"`
+}
+
+type AnalyzeTaxonomyInput struct {
+	Categories  []CategoryOption   `json:"categories,omitempty"`
+	Departments []DepartmentOption `json:"departments,omitempty"`
+}
+
+type AnalyzeRequest struct {
+	Domain   string               `json:"domain"`
+	Language string               `json:"language"`
+	Tasks    []string             `json:"tasks"`
+	Item     AnalyzeItemInput     `json:"item"`
+	Taxonomy AnalyzeTaxonomyInput `json:"taxonomy"`
+}
+
+type AlternativeCategory struct {
+	CategoryCode string  `json:"category_code"`
+	CategoryName string  `json:"category_name"`
+	Confidence   float64 `json:"confidence"`
+}
+
+type ClassificationResult struct {
+	CategoryCode string                `json:"category_code"`
+	CategoryName string                `json:"category_name"`
+	Confidence   float64               `json:"confidence"`
+	Alternatives []AlternativeCategory `json:"alternatives"`
+	Reason       string                `json:"reason"`
+}
+
+type SeverityFactorsResult struct {
+	SafetyRisk        int `json:"safety_risk"`
+	OperationalImpact int `json:"operational_impact"`
+	AffectedScope     int `json:"affected_scope"`
+	Urgency           int `json:"urgency"`
+}
+
+type SeverityResult struct {
+	Level                   string                `json:"level"`
+	RiskScore               float64               `json:"risk_score"`
+	Factors                 SeverityFactorsResult `json:"factors"`
+	SafetyOverrideTriggered bool                  `json:"safety_override_triggered"`
+	Confidence              float64               `json:"confidence"`
+	Reason                  string                `json:"reason"`
+}
+
+type DepartmentRecommendation struct {
+	DepartmentCode string  `json:"department_code"`
+	DepartmentName string  `json:"department_name"`
+	Confidence     float64 `json:"confidence"`
+	Reason         string  `json:"reason"`
+}
+
+type EmbeddingResult struct {
+	Model       string    `json:"model"`
+	Dimensions  int       `json:"dimensions"`
+	TextVersion string    `json:"text_version"`
+	Values      []float64 `json:"values"`
+}
+
+type AnalyzeResponse struct {
+	RequestID              string                     `json:"request_id"`
+	Provider               string                     `json:"provider"`
+	Model                  string                     `json:"model"`
+	LatencyMS              int                        `json:"latency_ms"`
+	Classification         *ClassificationResult      `json:"classification"`
+	Severity               *SeverityResult            `json:"severity"`
+	RecommendedDepartments []DepartmentRecommendation `json:"recommended_departments"`
+	Keywords               []string                   `json:"keywords"`
+	Embedding              *EmbeddingResult           `json:"embedding"`
+}
+
 type Client struct {
 	healthHTTP     *http.Client
 	triageHTTP     *http.Client
@@ -84,23 +177,17 @@ func (c *Client) Check(ctx context.Context) error {
 	return nil
 }
 
-func (c *Client) Rephrase(ctx context.Context, input RephraseRequest) (RephraseResponse, error) {
+func (c *Client) postJSON(ctx context.Context, path string, input any, out any) error {
 	if c.baseURL == "" {
-		return RephraseResponse{}, fmt.Errorf("%w: base URL not configured", ErrUnavailable)
-	}
-	if input.Domain == "" {
-		input.Domain = "campus_facilities"
-	}
-	if input.Language == "" {
-		input.Language = "th"
+		return fmt.Errorf("%w: base URL not configured", ErrUnavailable)
 	}
 	payload, err := json.Marshal(input)
 	if err != nil {
-		return RephraseResponse{}, fmt.Errorf("%w: marshal rephrase request: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: marshal %s request: %v", ErrUnavailable, path, err)
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/v1/triage/rephrase", bytes.NewReader(payload))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(payload))
 	if err != nil {
-		return RephraseResponse{}, fmt.Errorf("%w: build rephrase request: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: build %s request: %v", ErrUnavailable, path, err)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
@@ -109,27 +196,54 @@ func (c *Client) Rephrase(ctx context.Context, input RephraseRequest) (RephraseR
 	}
 	response, err := c.triageHTTP.Do(request)
 	if err != nil {
-		return RephraseResponse{}, fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseLen+1))
 	if err != nil {
-		return RephraseResponse{}, fmt.Errorf("%w: read response: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: read response: %v", ErrUnavailable, err)
 	}
 	if len(body) > maxResponseLen {
-		return RephraseResponse{}, fmt.Errorf("%w: response exceeds limit", ErrUnavailable)
+		return fmt.Errorf("%w: response exceeds limit", ErrUnavailable)
 	}
 	if response.StatusCode != http.StatusOK {
-		return RephraseResponse{}, fmt.Errorf("%w: upstream status %d", ErrUnavailable, response.StatusCode)
+		return fmt.Errorf("%w: upstream status %d", ErrUnavailable, response.StatusCode)
+	}
+	if err := json.Unmarshal(body, out); err != nil {
+		return fmt.Errorf("%w: decode response: %v", ErrUnavailable, err)
+	}
+	return nil
+}
+
+func (c *Client) Rephrase(ctx context.Context, input RephraseRequest) (RephraseResponse, error) {
+	if input.Domain == "" {
+		input.Domain = "campus_facilities"
+	}
+	if input.Language == "" {
+		input.Language = "th"
 	}
 	var out RephraseResponse
-	if err := json.Unmarshal(body, &out); err != nil {
-		return RephraseResponse{}, fmt.Errorf("%w: decode response: %v", ErrUnavailable, err)
+	if err := c.postJSON(ctx, "/v1/triage/rephrase", input, &out); err != nil {
+		return RephraseResponse{}, err
 	}
 	out.RephrasedTitle = strings.TrimSpace(out.RephrasedTitle)
 	out.RephrasedDescription = strings.TrimSpace(out.RephrasedDescription)
 	if out.RephrasedTitle == "" || out.RephrasedDescription == "" {
 		return RephraseResponse{}, fmt.Errorf("%w: empty rephrased output", ErrUnavailable)
+	}
+	return out, nil
+}
+
+func (c *Client) Analyze(ctx context.Context, input AnalyzeRequest) (AnalyzeResponse, error) {
+	if input.Domain == "" {
+		input.Domain = "campus_facilities"
+	}
+	if input.Language == "" {
+		input.Language = "th"
+	}
+	var out AnalyzeResponse
+	if err := c.postJSON(ctx, "/v1/triage/analyze", input, &out); err != nil {
+		return AnalyzeResponse{}, err
 	}
 	return out, nil
 }

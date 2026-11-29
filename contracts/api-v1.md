@@ -90,7 +90,7 @@ Draft create, draft update, and draft submit accept optional fields. Direct subm
 `locationId` and `locationDetailNote`, and ordered `imageIds`. Only the two submission endpoints accept `requestedTargetTicketId`. Other Report write bodies containing it receive `400 INVALID_REQUEST`. Omitted fields in draft patches and
 submit overrides preserve saved values. A supplied image array replaces attachments. Omitted image IDs
 retain attachments on pending edit and draft submit. Direct submit requires an image array. Submit without
-overrides and cancel accept `{}`. Phase 4 exposes `latestAiRun: null` and invokes a no-op triage hook after commit.
+overrides and cancel accept `{}`. Submitting or editing a `PENDING_REVIEW` report creates a `PENDING` `ai_analysis_runs` record inside the transaction (marking prior runs `isOutdated = true` on edit), dispatches non-blocking async analysis against `apps/ai` (`POST /v1/triage/analyze`) after commit, and exposes the latest run in `latestAiRun` on `GET /api/v1/reports/:id`, submit, and pending-edit responses without exposing raw embedding vectors (`latestAiRun` is `null` on drafts, cancel, and `GET /api/v1/my-reports` list items).
 
 My Reports accepts `page` (default 1), `pageSize` (25, 50, 100; default 25), exact `status`,
 exact `reportNumber`, and literal case-insensitive substring `q` across number, title, description,

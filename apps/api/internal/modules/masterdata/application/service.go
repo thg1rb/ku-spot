@@ -204,6 +204,14 @@ func (s *Service) ActiveLocations(ctx context.Context) ([]data.CampusLocation, e
 	return s.locations.repo.Active(ctx)
 }
 
+func (s *Service) ActiveCategories(ctx context.Context) ([]data.Category, error) {
+	return s.categories.repo.Active(ctx)
+}
+
+func (s *Service) ActiveDepartments(ctx context.Context) ([]data.Department, error) {
+	return s.departments.repo.Active(ctx)
+}
+
 func (s *Service) IsActiveCategory(ctx context.Context, id string) (bool, error) {
 	item, err := s.categories.repo.Lock(ctx, id)
 	if errors.Is(err, data.ErrNotFound) {
