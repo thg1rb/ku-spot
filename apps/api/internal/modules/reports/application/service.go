@@ -4,12 +4,16 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	audit "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
 )
 
@@ -48,6 +52,7 @@ type Media interface {
 
 type LocationLookup interface {
 	IsActiveLocation(context.Context, string) (bool, error)
+	ActiveLocations(context.Context) ([]domain.CampusPoint, error)
 }
 
 type TxManager interface {
@@ -67,10 +72,60 @@ type TriageHook interface {
 	OnPendingReportEdited(context.Context, domain.Report)
 }
 
+type Rephraser interface {
+	Rephrase(context.Context, domain.RephraseInput) (domain.RephraseResult, error)
+}
+
+type ReverseGeocoder interface {
+	ReverseLookup(ctx context.Context, lat, lng float64) (string, error)
+}
+
 type NoopTriageHook struct{}
 
 func (NoopTriageHook) OnReportSubmitted(context.Context, domain.Report)     {}
 func (NoopTriageHook) OnPendingReportEdited(context.Context, domain.Report) {}
+
+const (
+	rephraseRateLimit  = 10
+	rephraseRateWindow = time.Minute
+	rephraseMaxTracked = 4096
+)
+
+type rephraseLimiter struct {
+	mu      sync.Mutex
+	buckets map[string][]time.Time
+}
+
+func (l *rephraseLimiter) allow(userID string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.buckets == nil {
+		l.buckets = make(map[string][]time.Time)
+	}
+	cutoff := now.Add(-rephraseRateWindow)
+	if len(l.buckets) >= rephraseMaxTracked {
+		for id, times := range l.buckets {
+			if len(times) == 0 || !times[len(times)-1].After(cutoff) {
+				delete(l.buckets, id)
+			}
+		}
+		if len(l.buckets) >= rephraseMaxTracked {
+			clear(l.buckets)
+		}
+	}
+	recent := l.buckets[userID][:0]
+	for _, ts := range l.buckets[userID] {
+		if ts.After(cutoff) {
+			recent = append(recent, ts)
+		}
+	}
+	if len(recent) >= rephraseRateLimit {
+		l.buckets[userID] = recent
+		return false
+	}
+	l.buckets[userID] = append(recent, now)
+	return true
+}
 
 type Service struct {
 	repo      Repository
@@ -80,11 +135,14 @@ type Service struct {
 	numbers   Numbering
 	audit     AuditRecorder
 	triage    TriageHook
+	rephraser Rephraser
+	geocoder  ReverseGeocoder
+	limiter   rephraseLimiter
 	now       func() time.Time
 }
 
-func New(repo Repository, tx TxManager, media Media, locations LocationLookup, numbers Numbering, recorder AuditRecorder, triage TriageHook, now func() time.Time) *Service {
-	return &Service{repo: repo, tx: tx, media: media, locations: locations, numbers: numbers, audit: recorder, triage: triage, now: now}
+func New(repo Repository, tx TxManager, media Media, locations LocationLookup, numbers Numbering, recorder AuditRecorder, triage TriageHook, rephraser Rephraser, geocoder ReverseGeocoder, now func() time.Time) *Service {
+	return &Service{repo: repo, tx: tx, media: media, locations: locations, numbers: numbers, audit: recorder, triage: triage, rephraser: rephraser, geocoder: geocoder, now: now}
 }
 
 func authorize(actor identity.User, write bool) error {
@@ -122,6 +180,72 @@ func (s *Service) EditPendingReport(ctx context.Context, actor identity.User, id
 
 func (s *Service) CancelPendingReport(ctx context.Context, actor identity.User, id string) (domain.Report, error) {
 	return s.save(ctx, actor, id, "CANCEL", Input{})
+}
+
+func (s *Service) RephraseReport(ctx context.Context, actor identity.User, input domain.RephraseInput) (domain.RephraseResult, error) {
+	if err := authorize(actor, true); err != nil {
+		return domain.RephraseResult{}, err
+	}
+	if err := input.Validate(); err != nil {
+		return domain.RephraseResult{}, err
+	}
+	if s.rephraser == nil {
+		return domain.RephraseResult{}, domain.ErrAIUnavailable
+	}
+	if !s.limiter.allow(actor.ID, s.now().UTC()) {
+		return domain.RephraseResult{}, domain.ErrRateLimited
+	}
+	if input.Lat != nil && input.Lng != nil {
+		origName := input.LocationName
+		origDetail := input.LocationDetailNote
+		var points []domain.CampusPoint
+		if s.locations != nil {
+			var err error
+			points, err = s.locations.ActiveLocations(ctx)
+			if err != nil {
+				slog.Warn("load active locations for rephrase", "error", apperror.Diagnostic(err))
+			}
+		}
+		nearest, dist, found := domain.NearestCampusLocation(*input.Lat, *input.Lng, points)
+		var nearestPtr *domain.CampusPoint
+		if found {
+			nearestPtr = &nearest
+		}
+		var reverseName string
+		if s.geocoder != nil && (!found || dist > domain.ExactLocationRadiusMeters) {
+			name, err := s.geocoder.ReverseLookup(ctx, *input.Lat, *input.Lng)
+			if err != nil {
+				slog.Warn("reverse geocode pin for rephrase", "error", apperror.Diagnostic(err))
+			} else {
+				reverseName = name
+			}
+		}
+		resolved := domain.FormatPinLocation(nearestPtr, dist, origDetail, reverseName)
+		hasResolvedPlace := (found && dist <= domain.NearbyLocationRadiusMeters) || strings.TrimSpace(reverseName) != ""
+		if !hasResolvedPlace && origName != nil {
+			if fallback := strings.TrimSpace(*origName); fallback != "" && !isPlaceholderLocation(fallback) {
+				resolved = domain.FormatPinLocation(nil, 0, origDetail, fallback)
+			}
+		}
+		if resolved != "" {
+			input.LocationName = &resolved
+		} else {
+			input.LocationName = nil
+		}
+		input.LocationDetailNote = nil
+	}
+	result, err := s.rephraser.Rephrase(ctx, input)
+	if err != nil {
+		slog.Warn("report rephrase unavailable", "error", apperror.Diagnostic(err))
+		return domain.RephraseResult{}, domain.ErrAIUnavailable
+	}
+	result.Title = strings.TrimSpace(result.Title)
+	result.Description = strings.TrimSpace(result.Description)
+	if result.Title == "" || utf8.RuneCountInString(result.Title) > 200 || strings.ContainsRune(result.Title, 0) ||
+		result.Description == "" || utf8.RuneCountInString(result.Description) > 5000 || strings.ContainsRune(result.Description, 0) {
+		return domain.RephraseResult{}, domain.ErrAIUnavailable
+	}
+	return result, nil
 }
 
 func (s *Service) save(ctx context.Context, actor identity.User, id, action string, input Input) (domain.Report, error) {
@@ -340,5 +464,14 @@ func (s *Service) PurgeExpiredReports(ctx context.Context) (domain.ReportCounts,
 		if batch.Total < batchSize {
 			return total, nil
 		}
+	}
+}
+
+func isPlaceholderLocation(name string) bool {
+	switch strings.TrimSpace(name) {
+	case "จุดที่ปักหมุดในวิทยาเขตบางเขน", "วิทยาเขตบางเขน":
+		return true
+	default:
+		return false
 	}
 }

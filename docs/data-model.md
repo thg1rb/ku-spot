@@ -105,11 +105,12 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `reporter_id` UUID NOT NULL REFERENCES `users(id)`
   * `status` TEXT NOT NULL (`ReportStatus`)
   * `version` INTEGER NOT NULL DEFAULT 1 *(increments on every `PENDING_REVIEW` edit)*
+  * `title` TEXT NOT NULL DEFAULT `''` *(user-authored Report Title; max 200 chars; mandatory on `status != 'DRAFT'`, see [ADR 0008](decisions/0008-reporter-authored-report-title.md))*
   * `description` TEXT NOT NULL DEFAULT `''`
   * `location_id` UUID NULL REFERENCES `campus_locations(id)`
   * `location_name` TEXT NULL, `location_detail_note` TEXT NULL
   * `lat` DOUBLE PRECISION NULL, `lng` DOUBLE PRECISION NULL *(mandatory on `status != 'DRAFT'`)*
-  * `ai_generated_title` TEXT NULL *(latest AI Report Title or Reviewer override)*
+  * `ai_generated_title` TEXT NULL *(optional AI rephrased/suggested Report Title or Reviewer override)*
   * `requested_target_ticket_id` UUID NULL REFERENCES `tickets(id)` *(advisory hint from `UC-RPT-005`)*
   * `ticket_id` UUID NULL REFERENCES `tickets(id)` *(NON-NULL **only** when `status = 'CONFIRMED'`, `BR-GEN-005`)*
   * `rejection_reason` TEXT NULL *(required when `status = 'REJECTED'`, `BR-REV-007`)*

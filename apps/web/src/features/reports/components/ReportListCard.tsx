@@ -99,7 +99,8 @@ export function ReportListCard({
 export function reportListTitle(report: Report, reviewer = false) {
   return (
     ((reviewer || report.status === "CONFIRMED") && report.aiGeneratedTitle) ||
+    report.title ||
     report.description ||
-    "รายงานยังไม่มีรายละเอียด"
+    "รายงานยังไม่มีหัวข้อหรือรายละเอียด"
   );
 }

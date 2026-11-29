@@ -46,3 +46,47 @@ func TestSwaggerConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestGeocoderConfig(t *testing.T) {
+	t.Setenv("API_PORT", "8080")
+	t.Setenv("DATABASE_URL", "postgresql://kuspot@localhost/kuspot")
+	t.Setenv("AI_BASE_URL", "http://localhost:8000")
+	for _, name := range []string{
+		"AUTH_SESSION_SECRET", "AUTH_COOKIE_SECURE", "GOOGLE_OAUTH_CLIENT_ID",
+		"GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_OAUTH_ALLOWED_DOMAIN",
+		"GOOGLE_OAUTH_REDIRECT_URL", "BOOTSTRAP_ADMIN_EMAILS", "SWAGGER_ENABLED",
+	} {
+		t.Setenv(name, "")
+	}
+
+	for _, tc := range []struct {
+		name, enabled, baseURL string
+		wantEnabled            bool
+		wantBaseURL, wantErr   string
+	}{
+		{"defaults", "", "", true, "", ""},
+		{"disabled", "false", "", false, "", ""},
+		{"custom base URL", "true", "https://geo.example.internal/", true, "https://geo.example.internal", ""},
+		{"invalid enabled", "yes", "", false, "", "GEOCODER_ENABLED"},
+		{"invalid base URL scheme", "true", "ftp://geo.example.internal", false, "", "GEOCODER_BASE_URL"},
+		{"base URL with query", "true", "https://geo.example.internal?foo=1", false, "", "GEOCODER_BASE_URL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GEOCODER_ENABLED", tc.enabled)
+			t.Setenv("GEOCODER_BASE_URL", tc.baseURL)
+			cfg, err := Load()
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("wanted error containing %q, got %v", tc.wantErr, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.GeocoderEnabled != tc.wantEnabled || cfg.GeocoderBaseURL != tc.wantBaseURL {
+				t.Fatalf("got enabled=%v baseURL=%q, want enabled=%v baseURL=%q", cfg.GeocoderEnabled, cfg.GeocoderBaseURL, tc.wantEnabled, tc.wantBaseURL)
+			}
+		})
+	}
+}

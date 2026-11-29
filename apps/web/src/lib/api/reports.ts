@@ -39,6 +39,7 @@ export type MyReportsFilters = PageQuery & {
 export type PaginatedMyReports = PageResult<ReportDetail> & { counts: ReportCounts };
 
 export type SaveDraftRequest = {
+  title?: string;
   description?: string;
   locationId?: string | null;
   locationName?: string | null;
@@ -49,6 +50,7 @@ export type SaveDraftRequest = {
 };
 
 export type EditPendingReportRequest = SaveDraftRequest & {
+  title: string;
   description: string;
   locationName: string;
   lat: number;
@@ -56,6 +58,20 @@ export type EditPendingReportRequest = SaveDraftRequest & {
 };
 
 export type SubmitReportRequest = EditPendingReportRequest & { imageIds: string[] };
+
+export type RephraseReportRequest = {
+  title: string;
+  description: string;
+  locationName?: string | null;
+  locationDetailNote?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+};
+
+export type RephraseReportResponse = {
+  title: string;
+  description: string;
+};
 
 const reportPath = (id: string) => "/reports/" + encodeURIComponent(id);
 
@@ -93,4 +109,12 @@ export function editPendingReport(id: string, input: EditPendingReportRequest) {
 
 export function cancelPendingReport(id: string) {
   return write(reportPath(id) + "/cancel", "POST", {});
+}
+
+export function rephraseReportText(input: RephraseReportRequest, signal?: AbortSignal) {
+  return apiFetch<RephraseReportResponse>("/reports/rephrase", {
+    method: "POST",
+    body: JSON.stringify(input),
+    signal,
+  });
 }

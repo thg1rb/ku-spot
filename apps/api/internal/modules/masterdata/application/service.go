@@ -199,3 +199,7 @@ func (s *Service) IsActiveLocation(ctx context.Context, id string) (bool, error)
 	}
 	return location.IsActive, err
 }
+
+func (s *Service) ActiveLocations(ctx context.Context) ([]data.CampusLocation, error) {
+	return s.locations.repo.Active(ctx)
+}

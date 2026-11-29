@@ -6,15 +6,20 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 )
 
 type Config struct {
-	Address        string
-	DatabaseURL    string
-	AIURL          string
-	Auth           Auth
-	Storage        Storage
-	SwaggerEnabled bool
+	Address         string
+	DatabaseURL     string
+	AIURL           string
+	AIBaseURL       string
+	AIAPIKey        string
+	GeocoderEnabled bool
+	GeocoderBaseURL string
+	Auth            Auth
+	Storage         Storage
+	SwaggerEnabled  bool
 }
 
 func Load() (Config, error) {
@@ -52,12 +57,34 @@ func Load() (Config, error) {
 	default:
 		return Config{}, fmt.Errorf("SWAGGER_ENABLED must be true or false")
 	}
+	geocoderEnabled := true
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("GEOCODER_ENABLED"))) {
+	case "":
+	case "true":
+		geocoderEnabled = true
+	case "false":
+		geocoderEnabled = false
+	default:
+		return Config{}, fmt.Errorf("GEOCODER_ENABLED must be true or false")
+	}
+	geocoderBaseURL := strings.TrimSpace(os.Getenv("GEOCODER_BASE_URL"))
+	if geocoderBaseURL != "" {
+		parsed, err := url.Parse(geocoderBaseURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return Config{}, fmt.Errorf("GEOCODER_BASE_URL must be an HTTP(S) base URL")
+		}
+		geocoderBaseURL = strings.TrimRight(parsed.String(), "/")
+	}
 	return Config{
-		SwaggerEnabled: swaggerEnabled,
-		Address:        net.JoinHostPort("0.0.0.0", strconv.Itoa(port)),
-		DatabaseURL:    databaseURL.String(),
-		AIURL:          aiURL.JoinPath("healthz").String(),
-		Auth:           auth,
-		Storage:        storage,
+		SwaggerEnabled:  swaggerEnabled,
+		Address:         net.JoinHostPort("0.0.0.0", strconv.Itoa(port)),
+		DatabaseURL:     databaseURL.String(),
+		AIURL:           aiURL.JoinPath("healthz").String(),
+		AIBaseURL:       strings.TrimRight(aiURL.String(), "/"),
+		AIAPIKey:        strings.TrimSpace(os.Getenv("AI_API_KEY")),
+		GeocoderEnabled: geocoderEnabled,
+		GeocoderBaseURL: geocoderBaseURL,
+		Auth:            auth,
+		Storage:         storage,
 	}, nil
 }

@@ -94,12 +94,12 @@
 
 ### `UC-RPT-002` — Submit Report
 * **Primary Actor:** Reporter; **Supporting Actor:** AI Service.
-* **Preconditions:** Authenticated; non-empty `description`; Location with Map Point (`lat`, `lng`); `1–5` images, each `≤ 10 MB`, `.png`/`.jpg`/`.jpeg`.
+* **Preconditions:** Authenticated; non-empty `title` (`1–200` chars) and `description`; Location with Map Point (`lat`, `lng`); `1–5` images, each `≤ 10 MB`, `.png`/`.jpg`/`.jpeg`.
 * **Main Flow:**
   1. Reporter submits a `DRAFT` or new report form.
   2. System validates required fields and media constraints, strips EXIF metadata, assigns `report_number`, sets `version = 1`, and transitions Report to `PENDING_REVIEW`.
-  3. System invokes AI (`UC-AI-001`) with Images + Description + Location + active open Tickets.
-  4. AI produces Report Title, Category + Confidence, Severity, Recommended Department(s), and Active Ticket Matching (`MATCHED` candidate(s) or `NO_MATCH` → unpublished `Ticket Candidate`).
+  3. System invokes AI (`UC-AI-001`) with Images + Title + Description + Location + active open Tickets.
+  4. AI produces Category + Confidence, Severity, Recommended Department(s), Active Ticket Matching (`MATCHED` candidate(s) or `NO_MATCH` → unpublished `Ticket Candidate`), and optional rephrased title suggestion.
   5. Reporter can view preliminary AI output; Report enters Reviewer queue.
 * **Alternative (AI Failure):** Report remains `PENDING_REVIEW`; System logs `AIAnalysisRun(status=FAILED)`; Reviewer can complete triage manually (`BR-GEN-008`, `BR-AI-020`).
 * **Postcondition:** Report is `PENDING_REVIEW`; no final `report.ticket_id` link exists yet.
@@ -108,7 +108,7 @@
 * **Primary Actor:** Reporter (owner).
 * **Preconditions:** Report status is `PENDING_REVIEW`; no Reviewer final decision has occurred.
 * **Main Flow:**
-  1. Reporter edits Description, Images, or Location.
+  1. Reporter edits Title, Description, Images, or Location.
   2. System validates input, strips EXIF on new images, increments `report.version`, and persists changes.
   3. System marks prior AI analysis runs `is_outdated = true` and triggers `UC-AI-002`.
   4. Report remains `PENDING_REVIEW`.

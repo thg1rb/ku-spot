@@ -103,7 +103,7 @@ DRAFT ──(Submit)──▶ PENDING_REVIEW
 ```
 
 * **`DRAFT`:** Persistent state allowing Reporters to resume later. Purged automatically 30 days after `created_at` (`BR-RET-001`).
-* **`PENDING_REVIEW`:** Created on submission (requires Description, Location + Map Point, and 1–5 images ≤10 MB in `.png`/`.jpg`/`.jpeg`). Reporter may edit or cancel until Reviewer confirms/rejects. Every edit increments `version`, marks prior AI output outdated, and triggers AI re-analysis (`BR-RPT-008`..`012`).
+* **`PENDING_REVIEW`:** Created on submission (requires Title `1–200` chars, Description, Location + Map Point, and 1–5 images ≤10 MB in `.png`/`.jpg`/`.jpeg`). Reporter may edit or cancel until Reviewer confirms/rejects. Every edit increments `version`, marks prior AI output outdated, and triggers AI re-analysis (`BR-RPT-008`..`012`).
 * **`CONFIRMED`:** Final state for the Report; linked to exactly one Ticket. Report status does not change as Ticket status evolves (`BR-RLC-007`).
 * **`REJECTED`:** Final state; requires a mandatory rejection reason; never linked to a Ticket; never public (`BR-RLC-008`, `BR-REV-007`).
 * **`CANCELLED`:** Final workflow state used instead of immediate hard deletion to preserve audit trails. Purged automatically 30 days after `cancelled_at` (`BR-RLC-009`, `BR-RET-002`).

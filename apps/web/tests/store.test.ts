@@ -397,7 +397,7 @@ it("keeps resolved tickets final and preserves the confirmed reports", () => {
         type: "saveReport",
         targetId: id,
         draft: true,
-        fields: { description: "", images: [], location: null },
+        fields: { title: "", description: "", images: [], location: null },
       },
       now,
     ),

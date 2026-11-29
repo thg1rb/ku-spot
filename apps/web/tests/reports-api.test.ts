@@ -6,6 +6,7 @@ import {
   editPendingReport,
   getReport,
   listMyReports,
+  rephraseReportText,
   submitDraftReport,
   updateDraftReport,
 } from "@/lib/api/reports";
@@ -17,6 +18,7 @@ it("calls all Reporter endpoints with same-origin credentials, typed options, an
   vi.stubGlobal("fetch", fetch);
   const signal = new AbortController().signal;
   const fields = {
+    title: "Broken walkway",
     description: "Issue",
     locationName: "Gate",
     lat: 13.85,
@@ -50,6 +52,12 @@ it("calls all Reporter endpoints with same-origin credentials, typed options, an
     [() => submitDraftReport("id"), "/reports/id/submit", "POST", {}],
     [() => editPendingReport("id", fields), "/reports/id", "PATCH", fields],
     [() => cancelPendingReport("id"), "/reports/id/cancel", "POST", {}],
+    [
+      () => rephraseReportText({ title: "Broken walkway", description: "Issue" }, signal),
+      "/reports/rephrase",
+      "POST",
+      { title: "Broken walkway", description: "Issue" },
+    ],
   ] as const;
   for (const [call, path, method, body] of cases) {
     await call();

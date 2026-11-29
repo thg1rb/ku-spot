@@ -388,6 +388,7 @@ export function createSeed(now = Date.now(), existingSequences?: NumberSequences
     reporterId,
     status: "PENDING_REVIEW",
     version: 1,
+    title: "",
     description: "",
     location: null,
     images: [],
@@ -423,6 +424,7 @@ export function createSeed(now = Date.now(), existingSequences?: NumberSequences
     return makeReport(n, user, {
       status: "CONFIRMED",
       ticketId: ticket.id,
+      title: ticket.title,
       aiGeneratedTitle: ticket.title,
       description: ticket.summary,
       location: ticket.location,
@@ -432,21 +434,44 @@ export function createSeed(now = Date.now(), existingSequences?: NumberSequences
       reviewedAt: ticket.confirmedAt,
     });
   });
-  const pending: [number, string, string, string, string][] = [
+  const pending: [number, string, string, string, string, string][] = [
     [
       12,
       "usr-rep1",
+      "ไฟทางเดินหน้าหอพักนิสิตชายดับหลายดวง",
       "ไฟทางเดินหน้าหอพักนิสิตชายดับหลายดวง ทางเดินมืดและเสี่ยงอันตรายช่วงค่ำ",
       "loc-dorm-m",
       "walkway-light",
     ],
-    [13, "usr-rep2", "ตู้กดน้ำดื่มชั้นล่างของสำนักหอสมุดกดน้ำไม่ออก", "loc-lib", "water-leak"],
-    [14, "usr-multi-rev", "ห้องน้ำอาคารเรียนรวม 3 สกปรกและพื้นลื่น", "loc-sr3", "overflow-bin"],
-    [15, "usr-rep1", "ประตูทางเข้าด้านข้างศูนย์อาหารเปิดไม่ได้", "loc-barmai", "broken-desk"],
+    [
+      13,
+      "usr-rep2",
+      "ตู้กดน้ำดื่มสำนักหอสมุดกดน้ำไม่ออก",
+      "ตู้กดน้ำดื่มชั้นล่างของสำนักหอสมุดกดน้ำไม่ออก",
+      "loc-lib",
+      "water-leak",
+    ],
+    [
+      14,
+      "usr-multi-rev",
+      "ห้องน้ำอาคารเรียนรวม 3 สกปรกและพื้นลื่น",
+      "ห้องน้ำอาคารเรียนรวม 3 สกปรกและพื้นลื่น",
+      "loc-sr3",
+      "overflow-bin",
+    ],
+    [
+      15,
+      "usr-rep1",
+      "ประตูทางเข้าด้านข้างศูนย์อาหารเปิดไม่ได้",
+      "ประตูทางเข้าด้านข้างศูนย์อาหารเปิดไม่ได้",
+      "loc-barmai",
+      "broken-desk",
+    ],
   ];
   const aiRuns: AIAnalysisRun[] = [];
-  for (const [n, user, description, location, image] of pending) {
+  for (const [n, user, title, description, location, image] of pending) {
     const report = makeReport(n, user, {
+      title,
       description,
       location: site(location),
       images: [demoImage(image, description)],

@@ -463,6 +463,7 @@ export function applyAction(
         : (old?.reportNumber ?? issueNumber(state.numberSequences, "RPT", now));
     const report: Report = {
       ...action.fields,
+      title: action.fields.title.trim(),
       description: action.fields.description.trim(),
       id,
       reportNumber,

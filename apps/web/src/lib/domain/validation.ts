@@ -57,10 +57,20 @@ export function imageError(image: Pick<ReportImage, "fileName" | "mimeType" | "s
   }
 }
 
-export type ReportFields = Pick<Report, "description" | "images" | "location">;
+export type ReportFields = Pick<Report, "title" | "description" | "images" | "location">;
 
-export function reportErrors({ description, images, location }: ReportFields, draft = false) {
+export function reportErrors(
+  { title, description, images, location }: ReportFields,
+  draft = false,
+) {
+  const trimmedTitle = title.trim();
   return {
+    title:
+      [...trimmedTitle].length > 200
+        ? "หัวข้อรายงานต้องไม่เกิน 200 ตัวอักษร"
+        : !draft && !trimmedTitle
+          ? "กรุณากรอกหัวข้อรายงาน"
+          : undefined,
     description: !draft && !description.trim() ? "กรุณากรอกรายละเอียดปัญหา" : undefined,
     images:
       images.length > 5 || (!draft && images.length === 0)

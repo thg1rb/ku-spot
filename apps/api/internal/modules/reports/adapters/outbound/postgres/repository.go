@@ -22,7 +22,7 @@ type row struct {
 	ReportNumber                                                                     *string
 	Status                                                                           domain.Status
 	Version                                                                          int
-	Description                                                                      string
+	Title, Description                                                               string
 	LocationID, LocationName, LocationDetailNote                                     *string
 	Lat, Lng                                                                         *float64
 	AIGeneratedTitle, RequestedTargetTicketID, TicketID, RejectionReason, ReviewedBy *string
@@ -32,7 +32,7 @@ type row struct {
 
 func (r row) report() domain.Report {
 	return domain.Report{ID: r.ID, ReporterID: r.ReporterID, ReportNumber: r.ReportNumber, Status: r.Status,
-		Version: r.Version, Description: r.Description, Location: domain.Location{ID: r.LocationID, Name: r.LocationName, DetailNote: r.LocationDetailNote, Lat: r.Lat, Lng: r.Lng},
+		Version: r.Version, Title: r.Title, Description: r.Description, Location: domain.Location{ID: r.LocationID, Name: r.LocationName, DetailNote: r.LocationDetailNote, Lat: r.Lat, Lng: r.Lng},
 		AIGeneratedTitle: r.AIGeneratedTitle, RequestedTargetTicketID: r.RequestedTargetTicketID,
 		TicketID: r.TicketID, RejectionReason: r.RejectionReason, ReviewedBy: r.ReviewedBy, ReviewedAt: r.ReviewedAt,
 		SubmittedAt: r.SubmittedAt, CancelledAt: r.CancelledAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
@@ -43,7 +43,7 @@ func (r *Repository) query(ctx context.Context) *gorm.DB { return r.db.DB(ctx).T
 func (r *Repository) Insert(ctx context.Context, report domain.Report) error {
 	return r.query(ctx).Create(map[string]any{
 		"id": report.ID, "reporter_id": report.ReporterID, "report_number": report.ReportNumber,
-		"status": report.Status, "version": report.Version, "description": report.Description,
+		"status": report.Status, "version": report.Version, "title": report.Title, "description": report.Description,
 		"location_id": report.Location.ID, "location_name": report.Location.Name, "location_detail_note": report.Location.DetailNote,
 		"lat": report.Location.Lat, "lng": report.Location.Lng, "created_at": report.CreatedAt,
 		"updated_at": report.UpdatedAt, "submitted_at": report.SubmittedAt,
@@ -52,7 +52,7 @@ func (r *Repository) Insert(ctx context.Context, report domain.Report) error {
 
 func (r *Repository) Update(ctx context.Context, report domain.Report) error {
 	return r.query(ctx).Where("id = ?", report.ID).Updates(map[string]any{
-		"report_number": report.ReportNumber, "status": report.Status, "version": report.Version, "description": report.Description,
+		"report_number": report.ReportNumber, "status": report.Status, "version": report.Version, "title": report.Title, "description": report.Description,
 		"location_id": report.Location.ID, "location_name": report.Location.Name, "location_detail_note": report.Location.DetailNote,
 		"lat": report.Location.Lat, "lng": report.Location.Lng, "updated_at": report.UpdatedAt,
 		"submitted_at": report.SubmittedAt, "cancelled_at": report.CancelledAt,
@@ -81,7 +81,7 @@ func (r *Repository) List(ctx context.Context, owner string, filter application.
 		query = query.Where("report_number = ?", filter.ReportNumber)
 	}
 	if filter.Search != "" {
-		query = query.Where("strpos(lower(concat_ws(' ',report_number,ai_generated_title,description,location_name,location_detail_note)),lower(?)) > 0", filter.Search)
+		query = query.Where("strpos(lower(concat_ws(' ',report_number,title,ai_generated_title,description,location_name,location_detail_note)),lower(?)) > 0", filter.Search)
 	}
 	var total int64
 	if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {

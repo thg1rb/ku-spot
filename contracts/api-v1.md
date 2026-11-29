@@ -78,14 +78,15 @@ Report lifecycle writes require an active session with the `REPORTER` role. Admi
 | `GET /api/v1/my-reports` | Lists caller's own reports (`DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED`). |
 | `GET /api/v1/reports/:id` | Returns report detail + latest AI analysis run. Accessible by owner (`reporterId`) or an active `REVIEWER` (for `PENDING_REVIEW`, `CONFIRMED`, and `REJECTED`). |
 | `POST /api/v1/reports/drafts` | Save new `DRAFT` (`UC-RPT-001`). Partial fields allowed; any `imageIds` are validated for caller ownership and bound to the new Report in the same transaction (clearing `expires_at`). |
+| `POST /api/v1/reports/rephrase` | Optional non-blocking AI writing assistant (`REPORTER` role only, rate-limited per user). Resolves pinned coordinates against active Campus Locations / OpenStreetMap reverse geocoding, proxies `title` (`1–200` chars), `description` (`1–4000` chars), and optional location to `apps/ai` (`POST /v1/triage/rephrase`), and returns `{ title, description }`. Returns `429 RATE_LIMITED` when throttled and `503 SERVICE_UNAVAILABLE` on AI outage without blocking submission. |
 | `PATCH /api/v1/reports/:id/draft` | Update existing `DRAFT` (owner only); binds newly added staged `imageIds` owned by caller in the same transaction. |
-| `POST /api/v1/reports/:id/submit` | Submit `DRAFT` (or `POST /api/v1/reports` to create+submit directly, `UC-RPT-002`). Validates Description, Location+Map Point, `1–5` caller-owned staged/attached `imageIds` (binding them inside the same transaction and clearing `expires_at`); assigns `reportNumber`; sets `PENDING_REVIEW`, `version = 1`; triggers `UC-AI-001` without failing submission on AI outage. Ticket-targeted submission is scheduled with `UC-RPT-005`. |
+| `POST /api/v1/reports/:id/submit` | Submit `DRAFT` (or `POST /api/v1/reports` to create+submit directly, `UC-RPT-002`). Validates Title (`1–200` chars), Description, Location+Map Point, `1–5` caller-owned staged/attached `imageIds` (binding them inside the same transaction and clearing `expires_at`); assigns `reportNumber`; sets `PENDING_REVIEW`, `version = 1`; triggers `UC-AI-001` without failing submission on AI outage. Ticket-targeted submission is scheduled with `UC-RPT-005`. |
 | `PATCH /api/v1/reports/:id` | Edit `PENDING_REVIEW` report (`UC-RPT-003`, owner only). Validates/binds any new caller-owned staged `imageIds` in the same transaction, increments `version`, marks prior AI runs `isOutdated = true`, triggers `UC-AI-002`. Returns `409` if already `CONFIRMED`/`REJECTED`. |
 | `POST /api/v1/reports/:id/cancel` | Cancel `PENDING_REVIEW` report (`UC-RPT-004`, owner only) → `CANCELLED` with `cancelledAt`. |
 
 Report lifecycle writes return the saved Report detail (201 for creation, 200 otherwise).
 Draft create, draft update, and draft submit accept optional fields. Direct submission and pending edit require
-`description`, `locationName`, `lat`, and `lng`. Write fields also include optional nullable
+`title` (`1–200` chars), `description`, `locationName`, `lat`, and `lng`. Write fields also include optional nullable
 `locationId` and `locationDetailNote`, and ordered `imageIds`. Omitted fields in draft patches and
 submit overrides preserve saved values. A supplied image array replaces attachments. Omitted image IDs
 retain attachments on pending edit and draft submit. Direct submit requires an image array. Submit without

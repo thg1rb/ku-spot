@@ -20,6 +20,7 @@ const at = "2026-06-15T10:00:00Z";
 const setup = () => ({ ...createSeed(Date.parse(at)), currentUserId: "usr-rep1" });
 const example = setup().reports[0];
 const fields = {
+  title: "ไฟทางเดินดับบริเวณหอพัก",
   description: "ไฟทางเดินดับที่บริเวณหอพัก",
   images: example.images,
   location: example.location,

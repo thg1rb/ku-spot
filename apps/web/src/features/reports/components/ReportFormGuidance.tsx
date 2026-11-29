@@ -81,7 +81,7 @@ export function ReportFormGuidance({
 }) {
   const errors = reportErrors(fields);
   const checklist = [
-    { label: "รายละเอียดปัญหา", ready: !errors.description },
+    { label: "หัวข้อและรายละเอียดปัญหา", ready: !errors.title && !errors.description },
     { label: "รูปภาพอย่างน้อย 1 ภาพ", ready: !errors.images, count: fields.images.length },
     { label: "ตำแหน่งและพิกัดบนแผนที่", ready: !errors.location },
   ];

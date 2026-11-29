@@ -81,13 +81,13 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 
 | Rule ID | Business Rule |
 | --- | --- |
-| `BR-RPT-001` | A submitted Report must have a non-empty `description`. |
+| `BR-RPT-001` | A submitted Report must have a non-empty `title` (`1–200` chars) and non-empty `description` (both optional in `DRAFT`; see [ADR 0008](decisions/0008-reporter-authored-report-title.md)). |
 | `BR-RPT-002` | A submitted Report must have a Location with mandatory Map Point (`lat`, `lng`). |
 | `BR-RPT-003` | A submitted Report must attach at least **1** and at most **5** images. |
 | `BR-RPT-004` | Each uploaded image must be `≤ 10 MB`. |
 | `BR-RPT-005` | Only `.png`, `.jpg`, and `.jpeg` image formats are accepted (and EXIF metadata must be stripped prior to storage/serving). |
 | `BR-RPT-006` | Reporters do not specify Category, Severity, or Department when creating a Report. |
-| `BR-RPT-007` | AI must generate a concise Report Title from the Report's Description. |
+| `BR-RPT-007` | Reporters provide a concise `title` on submission; AI may optionally suggest a rephrased `ai_generated_title` (and Reviewers may override it during verification; see [ADR 0008](decisions/0008-reporter-authored-report-title.md)). |
 | `BR-RPT-008` | Reporters may edit a `PENDING_REVIEW` Report until a Reviewer confirms or rejects it. |
 | `BR-RPT-009` | Every saved edit to a `PENDING_REVIEW` Report must trigger a fresh AI analysis run. |
 | `BR-RPT-010` | Previous AI analysis results must be marked `outdated` whenever a `PENDING_REVIEW` Report is edited. |
@@ -154,7 +154,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 
 | Rule ID | Business Rule |
 | --- | --- |
-| `BR-AI-001` | AI uses **Images + Description + Location** as primary inputs for duplicate matching. |
+| `BR-AI-001` | AI uses **Images + Title + Description + Location** as primary inputs for duplicate matching. |
 | `BR-AI-002` | AI duplicate matching compares exclusively against **Active Tickets**. |
 | `BR-AI-003` | AI may use Category, timestamp proximity, and existing linked Reports as auxiliary signals. |
 | `BR-AI-004` | `MATCHED` → recommend Existing Active Ticket(s) with similarity percentage. |
@@ -164,7 +164,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-AI-008` | AI must report Category confidence as a percentage (`0–100%`). |
 | `BR-AI-009` | AI must assess Report Severity (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`). |
 | `BR-AI-010` | AI may recommend multiple Responsible Departments. |
-| `BR-AI-011` | AI must generate a concise Report Title. |
+| `BR-AI-011` | AI may optionally propose a rephrased Report Title (`ai_generated_title`) while preserving the Reporter's authored `title` (see [ADR 0008](decisions/0008-reporter-authored-report-title.md)). |
 | `BR-AI-012` | AI must generate a Ticket Title and Ticket Summary. |
 | `BR-AI-013` | Increasing Report count must **never** automatically increase Ticket Severity. |
 | `BR-AI-014` | Adding or correcting a Confirmed Report on a Ticket triggers AI Ticket Re-evaluation (`UC-AI-003`). |
