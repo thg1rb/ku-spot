@@ -8,7 +8,7 @@ import type {
   TicketStatus,
 } from "@/types/domain";
 import { apiFetch, queryString, type PageQuery, type PageResult } from "./client";
-import type { ReportImageAttachment } from "./reports";
+import type { AIAnalysisRunDetail, ReportImageAttachment } from "./reports";
 
 export type ReviewerLocation = {
   locationId: string | null;
@@ -36,7 +36,7 @@ export type ReviewerQueueItem = ReviewerConfirmedReport & {
   isSelfReported: boolean;
   requestedTargetTicketId: string | null;
   requestedTargetTicketNumber: string | null;
-  latestAiRun: null;
+  latestAiRun: AIAnalysisRunDetail | null;
 };
 
 export type ReviewerQueueCounts = {

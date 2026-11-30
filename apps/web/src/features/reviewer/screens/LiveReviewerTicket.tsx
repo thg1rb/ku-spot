@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { ClipboardCheck } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, FileText, History, MapPin } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
 import { SeverityBadge, StatusBadge, ticketStatusLabels } from "@/components/shared/Badges";
 import { CampusHeading } from "@/components/shared/CampusHeading";
@@ -9,9 +9,10 @@ import { PageFrame } from "@/components/shared/Controls";
 import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { roleLabels } from "@/features/auth/roleLabels";
 import { CampusMap } from "@/features/map";
-import { Skeleton } from "@/components/ui/skeleton";
 import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
 import { ReportLoading } from "@/features/reports/components/ReporterAccess";
 import { DepartmentAssignmentProgress } from "@/features/tickets/components/TicketPanels";
@@ -66,9 +67,12 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
   if (!ticket) return <ReportLoading />;
   const disabled = !editable;
   const data = master.result.status === "ready" ? master.result.value : undefined;
+  const locationText = [ticket.location.locationName, ticket.location.detailNote]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
-    <PageFrame>
+    <PageFrame wide>
       <BackButton
         href="/reviewer"
         label="กลับคิวตรวจสอบ"
@@ -76,33 +80,29 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
       />
       <CampusHeading
         title={ticket.title}
+        context="รายละเอียดเรื่อง (ผู้ตรวจสอบ)"
         icon={ClipboardCheck}
-        subtitle={[ticket.location.locationName, ticket.location.detailNote]
-          .filter(Boolean)
-          .join(" · ")}
         badges={
-          <>
-            <span className="font-mono text-sm tabular-nums" translate="no">
-              {ticket.ticketNumber}
-            </span>
-            <StatusBadge status={ticket.status} />
-            <SeverityBadge level={ticket.severity} />
-            <Badge variant="outline">{ticket.categoryName}</Badge>
-          </>
+          <span
+            className="rounded-full border border-white/25 bg-white/15 px-3 py-0.5 font-mono text-xs font-medium text-white tabular-nums"
+            translate="no"
+          >
+            {ticket.ticketNumber}
+          </span>
         }
-        meta={`ยืนยันเมื่อ ${formatThaiDateTime(ticket.confirmedAt)}`}
+        meta={`ยืนยันเมื่อ ${formatThaiDateTime(ticket.confirmedAt)} · ${ticket.confirmedReportCount} รายงานที่ยืนยันแล้ว`}
       />
+
       {ticket.isSelfReported && <SoDGuardBanner />}
       {!active && (
-        <Alert role="status">
+        <Alert role="status" data-tone="success">
+          <CheckCircle2 aria-hidden="true" />
           <AlertTitle>เรื่องนี้อยู่ในสถานะสิ้นสุดแล้ว</AlertTitle>
-          <AlertDescription>การแก้ไขรายงานและหน่วยงานที่รับผิดชอบถูกล็อกแล้ว</AlertDescription>
+          <AlertDescription>
+            การแก้ไขรายงานและหน่วยงานที่รับผิดชอบถูกล็อกแล้ว
+            {ticket.resolvedAt ? ` · แก้ไขเสร็จเมื่อ ${formatThaiDateTime(ticket.resolvedAt)}` : ""}
+          </AlertDescription>
         </Alert>
-      )}
-      <p className="whitespace-pre-wrap break-words">{ticket.summary}</p>
-      {ticket.resolvedAt && <p>แก้ไขเสร็จเมื่อ {formatThaiDateTime(ticket.resolvedAt)}</p>}
-      {ticket.resolutionSummary && (
-        <p className="whitespace-pre-wrap break-words">{ticket.resolutionSummary}</p>
       )}
       {active && !ticket.isSelfReported && master.result.status === "error" && (
         <ReviewerError message={reviewerErrorMessage(master.result.error)} retry={master.reload} />
@@ -110,9 +110,157 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
       {active && !ticket.isSelfReported && master.result.status === "loading" && (
         <Skeleton role="status" aria-label="กำลังโหลดข้อมูลอ้างอิง" className="h-24" />
       )}
-      <CampusMap point={reviewerLocation(ticket.location)} />
-      <div className="grid min-w-0 gap-4 md:grid-cols-2">
-        <div className="grid min-w-0 content-start gap-4">
+
+      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+        <div className="grid min-w-0 content-start gap-5">
+          <section className="campus-panel grid min-w-0 gap-4 p-4 sm:p-6">
+            <h2 className="flex items-center gap-2 font-semibold">
+              <FileText size={19} className="shrink-0 text-primary" aria-hidden="true" />
+              ข้อมูลและรายละเอียดเรื่อง
+            </h2>
+
+            <dl className="grid gap-3 rounded-xl border border-border bg-muted/25 p-3.5 text-sm sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid min-w-0 content-start gap-1">
+                <dt className="text-xs font-medium text-muted-foreground">สถานะปัจจุบัน</dt>
+                <dd className="flex flex-wrap items-center">
+                  <StatusBadge status={ticket.status} />
+                </dd>
+              </div>
+
+              <div className="grid min-w-0 content-start gap-1">
+                <dt className="text-xs font-medium text-muted-foreground">ระดับความรุนแรง</dt>
+                <dd className="flex flex-wrap items-center">
+                  <SeverityBadge level={ticket.severity} />
+                </dd>
+              </div>
+
+              <div className="grid min-w-0 content-start gap-1">
+                <dt className="text-xs font-medium text-muted-foreground">ประเภทปัญหา</dt>
+                <dd className="font-medium text-foreground wrap-anywhere">{ticket.categoryName}</dd>
+              </div>
+
+              <div className="grid min-w-0 content-start gap-1">
+                <dt className="text-xs font-medium text-muted-foreground">จำนวนรายงาน</dt>
+                <dd className="font-medium tabular-nums text-foreground">
+                  {ticket.confirmedReportCount} รายงาน
+                </dd>
+              </div>
+
+              <div className="grid min-w-0 content-start gap-1">
+                <dt className="text-xs font-medium text-muted-foreground">วันที่ยืนยันเรื่อง</dt>
+                <dd className="text-foreground">{formatThaiDateTime(ticket.confirmedAt)}</dd>
+              </div>
+
+              {ticket.resolvedAt && (
+                <div className="grid min-w-0 content-start gap-1">
+                  <dt className="text-xs font-medium text-muted-foreground">วันที่แก้ไขเสร็จ</dt>
+                  <dd className="text-foreground">{formatThaiDateTime(ticket.resolvedAt)}</dd>
+                </div>
+              )}
+            </dl>
+
+            <Separator />
+
+            <div className="grid min-w-0 gap-1.5">
+              <h3 className="text-sm font-semibold text-foreground">สรุปปัญหา</h3>
+              <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground wrap-anywhere">
+                {ticket.summary}
+              </p>
+            </div>
+
+            {ticket.resolutionSummary && (
+              <div
+                data-tone="success"
+                className="grid min-w-0 gap-1.5 rounded-xl border p-3.5 text-sm"
+              >
+                <h3 className="font-semibold">สรุปผลการแก้ไข</h3>
+                <p className="whitespace-pre-wrap leading-relaxed wrap-anywhere">
+                  {ticket.resolutionSummary}
+                </p>
+              </div>
+            )}
+          </section>
+
+          <section className="campus-panel grid min-w-0 gap-3 p-4 sm:p-6">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="grid min-w-0 gap-1">
+                <h2 className="flex items-center gap-2 font-semibold">
+                  <MapPin size={19} className="shrink-0 text-primary" aria-hidden="true" />
+                  สถานที่และตำแหน่งบนแผนที่
+                </h2>
+                <p className="text-sm text-foreground wrap-anywhere">{locationText}</p>
+              </div>
+              <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                {ticket.location.lat.toFixed(5)}, {ticket.location.lng.toFixed(5)}
+              </span>
+            </div>
+            <CampusMap point={reviewerLocation(ticket.location)} />
+          </section>
+
+          <section className="campus-panel grid min-w-0 content-start gap-4 p-4 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-semibold">รายงานที่ยืนยันแล้ว</h2>
+              <Badge variant="outline" data-tone="neutral" className="tabular-nums">
+                {ticket.reports.length} รายงาน
+              </Badge>
+            </div>
+            <div className="grid min-w-0 gap-3">
+              {ticket.reports.map((report) => (
+                <article
+                  key={report.id}
+                  className="grid min-w-0 gap-3 rounded-xl border border-border bg-muted/20 p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="grid min-w-0 gap-1">
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <span className="font-mono font-medium text-foreground tabular-nums">
+                          {report.reportNumber}
+                        </span>
+                        <span>·</span>
+                        <span>@{report.reporterUsername}</span>
+                        <span>·</span>
+                        <span className="font-mono tabular-nums">v{report.version}</span>
+                        <span>·</span>
+                        <span>ส่งเมื่อ {formatThaiDateTime(report.submittedAt)}</span>
+                      </div>
+                      <h3 className="text-base font-semibold text-foreground wrap-anywhere">
+                        {report.aiGeneratedTitle ?? report.title}
+                      </h3>
+                    </div>
+                    {(data || disabled) && (
+                      <CorrectReport
+                        key={report.version}
+                        report={{ ...report, location: reviewerLocation(report.location) }}
+                        locations={data?.locations ?? []}
+                        onFinal={resource.reload}
+                        disabled={disabled}
+                        save={async (reportTitle, { description, location }) => {
+                          if (!location) return "กรุณาระบุสถานที่";
+                          await correctConfirmedReport(report.id, {
+                            reportTitle:
+                              reportTitle.trim() === (report.aiGeneratedTitle ?? report.title)
+                                ? undefined
+                                : reportTitle,
+                            description,
+                            location: { ...location, detailNote: location.detailNote ?? null },
+                          });
+                          resource.reload();
+                          return undefined;
+                        }}
+                      />
+                    )}
+                  </div>
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground wrap-anywhere">
+                    {report.description}
+                  </p>
+                  <EvidenceGallery images={reviewerImages(report.images)} />
+                </article>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <div className="grid min-w-0 content-start gap-5">
           <DepartmentAssignmentProgress departments={ticket.departments} />
           {active && (data || disabled) && (
             <DepartmentManager
@@ -128,74 +276,43 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
               }}
             />
           )}
-          <section className="campus-panel grid gap-3 p-4">
-            <h2 className="font-semibold">ประวัติการดำเนินงาน</h2>
+          <section className="campus-panel grid min-w-0 gap-4 p-4 sm:p-6">
+            <h2 className="flex items-center gap-2 font-semibold">
+              <History size={19} className="shrink-0 text-primary" aria-hidden="true" />
+              ประวัติการดำเนินงาน
+            </h2>
             {ticket.publicActivities.length === 0 && (
               <p className="text-sm text-muted-foreground">ยังไม่มีประวัติการดำเนินงาน</p>
             )}
-            <ol className="grid gap-2">
-              {ticket.publicActivities.map((event) => (
-                <li key={event.id} className="border-b pb-2 last:border-0">
-                  <p>{event.summary}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {[
-                      event.actorRole === "SYSTEM" ? "ระบบ" : roleLabels[event.actorRole],
-                      event.departmentName,
-                      formatThaiDateTime(event.createdAt),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                  {event.newStatus && (
-                    <p className="text-sm">
-                      {event.oldStatus && `${ticketStatusLabels[event.oldStatus]} → `}
-                      {ticketStatusLabels[event.newStatus]}
+            {ticket.publicActivities.length > 0 && (
+              <ol className="grid gap-3">
+                {ticket.publicActivities.map((event) => (
+                  <li
+                    key={event.id}
+                    className="grid min-w-0 gap-1.5 rounded-xl border border-border bg-muted/20 p-3 text-sm"
+                  >
+                    <p className="font-medium text-foreground wrap-anywhere">{event.summary}</p>
+                    {event.newStatus && (
+                      <p className="justify-self-start rounded-md border border-border bg-card px-2 py-0.5 text-xs font-medium text-foreground">
+                        {event.oldStatus && `${ticketStatusLabels[event.oldStatus]} → `}
+                        {ticketStatusLabels[event.newStatus]}
+                      </p>
+                    )}
+                    <p className="text-xs text-muted-foreground">
+                      {[
+                        event.actorRole === "SYSTEM" ? "ระบบ" : roleLabels[event.actorRole],
+                        event.departmentName,
+                        formatThaiDateTime(event.createdAt),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
-                  )}
-                </li>
-              ))}
-            </ol>
+                  </li>
+                ))}
+              </ol>
+            )}
           </section>
         </div>
-        <section className="campus-panel grid min-w-0 content-start gap-3 p-4">
-          <h2 className="font-semibold">รายงานที่ยืนยันแล้ว</h2>
-          {ticket.reports.map((report) => (
-            <article key={report.id} className="grid min-w-0 gap-2 border-b pb-3 last:border-0">
-              <h3 className="font-semibold">{report.aiGeneratedTitle ?? report.title}</h3>
-              <p className="text-sm text-muted-foreground">
-                <span className="font-mono tabular-nums">{report.reportNumber}</span> · @
-                {report.reporterUsername} ·{" "}
-                <span className="font-mono tabular-nums">v{report.version}</span>
-              </p>
-              <p className="whitespace-pre-wrap break-words">{report.description}</p>
-              <EvidenceGallery images={reviewerImages(report.images)} />
-              {(data || disabled) && (
-                <div>
-                  <CorrectReport
-                    key={report.version}
-                    report={{ ...report, location: reviewerLocation(report.location) }}
-                    locations={data?.locations ?? []}
-                    onFinal={resource.reload}
-                    disabled={disabled}
-                    save={async (reportTitle, { description, location }) => {
-                      if (!location) return "กรุณาระบุสถานที่";
-                      await correctConfirmedReport(report.id, {
-                        reportTitle:
-                          reportTitle.trim() === (report.aiGeneratedTitle ?? report.title)
-                            ? undefined
-                            : reportTitle,
-                        description,
-                        location: { ...location, detailNote: location.detailNote ?? null },
-                      });
-                      resource.reload();
-                      return undefined;
-                    }}
-                  />
-                </div>
-              )}
-            </article>
-          ))}
-        </section>
       </div>
     </PageFrame>
   );

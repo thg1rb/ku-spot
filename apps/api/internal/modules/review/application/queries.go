@@ -44,13 +44,79 @@ type ReportEntry struct {
 	SubmittedAt      time.Time `json:"submittedAt"`
 }
 
+type AIAnalysisRun struct {
+	ID                       string                         `json:"id"`
+	ReportID                 string                         `json:"reportId"`
+	ReportVersion            int                            `json:"reportVersion"`
+	Status                   report.AIAnalysisStatus        `json:"status"`
+	IsOutdated               bool                           `json:"isOutdated"`
+	SuggestedCategoryID      *string                        `json:"suggestedCategoryId"`
+	CategoryConfidence       *int                           `json:"categoryConfidence"`
+	CategoryReason           *string                        `json:"categoryReason"`
+	AlternativeCategoryID    *string                        `json:"alternativeCategoryId"`
+	SuggestedSeverity        *string                        `json:"suggestedSeverity"`
+	SeverityRationale        *string                        `json:"severityRationale"`
+	SeverityDetails          *report.SeverityDetails        `json:"severityDetails"`
+	RecommendedDepartmentIDs []string                       `json:"recommendedDepartmentIds"`
+	RecommendedDepartments   []report.RecommendedDepartment `json:"recommendedDepartments"`
+	Keywords                 []string                       `json:"keywords"`
+	MatchDecision            *report.AIMatchDecision        `json:"matchDecision"`
+	CandidateTicketID        *string                        `json:"candidateTicketId"`
+	CandidateSimilarity      *int                           `json:"candidateSimilarity"`
+	SimilarCandidates        []report.SimilarCandidate      `json:"similarCandidates"`
+	ModelVersion             *string                        `json:"modelVersion"`
+	ErrorMessage             *string                        `json:"errorMessage"`
+	CreatedAt                time.Time                      `json:"createdAt"`
+	UpdatedAt                time.Time                      `json:"updatedAt"`
+}
+
+func ToAIAnalysisRun(run report.AIAnalysisRun) *AIAnalysisRun {
+	depts := run.RecommendedDepartments
+	if depts == nil {
+		depts = []report.RecommendedDepartment{}
+	}
+	keywords := run.Keywords
+	if keywords == nil {
+		keywords = []string{}
+	}
+	similar := run.SimilarCandidates
+	if similar == nil {
+		similar = []report.SimilarCandidate{}
+	}
+	return &AIAnalysisRun{
+		ID:                       run.ID,
+		ReportID:                 run.ReportID,
+		ReportVersion:            run.ReportVersion,
+		Status:                   run.Status,
+		IsOutdated:               run.IsOutdated,
+		SuggestedCategoryID:      run.SuggestedCategoryID,
+		CategoryConfidence:       run.CategoryConfidence,
+		CategoryReason:           run.CategoryReason,
+		AlternativeCategoryID:    run.AlternativeCategoryID,
+		SuggestedSeverity:        run.SuggestedSeverity,
+		SeverityRationale:        run.SeverityRationale,
+		SeverityDetails:          run.SeverityDetails,
+		RecommendedDepartmentIDs: run.DepartmentIDs(),
+		RecommendedDepartments:   depts,
+		Keywords:                 keywords,
+		MatchDecision:            run.MatchDecision,
+		CandidateTicketID:        run.CandidateTicketID,
+		CandidateSimilarity:      run.CandidateSimilarity,
+		SimilarCandidates:        similar,
+		ModelVersion:             run.ModelVersion,
+		ErrorMessage:             run.ErrorMessage,
+		CreatedAt:                run.CreatedAt.UTC(),
+		UpdatedAt:                run.UpdatedAt.UTC(),
+	}
+}
+
 type QueueItem struct {
 	ReportEntry
-	UpdatedAt                   time.Time `json:"updatedAt"`
-	IsSelfReported              bool      `json:"isSelfReported"`
-	RequestedTargetTicketID     *string   `json:"requestedTargetTicketId"`
-	RequestedTargetTicketNumber *string   `json:"requestedTargetTicketNumber"`
-	LatestAiRun                 *struct{} `json:"latestAiRun"`
+	UpdatedAt                   time.Time      `json:"updatedAt"`
+	IsSelfReported              bool           `json:"isSelfReported"`
+	RequestedTargetTicketID     *string        `json:"requestedTargetTicketId"`
+	RequestedTargetTicketNumber *string        `json:"requestedTargetTicketNumber"`
+	LatestAiRun                 *AIAnalysisRun `json:"latestAiRun"`
 }
 
 type QueueCounts struct {
@@ -121,7 +187,7 @@ type TicketFilter struct {
 	Severity ticket.Severity
 }
 
-type Workspace interface {
+type QueryStore interface {
 	Queue(context.Context, string, QueueFilter, pagination.Query) ([]QueueItem, int64, error)
 	Counts(context.Context, string) (QueueCounts, error)
 	Tickets(context.Context, string, TicketFilter, pagination.Query) ([]TicketSummary, int64, error)
@@ -133,11 +199,11 @@ func (s *Service) ListQueue(ctx context.Context, actor identity.User, filter Que
 	if err := authorize(actor); err != nil {
 		return QueueResult{}, err
 	}
-	rows, total, err := s.workspace.Queue(ctx, actor.ID, filter, page)
+	rows, total, err := s.queries.Queue(ctx, actor.ID, filter, page)
 	if err != nil {
 		return QueueResult{}, err
 	}
-	counts, err := s.workspace.Counts(ctx, actor.ID)
+	counts, err := s.queries.Counts(ctx, actor.ID)
 	return QueueResult{pagination.New(page, rows, total), counts}, err
 }
 
@@ -145,7 +211,7 @@ func (s *Service) ListTickets(ctx context.Context, actor identity.User, filter T
 	if err := authorize(actor); err != nil {
 		return pagination.Result[TicketSummary]{}, err
 	}
-	rows, total, err := s.workspace.Tickets(ctx, actor.ID, filter, page)
+	rows, total, err := s.queries.Tickets(ctx, actor.ID, filter, page)
 	return pagination.New(page, rows, total), err
 }
 
@@ -153,5 +219,5 @@ func (s *Service) GetTicket(ctx context.Context, actor identity.User, number str
 	if err := authorize(actor); err != nil {
 		return TicketDetail{}, err
 	}
-	return s.workspace.Ticket(ctx, actor.ID, number)
+	return s.queries.Ticket(ctx, actor.ID, number)
 }

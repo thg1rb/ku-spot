@@ -64,7 +64,7 @@ export function ReviewDepartmentPicker({
           align="start"
           side="top"
           aria-labelledby={`${id}-title`}
-          className="w-[var(--radix-popover-trigger-width)] max-w-[var(--radix-popover-content-available-width)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto"
+          className="w-(--radix-popover-trigger-width) max-w-(--radix-popover-content-available-width) max-h-(--radix-popover-content-available-height) overflow-y-auto"
         >
           <PopoverTitle id={`${id}-title`}>เลือกหน่วยงาน</PopoverTitle>
           <Field>
@@ -83,7 +83,7 @@ export function ReviewDepartmentPicker({
             {matches.map((item) => (
               <Label
                 key={item.id}
-                className="min-h-11 cursor-pointer rounded-lg border bg-card px-3 py-2 [overflow-wrap:anywhere]"
+                className="min-h-11 cursor-pointer rounded-lg border bg-card px-3 py-2 wrap-anywhere"
               >
                 <Checkbox
                   checked={selected.includes(item.id)}
@@ -111,7 +111,7 @@ export function ReviewDepartmentPicker({
                 data-tone="neutral"
                 className="max-w-full gap-1.5 py-1 pl-3 pr-1 whitespace-normal"
               >
-                <span className="min-w-0 [overflow-wrap:anywhere]">{item.name}</span>
+                <span className="min-w-0 wrap-anywhere">{item.name}</span>
                 <Button
                   type="button"
                   variant="ghost"

@@ -63,7 +63,7 @@ const maxConcurrentHooks = 32
 type Service struct {
 	tickets    TicketStore
 	reports    ReportStore
-	workspace  Workspace
+	queries    QueryStore
 	refs       References
 	tx         reports.TxManager
 	numbers    reports.Numbering
@@ -75,9 +75,9 @@ type Service struct {
 	hooksWG    sync.WaitGroup
 }
 
-func New(tickets TicketStore, reportsRepo ReportStore, workspace Workspace, refs References, tx reports.TxManager,
+func New(tickets TicketStore, reportsRepo ReportStore, queries QueryStore, refs References, tx reports.TxManager,
 	numbers reports.Numbering, recorder reports.AuditRecorder, reevaluate ReevaluationHook, notify NotificationHook, now func() time.Time) *Service {
-	return &Service{tickets: tickets, reports: reportsRepo, workspace: workspace, refs: refs, tx: tx,
+	return &Service{tickets: tickets, reports: reportsRepo, queries: queries, refs: refs, tx: tx,
 		numbers: numbers, audit: recorder, reevaluate: reevaluate, notify: notify, now: now,
 		hookSem: make(chan struct{}, maxConcurrentHooks)}
 }
@@ -184,7 +184,7 @@ func (s *Service) checkTicket(ctx context.Context, id, actorID string) (ticket.T
 }
 
 func (s *Service) checkTicketSoD(ctx context.Context, ticketID, actorID string) error {
-	ids, err := s.workspace.ConfirmedReporterIDs(ctx, ticketID)
+	ids, err := s.queries.ConfirmedReporterIDs(ctx, ticketID)
 	if err != nil {
 		return err
 	}

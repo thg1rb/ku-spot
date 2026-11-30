@@ -36,7 +36,7 @@ func (s sessionStore) BySession(context.Context, string, time.Time) (identity.Us
 	return identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{s.role}}, nil
 }
 
-type queueStore struct{ app.Workspace }
+type queueStore struct{ app.QueryStore }
 
 func (queueStore) Queue(context.Context, string, app.QueueFilter, pagination.Query) ([]app.QueueItem, int64, error) {
 	return nil, 0, nil

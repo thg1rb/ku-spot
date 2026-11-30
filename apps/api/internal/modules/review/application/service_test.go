@@ -19,7 +19,7 @@ import (
 )
 
 type reviewPorts struct {
-	Workspace
+	QueryStore
 	TicketStore
 	report                     report.Report
 	ticket                     ticket.Ticket

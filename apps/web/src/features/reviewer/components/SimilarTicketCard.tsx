@@ -35,7 +35,7 @@ export function SimilarTicketCard({
   return (
     <li
       data-selected={selected}
-      className="campus-panel grid min-w-0 gap-2 p-3 data-[selected=true]:border-primary! data-[selected=true]:bg-[var(--color-brand-soft)]! data-[selected=true]:ring-2! data-[selected=true]:ring-primary"
+      className="campus-panel grid min-w-0 gap-2 p-3 data-[selected=true]:border-primary! data-[selected=true]:bg-(--color-brand-soft)! data-[selected=true]:ring-2! data-[selected=true]:ring-primary"
     >
       {hinted && (
         <Badge variant="outline" className="justify-self-start">
@@ -71,7 +71,7 @@ export function SimilarTicketCard({
             <ImageIcon size={20} aria-hidden="true" />
           )}
         </div>
-        <div className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
+        <div className="grid min-w-0 gap-2 wrap-anywhere">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-sm text-muted-foreground tabular-nums" translate="no">
               {ticket.ticketNumber}

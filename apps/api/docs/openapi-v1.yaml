@@ -2498,7 +2498,7 @@ components:
         isSelfReported: {"type": "boolean"}
         requestedTargetTicketId: {"type": "string", "format": "uuid", "nullable": true}
         requestedTargetTicketNumber: {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$", "nullable": true}
-        latestAiRun: {"type": "object", "nullable": true, "enum": [null]}
+        latestAiRun: {$ref: "#/components/schemas/AIAnalysisRun"}
     ReviewerQueueCounts:
       type: object
       additionalProperties: false

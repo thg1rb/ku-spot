@@ -20,6 +20,7 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/config"
 	auditDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	reports "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
 	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
 	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
 	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
@@ -480,4 +481,130 @@ func reviewJSON[T any](t *testing.T, result response) T {
 		t.Fatalf("decode reviewer response: %v: %s", err, result.body)
 	}
 	return value
+}
+
+type stubQueueAnalyzer struct {
+	run func(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error)
+}
+
+func (s stubQueueAnalyzer) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+	return s.run(ctx, input)
+}
+
+func TestReviewerQueueAIHydrationAndFilterPostgres(t *testing.T) {
+	db := testDatabase(t)
+	ctx := t.Context()
+	clock := func() time.Time { return time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC) }
+	app := platform.NewServer(nil, nil)
+	const origin = "http://localhost:3000"
+	settings := config.Auth{AppBaseURL: origin, BootstrapAdminEmails: []string{"admin@ku.th"}}
+	auth, _, master, audit := registerIdentity(app, db, settings, provider{accounts: map[string]identity.ExternalIdentity{
+		"owner": account("owner@ku.th", "owner"), "reviewer": account("reviewer@ku.th", "reviewer"),
+	}}, clock)
+
+	var categories, departments []string
+	if err := db.DB(ctx).Table("categories").Order("id").Pluck("id", &categories).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB(ctx).Table("departments").Order("id").Pluck("id", &departments).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	shouldFail := false
+	analyzer := stubQueueAnalyzer{run: func(_ context.Context, _ reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+		if shouldFail {
+			return reports.AnalyzeOutput{}, fmt.Errorf("upstream timeout")
+		}
+		return reports.AnalyzeOutput{
+			RequestID: "req-queue-ai-1",
+			Provider:  "gemini",
+			Model:     "gemini-2.5-flash",
+			LatencyMS: 120,
+			Keywords:  []string{"ทางเดินมืด", "ไฟดับ"},
+			Classification: &reports.AnalyzeClassification{
+				CategoryCode:     categories[0],
+				Confidence:       0.92,
+				AlternativeCodes: []string{categories[1]},
+				Reason:           "หลอดไฟทางเดินดับหลายจุด",
+			},
+			Severity: &reports.AnalyzeSeverity{
+				Level:             "HIGH",
+				RiskScore:         2.2,
+				SafetyRisk:        3,
+				OperationalImpact: 2,
+				AffectedScope:     2,
+				Urgency:           2,
+				Confidence:        0.88,
+				Reason:            "เสี่ยงอันตรายช่วงเวลากลางคืน",
+			},
+			RecommendedDepartments: []reports.AnalyzeDepartment{
+				{DepartmentCode: departments[0], Confidence: 0.91, Reason: "ดูแลระบบไฟฟ้าอาคารและทางเดิน"},
+			},
+		}, nil
+	}}
+
+	_, reportSvc, _, err := registerReports(app, db, auth, storage.NewMemory(), master, audit, nil, analyzer, nil, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, owner := login(t, app, "owner", "/")
+	_, reviewer := login(t, app, "reviewer", "/")
+	reviewerID, _ := me(t, app, reviewer)
+	if err := db.DB(ctx).Exec("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER')", reviewerID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var pngBytes bytes.Buffer
+	if err := png.Encode(&pngBytes, image.NewNRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	upload := func() string {
+		res := mediaUpload(t, app, owner, origin, pngBytes.Bytes())
+		res.want(t, 201, "imageId")
+		return reviewJSON[struct{ ImageID string }](t, res).ImageID
+	}
+
+	firstImg := upload()
+	first := readReport(t, send(t, app, "POST", "/api/v1/reports",
+		fmt.Sprintf(`{"title":"Dark walkway","description":"No lights","locationName":"Gate","lat":13.85,"lng":100.56,"imageIds":[%q]}`, firstImg), owner), 201, "PENDING_REVIEW")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	shouldFail = true
+	secondImg := upload()
+	second := readReport(t, send(t, app, "POST", "/api/v1/reports",
+		fmt.Sprintf(`{"title":"Broken bench","description":"Wood cracked","locationName":"Plaza","lat":13.85,"lng":100.56,"imageIds":[%q]}`, secondImg), owner), 201, "PENDING_REVIEW")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	completedRes := send(t, app, "GET", "/api/v1/reviewer/queue?aiStatus=COMPLETED", "", reviewer)
+	completedRes.want(t, 200, *first.ReportNumber)
+	completedQueue := reviewJSON[review.QueueResult](t, completedRes)
+	if len(completedQueue.Items) != 1 || completedQueue.Items[0].ID != first.ID {
+		t.Fatalf("expected only first report in COMPLETED queue, got: %s", completedRes.body)
+	}
+	aiRun := completedQueue.Items[0].LatestAiRun
+	if aiRun == nil || aiRun.Status != "COMPLETED" ||
+		aiRun.SuggestedCategoryID == nil || *aiRun.SuggestedCategoryID != categories[0] ||
+		aiRun.CategoryConfidence == nil || *aiRun.CategoryConfidence != 92 ||
+		aiRun.CategoryReason == nil || *aiRun.CategoryReason != "หลอดไฟทางเดินดับหลายจุด" ||
+		aiRun.AlternativeCategoryID == nil || *aiRun.AlternativeCategoryID != categories[1] ||
+		aiRun.SuggestedSeverity == nil || *aiRun.SuggestedSeverity != "HIGH" ||
+		aiRun.SeverityDetails == nil || aiRun.SeverityDetails.Factors.SafetyRisk != 3 ||
+		len(aiRun.RecommendedDepartmentIDs) != 1 || aiRun.RecommendedDepartmentIDs[0] != departments[0] ||
+		len(aiRun.RecommendedDepartments) != 1 || aiRun.RecommendedDepartments[0].Reason != "ดูแลระบบไฟฟ้าอาคารและทางเดิน" ||
+		len(aiRun.Keywords) != 2 {
+		t.Fatalf("unexpected hydrated latestAiRun: %+v", aiRun)
+	}
+
+	failedRes := send(t, app, "GET", "/api/v1/reviewer/queue?aiStatus=FAILED", "", reviewer)
+	failedRes.want(t, 200, *second.ReportNumber)
+	failedQueue := reviewJSON[review.QueueResult](t, failedRes)
+	if len(failedQueue.Items) != 1 || failedQueue.Items[0].ID != second.ID || failedQueue.Items[0].LatestAiRun == nil || failedQueue.Items[0].LatestAiRun.Status != "FAILED" {
+		t.Fatalf("unexpected FAILED queue response: %s", failedRes.body)
+	}
+
+	send(t, app, "GET", "/api/v1/reviewer/queue?aiStatus=NOT_RUN", "", reviewer).want(t, 200, `"items":[]`)
 }
