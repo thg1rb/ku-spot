@@ -52,7 +52,7 @@ func TestPhase7MigrationPostgres(t *testing.T) {
 		}
 		for _, table := range []string{"thread_messages", "feedback_submissions", "email_notification_logs"} {
 			if db.DB(t.Context()).Migrator().HasTable(table) != step.present {
-				t.Fatalf("%s after migration %s", table, step.args)
+				t.Fatalf("%s after migration %v", table, step.args)
 			}
 		}
 	}

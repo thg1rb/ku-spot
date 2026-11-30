@@ -3,26 +3,13 @@ package postgres
 import (
 	"context"
 	"encoding/json"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
 	"gorm.io/gorm"
 )
-
-func formatFloat64Array(values []float64) string {
-	var b strings.Builder
-	b.WriteByte('{')
-	for i, v := range values {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(strconv.FormatFloat(v, 'g', -1, 64))
-	}
-	b.WriteByte('}')
-	return b.String()
-}
 
 type analysisRow struct {
 	ID                    string
@@ -41,10 +28,6 @@ type analysisRow struct {
 	EmbeddingDimensions   *int
 	EmbeddingTextVersion  *string
 	EmbeddingValues       []byte
-	MatchDecision         *domain.AIMatchDecision
-	CandidateTicketID     *string
-	CandidateSimilarity   *int
-	SimilarCandidates     []byte
 	RequestID             *string
 	ModelVersion          *string
 	LatencyMS             *int
@@ -87,9 +70,6 @@ func (r analysisRow) toDomain() (domain.AIAnalysisRun, error) {
 		SeverityRationale:      r.SeverityRationale,
 		RecommendedDepartments: []domain.RecommendedDepartment{},
 		Keywords:               []string{},
-		MatchDecision:          r.MatchDecision,
-		CandidateTicketID:      r.CandidateTicketID,
-		CandidateSimilarity:    r.CandidateSimilarity,
 		SimilarCandidates:      []domain.SimilarCandidate{},
 		RequestID:              r.RequestID,
 		ModelVersion:           r.ModelVersion,
@@ -100,11 +80,6 @@ func (r analysisRow) toDomain() (domain.AIAnalysisRun, error) {
 	}
 	if len(r.Keywords) > 0 && string(r.Keywords) != "null" {
 		if err := json.Unmarshal(r.Keywords, &run.Keywords); err != nil {
-			return domain.AIAnalysisRun{}, err
-		}
-	}
-	if len(r.SimilarCandidates) > 0 && string(r.SimilarCandidates) != "null" {
-		if err := json.Unmarshal(r.SimilarCandidates, &run.SimilarCandidates); err != nil {
 			return domain.AIAnalysisRun{}, err
 		}
 	}
@@ -148,10 +123,6 @@ func (r *Repository) Complete(ctx context.Context, run domain.AIAnalysisRun) (bo
 	if err != nil {
 		return false, err
 	}
-	similar, err := json.Marshal(nonNilSlice(run.SimilarCandidates))
-	if err != nil {
-		return false, err
-	}
 	var embModel, embTextVersion *string
 	var embDims *int
 	var embValues any
@@ -159,7 +130,7 @@ func (r *Repository) Complete(ctx context.Context, run domain.AIAnalysisRun) (bo
 		embModel = &run.Embedding.Model
 		embDims = &run.Embedding.Dimensions
 		embTextVersion = &run.Embedding.TextVersion
-		embValues = gorm.Expr("?::double precision[]", formatFloat64Array(run.Embedding.Values))
+		embValues = gorm.Expr("?::double precision[]", database.FormatFloat64Array(run.Embedding.Values))
 	}
 	updated := false
 	err = r.db.WithTx(ctx, func(tx context.Context) error {
@@ -177,10 +148,6 @@ func (r *Repository) Complete(ctx context.Context, run domain.AIAnalysisRun) (bo
 			"embedding_dimensions":    embDims,
 			"embedding_text_version":  embTextVersion,
 			"embedding_values":        embValues,
-			"match_decision":          run.MatchDecision,
-			"candidate_ticket_id":     run.CandidateTicketID,
-			"candidate_similarity":    run.CandidateSimilarity,
-			"similar_candidates":      string(similar),
 			"request_id":              run.RequestID,
 			"model_version":           run.ModelVersion,
 			"latency_ms":              run.LatencyMS,
@@ -282,7 +249,6 @@ func (r *Repository) LatestByReportIDs(ctx context.Context, reportIDs []string, 
 			alternative_category_id, suggested_severity, severity_rationale,
 			to_json(keywords) AS keywords, embedding_model, embedding_dimensions, embedding_text_version,
 			`+embeddingExpr+`,
-			match_decision, candidate_ticket_id, candidate_similarity, similar_candidates,
 			request_id, model_version, latency_ms, error_message, created_at, updated_at
 		FROM ai_analysis_runs
 		WHERE report_id IN ?

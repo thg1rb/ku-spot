@@ -1851,6 +1851,7 @@ paths:
       - {"$ref": "#/components/parameters/RequestId"}
       - {"$ref": "#/components/parameters/Page"}
       - {"$ref": "#/components/parameters/PageSize"}
+      - {"name": "ids", "in": "query", "description": "Optional comma-separated list of up to 10 Ticket UUIDs to filter by exact ID (used to hydrate AI similar candidates).", "schema": {"type": "string", "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(,[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}){0,9}$"}}
       - {"name": "q", "in": "query", "description": "Case-insensitive literal search across record fields and reporter usernames.", "schema": {"type": "string"}}
       - {"name": "status", "in": "query", "description": "Exact ticket status. Omit for Active Tickets.", "schema": {"$ref": "#/components/schemas/TicketStatus"}}
       - {"name": "severity", "in": "query", "description": "Exact severity.", "schema": {"$ref": "#/components/schemas/Severity"}}

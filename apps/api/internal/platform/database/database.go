@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"gorm.io/driver/postgres"
@@ -41,4 +43,19 @@ func (c *Connection) Check(ctx context.Context) error {
 
 func (c *Connection) Close() error {
 	return c.pool.Close()
+}
+
+// FormatFloat64Array formats a float64 slice into PostgreSQL array literal string representation,
+// e.g. {0.1,0.2,0.3}.
+func FormatFloat64Array(values []float64) string {
+	var b strings.Builder
+	b.WriteByte('{')
+	for i, v := range values {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(strconv.FormatFloat(v, 'g', -1, 64))
+	}
+	b.WriteByte('}')
+	return b.String()
 }

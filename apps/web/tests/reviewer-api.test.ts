@@ -127,3 +127,26 @@ it("preserves historical projection names and final Ticket conflict codes", asyn
     code: "TICKET_IS_FINAL",
   });
 });
+
+it("encodes ids query parameter for AI similar candidate hydration", async () => {
+  const fetch = vi.fn(async () =>
+    Response.json({
+      items: [],
+      pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 0 },
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const signal = new AbortController().signal;
+  await listReviewerTickets(
+    {
+      ids: "11111111-1111-1111-1111-111111111111,22222222-2222-2222-2222-222222222222",
+      page: 1,
+      pageSize: 25,
+    },
+    signal,
+  );
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/reviewer/tickets?ids=11111111-1111-1111-1111-111111111111%2C22222222-2222-2222-2222-222222222222&page=1&pageSize=25",
+    expect.objectContaining({ signal, credentials: "include", cache: "no-store" }),
+  );
+});

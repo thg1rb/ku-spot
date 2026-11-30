@@ -184,3 +184,54 @@ func TestClientAnalyzeFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestClientEmbedTicket(t *testing.T) {
+	var gotKey string
+	var gotBody EmbedTicketRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/triage/embed-ticket" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		gotKey = r.Header.Get("X-API-Key")
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"request_id": "req-embed-1",
+			"provider": "gemini",
+			"latency_ms": 95,
+			"blended_embedding": {
+				"model": "gemini-embedding-001",
+				"dimensions": 3,
+				"text_version": "v1",
+				"values": [0.6, 0.8, 0.0]
+			}
+		}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "secret-key")
+	loc := "ศร.3"
+	cat := "ไฟฟ้าและแสงสว่าง"
+	res, err := client.EmbedTicket(t.Context(), EmbedTicketRequest{
+		Title:               "ตู้ไฟชำรุด ศร.3",
+		Description:         "มีกลิ่นไหม้และสายไฟหลวม",
+		LocationName:        &loc,
+		CategoryName:        &cat,
+		ReportEmbeddings:    [][]float64{{0.6, 0.8, 0.0}},
+		ReportEmbeddingMeta: &EmbeddingIdentity{Model: "gemini-embedding-001", Dimensions: 3, TextVersion: "v1"},
+		SummaryWeight:       0.6,
+		ReportsWeight:       0.4,
+	})
+	if err != nil {
+		t.Fatalf("EmbedTicket failed: %v", err)
+	}
+	if gotKey != "secret-key" || gotBody.Domain != "campus_facilities" || len(gotBody.ReportEmbeddings) != 1 || gotBody.SummaryWeight != 0.6 {
+		t.Fatalf("unexpected request: key=%q body=%+v", gotKey, gotBody)
+	}
+	if res.BlendedEmbedding.Dimensions != 3 || len(res.BlendedEmbedding.Values) != 3 {
+		t.Fatalf("unexpected response: %+v", res)
+	}
+}

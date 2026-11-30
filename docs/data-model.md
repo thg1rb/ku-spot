@@ -138,10 +138,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `suggested_severity` TEXT NULL (`Severity`), `severity_rationale` TEXT NULL
   * `keywords` TEXT[] NOT NULL DEFAULT `'{}'` *(GIN-indexed for overlap matching)*
   * `embedding_model` TEXT NULL, `embedding_dimensions` SMALLINT NULL, `embedding_text_version` TEXT NULL, `embedding_values` DOUBLE PRECISION[] NULL
-  * `match_decision` TEXT NULL (`MATCHED` | `NO_MATCH`)
-  * `candidate_ticket_id` UUID NULL *(FK to `tickets(id)` added in Phase 6)*
-  * `candidate_similarity` SMALLINT NULL CHECK (`candidate_similarity BETWEEN 0 AND 100`)
-  * `similar_candidates` JSONB NOT NULL DEFAULT `'[]'` *(`[{ticketId, similarity}]` ranked desc)*
+  * *(Similarity match fields `match_decision`, `candidate_ticket_id`, `candidate_similarity`, and `similar_candidates` are decoupled from persistent runs and computed on-demand in memory per [ADR 0005](decisions/0005-ai-triage-and-similarity.md))*
   * `request_id` TEXT NULL, `model_version` TEXT NULL, `latency_ms` INTEGER NULL, `error_message` TEXT NULL
   * `created_at` TIMESTAMPTZ NOT NULL, `updated_at` TIMESTAMPTZ NOT NULL
 * **`ai_analysis_severity_details`** *(1:1 normalized severity breakdown per AI analysis run)*
@@ -177,6 +174,12 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `resolved_at` TIMESTAMPTZ NULL, `resolution_summary` TEXT NULL
   * `created_at` TIMESTAMPTZ NOT NULL, `updated_at` TIMESTAMPTZ NOT NULL
   * *Indexes:* `(status, confirmed_at DESC)` for Public Feed; `(category_id)`, `(severity)`, `(confirmed_at DESC)`.
+* **`ticket_embeddings`** *(semantic vector & keyword projection for Active Ticket duplicate matching; ADR `0005`)*
+  * `ticket_id` UUID PK REFERENCES `tickets(id)` ON DELETE CASCADE
+  * `embedding_model` TEXT NOT NULL, `embedding_dimensions` SMALLINT NOT NULL CHECK (`> 0`), `embedding_text_version` TEXT NOT NULL
+  * `embedding_values` DOUBLE PRECISION[] NOT NULL CHECK (`array_length(embedding_values, 1) = embedding_dimensions`)
+  * `keywords` TEXT[] NOT NULL DEFAULT `'{}'`
+  * `updated_at` TIMESTAMPTZ NOT NULL DEFAULT `now()`
 * **`ticket_department_assignments`**
   * `ticket_id` UUID NOT NULL REFERENCES `tickets(id)` ON DELETE CASCADE
   * `department_id` UUID NOT NULL REFERENCES `departments(id)`

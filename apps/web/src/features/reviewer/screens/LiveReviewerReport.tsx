@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ClipboardCheck, Copy, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, ClipboardCheck, Copy, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { BackButton } from "@/components/shared/BackButton";
 import { CampusHeading } from "@/components/shared/CampusHeading";
@@ -11,7 +11,6 @@ import { ReportStatusBadge } from "@/components/shared/Badges";
 import { ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TextField } from "@/components/shared/FormControls";
-import { PaginationBar } from "@/components/shared/PaginationBar";
 import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +22,6 @@ import { CampusMap } from "@/features/map";
 import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
 import { ReportLoading } from "@/features/reports/components/ReporterAccess";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { usePagination } from "@/hooks/usePagination";
 import { ApiError } from "@/lib/api/client";
 import { getPublicMasterData, type PublicMasterData } from "@/lib/api/masterdata";
 import {
@@ -99,48 +97,114 @@ function suggestedFieldsFromAI(
   };
 }
 
+type RecommendedTarget = {
+  ticket: ReviewerTicketSummary;
+  similarity: number;
+};
+
+function aiEmptyMessage(run: ReviewerQueueItem["latestAiRun"]) {
+  if (!run) {
+    return "ยังไม่มีผลวิเคราะห์ความคล้ายคลึงจาก AI — สามารถค้นหาและเลือกเรื่องที่เปิดอยู่ด้านล่างได้";
+  }
+  if (run.status === "FAILED") {
+    return "AI วิเคราะห์ไม่สำเร็จ — กรุณาค้นหาและเลือกเรื่องที่เปิดอยู่ด้านล่างด้วยตนเอง";
+  }
+  if (run.status === "PENDING") {
+    return "AI กำลังวิเคราะห์ความคล้ายคลึง — คุณสามารถค้นหาและเลือกเรื่องที่เปิดอยู่ด้านล่างได้ทันที";
+  }
+  return "ไม่พบเรื่องที่เปิดอยู่ที่คล้ายกันตามเกณฑ์ของ AI — หากเป็นปัญหาเดียวกันสามารถค้นหาเพิ่มด้านล่าง";
+}
+
+const API_PAGE_SIZE = 25;
+const CARDS_PER_PAGE = 5;
+
 function EligibleTargets({
+  currentAIRun,
+  aiCandidates,
+  recommendedTargets,
   hint,
   unavailableTargets,
   selected,
   onSelect,
   disabled,
 }: {
+  currentAIRun: ReviewerQueueItem["latestAiRun"];
+  aiCandidates: ReturnType<typeof useApiResource<ReviewerTicketSummary[]>>;
+  recommendedTargets: RecommendedTarget[];
   hint: ReturnType<typeof useApiResource<ReviewerTicketSummary | null>>;
   unavailableTargets: string[];
   selected?: ReviewerTicketSummary;
   onSelect: (ticket: ReviewerTicketSummary) => void;
   disabled: boolean;
 }) {
+  const aiSectionId = useId();
+  const allSectionId = useId();
   const [search, setSearch] = useState("");
   const q = useDebouncedValue(search.trim());
-  const { requestedPage, size, controls } = usePagination(q);
+  const [pageState, setPageState] = useState({ key: q, page: 1 });
+  const currentPage = pageState.key === q ? pageState.page : 1;
+  const listRef = useRef<HTMLUListElement>(null);
+  const subPagesPerApiPage = API_PAGE_SIZE / CARDS_PER_PAGE;
+  const apiPage = Math.floor((currentPage - 1) / subPagesPerApiPage) + 1;
+  const subIndex = (currentPage - 1) % subPagesPerApiPage;
   const targets = useApiResource(
     useCallback(
       (signal: AbortSignal) =>
-        listReviewerTickets({ q, page: requestedPage, pageSize: size }, signal),
-      [q, requestedPage, size],
+        listReviewerTickets({ q, page: apiPage, pageSize: API_PAGE_SIZE }, signal),
+      [q, apiPage],
     ),
   );
-  const page = targets.result.status === "ready" ? targets.result.value : undefined;
+  const page = targets.result.status === "ready" ? targets.result.value : targets.previousValue;
   const requested = hint.result.status === "ready" ? hint.result.value : null;
-  const matches =
+  const recommendedIds = useMemo(
+    () => new Set(recommendedTargets.map((item) => item.ticket.id)),
+    [recommendedTargets],
+  );
+  const hideRecommendedInAll = !q;
+  const allMatches =
     page?.items.filter(
       (ticket) =>
         !ticket.isSelfReported &&
         isActiveTicket(ticket.status) &&
         ticket.id !== requested?.id &&
-        !unavailableTargets.includes(ticket.id),
+        !unavailableTargets.includes(ticket.id) &&
+        (!hideRecommendedInAll || !recommendedIds.has(ticket.id)),
     ) ?? [];
+  const matches = allMatches.slice(subIndex * CARDS_PER_PAGE, (subIndex + 1) * CARDS_PER_PAGE);
   const pinned =
     requested &&
     !requested.isSelfReported &&
     isActiveTicket(requested.status) &&
-    !unavailableTargets.includes(requested.id)
+    !unavailableTargets.includes(requested.id) &&
+    (!hideRecommendedInAll || !recommendedIds.has(requested.id))
       ? requested
       : null;
+  const totalItems = page?.pagination.totalItems ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalItems / CARDS_PER_PAGE));
+  const safePage = Math.min(currentPage, totalPages);
+  const pageStart = totalItems === 0 ? 0 : (safePage - 1) * CARDS_PER_PAGE + 1;
+  const pageEnd = Math.min(totalItems, safePage * CARDS_PER_PAGE);
+  const visiblePinned = safePage === 1 ? pinned : null;
+  const allFilteredByRecommendation =
+    hideRecommendedInAll &&
+    (page?.items.length ?? 0) > 0 &&
+    page?.items.every(
+      (ticket) =>
+        ticket.isSelfReported ||
+        !isActiveTicket(ticket.status) ||
+        unavailableTargets.includes(ticket.id) ||
+        recommendedIds.has(ticket.id),
+    );
+  const goToPage = (nextPage: number) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    setPageState({ key: q, page: clamped });
+    listRef.current?.scrollTo?.({ top: 0 });
+  };
 
-  function card(ticket: ReviewerTicketSummary, hinted = false) {
+  function card(
+    ticket: ReviewerTicketSummary,
+    options: { hinted?: boolean; ranking?: { rank: number; similarity: number } } = {},
+  ) {
     return (
       <SimilarTicketCard
         key={ticket.id}
@@ -148,7 +212,8 @@ function EligibleTargets({
         href={`/reviewer/tickets/${ticket.ticketNumber}`}
         photo={ticket.thumbnailUrl ? { url: ticket.thumbnailUrl, alt: "" } : undefined}
         category={ticket.categoryName}
-        hinted={hinted}
+        hinted={options.hinted}
+        ranking={options.ranking}
         reportCount={ticket.confirmedReportCount}
         selected={selected?.id === ticket.id}
         disabled={disabled}
@@ -158,37 +223,149 @@ function EligibleTargets({
   }
 
   return (
-    <div className="grid gap-3">
-      <TextField label="ค้นหาเรื่องที่เปิดอยู่" value={search} onChange={setSearch} disabled={disabled} />
-      {hint.result.status === "error" && (
-        <ReviewerError
-          message={`โหลดเรื่องที่ผู้แจ้งระบุไม่สำเร็จ · ${reviewerErrorMessage(hint.result.error)}`}
-          retry={hint.reload}
-        />
-      )}
-      {requested?.status === "RESOLVED" && (
-        <p className="text-sm text-muted-foreground">เรื่องที่ผู้แจ้งระบุแก้ไขเสร็จแล้ว ไม่สามารถผูกเพิ่มได้</p>
-      )}
-      {requested?.isSelfReported && (
-        <p className="text-sm text-muted-foreground">
-          คุณเป็นผู้แจ้งในเรื่องนี้ จึงไม่สามารถผูกเข้าเรื่องเดิมได้ตามหลัก Separation of Duties
-        </p>
-      )}
-      {targets.result.status === "loading" && (
-        <Skeleton role="status" aria-label="กำลังโหลดเรื่อง" className="h-24" />
-      )}
-      {targets.result.status === "error" && (
-        <ReviewerError
-          message={reviewerErrorMessage(targets.result.error)}
-          retry={targets.reload}
-        />
-      )}
-      <ul className="grid gap-2">
-        {pinned && card(pinned, true)}
-        {matches.map((ticket) => card(ticket))}
-      </ul>
-      {page && !matches.length && !pinned && <EmptyState title="ไม่พบเรื่องในหน้านี้ที่คุณสามารถเลือกได้" />}
-      {page && <PaginationBar {...controls(page.pagination.totalItems, page.pagination.page)} />}
+    <div className="grid min-w-0 gap-4">
+      <section
+        aria-labelledby={aiSectionId}
+        className="grid min-w-0 gap-2.5 rounded-xl border border-(--color-indigo-border) bg-(--color-indigo-soft)/35 p-3.5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="grid gap-0.5">
+            <h4 id={aiSectionId} className="text-sm font-semibold">
+              เรื่องที่ AI แนะนำ
+            </h4>
+            <p className="text-xs text-muted-foreground">
+              เรียงตามคะแนนความคล้ายจากมากไปน้อย (ไม่นับรวมเรื่องที่ปิดงานแล้ว)
+            </p>
+          </div>
+          {recommendedTargets.length > 0 && (
+            <Badge variant="outline" data-tone="indigo" className="tabular-nums">
+              {recommendedTargets.length} เรื่อง
+            </Badge>
+          )}
+        </div>
+        {aiCandidates.result.status === "loading" && (
+          <Skeleton role="status" aria-label="กำลังโหลดเรื่องที่ AI แนะนำ" className="h-24" />
+        )}
+        {aiCandidates.result.status === "error" && (
+          <ReviewerError
+            message={`โหลดเรื่องที่ AI แนะนำไม่สำเร็จ · ${reviewerErrorMessage(aiCandidates.result.error)}`}
+            retry={aiCandidates.reload}
+          />
+        )}
+        {aiCandidates.result.status !== "loading" &&
+          aiCandidates.result.status !== "error" &&
+          (recommendedTargets.length > 0 ? (
+            <ul className="grid gap-2">
+              {recommendedTargets.map(({ ticket, similarity }, index) =>
+                card(ticket, {
+                  hinted: ticket.id === requested?.id,
+                  ranking: { rank: index + 1, similarity },
+                }),
+              )}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">{aiEmptyMessage(currentAIRun)}</p>
+          ))}
+      </section>
+
+      <Separator />
+
+      <section aria-labelledby={allSectionId} className="grid min-w-0 gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="grid gap-0.5">
+            <h4 id={allSectionId} className="text-sm font-semibold">
+              เรื่องที่เปิดอยู่ทั้งหมด
+            </h4>
+            <p className="text-xs text-muted-foreground">
+              ค้นหาและเลือกจากเรื่องที่เปิดอยู่ทั้งหมดในระบบเพื่อเป็นทางเลือกเพิ่มเติม
+            </p>
+          </div>
+          {page && (
+            <Badge variant="outline" data-tone="neutral" className="tabular-nums">
+              {page.pagination.totalItems} เรื่อง
+            </Badge>
+          )}
+        </div>
+        <TextField label="ค้นหาเรื่องที่เปิดอยู่" value={search} onChange={setSearch} disabled={disabled} />
+        {hint.result.status === "error" && (
+          <ReviewerError
+            message={`โหลดเรื่องที่ผู้แจ้งระบุไม่สำเร็จ · ${reviewerErrorMessage(hint.result.error)}`}
+            retry={hint.reload}
+          />
+        )}
+        {requested?.status === "RESOLVED" && (
+          <p className="text-sm text-muted-foreground">เรื่องที่ผู้แจ้งระบุแก้ไขเสร็จแล้ว ไม่สามารถผูกเพิ่มได้</p>
+        )}
+        {requested?.isSelfReported && (
+          <p className="text-sm text-muted-foreground">
+            คุณเป็นผู้แจ้งในเรื่องนี้ จึงไม่สามารถผูกเข้าเรื่องเดิมได้ตามหลัก Separation of Duties
+          </p>
+        )}
+        {targets.result.status === "loading" && (
+          <Skeleton role="status" aria-label="กำลังโหลดเรื่อง" className="h-24" />
+        )}
+        {targets.result.status === "error" && (
+          <ReviewerError
+            message={reviewerErrorMessage(targets.result.error)}
+            retry={targets.reload}
+          />
+        )}
+        {(visiblePinned || matches.length > 0) && (
+          <ul
+            ref={listRef}
+            className="grid max-h-96 gap-2 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]"
+          >
+            {visiblePinned && card(visiblePinned, { hinted: true })}
+            {matches.map((ticket) => card(ticket))}
+          </ul>
+        )}
+        {page &&
+          !matches.length &&
+          !visiblePinned &&
+          (allFilteredByRecommendation ? (
+            <div className="rounded-lg border border-dashed border-border/80 p-4 text-center text-xs text-muted-foreground">
+              เรื่องที่เปิดอยู่ในหน้านี้แสดงอยู่ในส่วน &apos;เรื่องที่ AI แนะนำ&apos; ด้านบนแล้ว
+            </div>
+          ) : (
+            <EmptyState title="ไม่พบเรื่องในหน้านี้ที่คุณสามารถเลือกได้" />
+          ))}
+        {page && totalPages > 1 && (
+          <nav
+            aria-label="หน้ารายการ"
+            className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5"
+          >
+            <p className="text-xs text-muted-foreground tabular-nums">
+              หน้า {safePage} / {totalPages} · แสดง {pageStart}–{pageEnd} จาก {totalItems} เรื่อง
+            </p>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11 gap-1"
+                aria-label="หน้าก่อนหน้า"
+                disabled={disabled || safePage <= 1}
+                onClick={() => goToPage(safePage - 1)}
+              >
+                <ChevronLeft aria-hidden="true" />
+                ก่อนหน้า
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="min-h-11 gap-1"
+                aria-label="หน้าถัดไป"
+                disabled={disabled || safePage >= totalPages}
+                onClick={() => goToPage(safePage + 1)}
+              >
+                ถัดไป
+                <ChevronRight aria-hidden="true" />
+              </Button>
+            </div>
+          </nav>
+        )}
+      </section>
     </div>
   );
 }
@@ -235,7 +412,24 @@ function LiveReviewWorkspace({
   const newTabRef = useRef<HTMLButtonElement>(null);
   const currentAIRun = activeAIRun(report);
   const completedAI = currentAIRun?.status === "COMPLETED" ? currentAIRun : null;
-  const [mode, setMode] = useState(report.requestedTargetTicketNumber ? "existing" : "new");
+  const similarCandidates = useMemo(
+    () => [...(completedAI?.similarCandidates ?? [])].sort((a, b) => b.similarity - a.similarity),
+    [completedAI],
+  );
+  const candidateIdsParam = useMemo(
+    () =>
+      similarCandidates
+        .map((item) => item.ticketId)
+        .filter(Boolean)
+        .slice(0, 10)
+        .join(","),
+    [similarCandidates],
+  );
+  const [mode, setMode] = useState(
+    report.requestedTargetTicketNumber || completedAI?.matchDecision === "MATCHED"
+      ? "existing"
+      : "new",
+  );
   const [verified, setVerified] = useState<ReviewedReportFields>(() =>
     suggestedFieldsFromAI(report, data),
   );
@@ -244,6 +438,42 @@ function LiveReviewWorkspace({
   const [reason, setReason] = useState("");
   const [manualTarget, setManualTarget] = useState<ReviewerTicketSummary>();
   const [unavailableTargets, setUnavailableTargets] = useState<string[]>([]);
+  const aiCandidates = useApiResource(
+    useCallback(
+      (signal: AbortSignal) =>
+        candidateIdsParam
+          ? listReviewerTickets({ ids: candidateIdsParam, page: 1, pageSize: 25 }, signal).then(
+              (page) => page.items,
+            )
+          : Promise.resolve([]),
+      [candidateIdsParam],
+    ),
+    !report.isSelfReported,
+  );
+  const recommendedTargets = useMemo<RecommendedTarget[]>(() => {
+    if (aiCandidates.result.status !== "ready") return [];
+    const byId = new Map(aiCandidates.result.value.map((item) => [item.id, item]));
+    const out: RecommendedTarget[] = [];
+    for (const candidate of similarCandidates) {
+      const ticket = byId.get(candidate.ticketId);
+      if (
+        !ticket ||
+        ticket.isSelfReported ||
+        !isActiveTicket(ticket.status) ||
+        unavailableTargets.includes(ticket.id)
+      ) {
+        continue;
+      }
+      out.push({ ticket, similarity: candidate.similarity });
+    }
+    return out;
+  }, [aiCandidates.result, similarCandidates, unavailableTargets]);
+  const topMatchedTicket = useMemo(() => {
+    if (completedAI?.matchDecision !== "MATCHED" || !completedAI.candidateTicketId)
+      return undefined;
+    return recommendedTargets.find((item) => item.ticket.id === completedAI.candidateTicketId)
+      ?.ticket;
+  }, [completedAI, recommendedTargets]);
   const hintNumber = report.requestedTargetTicketNumber;
   const hint = useApiResource(
     useCallback(
@@ -288,6 +518,13 @@ function LiveReviewWorkspace({
     setMode("new");
     setError("");
     newTabRef.current?.focus();
+  }
+
+  function selectMatchedTicket() {
+    if (!topMatchedTicket) return;
+    setManualTarget(topMatchedTicket);
+    setMode("existing");
+    setError("");
   }
 
   function applySelectedTicketDefaults(ticket: ReviewerTicketSummary) {
@@ -380,6 +617,7 @@ function LiveReviewWorkspace({
           if (selected) setUnavailableTargets((ids) => [...ids, selected.id]);
           setManualTarget(undefined);
           if (hintNumber) hint.reload();
+          if (candidateIdsParam) aiCandidates.reload();
           setTargetRefresh((version) => version + 1);
         }
       }
@@ -398,11 +636,13 @@ function LiveReviewWorkspace({
     <>
       <AIRecommendationStrip
         run={stripRun}
+        candidateTicketNumber={topMatchedTicket?.ticketNumber}
         categories={data.categories}
         departments={data.departments}
         disabled={disabled}
         refreshing={refreshing}
         onApplyNewTicket={usableAI ? fillFromAIForNewTicket : undefined}
+        onSelectMatchedTicket={topMatchedTicket ? selectMatchedTicket : undefined}
         onRefresh={reload}
       />
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,13fr)]">
@@ -507,6 +747,9 @@ function LiveReviewWorkspace({
                 {!report.isSelfReported && (
                   <EligibleTargets
                     key={targetRefresh}
+                    currentAIRun={currentAIRun}
+                    aiCandidates={aiCandidates}
+                    recommendedTargets={recommendedTargets}
                     hint={hint}
                     unavailableTargets={unavailableTargets}
                     selected={selected}
@@ -591,7 +834,23 @@ function LiveReviewWorkspace({
               <Link href="/reviewer">กลับคิวตรวจสอบ</Link>
             </Button>
           )}
-          <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+          <div className="sticky bottom-0 z-10 -mx-4 -mb-4 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t bg-card px-4 py-3 sm:-mx-5 sm:-mb-5 sm:px-5">
+            {mode === "existing" ? (
+              <p className="text-xs text-muted-foreground">
+                {selected ? (
+                  <>
+                    เลือก:{" "}
+                    <span className="font-mono font-medium text-foreground tabular-nums">
+                      {selected.ticketNumber}
+                    </span>
+                  </>
+                ) : (
+                  "ยังไม่ได้เลือกเรื่อง"
+                )}
+              </p>
+            ) : (
+              <span />
+            )}
             <Button
               variant={mode === "reject" ? "destructive" : "default"}
               disabled={disabled}

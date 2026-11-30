@@ -1024,3 +1024,272 @@ it("does not show prefilled AI badge when a completed run has no usable active s
   expect(screen.queryByText("เติมค่าจาก AI แล้ว")).toBeNull();
   expect(screen.queryByRole("button", { name: /นำค่าไปกรอกเปิดเรื่องใหม่/ })).toBeNull();
 });
+
+it("defaults to existing tab on MATCHED, hydrates separated AI vs all-active sections, and supports AI strip quick-select", async () => {
+  const secondCandidate: ReviewerTicketDetail = {
+    ...ticket,
+    id: "ticket-id-2",
+    ticketNumber: "TKT-2026-00002",
+    title: "Sidewalk curb damage",
+  };
+  const thirdActive: ReviewerTicketDetail = {
+    ...ticket,
+    id: "ticket-id-3",
+    ticketNumber: "TKT-2026-00003",
+    title: "Broken campus bench",
+  };
+  const matchedReport: ReviewerQueueItem = {
+    ...report,
+    latestAiRun: {
+      id: "ai-match-run",
+      reportId: report.id,
+      reportVersion: 1,
+      status: "COMPLETED",
+      isOutdated: false,
+      suggestedCategoryId: "category",
+      categoryConfidence: 94,
+      categoryReason: "ทางเดินชำรุดคล้ายเรื่องเดิม",
+      alternativeCategoryId: null,
+      suggestedSeverity: "HIGH",
+      severityRationale: "เสี่ยงสะดุดล้ม",
+      severityDetails: null,
+      recommendedDepartmentIds: [department.id],
+      recommendedDepartments: [],
+      keywords: ["ทางเดิน"],
+      matchDecision: "MATCHED",
+      candidateTicketId: ticket.id,
+      candidateSimilarity: 88,
+      similarCandidates: [
+        { ticketId: secondCandidate.id, similarity: 52 },
+        { ticketId: ticket.id, similarity: 88 },
+      ],
+      modelVersion: "gemini-2.5-flash",
+      errorMessage: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  };
+  const write = vi.fn();
+  installFetch((path, options) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue(matchedReport);
+    if (path.startsWith(workspace + "/tickets?")) {
+      const params = new URLSearchParams(path.split("?")[1] ?? "");
+      if (params.get("ids")) {
+        expect(params.get("ids")).toBe(`${ticket.id},${secondCandidate.id}`);
+        return respondPage([secondCandidate, ticket]);
+      }
+      if (params.get("q") === "Gate") {
+        return respondPage([ticket]);
+      }
+      return respondPage([ticket, secondCandidate, thirdActive]);
+    }
+    if (path === reportURL + "/confirm-existing") {
+      write(JSON.parse(String(options.body)));
+      return Response.json({
+        reportId: report.id,
+        ticketId: ticket.id,
+        ticketNumber: ticket.ticketNumber,
+      });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+
+  const existingTab = await screen.findByRole("tab", { name: "เพิ่มในเรื่องเดิม" });
+  expect(existingTab.getAttribute("aria-selected")).toBe("true");
+
+  const aiHeading = await screen.findByRole("heading", { name: "เรื่องที่ AI แนะนำ" });
+  const aiSection = aiHeading.closest("section")!;
+  const allHeading = screen.getByRole("heading", { name: "เรื่องที่เปิดอยู่ทั้งหมด" });
+  const allSection = allHeading.closest("section")!;
+
+  await waitFor(() => {
+    expect(within(aiSection).getByText("อันดับ 1 · ความคล้าย 88%")).toBeTruthy();
+    expect(within(aiSection).getByText("อันดับ 2 · ความคล้าย 52%")).toBeTruthy();
+  });
+  expect(within(aiSection).getByText(ticket.title)).toBeTruthy();
+  expect(within(aiSection).getByText(secondCandidate.title)).toBeTruthy();
+  expect(within(aiSection).queryByText(thirdActive.title)).toBeNull();
+
+  // Deduplicated from all-active list while search is empty
+  expect(within(allSection).getByText(thirdActive.title)).toBeTruthy();
+  expect(within(allSection).queryByText(ticket.title)).toBeNull();
+  expect(within(allSection).queryByText(secondCandidate.title)).toBeNull();
+
+  // Searching reveals matching active tickets in all-active section
+  fireEvent.change(within(allSection).getByLabelText("ค้นหาเรื่องที่เปิดอยู่"), {
+    target: { value: "Gate" },
+  });
+  expect(await within(allSection).findByText(ticket.title)).toBeTruthy();
+
+  // Quick-select from AIRecommendationStrip selects TKT-2026-00001 and confirms existing
+  fireEvent.click(screen.getByRole("button", { name: /เลือกผูกกับ TKT-2026-00001/ }));
+  expect(screen.getByRole("button", { name: /ใช้ค่าตามเรื่องที่เลือก/ })).toBeTruthy();
+  expect(
+    within(aiSection)
+      .getByRole("button", { name: /เลือกแล้ว\s*TKT-2026-00001/ })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "ยืนยันเข้าเรื่องเดิม" }));
+  await waitFor(() =>
+    expect(write).toHaveBeenCalledWith(
+      expect.objectContaining({ targetTicketId: ticket.id, expectedVersion: 1 }),
+    ),
+  );
+});
+
+it.each([
+  {
+    name: "NO_MATCH",
+    run: {
+      id: "ai-nomatch-fallback",
+      reportId: report.id,
+      reportVersion: 1,
+      status: "COMPLETED" as const,
+      isOutdated: false,
+      suggestedCategoryId: "category",
+      categoryConfidence: 90,
+      categoryReason: null,
+      alternativeCategoryId: null,
+      suggestedSeverity: "HIGH" as const,
+      severityRationale: null,
+      severityDetails: null,
+      recommendedDepartmentIds: [department.id],
+      recommendedDepartments: [],
+      keywords: [],
+      matchDecision: "NO_MATCH" as const,
+      candidateTicketId: null,
+      candidateSimilarity: null,
+      similarCandidates: [],
+      modelVersion: "gemini-2.5-flash",
+      errorMessage: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+    expectedEmptyText: /ไม่พบเรื่องที่เปิดอยู่ที่คล้ายกันตามเกณฑ์ของ AI/,
+  },
+  {
+    name: "FAILED",
+    run: {
+      id: "ai-failed-fallback",
+      reportId: report.id,
+      reportVersion: 1,
+      status: "FAILED" as const,
+      isOutdated: false,
+      suggestedCategoryId: null,
+      categoryConfidence: null,
+      categoryReason: null,
+      alternativeCategoryId: null,
+      suggestedSeverity: null,
+      severityRationale: null,
+      severityDetails: null,
+      recommendedDepartmentIds: [],
+      recommendedDepartments: [],
+      keywords: [],
+      matchDecision: null,
+      candidateTicketId: null,
+      candidateSimilarity: null,
+      similarCandidates: [],
+      modelVersion: null,
+      errorMessage: "upstream timeout",
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+    expectedEmptyText: /AI วิเคราะห์ไม่สำเร็จ — กรุณาค้นหาและเลือกเรื่องที่เปิดอยู่ด้านล่างด้วยตนเอง/,
+  },
+])(
+  "defaults to new tab and falls back cleanly on existing tab for $name AI runs",
+  async ({ run, expectedEmptyText }) => {
+    installFetch((path) => {
+      if (path.startsWith(workspace + "/queue"))
+        return respondQueue({ ...report, latestAiRun: run });
+      if (path.startsWith(workspace + "/tickets")) return respondPage([ticket]);
+      return fail(404, "NOT_FOUND");
+    });
+
+    open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+
+    const newTab = await screen.findByRole("tab", { name: "เปิดเรื่องใหม่" });
+    expect(newTab.getAttribute("aria-selected")).toBe("true");
+
+    activate("เพิ่มในเรื่องเดิม");
+    const aiHeading = await screen.findByRole("heading", { name: "เรื่องที่ AI แนะนำ" });
+    const aiSection = aiHeading.closest("section")!;
+    expect(await within(aiSection).findByText(expectedEmptyText)).toBeTruthy();
+
+    const allHeading = screen.getByRole("heading", { name: "เรื่องที่เปิดอยู่ทั้งหมด" });
+    const allSection = allHeading.closest("section")!;
+    expect(await within(allSection).findByText(ticket.title)).toBeTruthy();
+  },
+);
+
+it("paginates active target tickets 5 per page directly with the API and shows selected ticket in footer", async () => {
+  const tickets = Array.from({ length: 12 }, (_, index) => {
+    const num = index + 1;
+    return {
+      ...ticket,
+      id: `ticket-${num}`,
+      ticketNumber: `TKT-2026-${String(num).padStart(5, "0")}`,
+      title: `Active Campus Ticket #${num}`,
+    };
+  });
+
+  const fetch = installFetch((path) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue();
+    if (path.startsWith(workspace + "/tickets")) {
+      const url = new URL(path, "http://localhost");
+      const apiPage = Number(url.searchParams.get("page") ?? "1");
+      const rawPageSize = url.searchParams.get("pageSize");
+      if (rawPageSize && !["25", "50", "100"].includes(rawPageSize)) {
+        return Response.json(
+          { code: "INVALID_REQUEST", message: "Invalid pageSize" },
+          { status: 400 },
+        );
+      }
+      const pageSize = Number(rawPageSize ?? "25");
+      const start = (apiPage - 1) * pageSize;
+      return Response.json({
+        items: tickets.slice(start, start + pageSize),
+        pagination: {
+          page: apiPage,
+          pageSize,
+          totalItems: tickets.length,
+          totalPages: Math.ceil(tickets.length / pageSize),
+        },
+      });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+
+  await screen.findByRole("tab", { name: "เปิดเรื่องใหม่" });
+  activate("เพิ่มในเรื่องเดิม");
+
+  const allSection = (await screen.findByRole("heading", { name: "เรื่องที่เปิดอยู่ทั้งหมด" })).closest(
+    "section",
+  )!;
+  expect(await within(allSection).findByText("หน้า 1 / 3 · แสดง 1–5 จาก 12 เรื่อง")).toBeTruthy();
+  expect(within(allSection).getAllByRole("listitem")).toHaveLength(5);
+  expect(within(allSection).getByText("Active Campus Ticket #1")).toBeTruthy();
+  expect(within(allSection).getByText("Active Campus Ticket #5")).toBeTruthy();
+  expect(within(allSection).queryByText("Active Campus Ticket #6")).toBeNull();
+
+  // Select first ticket and verify footer summary reflects selection
+  expect(screen.getByText("ยังไม่ได้เลือกเรื่อง")).toBeTruthy();
+  fireEvent.click(within(allSection).getByRole("button", { name: /เลือกเรื่องนี้.*TKT-2026-00001/ }));
+  expect(screen.getByText(/เลือก:/).textContent).toContain("TKT-2026-00001");
+
+  expect(fetch).toHaveBeenCalledWith(
+    expect.stringContaining(`${workspace}/tickets?page=1&pageSize=25`),
+    expect.anything(),
+  );
+
+  // Advance to sub-page 2 (5 items per visual page) within fetched 25 items
+  fireEvent.click(within(allSection).getByRole("button", { name: "หน้าถัดไป" }));
+  expect(await within(allSection).findByText("หน้า 2 / 3 · แสดง 6–10 จาก 12 เรื่อง")).toBeTruthy();
+  expect(within(allSection).getByText("Active Campus Ticket #6")).toBeTruthy();
+  expect(within(allSection).getByText("Active Campus Ticket #10")).toBeTruthy();
+  expect(within(allSection).queryByText("Active Campus Ticket #1")).toBeNull();
+});

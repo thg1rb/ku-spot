@@ -52,6 +52,14 @@ type NotificationHook interface {
 	OnMajorEvent(context.Context, MajorEvent)
 }
 
+type TicketEmbedHook interface {
+	OnTicketEmbeddingChanged(ctx context.Context, ticketID string)
+}
+
+type ActiveTicketMatcher interface {
+	ListActiveMatchCandidates(ctx context.Context) ([]report.ActiveTicketCandidate, error)
+}
+
 type NoopHooks struct{}
 
 func (NoopHooks) OnTicketConfirmedReportChanged(context.Context, string, string, int) {}
@@ -69,6 +77,8 @@ type Service struct {
 	audit      reports.AuditRecorder
 	reevaluate ReevaluationHook
 	notify     NotificationHook
+	embedder   TicketEmbedHook
+	matcher    ActiveTicketMatcher
 	now        func() time.Time
 	hookSem    chan struct{}
 	hooksWG    sync.WaitGroup
@@ -79,6 +89,14 @@ func New(tickets TicketStore, reportsRepo ReportStore, queries QueryStore, refs 
 	return &Service{tickets: tickets, reports: reportsRepo, queries: queries, refs: refs, tx: tx,
 		numbers: numbers, audit: recorder, reevaluate: reevaluate, notify: notify, now: now,
 		hookSem: make(chan struct{}, maxConcurrentHooks)}
+}
+
+func (s *Service) SetTicketEmbedder(hook TicketEmbedHook) {
+	s.embedder = hook
+}
+
+func (s *Service) SetMatcher(matcher ActiveTicketMatcher) {
+	s.matcher = matcher
 }
 
 func authorize(actor identity.User) error {
@@ -250,6 +268,17 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 	if err := authorize(actor); err != nil {
 		return ConfirmResult{}, err
 	}
+	var precomputedRun *report.AIAnalysisRun
+	if s.queries != nil {
+		if preReport, err := s.reports.Find(ctx, reportID, false); err == nil && preReport.Status == report.PendingReview {
+			if run, err := s.queries.LatestAnalysis(ctx, reportID); err == nil && run != nil {
+				precomputedRun = run
+				if outcome, ok := s.recomputeMatch(ctx, preReport, run); ok {
+					applyDomainMatchOutcome(precomputedRun, outcome)
+				}
+			}
+		}
+	}
 	var t ticket.Ticket
 	event := notifications.ConfirmedNew
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
@@ -278,6 +307,15 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 		reportNumber := ""
 		if r.ReportNumber != nil {
 			reportNumber = *r.ReportNumber
+		}
+		latestRun := precomputedRun
+		if (latestRun == nil || latestRun.ReportVersion != r.Version || latestRun.IsOutdated) && s.queries != nil {
+			if run, err := s.queries.LatestAnalysis(tx, r.ID); err == nil && run != nil {
+				latestRun = run
+				if outcome, ok := s.recomputeMatch(tx, r, latestRun); ok {
+					applyDomainMatchOutcome(latestRun, outcome)
+				}
+			}
 		}
 		if target == "" {
 			title, err = domain.RequiredText(title, 200)
@@ -322,13 +360,6 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 		if err := s.tickets.AppendActivity(tx, activity); err != nil {
 			return err
 		}
-		var latestRun *report.AIAnalysisRun
-		if s.queries != nil {
-			latestRun, err = s.queries.LatestAnalysis(tx, r.ID)
-			if err != nil {
-				return err
-			}
-		}
 		aiRunID, overrides := aiAuditOverrides(latestRun, r, input, t.ID)
 		details := map[string]any{"ticketId": t.ID, "ticketNumber": t.TicketNumber, "reportId": r.ID, "reporterId": r.ReporterID,
 			"reportTitle": reviewedTitle, "version": r.Version, "categoryId": input.CategoryID, "severity": input.Severity,
@@ -351,6 +382,7 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 	if target != "" {
 		s.dispatchReevaluation(ctx, t, reportID)
 	}
+	s.dispatchTicketEmbed(ctx, t.ID, reportID)
 	s.dispatchNotification(ctx, MajorEvent{Type: event, TicketID: t.ID, ReportID: reportID})
 	return ConfirmResult{ReportID: reportID, TicketID: t.ID, TicketNumber: t.TicketNumber}, nil
 }
@@ -498,6 +530,7 @@ func (s *Service) Correct(ctx context.Context, actor identity.User, id string, i
 	})
 	if err == nil && changed {
 		s.dispatchReevaluation(ctx, t, id)
+		s.dispatchTicketEmbed(ctx, t.ID, id)
 	}
 	return result, err
 }
@@ -607,6 +640,16 @@ func (s *Service) dispatchNotification(ctx context.Context, event MajorEvent) {
 	}
 	s.dispatch(ctx, event.TicketID, event.ReportID, func(ctx context.Context) {
 		hook.OnMajorEvent(ctx, event)
+	})
+}
+
+func (s *Service) dispatchTicketEmbed(ctx context.Context, ticketID, reportID string) {
+	hook := s.embedder
+	if hook == nil || ticketID == "" {
+		return
+	}
+	s.dispatch(ctx, ticketID, reportID, func(ctx context.Context) {
+		hook.OnTicketEmbeddingChanged(ctx, ticketID)
 	})
 }
 

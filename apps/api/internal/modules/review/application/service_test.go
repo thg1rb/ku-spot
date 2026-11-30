@@ -16,11 +16,13 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
 )
 
 type reviewPorts struct {
 	QueryStore
 	TicketStore
+	queueItems                 []QueueItem
 	report                     report.Report
 	ticket                     ticket.Ticket
 	latestAI                   *report.AIAnalysisRun
@@ -55,6 +57,20 @@ func (p *reviewPorts) ConfirmedReporterIDs(context.Context, string) ([]string, e
 }
 func (p *reviewPorts) LatestAnalysis(context.Context, string) (*report.AIAnalysisRun, error) {
 	return p.latestAI, nil
+}
+func (p *reviewPorts) Queue(context.Context, string, QueueFilter, pagination.Query) ([]QueueItem, int64, error) {
+	out := make([]QueueItem, len(p.queueItems))
+	for i, item := range p.queueItems {
+		if item.LatestAiRun != nil {
+			copyRun := *item.LatestAiRun
+			item.LatestAiRun = &copyRun
+		}
+		out[i] = item
+	}
+	return out, int64(len(out)), nil
+}
+func (p *reviewPorts) Counts(context.Context, string) (QueueCounts, error) {
+	return QueueCounts{PendingCount: int64(len(p.queueItems))}, nil
 }
 func (p *reviewPorts) SaveReview(_ context.Context, value report.Report) error {
 	p.reportWrites++
@@ -362,5 +378,112 @@ func TestDispatchNilHooksAndConcurrencyCap(t *testing.T) {
 	}
 	if peak.Load() > 2 {
 		t.Fatalf("hook concurrency exceeded cap: peak=%d, cap=2", peak.Load())
+	}
+}
+
+type stubReviewMatcher struct {
+	calls      int
+	candidates []report.ActiveTicketCandidate
+	err        error
+}
+
+func (m *stubReviewMatcher) ListActiveMatchCandidates(context.Context) ([]report.ActiveTicketCandidate, error) {
+	m.calls++
+	return m.candidates, m.err
+}
+
+func TestListQueueRecalculatesLiveMatchWhenReportNumberSpecified(t *testing.T) {
+	s, p, actor := reviewerFixture()
+	p.latestAI = &report.AIAnalysisRun{
+		ID:            "run-1",
+		ReportID:      "report",
+		ReportVersion: 2,
+		Status:        report.AICompleted,
+		Keywords:      []string{"broken", "light"},
+		Embedding:     &report.Embedding{Model: "gemini-embedding-2", Dimensions: 2, TextVersion: "v1", Values: []float64{1, 0}},
+	}
+	p.queueItems = []QueueItem{{
+		ReportEntry: ReportEntry{
+			ID: "report", ReportNumber: "RPT-2026-00001", Version: 2,
+			Title: "Broken light", Description: "Light is out",
+			Location: Location{LocationID: ptr("original"), Lat: ptr(13.85), Lng: ptr(100.56)},
+		},
+		LatestAiRun: ToAIAnalysisRun(*p.latestAI),
+	}}
+	matcher := &stubReviewMatcher{
+		candidates: []report.ActiveTicketCandidate{{
+			ID: "ticket-new", Title: "Broken light", Summary: "Light is out",
+			LocationID: ptr("original"), Lat: ptr(13.85), Lng: ptr(100.56),
+			Keywords:  []string{"broken", "light"},
+			Embedding: &report.Embedding{Model: "gemini-embedding-2", Dimensions: 2, TextVersion: "v1", Values: []float64{1, 0}},
+		}},
+	}
+	s.SetMatcher(matcher)
+
+	// Paginated queue list without reportNumber does not run matcher and leaves matchDecision nil.
+	listRes, err := s.ListQueue(t.Context(), actor, QueueFilter{}, pagination.Query{Page: 1, Size: 25})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if matcher.calls != 0 || listRes.Items[0].LatestAiRun.MatchDecision != nil {
+		t.Fatalf("expected queue list to skip live recompute, calls=%d run=%+v", matcher.calls, listRes.Items[0].LatestAiRun)
+	}
+
+	// Single-report open with reportNumber recalculates against current Active Tickets.
+	detailRes, err := s.ListQueue(t.Context(), actor, QueueFilter{ReportNumber: "RPT-2026-00001"}, pagination.Query{Page: 1, Size: 25})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := detailRes.Items[0].LatestAiRun
+	if matcher.calls != 1 || run.MatchDecision == nil || *run.MatchDecision != report.AIMatched ||
+		run.CandidateTicketID == nil || *run.CandidateTicketID != "ticket-new" || len(run.SimilarCandidates) != 1 {
+		t.Fatalf("expected live recalculation on report open, calls=%d run=%+v", matcher.calls, run)
+	}
+
+	// Seeded run without embedding preserves stored similarCandidates.
+	matched := report.AIMatched
+	p.latestAI.Embedding = nil
+	p.queueItems[0].LatestAiRun.MatchDecision = &matched
+	p.queueItems[0].LatestAiRun.CandidateTicketID = ptr("seeded-ticket")
+	p.queueItems[0].LatestAiRun.SimilarCandidates = []report.SimilarCandidate{{TicketID: "seeded-ticket", Similarity: 92}}
+	seededRes, err := s.ListQueue(t.Context(), actor, QueueFilter{ReportNumber: "RPT-2026-00001"}, pagination.Query{Page: 1, Size: 25})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seededRes.Items[0].LatestAiRun.CandidateTicketID == nil || *seededRes.Items[0].LatestAiRun.CandidateTicketID != "seeded-ticket" {
+		t.Fatalf("expected seeded run without embedding to preserve stored match: %+v", seededRes.Items[0].LatestAiRun)
+	}
+}
+
+func TestConfirmExistingAuditsLiveRecomputedMatchOverride(t *testing.T) {
+	s, p, actor := reviewerFixture()
+	p.report.RequestedTargetTicketID = nil
+	noMatch := report.AINoMatch
+	p.latestAI = &report.AIAnalysisRun{
+		ID:            "run-live-override",
+		ReportID:      "report",
+		ReportVersion: 2,
+		Status:        report.AICompleted,
+		Keywords:      []string{"broken", "light"},
+		Embedding:     &report.Embedding{Model: "gemini-embedding-2", Dimensions: 2, TextVersion: "v1", Values: []float64{1, 0}},
+		MatchDecision: &noMatch,
+	}
+	s.SetMatcher(&stubReviewMatcher{
+		candidates: []report.ActiveTicketCandidate{{
+			ID: "ticket-live-match", Title: "Broken light", Summary: "Light is out",
+			LocationID: ptr("original"), Lat: ptr(13.85), Lng: ptr(100.56),
+			Keywords:  []string{"broken", "light"},
+			Embedding: &report.Embedding{Model: "gemini-embedding-2", Dimensions: 2, TextVersion: "v1", Values: []float64{1, 0}},
+		}},
+	})
+	if _, err := s.ConfirmExisting(t.Context(), actor, "report", ConfirmExistingInput{
+		TargetTicketID: "ticket",
+		Confirmation:   Confirmation{ExpectedVersion: 2, CategoryID: "category", Severity: "HIGH", DepartmentIDs: []string{"department"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	overrides := p.entries[0].Details["overrides"].(map[string]bool)
+	if !overrides["targetTicketId"] {
+		t.Fatalf("expected targetTicketId override=true when confirming different ticket from live match, got %+v", overrides)
 	}
 }
