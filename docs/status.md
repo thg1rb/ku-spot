@@ -30,14 +30,14 @@
 | AI Triage, Embeddings & Ticket Synthesis (`UC-AI-001`..`003`) | Prototype Mock | Not Started | **Done (PR #2)** | Not Started | Not Started |
 | Reviewer Triage, Optimistic Lock & Dept Edits (`UC-REV-001`..`006`) | Live Reviewer queue, separated AI recommendation strip, report decisions, and structured Ticket detail | Implemented with audited writes (including AI override auditing per `BR-AUD-005`), two-level SoD, stale-version checks, `latestAiRun` hydration + active-version `aiStatus` filtering on queue, and department replacement with Auto-RESOLVED | Post-commit no-op re-evaluation hook | Tickets, assignments, public events, `ai_analysis_runs`, and Report FKs applied in verification | Go unit tests, PostgreSQL decision, AI queue hydration/override audit, and resolution race tests, OpenAPI route parity, and Vitest live Reviewer flows pass |
 | Public Feed, Search/Filter, Map, Ticket Detail, Report Detail and Profile (`UC-PUB-001`..`005`, `UC-MAP-001`) | Live API | Published Tickets and confirmed Reports only | N/A | Existing schema and Phase 6 affected/evidence migration | PostgreSQL privacy, username, and filter tests plus Vitest public flows pass |
-| Department Operations & Multi-Dept Auto-Resolve (`UC-DEP-001`..`003`, `UC-TKT-001`, `003`, `004`) | Live API with evidence | Audited operations, row-locked auto-resolution, and a post-commit no-op notification hook | N/A | Activity evidence staging applied | PostgreSQL race tests cover simultaneous completion and completion during Reviewer removal. Vitest covers the staff workspace |
-| Private Additional Info Thread (`UC-THR-001`..`002`) | Prototype Mock | Not Started | N/A | Not Started | Not Started |
+| Department Operations & Multi-Dept Auto-Resolve (`UC-DEP-001`..`003`, `UC-TKT-001`, `003`, `004`) | Live API with evidence | Audited operations, row-locked auto-resolution, and post-commit outbox delivery | N/A | Activity evidence staging applied | PostgreSQL race tests cover simultaneous completion and completion during Reviewer removal. Vitest covers the staff workspace |
+| Private Additional Info Thread (`UC-THR-001`..`002`) | Live integration pending | Audited private messages, Ticket-level SoD and lifecycle | N/A | Applied in verification | PostgreSQL and OpenAPI tests |
 | Mark Affected (`UC-AFF-001`) | Live API | Idempotent Active Ticket engagement with a separate affected count | N/A | `ticket_affected_users` applied | PostgreSQL and Vitest tests pass |
 | Ticket-targeted Report (`UC-RPT-005`) | Live API | Validates the advisory Active Ticket hint on submission | No-op triage hook | Existing Report hint column and FK | Vitest verifies the live UUID is submitted, and PostgreSQL tests verify backend validation |
-| Multi-Dimensional Feedback (`UC-FBK-001`..`002`) | Prototype Mock | Not Started | N/A | Not Started | Not Started |
-| Major Event Email Notifications (`UC-NOT-001`) | Prototype Log | Not Started | N/A | Not Started | Not Started |
+| Multi-Dimensional Feedback (`UC-FBK-001`..`002`) | Live integration pending | Resolved Ticket ratings, aggregate and caller-owned submission | N/A | Applied in verification | PostgreSQL and OpenAPI tests |
+| Major Event Email Notifications (`UC-NOT-001`) | N/A | Transactional outbox and local log or TLS SMTP delivery | N/A | Applied in verification | PostgreSQL and OpenAPI tests |
 | 30-Day Retention Purge (`BR-RET-001`..`002`) | N/A | Startup and daily maintenance with audited post-commit object deletion | N/A | Partial retention indexes applied | PostgreSQL cutoff, status preservation, FK cascade, and object cleanup tests pass |
-| System & Department Analytics (`UC-ADM-005`, `UC-DEP-004`) | Prototype Mock | Not Started | N/A | Not Started | Not Started |
+| System & Department Analytics (`UC-ADM-005`, `UC-DEP-004`) | Live integration pending | Department-scoped and administrator reads with distinct metrics | N/A | Applied in verification | PostgreSQL and OpenAPI tests |
 
 ---
 

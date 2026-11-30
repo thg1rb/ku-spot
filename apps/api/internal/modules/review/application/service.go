@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -45,9 +46,7 @@ type ReevaluationHook interface {
 	OnTicketConfirmedReportChanged(ctx context.Context, ticketID, reportID string, revision int)
 }
 
-type MajorEvent struct {
-	Type, TicketID, ReportID string
-}
+type MajorEvent = notifications.Event
 
 type NotificationHook interface {
 	OnMajorEvent(context.Context, MajorEvent)
@@ -252,7 +251,7 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 		return ConfirmResult{}, err
 	}
 	var t ticket.Ticket
-	event := "CONFIRMED_NEW_TICKET"
+	event := notifications.ConfirmedNew
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
 		var err error
 		if target != "" {
@@ -260,7 +259,7 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 			if err != nil {
 				return err
 			}
-			event = "CONFIRMED_EXISTING_TICKET"
+			event = notifications.ConfirmedExisting
 		}
 		r, err := s.reports.Find(tx, reportID, true)
 		if err != nil {
@@ -341,7 +340,10 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 				return err
 			}
 		}
-		return s.record(tx, actor, "REPORT", r.ID, action, details)
+		if err := s.record(tx, actor, "REPORT", r.ID, action, details); err != nil {
+			return err
+		}
+		return s.enqueueNotification(tx, MajorEvent{Type: event, TicketID: t.ID, ReportID: reportID})
 	})
 	if err != nil {
 		return ConfirmResult{}, err
@@ -568,6 +570,9 @@ func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, i
 			return err
 		}
 		result = DepartmentResult{id, t.Status, t.ResolvedAt}
+		if t.Status == ticket.Resolved {
+			return s.enqueueNotification(tx, MajorEvent{Type: notifications.Resolved, TicketID: id})
+		}
 		return nil
 	})
 	if err == nil && result.Status == ticket.Resolved {
@@ -637,4 +642,13 @@ func (s *Service) Wait(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+func (s *Service) enqueueNotification(ctx context.Context, event MajorEvent) error {
+	if hook, ok := s.notify.(interface {
+		Enqueue(context.Context, MajorEvent) error
+	}); ok {
+		return hook.Enqueue(ctx, event)
+	}
+	return nil
 }

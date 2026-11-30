@@ -221,12 +221,12 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 * **`feedback_submissions`** (`BR-FBK-001`..`009`)
   * `id` UUID PK, `ticket_id` UUID NOT NULL REFERENCES `tickets(id)` ON DELETE CASCADE
   * `reporter_id` UUID NOT NULL REFERENCES `users(id)`
-  * `ratings` JSONB NOT NULL *(map of dimension key → integer `1..5`; prototype keys: `speed`, `quality`, `communication`, `overall`)*
+  * `speed_rating`, `quality_rating`, `communication_rating`, `overall_rating` SMALLINT NOT NULL with per-column checks from 1 to 5.
   * `comment` TEXT NULL
   * `created_at` TIMESTAMPTZ NOT NULL, `updated_at` TIMESTAMPTZ NOT NULL
   * `UNIQUE (ticket_id, reporter_id)` (`BR-FBK-003`)
 * **`email_notification_logs`** & **`audit_logs`**
-  * `email_notification_logs`: `id`, `event_type` (`MajorEmailEventType`), `ticket_id`, `report_id`, `recipient_user_id`, `recipient_email`, `subject`, `body_preview`, `status` (`SENT` | `FAILED`), `error_message`, `created_at`.
+  * `email_notification_logs`: `id`, `event_type` (`MajorEmailEventType`), `ticket_id`, `report_id`, `recipient_user_id`, `recipient_email`, `subject`, `body_preview`, `status` (`PENDING` | `SENT` | `FAILED`), `retry_count`, `last_error`, `last_attempt_at`, `sent_at`, `created_at`.
   * `audit_logs`: `id`, `entity_type` (`REPORT` | `TICKET` | `AI_RUN` | `USER` | `CATEGORY` | `DEPARTMENT` | `LOCATION` | `RETENTION`), `entity_id`, `action`, `actor_type` (`USER` | `SYSTEM` | `AI_SERVICE`), `actor_user_id` (required for `USER`), `actor_roles` JSONB, `department_id`, `details` JSONB, `created_at` (append-only; never updated or deleted).
 
 ---

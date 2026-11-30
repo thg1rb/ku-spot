@@ -312,3 +312,13 @@ func (s *Service) PurgeExpiredSessions(ctx context.Context) (int64, error) {
 	now := s.now()
 	return s.repo.PurgeExpiredSessions(ctx, now, now.Add(-24*time.Hour))
 }
+
+func (s *Service) InactiveSessionAccount(ctx context.Context, token string) (bool, error) {
+	repo, ok := s.repo.(interface {
+		IsInactiveSessionAccount(context.Context, string, time.Time) (bool, error)
+	})
+	if !ok {
+		return false, nil
+	}
+	return repo.IsInactiveSessionAccount(ctx, hashToken(token), s.now())
+}

@@ -19,6 +19,8 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0009-phase-6-map-and-evidence-access.md](0009-phase-6-map-and-evidence-access.md) | Phase 6 Map Limits and Evidence Access | Accepted |
 
 
+* [0010 — Phase 7 Feedback and Email Outbox](0010-phase-7-feedback-and-email-outbox.md)
+
 ## Planned ADRs (Create When Implementing)
 
 * `0005-ai-triage-and-similarity.md` — JEV provider protocol, multimodal prompt strategy, candidate shortlist query, similarity weighting, and retry policy.

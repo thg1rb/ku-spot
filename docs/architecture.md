@@ -125,7 +125,7 @@ Canonical OpenAPI schema: [contracts/ai-triage.v1.yaml](../contracts/ai-triage.v
 * **Major Event Email Dispatch (`UC-NOT-001`, `BR-NOT-001`..`005`):**
   * Triggered on `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `WAITING_INFORMATION`, and `RESOLVED`.
   * Recipients are resolved strictly from distinct `reporter_id`s with a `CONFIRMED` Report on the Ticket (never Affected-only users).
-  * Subject prefixed with `[KU Spot] `. Logged in `email_notification_logs` with `SENT` / `FAILED` status; email delivery failures must never roll back already-committed operational transitions.
+  * Subject prefixed with `[KU Spot] `. Pending rows in `email_notification_logs` commit with the operational transition. SMTP starts after commit. The worker retries failures after one and five minutes, up to three failed attempts, and records a sanitized error. Startup and minute maintenance recover pending work. SMTP delivery failures leave the committed transition intact. See [ADR 0010](decisions/0010-phase-7-feedback-and-email-outbox.md).
 
 ---
 
