@@ -122,10 +122,10 @@ Canonical OpenAPI schema: [contracts/ai-triage.v1.yaml](../contracts/ai-triage.v
   * `reports` where `status = 'DRAFT' AND created_at <= NOW() - INTERVAL '30 days'`
   * `reports` where `status = 'CANCELLED' AND cancelled_at <= NOW() - INTERVAL '30 days'`
   * Writes a `RETENTION` audit log summary and cleans up associated storage objects.
-* **Major Event Email Dispatch (`UC-NOT-001`, `BR-NOT-001`..`005`):**
-  * Triggered on `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `WAITING_INFORMATION`, and `RESOLVED`.
-  * Recipients are resolved strictly from distinct `reporter_id`s with a `CONFIRMED` Report on the Ticket (never Affected-only users).
-  * Subject prefixed with `[KU Spot] `. Pending rows in `email_notification_logs` commit with the operational transition. SMTP starts after commit. The worker retries failures after one and five minutes, up to three failed attempts, and records a sanitized error. Startup and minute maintenance recover pending work. SMTP delivery failures leave the committed transition intact. See [ADR 0010](decisions/0010-phase-7-feedback-and-email-outbox.md).
+* **Major Event Email Dispatch (`UC-NOT-001`, `BR-NOT-001`..`006`):**
+  * Confirmation and rejection target the Report owner. Resolution targets distinct Confirmed Reporters. Thread requests and messages target active Confirmed Reporters other than the author, with access and address rechecked before sending.
+  * The outbox stores event-time snapshots. Delivery renders plain text and escaped HTML from embedded Go templates and sends through a configurable provider. Mailpit is available in dev Compose. SMTP supports STARTTLS, implicit TLS, and credential-free local plaintext.
+  * Subject prefixed with `[KU Spot] `. Pending rows in `email_notification_logs` commit with the operational transition. SMTP starts after commit. The worker retries failures after one and five minutes, up to three failed attempts, and records a sanitized error. Startup and minute maintenance recover pending work. Rendering and delivery failures leave the committed transition intact. See [ADR 0011](decisions/0011-email-templates-mailpit-and-expanded-notifications.md).
 
 ---
 

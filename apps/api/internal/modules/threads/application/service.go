@@ -132,9 +132,6 @@ func (s Service) Write(ctx context.Context, id string, actor identity.User, body
 			}
 			action = "REQUEST_ADDITIONAL_INFO"
 			details["activityId"], details["oldStatus"], details["newStatus"] = activityID, old, t.Status
-			if err := s.Notifications.Enqueue(tx, notifications.Event{Type: notifications.WaitingInformation, TicketID: id}); err != nil {
-				return err
-			}
 		}
 		result.TicketStatus = t.Status
 		entry := audit.Entry{EntityType: "TICKET", EntityID: id, Action: action, ActorType: "USER", ActorUserID: &actor.ID,
@@ -142,9 +139,15 @@ func (s Service) Write(ctx context.Context, id string, actor identity.User, body
 		for _, r := range actor.Roles {
 			entry.ActorRoles = append(entry.ActorRoles, string(r))
 		}
-		return s.Audit.Record(tx, entry)
+		if err := s.Audit.Record(tx, entry); err != nil {
+			return err
+		}
+		return s.Notifications.Enqueue(tx, notifications.Event{
+			Type: notifications.WaitingInformation, TicketID: id, AuthorID: actor.ID,
+			MessageID: result.Message.ID, IsInitialRequest: request,
+		})
 	})
-	if err == nil && request {
+	if err == nil {
 		s.Notifications.Wake()
 	}
 	return result, err

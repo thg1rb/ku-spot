@@ -1,6 +1,6 @@
 # 0010: Phase 7 Feedback and Email Outbox
 
-- **Status:** Accepted
+- **Status:** Accepted. [ADR 0011](0011-email-templates-mailpit-and-expanded-notifications.md) supersedes the transport, event, and thread-content decisions.
 - **Date:** 2026-11-30
 
 ## Context

@@ -347,3 +347,47 @@ it("detaches a newly resolved target without losing entered fields or staged evi
     }),
   ]);
 });
+
+it("scrolls to a thread email target after the private panel loads", async () => {
+  window.history.replaceState(null, "", "/tickets/" + ticket.ticketNumber + "#thread");
+  const scroll = vi.fn();
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: scroll,
+  });
+  try {
+    fetchWith((path) => {
+      if (path === ticketURL) return Response.json({ ...ticket, status: "WAITING_INFORMATION" });
+      expect(path).toBe("/api/v1/tickets/ticket-id/thread");
+      return Response.json({
+        ticketStatus: "WAITING_INFORMATION",
+        canView: true,
+        canPost: true,
+        messages: [],
+      });
+    }, true);
+    open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
+    const panel = await screen.findByRole("region", { name: "ช่องทางขอข้อมูลเพิ่มเติม" });
+    expect(panel.closest("#thread")).toBeTruthy();
+    await waitFor(() => expect(scroll.mock.contexts).toContain(panel.closest("#thread")));
+  } finally {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+it("offers sign-in with the feedback email fragment preserved", async () => {
+  const next = "/tickets/" + ticket.ticketNumber + "#feedback";
+  window.history.replaceState(null, "", next);
+  try {
+    fetchWith(() => Response.json({ ...ticket, status: "RESOLVED" }));
+    open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
+    const link = await screen.findByRole("link", { name: "เข้าสู่ระบบเพื่อให้คะแนนการแก้ไข" });
+    expect(link.closest("#feedback")).toBeTruthy();
+    expect(
+      new URL(link.getAttribute("href")!, window.location.origin).searchParams.get("next"),
+    ).toBe(next);
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});

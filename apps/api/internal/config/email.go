@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"net/mail"
 	"os"
 	"strconv"
@@ -9,29 +10,50 @@ import (
 )
 
 type Email struct {
-	Host, Port, Username, Password, From, TLSMode string
+	Provider, Host, Port, Username, Password, From, FromName, TLSMode string
 }
 
 func loadEmail() (Email, error) {
 	settings := Email{
-		Host: strings.TrimSpace(os.Getenv("SMTP_HOST")), Port: os.Getenv("SMTP_PORT"),
-		Username: os.Getenv("SMTP_USERNAME"), Password: os.Getenv("SMTP_PASSWORD"),
-		From: os.Getenv("SMTP_FROM"), TLSMode: os.Getenv("SMTP_TLS_MODE"),
+		Provider: os.Getenv("EMAIL_PROVIDER"), Host: strings.TrimSpace(os.Getenv("SMTP_HOST")),
+		Port: os.Getenv("SMTP_PORT"), Username: os.Getenv("SMTP_USERNAME"), Password: os.Getenv("SMTP_PASSWORD"),
+		From: os.Getenv("SMTP_FROM"), FromName: envDefault("SMTP_FROM_NAME", "KU Spot"),
+		TLSMode: envDefault("SMTP_TLS_MODE", "starttls"),
 	}
-	if settings.Host == "" {
-		return Email{}, nil
+	if settings.Provider == "" {
+		settings.Provider = "log"
+		if settings.Host != "" {
+			settings.Provider = "smtp"
+		}
 	}
-	if settings.TLSMode == "" {
-		settings.TLSMode = "starttls"
+	switch settings.Provider {
+	case "log":
+		return Email{Provider: "log", FromName: settings.FromName}, nil
+	case "smtp":
+		if settings.Host == "" {
+			return Email{}, fmt.Errorf("SMTP_HOST is required for the smtp email provider")
+		}
+	default:
+		return Email{}, fmt.Errorf("EMAIL_PROVIDER must be log or smtp")
 	}
-	if settings.TLSMode != "starttls" && settings.TLSMode != "tls" {
-		return Email{}, fmt.Errorf("SMTP_TLS_MODE must be starttls or tls")
+	var portDefault string
+	switch settings.TLSMode {
+	case "starttls":
+		portDefault = "587"
+	case "tls":
+		portDefault = "465"
+	case "none":
+		ip := net.ParseIP(settings.Host)
+		local := strings.EqualFold(settings.Host, "localhost") || settings.Host == "mailpit" || ip.IsLoopback()
+		if !local || settings.Username != "" || settings.Password != "" {
+			return Email{}, fmt.Errorf("SMTP_TLS_MODE=none requires a local SMTP host without credentials")
+		}
+		portDefault = "1025"
+	default:
+		return Email{}, fmt.Errorf("SMTP_TLS_MODE must be none, starttls, or tls")
 	}
 	if settings.Port == "" {
-		settings.Port = "587"
-		if settings.TLSMode == "tls" {
-			settings.Port = "465"
-		}
+		settings.Port = portDefault
 	}
 	port, err := strconv.Atoi(settings.Port)
 	if err != nil || port < 1 || port > 65535 {
@@ -40,6 +62,9 @@ func loadEmail() (Email, error) {
 	from, err := mail.ParseAddress(settings.From)
 	if err != nil || strings.ContainsAny(settings.From, "\r\n") {
 		return Email{}, fmt.Errorf("SMTP_FROM must be a valid email address")
+	}
+	if strings.ContainsAny(settings.FromName, "\r\n") {
+		return Email{}, fmt.Errorf("SMTP_FROM_NAME must be on one line")
 	}
 	settings.From = from.Address
 	if (settings.Username == "") != (settings.Password == "") {
