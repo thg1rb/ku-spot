@@ -21,13 +21,34 @@ type Service struct {
 	sender  email.Sender
 	baseURL string
 	mu      sync.Mutex
+	baseCtx context.Context
 	running bool
 	wake    bool
 	done    chan struct{}
 }
 
 func New(store Outbox, sender email.Sender, baseURL string) *Service {
-	return &Service{store: store, sender: sender, baseURL: baseURL}
+	return &Service{store: store, sender: sender, baseURL: baseURL, baseCtx: context.Background()}
+}
+
+// SetBaseContext binds background outbox workers to the server shutdown context.
+func (s *Service) SetBaseContext(ctx context.Context) {
+	if ctx == nil {
+		return
+	}
+	s.mu.Lock()
+	s.baseCtx = ctx
+	s.mu.Unlock()
+}
+
+func (s *Service) context() context.Context {
+	s.mu.Lock()
+	ctx := s.baseCtx
+	s.mu.Unlock()
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
 }
 
 func (s *Service) Enqueue(ctx context.Context, event domain.Event) error {
@@ -37,6 +58,9 @@ func (s *Service) Enqueue(ctx context.Context, event domain.Event) error {
 func (s *Service) Wake() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.baseCtx != nil && s.baseCtx.Err() != nil {
+		return
+	}
 	s.wake = true
 	if s.running {
 		return
@@ -48,8 +72,10 @@ func (s *Service) Wake() {
 
 func (s *Service) run() {
 	for {
+		base := s.context()
 		s.mu.Lock()
-		if !s.wake {
+		if !s.wake || base.Err() != nil {
+			s.wake = false
 			s.running = false
 			close(s.done)
 			s.mu.Unlock()
@@ -58,10 +84,16 @@ func (s *Service) run() {
 		s.wake = false
 		s.mu.Unlock()
 		for range 100 {
-			ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+			if base.Err() != nil {
+				break
+			}
+			ctx, cancel := context.WithTimeout(base, 7*time.Second)
 			delivered, err := s.store.DeliverNext(ctx, s.send)
 			cancel()
 			if err != nil {
+				if errors.Is(err, context.Canceled) && base.Err() != nil {
+					break
+				}
 				slog.Error("process email outbox", "error_type", "outbox_database_error")
 			}
 			if err != nil || !delivered {
@@ -72,13 +104,16 @@ func (s *Service) run() {
 }
 
 func (s *Service) send(ctx context.Context, msg email.Message) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	sendCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	err := s.sender.Send(ctx, msg)
+	err := s.sender.Send(sendCtx, msg)
 	if err == nil {
 		return nil
 	}
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return ctx.Err()
+	}
+	if errors.Is(sendCtx.Err(), context.DeadlineExceeded) {
 		return errors.New("email delivery timed out")
 	}
 	return errors.New("email sender rejected delivery")

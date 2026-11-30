@@ -143,6 +143,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	feedbackHTTP.Register(api, feedbackService, handler)
 	analyticsHTTP.Register(api, analytics.Service{Store: analyticsDB.Repository{DB: db}}, handler)
 	reportService.SetBaseContext(ctx)
+	notificationService.SetBaseContext(ctx)
 	if settings.SwaggerEnabled {
 		http.RegisterSwagger(app)
 	}

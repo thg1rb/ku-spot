@@ -159,7 +159,75 @@ it("shows public aggregates and prefills private feedback only for eligible view
   );
   const comment = screen.getByLabelText("ความคิดเห็นเพิ่มเติม (ถ้ามี)");
   expect((comment as HTMLTextAreaElement).value).toBe("Private note");
-  fireEvent.change(comment, { target: { value: "Updated private note" } });
+  fireEvent.change(comment, { target: { value: "  Updated private note  " } });
   fireEvent.click(screen.getByRole("button", { name: "บันทึกคะแนนประเมิน" }));
   expect(await screen.findByText("4.5 / 5.0")).toBeTruthy();
+
+  // Switching tickets must reset local saved state and form inputs cleanly.
+  rerender(
+    <LiveFeedbackPanel
+      ticket={{
+        id: "other-ticket",
+        feedbackAggregate: {
+          count: 0,
+          average: null,
+          dimensions: { speed: null, quality: null, communication: null, overall: null },
+        },
+        viewerCanSubmitFeedback: true,
+        viewerFeedback: null,
+      }}
+    />,
+  );
+  expect(screen.getByText("— / 5.0")).toBeTruthy();
+  expect((screen.getByLabelText("ความคิดเห็นเพิ่มเติม (ถ้ามี)") as HTMLTextAreaElement).value).toBe("");
+});
+
+it("trims whitespace-only feedback comments to null before sending", async () => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const aggregate: FeedbackAggregate = {
+    count: 1,
+    average: 4,
+    dimensions: { speed: 4, quality: 4, communication: 4, overall: 4 },
+  };
+  const submission: TicketFeedback = {
+    id: "feedback",
+    ticketId: "id",
+    ratings: { speed: 4, quality: 4, communication: 4, overall: 4 },
+    comment: "Old note",
+    createdAt: message.createdAt,
+    updatedAt: message.createdAt,
+  };
+  const fetch = vi.fn(async (_path: string, options: RequestInit) => {
+    expect(JSON.parse(String(options.body))).toEqual({
+      ratings: submission.ratings,
+      comment: null,
+    });
+    return Response.json({
+      submission: { ...submission, comment: null },
+      aggregate,
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <LiveFeedbackPanel
+      ticket={{
+        id: "id",
+        feedbackAggregate: aggregate,
+        viewerCanSubmitFeedback: true,
+        viewerFeedback: submission,
+      }}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("ความคิดเห็นเพิ่มเติม (ถ้ามี)"), {
+    target: { value: "   \n\t  " },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "บันทึกคะแนนประเมิน" }));
+  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
 });

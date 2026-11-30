@@ -138,6 +138,8 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	for _, name := range []string{"admin", "outsider", "affected", "inactive"} {
 		send(t, app, "GET", thread, "", cookies[name]).want(t, 403, "THREAD_ACCESS_DENIED")
 	}
+	execute("UPDATE sessions SET revoked_at=now() WHERE user_id=?", ids["inactive"])
+	send(t, app, "GET", thread, "", cookies["inactive"]).want(t, 401, "UNAUTHENTICATED")
 	for _, name := range []string{"staff", "reporter", "reviewer"} {
 		send(t, app, "GET", thread, "", cookies[name]).want(t, 200, `"canView":false`)
 		send(t, app, "POST", thread+"/messages", body, cookies[name]).want(t, 409, "THREAD_READ_ONLY")
@@ -172,6 +174,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	send(t, app, "PUT", path+"/feedback", ratings, cookies["admin"]).want(t, 403, "ADMIN_NON_OPERATIONAL")
 	send(t, app, "PUT", path+"/feedback", strings.Replace(ratings, `"speed":1`, `"speed":6`, 1), cookies["reporter"]).want(t, 422, "VALIDATION_ERROR")
 	send(t, app, "PUT", path+"/feedback", ratings, cookies["reporter"]).want(t, 200, `"average":3`)
+	send(t, app, "PUT", path+"/feedback", `{"ratings":{"speed":5,"quality":3,"communication":5,"overall":3},"comment":"   \t\n  "}`, cookies["reporter"]).want(t, 200, `"comment":null`)
 	send(t, app, "PUT", path+"/feedback", strings.Replace(ratings, `"speed":1`, `"speed":5`, 1), cookies["reporter"]).want(t, 200, `"average":4`)
 	detail = send(t, app, "GET", public, "")
 	detail.want(t, 200, `"viewerFeedback":null`)
@@ -227,6 +230,35 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		if r.RetryCount != 3 {
 			t.Fatalf("retry count %d", r.RetryCount)
 		}
+	}
+
+	// DeliverNext must release its row lock before invoking SMTP I/O while keeping the claimed row
+	// hidden from concurrent workers until delivery completes.
+	if err := outbox.Enqueue(ctx, notification.Event{Type: notification.Resolved, TicketID: id}, origin); err != nil {
+		t.Fatal(err)
+	}
+	delivered, err := outbox.DeliverNext(ctx, func(sendCtx context.Context, msg email.Message) error {
+		var lockedID string
+		if lockErr := db.WithTx(sendCtx, func(tx context.Context) error {
+			return db.DB(tx).Raw("SELECT id FROM email_notification_logs WHERE id=? FOR UPDATE NOWAIT", msg.ID).Scan(&lockedID).Error
+		}); lockErr != nil || lockedID != msg.ID {
+			t.Fatalf("expected row lock to be released during SMTP I/O, got id=%q err=%v", lockedID, lockErr)
+		}
+		concurrentFound, concurrentErr := outbox.DeliverNext(sendCtx, func(context.Context, email.Message) error {
+			t.Fatal("claimed row must not be delivered concurrently by another worker")
+			return nil
+		})
+		if concurrentErr != nil || concurrentFound {
+			t.Fatalf("expected concurrent DeliverNext to skip claimed row, got found=%v err=%v", concurrentFound, concurrentErr)
+		}
+		return nil
+	})
+	if err != nil || !delivered {
+		t.Fatalf("expected fresh outbox row to deliver, got delivered=%v err=%v", delivered, err)
+	}
+	var sentCount int64
+	if err := db.DB(ctx).Table("email_notification_logs").Where("status='SENT'").Count(&sentCount).Error; err != nil || sentCount != 1 {
+		t.Fatalf("expected 1 SENT outbox row, got %d err=%v", sentCount, err)
 	}
 
 	send(t, app, "GET", "/api/v1/admin/analytics", "", cookies["staff"]).want(t, 403, "FORBIDDEN")

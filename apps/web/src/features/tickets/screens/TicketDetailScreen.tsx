@@ -175,7 +175,7 @@ function TicketContent({
           />
           <LivePrivateThread ticketId={ticket.id} status={ticket.status} />
           <PublicActivityTimeline events={ticket.publicActivities} />
-          {ticket.status === "RESOLVED" && <LiveFeedbackPanel ticket={ticket} />}
+          {ticket.status === "RESOLVED" && <LiveFeedbackPanel key={ticket.id} ticket={ticket} />}
           {ticket.resolutionSummary && (
             <section className="campus-panel grid gap-3 p-4">
               <h2>สรุปการแก้ไข</h2>

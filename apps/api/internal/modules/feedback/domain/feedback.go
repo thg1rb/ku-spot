@@ -18,6 +18,19 @@ type Input struct {
 	Comment *string `json:"comment"`
 }
 
+func (i Input) Normalized() Input {
+	if i.Comment == nil {
+		return i
+	}
+	trimmed := strings.TrimSpace(*i.Comment)
+	if trimmed == "" {
+		i.Comment = nil
+		return i
+	}
+	i.Comment = &trimmed
+	return i
+}
+
 func (i Input) Valid() bool {
 	for _, r := range []int{i.Ratings.Speed, i.Ratings.Quality, i.Ratings.Communication, i.Ratings.Overall} {
 		if r < 1 || r > 5 {

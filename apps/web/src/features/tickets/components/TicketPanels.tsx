@@ -216,7 +216,10 @@ function FeedbackForm({
         event.preventDefault();
         void action.run(
           () =>
-            onSave({ ratings: ratings as FeedbackSubmission["ratings"], comment: comment || null }),
+            onSave({
+              ratings: ratings as FeedbackSubmission["ratings"],
+              comment: comment.trim() || null,
+            }),
           (result) => {
             setError(result ?? "");
             if (!result) toast.success("บันทึกคะแนนประเมินแล้ว");
@@ -286,7 +289,7 @@ function FeedbackForm({
         disabled={
           action.pending ||
           feedbackKeys.some((key) => !ratings[key]) ||
-          Array.from(comment).length > 2000
+          Array.from(comment.trim()).length > 2000
         }
       >
         <ActionLabel pending={action.pending}>บันทึกคะแนนประเมิน</ActionLabel>
@@ -370,6 +373,22 @@ export function LiveFeedbackPanel({
     "id" | "feedbackAggregate" | "viewerCanSubmitFeedback" | "viewerFeedback"
   >;
 }) {
+  return (
+    <LiveFeedbackPanelBody
+      key={`${ticket.id}:${ticket.viewerFeedback?.id ?? ""}:${ticket.viewerCanSubmitFeedback}`}
+      ticket={ticket}
+    />
+  );
+}
+
+function LiveFeedbackPanelBody({
+  ticket,
+}: {
+  ticket: Pick<
+    PublicTicket,
+    "id" | "feedbackAggregate" | "viewerCanSubmitFeedback" | "viewerFeedback"
+  >;
+}) {
   const [saved, setSaved] = useState<Awaited<ReturnType<typeof upsertTicketFeedback>>>();
   const summary = saved?.aggregate ?? ticket.feedbackAggregate;
   if (!summary) return null;
@@ -379,6 +398,7 @@ export function LiveFeedbackPanel({
       <FeedbackScores summary={summary} />
       {ticket.viewerCanSubmitFeedback && (
         <FeedbackForm
+          key={ticket.id}
           previous={saved?.submission ?? ticket.viewerFeedback}
           onSave={async (input) => {
             try {

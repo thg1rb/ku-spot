@@ -40,6 +40,7 @@ var (
 
 func (s Service) Write(ctx context.Context, id string, actor identity.User, in domain.Input) (Result, error) {
 	var result Result
+	in = in.Normalized()
 	if !in.Valid() {
 		return result, ErrValidation
 	}
