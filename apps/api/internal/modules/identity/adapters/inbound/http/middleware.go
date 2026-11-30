@@ -19,11 +19,24 @@ func Actor(c fiber.Ctx) (domain.User, bool) {
 }
 
 func (h *Handler) OptionalAuth(c fiber.Ctx) error {
+	return h.optionalAuth(c, false)
+}
+
+func (h *Handler) optionalAuth(c fiber.Ctx, thread bool) error {
 	token := h.cookies.read(c, sessionCookie)
 	if token == "" {
 		return c.Next()
 	}
 	actor, err := h.service.GetMe(c.Context(), token)
+	if thread && errors.Is(err, apperror.Unauthenticated) {
+		inactive, lookupErr := h.service.InactiveSessionAccount(c.Context(), token)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if inactive {
+			return apperror.New(403, "THREAD_ACCESS_DENIED", "You do not have access to this thread.")
+		}
+	}
 	if errors.Is(err, apperror.Unauthenticated) {
 		return c.Next()
 	}
@@ -134,4 +147,8 @@ func RequireDepartmentStaff(c fiber.Ctx) error {
 		return apperror.Forbidden
 	}
 	return c.Next()
+}
+
+func (h *Handler) OptionalThreadAuth(c fiber.Ctx) error {
+	return h.optionalAuth(c, true)
 }

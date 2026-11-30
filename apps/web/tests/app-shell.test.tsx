@@ -12,9 +12,7 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
-const notice = "ส่วนนี้อยู่ระหว่างเชื่อมต่อกับระบบจริง";
-const loading = "กำลังโหลดข้อมูล…";
-const routeContent = "Prototype report form";
+const routeContent = "Department analytics route";
 
 function HydrationProbe() {
   const { state, demoAvailable } = usePrototype();
@@ -52,43 +50,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("shows the integration notice in production while the live session loads", async () => {
-  const { Route, main } = await renderWithPendingSession("production");
-
-  expect(main.getByText(notice)).toBeTruthy();
-  expect(main.queryByRole("status")).toBeNull();
-  expect(main.queryByText(routeContent)).toBeNull();
-  expect(Route).not.toHaveBeenCalled();
-});
-
-it("keeps prototype content behind the loading skeleton in development", async () => {
-  const { Route, main } = await renderWithPendingSession("development");
-
-  expect(main.getByRole("status").textContent).toBe(loading);
-  expect(main.queryByText(routeContent)).toBeNull();
-  expect(Route).not.toHaveBeenCalled();
-});
-
-it("shows the integration notice for an authenticated development session", async () => {
-  const { pending, Route, main } = await renderWithPendingSession("development");
-  await act(async () => {
-    pending.resolve(Response.json({ id: "id", username: "live_user", roles: ["REPORTER"] }));
-  });
-
-  expect(main.getByText(notice)).toBeTruthy();
-  expect(main.queryByText(routeContent)).toBeNull();
-  expect(Route).not.toHaveBeenCalled();
-});
-
-it("shows prototype content for a guest development session", async () => {
-  const { pending, Route, main } = await renderWithPendingSession("development");
-  expect(Route).not.toHaveBeenCalled();
-  await act(async () => {
-    pending.resolve(new Response(null, { status: 401 }));
-  });
-
+it("delegates loading and access states to the live analytics route", async () => {
+  const { pending, Route, main } = await renderWithPendingSession("production");
   expect(main.getByText(routeContent)).toBeTruthy();
   expect(Route).toHaveBeenCalled();
+  await act(async () => {
+    pending.resolve(Response.json({ id: "staff", username: "staff", roles: ["DEPARTMENT_STAFF"] }));
+  });
+  expect(screen.getByRole("link", { name: "สถิติหน่วยงาน" }).getAttribute("aria-current")).toBe(
+    "page",
+  );
 });
 
 it("shows all master data links to an exclusive live administrator with demo mode disabled", async () => {

@@ -19,8 +19,13 @@ import { ApiError } from "@/lib/api/client";
 import { getPublicTicket, type Affected, type PublicTicket } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { ReportLoading, ReportLoadError } from "@/features/reports/components/ReporterAccess";
-import { DepartmentAssignmentProgress, PublicActivityTimeline } from "../components/TicketPanels";
+import {
+  DepartmentAssignmentProgress,
+  LiveFeedbackPanel,
+  PublicActivityTimeline,
+} from "../components/TicketPanels";
 
+import { LivePrivateThread } from "../components/PrivateThread";
 import { TicketLifecycle } from "../components/TicketLifecycle";
 import { AffectedToggleButton } from "../components/AffectedToggleButton";
 
@@ -168,7 +173,9 @@ function TicketContent({
           <DepartmentAssignmentProgress
             departments={ticket.departments.map((item) => ({ ...item, name: item.departmentName }))}
           />
+          <LivePrivateThread ticketId={ticket.id} status={ticket.status} />
           <PublicActivityTimeline events={ticket.publicActivities} />
+          {ticket.status === "RESOLVED" && <LiveFeedbackPanel key={ticket.id} ticket={ticket} />}
           {ticket.resolutionSummary && (
             <section className="campus-panel grid gap-3 p-4">
               <h2>สรุปการแก้ไข</h2>

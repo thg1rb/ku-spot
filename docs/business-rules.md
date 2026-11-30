@@ -220,7 +220,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | `BR-THR-002` | Any active non-Admin user with the `REVIEWER` role can read and participate in the Thread (the Reviewer role operates as a shared central pool without individual assignment; if a Reviewer is also a Reporter of the Ticket, they participate in their `REPORTER` capacity and remain blocked by Separation of Duties from invoking `request-info`). |
 | `BR-THR-003` | Any active non-Admin `DEPARTMENT_STAFF` user belonging to a Responsible Department assigned to the Ticket can read and participate in the Thread (subject to Separation of Duties for `request-info`). |
 | `BR-THR-004` | Every active Reporter who has a `CONFIRMED` Report linked to the Ticket can read and participate in the Thread. |
-| `BR-THR-005` | Unrelated users, unassigned Department Staff, `ADMINISTRATOR`, inactive users, and public visitors cannot read or post in the Thread (`403 THREAD_ACCESS_DENIED`). |
+| `BR-THR-005` | Unrelated users, unassigned Department Staff, `ADMINISTRATOR`, and inactive users cannot read or post in the Thread (`403 THREAD_ACCESS_DENIED`). Public visitors receive `401 UNAUTHENTICATED`. |
 | `BR-THR-006` | There is no General Public Comment discussion feature in MVP. |
 
 ### Thread Lifecycle by Ticket Status
@@ -273,7 +273,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | `BR-FBK-006` | Each dimension accepts integer ratings from `1` to `5` stars. |
 | `BR-FBK-007` | System computes the average rating per dimension across participating Reporters. |
 | `BR-FBK-008` | System computes an aggregate overall average rating for the Ticket. |
-| `BR-FBK-009` | Final rating dimension names are an open Freeze 1 detail (current prototype uses `speed`, `quality`, `communication`, `overall`). |
+| `BR-FBK-009` | Ratings use the four dimensions `speed`, `quality`, `communication`, and `overall`. Public Ticket Detail displays only summary statistics. |
 
 ---
 
@@ -359,11 +359,8 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 
 ## 21. Open Specification Points (Tracked from Freeze 1)
 
-These six points remain open for final sign-off before production launch (see [docs/status.md](status.md)):
+These three points remain open for final sign-off before production launch (see [docs/status.md](status.md)):
 
-1. Exact list and naming of Feedback Rating Dimensions (`BR-FBK-009`; prototype currently uses `speed`, `quality`, `communication`, `overall`).
-2. Email retry and delivery failure policy.
-3. Exact presentation of Public Aggregate Feedback on Ticket Detail.
-4. Long-term retention policy for `REJECTED` Reports.
-5. Media file deletion mechanics when `DRAFT`/`CANCELLED` Reports are purged at 30 days.
-6. Responsive card grid column counts for tablet and mobile breakpoints (desktop is fixed at 5 cards/row per `BR-PUB-007`).
+1. Long-term retention policy for `REJECTED` Reports.
+2. Media file deletion mechanics when `DRAFT`/`CANCELLED` Reports are purged at 30 days.
+3. Responsive card grid column counts for tablet and mobile breakpoints (desktop is fixed at 5 cards/row per `BR-PUB-007`).

@@ -21,7 +21,7 @@ it.each([
   ["/department/tickets/item", "live"],
   ["/map", "live"],
   ["/tickets/item", "live"],
-  ["/department/analytics", "prototype-only"],
+  ["/department/analytics", "live"],
   ["/feed", "live"],
   ["/reports/record", "live"],
   ["/u/account", "live"],

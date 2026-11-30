@@ -215,3 +215,10 @@ func (r *Repository) PurgeExpiredSessions(ctx context.Context, now, revokedBefor
 	result := r.db.DB(ctx).Exec("DELETE FROM sessions WHERE expires_at <= ? OR revoked_at <= ?", now, revokedBefore)
 	return result.RowsAffected, result.Error
 }
+
+func (r *Repository) IsInactiveSessionAccount(ctx context.Context, hash string, now time.Time) (bool, error) {
+	var inactive bool
+	err := r.db.DB(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
+ WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND NOT u.is_active)`, hash, now).Scan(&inactive).Error
+	return inactive, err
+}

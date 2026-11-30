@@ -6,7 +6,7 @@ const exact = new Map<string, RouteMode>([
   ["/login/select-account", "demo-login"],
   ["/settings/profile", "live"],
   ["/reports/new", "live"],
-  ["/department/analytics", "prototype-only"],
+  ["/department/analytics", "live"],
   ["/admin", "live"],
   ["/admin/users", "live"],
   ["/admin/locations", "live"],

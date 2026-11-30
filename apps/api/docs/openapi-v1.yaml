@@ -3,7 +3,7 @@ info:
   title: KU Spot API
   version: 1.0.0
   description: |
-    KU Spot is Kasetsart University's platform for reporting and resolving campus facility issues. This reference covers the Phase 0–6 Go API.
+    KU Spot is Kasetsart University's platform for reporting and resolving campus facility issues. This reference covers the Phase 0–7 Go API.
 
     ### Authentication and writes
     Google OAuth 2.0 accepts verified @ku.th identities. A successful callback issues an HttpOnly, SameSite=Lax session cookie. HTTPS requires Secure cookies. The API checks the current active account and session on each protected request. Administrator routes require ADMINISTRATOR as the sole role and no department.
@@ -40,6 +40,10 @@ tags:
 - name: Public Users
 - name: Department Operations
 - name: Ticket Engagement
+- name: Private Thread
+- name: Feedback
+- name: Department Analytics
+- name: Admin Analytics
 paths:
   /api/v1/public/tickets:
     get:
@@ -2066,6 +2070,114 @@ paths:
         '422': {"$ref": "#/components/responses/ReviewerDepartmentFields"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/tickets/{ticketId}/thread:
+    get:
+      operationId: "getTicketThread"
+      tags: ["Private Thread"]
+      summary: "Read a private Ticket thread. History is visible in IN_PROGRESS only when messages exist."
+      description: "Read a private Ticket thread. History is visible in IN_PROGRESS only when messages exist."
+      security: [{"cookieAuth": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        '200': {"description": "Successful operation.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TicketThread"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"description": "THREAD_ACCESS_DENIED", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"THREAD_ACCESS_DENIED": {"value": {"error": {"code": "THREAD_ACCESS_DENIED", "message": "Thread access denied", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/tickets/{ticketId}/thread/request-info:
+    post:
+      operationId: "requestTicketInfo"
+      tags: ["Private Thread"]
+      summary: "Request information on a CONFIRMED or IN_PROGRESS Ticket and notify Confirmed Reporters."
+      description: "Request information on a CONFIRMED or IN_PROGRESS Ticket and notify Confirmed Reporters."
+      security: [{"cookieAuth": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadBody"}}}}
+      responses:
+        '201': {"description": "Successful operation.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestInfoResult"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"description": "FORBIDDEN / THREAD_ACCESS_DENIED / SEPARATION_OF_DUTIES_VIOLATION", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"FORBIDDEN": {"value": {"error": {"code": "FORBIDDEN", "message": "Forbidden", "details": {}, "requestId": "phase7-example"}}}, "THREAD_ACCESS_DENIED": {"value": {"error": {"code": "THREAD_ACCESS_DENIED", "message": "Thread access denied", "details": {}, "requestId": "phase7-example"}}}, "SEPARATION_OF_DUTIES_VIOLATION": {"value": {"error": {"code": "SEPARATION_OF_DUTIES_VIOLATION", "message": "Separation of duties violation", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"description": "TRANSITION_FORBIDDEN", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"TRANSITION_FORBIDDEN": {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "Transition forbidden", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"description": "VALIDATION_ERROR", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"VALIDATION_ERROR": {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Validation error", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/tickets/{ticketId}/thread/messages:
+    post:
+      operationId: "postTicketThreadMessage"
+      tags: ["Private Thread"]
+      summary: "Post a private message while waiting for information."
+      description: "Post a private message while waiting for information."
+      security: [{"cookieAuth": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadBody"}}}}
+      responses:
+        '201': {"description": "Successful operation.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadMessage"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"description": "FORBIDDEN / THREAD_ACCESS_DENIED", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"FORBIDDEN": {"value": {"error": {"code": "FORBIDDEN", "message": "Forbidden", "details": {}, "requestId": "phase7-example"}}}, "THREAD_ACCESS_DENIED": {"value": {"error": {"code": "THREAD_ACCESS_DENIED", "message": "Thread access denied", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"description": "THREAD_READ_ONLY", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"THREAD_READ_ONLY": {"value": {"error": {"code": "THREAD_READ_ONLY", "message": "Thread read only", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"description": "VALIDATION_ERROR", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"VALIDATION_ERROR": {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Validation error", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/tickets/{ticketId}/feedback:
+    put:
+      operationId: "upsertTicketFeedback"
+      tags: ["Feedback"]
+      summary: "Submit or edit feedback on a resolved Ticket as a Confirmed Reporter."
+      description: "Submit or edit feedback on a resolved Ticket as a Confirmed Reporter."
+      security: [{"cookieAuth": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FeedbackInput"}}}}
+      responses:
+        '200': {"description": "Successful operation.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FeedbackResult"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"description": "FORBIDDEN / ADMIN_NON_OPERATIONAL", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"FORBIDDEN": {"value": {"error": {"code": "FORBIDDEN", "message": "Forbidden", "details": {}, "requestId": "phase7-example"}}}, "ADMIN_NON_OPERATIONAL": {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Admin non operational", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"description": "TRANSITION_FORBIDDEN", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"TRANSITION_FORBIDDEN": {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "Transition forbidden", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"description": "VALIDATION_ERROR", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"VALIDATION_ERROR": {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Validation error", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/department/analytics:
+    get:
+      operationId: "getDepartmentAnalytics"
+      tags: ["Department Analytics"]
+      summary: "Read metrics scoped to the staff member’s assigned department."
+      description: "Read metrics scoped to the staff member’s assigned department."
+      security: [{"cookieAuth": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}]
+      responses:
+        '200': {"description": "Successful operation.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentAnalytics"}}}}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"description": "FORBIDDEN / ADMIN_NON_OPERATIONAL", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"FORBIDDEN": {"value": {"error": {"code": "FORBIDDEN", "message": "Forbidden", "details": {}, "requestId": "phase7-example"}}}, "ADMIN_NON_OPERATIONAL": {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Admin non operational", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/admin/analytics:
+    get:
+      operationId: "getAdminAnalytics"
+      tags: ["Admin Analytics"]
+      summary: "Read system metrics and department performance as an exclusive Administrator."
+      description: "Read system metrics and department performance as an exclusive Administrator."
+      security: [{"cookieAuth": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "period", "in": "query", "schema": {"type": "string", "enum": ["all", "7d", "30d"], "default": "all"}}, {"name": "departmentQ", "in": "query", "description": "Literal case-insensitive filter for department performance.", "schema": {"type": "string"}}]
+      responses:
+        '200': {"description": "Successful operation.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAnalytics"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"description": "FORBIDDEN", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"FORBIDDEN": {"value": {"error": {"code": "FORBIDDEN", "message": "Forbidden", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
 components:
   securitySchemes:
     cookieAuth:
@@ -2898,6 +3010,17 @@ components:
           examples:
             VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Provide valid operation text and staged evidence images.", "details": {}, "requestId": "phase6-example"}}}
   schemas:
+    ThreadMessage: {"type": "object", "additionalProperties": false, "required": ["id", "ticketId", "authorId", "authorRole", "authorUsername", "authorDepartmentId", "authorDepartmentName", "body", "createdAt"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketId": {"type": "string", "format": "uuid"}, "authorId": {"type": "string", "format": "uuid"}, "authorRole": {"type": "string", "enum": ["REPORTER", "REVIEWER", "DEPARTMENT_STAFF"]}, "authorUsername": {"type": "string"}, "authorDepartmentId": {"type": "string", "format": "uuid", "nullable": true}, "authorDepartmentName": {"type": "string", "nullable": true}, "body": {"type": "string", "minLength": 1, "maxLength": 5000}, "createdAt": {"type": "string", "format": "date-time"}}}
+    ThreadBody: {"type": "object", "additionalProperties": false, "required": ["body"], "properties": {"body": {"type": "string", "minLength": 1, "maxLength": 5000}}}
+    TicketThread: {"type": "object", "additionalProperties": false, "required": ["ticketStatus", "canView", "canPost", "messages"], "properties": {"ticketStatus": {"$ref": "#/components/schemas/TicketStatus"}, "canView": {"type": "boolean"}, "canPost": {"type": "boolean"}, "messages": {"type": "array", "items": {"$ref": "#/components/schemas/ThreadMessage"}}}}
+    RequestInfoResult: {"type": "object", "additionalProperties": false, "required": ["ticketStatus", "message"], "properties": {"ticketStatus": {"type": "string", "enum": ["WAITING_INFORMATION"]}, "message": {"$ref": "#/components/schemas/ThreadMessage"}}}
+    FeedbackRatings: {"type": "object", "additionalProperties": false, "required": ["speed", "quality", "communication", "overall"], "properties": {"speed": {"type": "integer", "minimum": 1, "maximum": 5}, "quality": {"type": "integer", "minimum": 1, "maximum": 5}, "communication": {"type": "integer", "minimum": 1, "maximum": 5}, "overall": {"type": "integer", "minimum": 1, "maximum": 5}}}
+    FeedbackInput: {"type": "object", "additionalProperties": false, "required": ["ratings"], "properties": {"ratings": {"$ref": "#/components/schemas/FeedbackRatings"}, "comment": {"type": "string", "nullable": true, "maxLength": 2000}}}
+    FeedbackSubmission: {"type": "object", "additionalProperties": false, "required": ["id", "ticketId", "ratings", "comment", "createdAt", "updatedAt"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketId": {"type": "string", "format": "uuid"}, "ratings": {"$ref": "#/components/schemas/FeedbackRatings"}, "comment": {"type": "string", "nullable": true, "maxLength": 2000}, "createdAt": {"type": "string", "format": "date-time"}, "updatedAt": {"type": "string", "format": "date-time"}}}
+    FeedbackAggregate: {"type": "object", "additionalProperties": false, "required": ["count", "average", "dimensions"], "properties": {"count": {"type": "integer", "minimum": 0, "format": "int64"}, "average": {"type": "number", "nullable": true}, "dimensions": {"type": "object", "additionalProperties": false, "required": ["speed", "quality", "communication", "overall"], "properties": {"speed": {"type": "number", "nullable": true}, "quality": {"type": "number", "nullable": true}, "communication": {"type": "number", "nullable": true}, "overall": {"type": "number", "nullable": true}}}}}
+    FeedbackResult: {"type": "object", "additionalProperties": false, "required": ["submission", "aggregate"], "properties": {"submission": {"$ref": "#/components/schemas/FeedbackSubmission"}, "aggregate": {"$ref": "#/components/schemas/FeedbackAggregate"}}}
+    DepartmentAnalytics: {"type": "object", "additionalProperties": false, "required": ["departmentId", "departmentName", "summary", "satisfaction", "tickets"], "properties": {"departmentId": {"type": "string", "format": "uuid"}, "departmentName": {"type": "string"}, "summary": {"type": "object", "additionalProperties": false, "required": ["ticketCount", "activeCount", "resolvedCount", "reportCount", "affectedUserCount", "avgResolutionTimeMs"], "properties": {"ticketCount": {"type": "integer", "minimum": 0, "format": "int64"}, "activeCount": {"type": "integer", "minimum": 0, "format": "int64"}, "resolvedCount": {"type": "integer", "minimum": 0, "format": "int64"}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}, "affectedUserCount": {"type": "integer", "minimum": 0, "format": "int64"}, "avgResolutionTimeMs": {"type": "number", "nullable": true}}}, "satisfaction": {"$ref": "#/components/schemas/FeedbackAggregate"}, "tickets": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "ticketNumber", "title", "status", "severity", "confirmedReportCount", "confirmedAt", "resolvedAt"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketNumber": {"type": "string"}, "title": {"type": "string"}, "status": {"$ref": "#/components/schemas/TicketStatus"}, "severity": {"$ref": "#/components/schemas/Severity"}, "confirmedReportCount": {"type": "integer", "minimum": 0, "format": "int64"}, "confirmedAt": {"type": "string", "format": "date-time"}, "resolvedAt": {"type": "string", "format": "date-time", "nullable": true}}}}}}
+    AdminAnalytics: {"type": "object", "additionalProperties": false, "required": ["period", "summary", "satisfaction", "timeMetrics", "breakdowns", "departmentPerformance", "retention"], "properties": {"period": {"type": "string", "enum": ["all", "7d", "30d"], "default": "all"}, "summary": {"type": "object", "additionalProperties": false, "required": ["ticketCount", "activeCount", "resolvedCount", "reportCount", "affectedUserCount"], "properties": {"ticketCount": {"type": "integer", "minimum": 0, "format": "int64"}, "activeCount": {"type": "integer", "minimum": 0, "format": "int64"}, "resolvedCount": {"type": "integer", "minimum": 0, "format": "int64"}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}, "affectedUserCount": {"type": "integer", "minimum": 0, "format": "int64"}}}, "satisfaction": {"$ref": "#/components/schemas/FeedbackAggregate"}, "timeMetrics": {"type": "object", "additionalProperties": false, "required": ["avgReviewTimeMs", "avgResolutionTimeMs", "avgTotalLeadTimeMs", "avgAgingMs"], "properties": {"avgReviewTimeMs": {"type": "number", "nullable": true}, "avgResolutionTimeMs": {"type": "number", "nullable": true}, "avgTotalLeadTimeMs": {"type": "number", "nullable": true}, "avgAgingMs": {"type": "number", "nullable": true}}}, "breakdowns": {"type": "object", "additionalProperties": false, "required": ["statuses", "severities", "categories", "locations"], "properties": {"statuses": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["status", "count"], "properties": {"status": {"$ref": "#/components/schemas/TicketStatus"}, "count": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "severities": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["severity", "count"], "properties": {"severity": {"$ref": "#/components/schemas/Severity"}, "count": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "categories": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "ticketCount", "reportCount"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "ticketCount": {"type": "integer", "minimum": 0, "format": "int64"}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "locations": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "reportCount"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}}}, "departmentPerformance": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["departmentId", "departmentName", "ticketCount", "resolvedCount", "activeCount", "avgResolutionTimeMs", "avgSatisfaction", "reportCount"], "properties": {"departmentId": {"type": "string", "format": "uuid"}, "departmentName": {"type": "string"}, "ticketCount": {"type": "integer", "minimum": 0, "format": "int64"}, "resolvedCount": {"type": "integer", "minimum": 0, "format": "int64"}, "activeCount": {"type": "integer", "minimum": 0, "format": "int64"}, "avgResolutionTimeMs": {"type": "number", "nullable": true}, "avgSatisfaction": {"type": "number", "nullable": true}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "retention": {"type": "object", "additionalProperties": false, "required": ["expiredDraftCount", "expiredCancelledCount"], "properties": {"expiredDraftCount": {"type": "integer", "minimum": 0, "format": "int64"}, "expiredCancelledCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}}
     PublicLocation:
       type: object
       additionalProperties: false
@@ -3040,7 +3163,7 @@ components:
     PublicTicketDetail:
       type: object
       additionalProperties: false
-      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt", "resolutionSummary", "publicActivities", "category", "reports", "viewerHasMarkedAffected", "viewerCanManageAsReviewer", "viewerCanOperateAsDepartment", "feedbackAggregate"]
+      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt", "resolutionSummary", "publicActivities", "category", "reports", "viewerHasMarkedAffected", "viewerCanManageAsReviewer", "viewerCanOperateAsDepartment", "feedbackAggregate", "viewerCanSubmitFeedback", "viewerFeedback"]
       properties:
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string"}
@@ -3064,7 +3187,9 @@ components:
         viewerHasMarkedAffected: {"type": "boolean"}
         viewerCanManageAsReviewer: {"type": "boolean"}
         viewerCanOperateAsDepartment: {"type": "boolean"}
-        feedbackAggregate: {"type": "object", "nullable": true, "enum": [null]}
+        feedbackAggregate: {"type": "object", "additionalProperties": false, "required": ["count", "average", "dimensions"], "properties": {"count": {"type": "integer", "minimum": 0, "format": "int64"}, "average": {"type": "number", "nullable": true}, "dimensions": {"type": "object", "additionalProperties": false, "required": ["speed", "quality", "communication", "overall"], "properties": {"speed": {"type": "number", "nullable": true}, "quality": {"type": "number", "nullable": true}, "communication": {"type": "number", "nullable": true}, "overall": {"type": "number", "nullable": true}}}}, "nullable": true}
+        viewerCanSubmitFeedback: {"type": "boolean"}
+        viewerFeedback: {"type": "object", "additionalProperties": false, "required": ["id", "ticketId", "ratings", "comment", "createdAt", "updatedAt"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketId": {"type": "string", "format": "uuid"}, "ratings": {"$ref": "#/components/schemas/FeedbackRatings"}, "comment": {"type": "string", "nullable": true, "maxLength": 2000}, "createdAt": {"type": "string", "format": "date-time"}, "updatedAt": {"type": "string", "format": "date-time"}}, "nullable": true}
     DepartmentTicketCard:
       type: object
       additionalProperties: false

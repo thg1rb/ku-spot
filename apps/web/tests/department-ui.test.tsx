@@ -63,6 +63,13 @@ function fetchWith(
         : new Response(null, { status: 401 });
     if (path === "/api/v1/public/master-data")
       return Response.json({ categories: [], departments: [], locations: [] });
+    if (path === command + "/thread")
+      return Response.json({
+        ticketStatus: "IN_PROGRESS",
+        canView: false,
+        canPost: false,
+        messages: [],
+      });
     return handler(path, options);
   });
   vi.stubGlobal("fetch", fetch);

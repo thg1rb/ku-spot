@@ -19,6 +19,7 @@ type Config struct {
 	GeocoderBaseURL string
 	Auth            Auth
 	Storage         Storage
+	Email           Email
 	SwaggerEnabled  bool
 }
 
@@ -40,6 +41,10 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	storage, err := loadStorage()
+	if err != nil {
+		return Config{}, err
+	}
+	email, err := loadEmail()
 	if err != nil {
 		return Config{}, err
 	}
@@ -86,5 +91,6 @@ func Load() (Config, error) {
 		GeocoderBaseURL: geocoderBaseURL,
 		Auth:            auth,
 		Storage:         storage,
+		Email:           email,
 	}, nil
 }

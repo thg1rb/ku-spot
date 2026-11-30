@@ -150,7 +150,7 @@ Department list uses standard pagination and supports `group=active|resolved` (d
 
 ## 8. Private Thread, Affected & Feedback Endpoints
 
-> **Thread Participant Eligibility (`BR-THR-001`..`005`):** Active non-Admin user who is (a) a Confirmed Reporter of the Ticket, (b) **any active `REVIEWER`** (shared central pool), or (c) an assigned `DEPARTMENT_STAFF` member of the Ticket's Responsible Department(s). All other callers (including public visitors, `ADMINISTRATOR`, unrelated Reporters, unassigned Department Staff, and inactive users) receive `403 THREAD_ACCESS_DENIED`.
+> **Thread Participant Eligibility (`BR-THR-001`..`005`):** Active non-Admin user who is (a) a Confirmed Reporter of the Ticket, (b) **any active `REVIEWER`** (shared central pool), or (c) an assigned `DEPARTMENT_STAFF` member of the Ticket's Responsible Department(s). All other callers (including `ADMINISTRATOR`, unrelated Reporters, unassigned Department Staff, and inactive users) receive `403 THREAD_ACCESS_DENIED`.
 > **Thread Status Lifecycle:** Posting is allowed **only** in `WAITING_INFORMATION` (`409 THREAD_READ_ONLY` in all other states). `IN_PROGRESS` allows read-only access to history **only when messages already exist**. `CONFIRMED` and `RESOLVED` keep the Thread hidden/closed (`canView: false`, `canPost: false`).
 
 | Method & Path | Auth / Role | Behavior & Rules |
@@ -189,3 +189,32 @@ All require exclusive `ADMINISTRATOR` role (`BR-ROLE-002`).
 * POST returns `201` with an active record. Send `name` for each resource, optional `description` or `responsibilityScope` for categories or departments, and required `type`, `lat`, and `lng` for locations. PATCH returns `200`; send any nonempty subset of the corresponding create fields plus `isActive`. Disabling preserves the row and its name reservation.
 * Writes require JSON and same-origin proof under the cookie authentication rules above. Nulls, unknown fields, malformed JSON, empty patches, and invalid IDs or list filters return `400 INVALID_REQUEST`. An unsupported content type returns `415 UNSUPPORTED_MEDIA_TYPE`. Missing patch targets return `404 NOT_FOUND`. A case-insensitive name collision returns `409 NAME_TAKEN`. Invalid fields return `422 VALIDATION_ERROR`; coordinates outside the inclusive campus bounds return `422 COORDINATES_OUT_OF_BOUNDS`.
 * Names are trimmed, exclude control characters, and have limits of 120, 160, and 200 Unicode characters for categories, departments, and locations respectively. Descriptions and scopes are trimmed and limited to 1,000 Unicode characters. Campus bounds are latitude 13.839–13.858 and longitude 100.557–100.580.
+
+## Phase 7 response details
+
+Private thread routes use cookie authentication. Missing or invalid sessions return
+`401 UNAUTHENTICATED`. Recognized inactive accounts and non-participants return
+`403 THREAD_ACCESS_DENIED`. Request-info also enforces Ticket-level Separation of
+Duties. Thread writes accept `{ body }` (trimmed, 1–5000 characters). Messages
+contain the author ID, role, current username, nullable author department ID and
+name, body, Ticket ID and creation time. Request-info returns
+`{ ticketStatus, message }` with status 201; a reply returns the message with 201.
+
+Feedback accepts `{ ratings: { speed, quality, communication, overall }, comment? }`
+with required integer scores from 1–5 and an optional comment of up to 2000
+characters. The 200 response is `{ submission, aggregate }`. The aggregate is
+`{ count, average, dimensions: { speed, quality, communication, overall } }`.
+The headline average includes all four scores. Empty averages are null.
+Public Ticket Detail returns a null aggregate for active Tickets and provides
+`viewerCanSubmitFeedback` and `viewerFeedback` (null or only the caller's own
+submission). Viewer-specific responses use `Cache-Control: no-store`.
+
+Department analytics returns department identity, summary, satisfaction and
+assigned Tickets. Admin analytics returns period, summary, time metrics,
+satisfaction, breakdowns, department performance and global retention counts.
+Admin period defaults to `all` and also accepts `7d` or `30d`. Ticket scope uses
+confirmation time. Review time also includes rejected Reports decided in the
+period. Optional `departmentQ` filters only department performance, by name or
+responsibility scope. Invalid periods and NUL in the search return
+`400 INVALID_REQUEST`. Durations use milliseconds; averages without samples
+are null. Retention counts use the same 30-day cutoff as the purge job.

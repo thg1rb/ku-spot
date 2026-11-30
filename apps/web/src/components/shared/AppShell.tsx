@@ -80,13 +80,20 @@ function workspaceLinks(user: NavUser | null, live: boolean): NavLink[] {
   const links: NavLink[] = [{ href: "/my-reports", label: "รายงานของฉัน", icon: FileText }];
   if (user.roles.includes("REVIEWER") && !user.roles.includes("ADMINISTRATOR"))
     links.push({ href: "/reviewer", label: "คิวตรวจสอบ", icon: ClipboardCheck });
-  if (live && user.roles.includes("DEPARTMENT_STAFF"))
+  if (live && user.roles.includes("DEPARTMENT_STAFF")) {
     links.push({ href: "/department", label: "งานหน่วยงาน", icon: Wrench });
+    links.push({ href: "/department/analytics", label: "สถิติหน่วยงาน", icon: BarChart3 });
+  }
   return links;
 }
 
 function isCurrent(path: string, href: string) {
-  return path === href || (href !== "/admin" && path.startsWith(href + "/"));
+  return (
+    path === href ||
+    (href !== "/admin" &&
+      !(href === "/department" && path.startsWith("/department/analytics")) &&
+      path.startsWith(href + "/"))
+  );
 }
 
 function NavAction({
