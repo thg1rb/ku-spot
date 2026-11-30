@@ -208,7 +208,6 @@ func registerReports(
 		notify = hooks[0]
 	}
 	reviewService := review.New(ticketRepo, repo, reviewRepo, masterData, db, numbers, recorder,
-	reviewService := review.New(ticketRepo, repo, reviewRepo, masterData, db, numbers, recorder,
 		review.NoopHooks{}, notify, clock)
 	reviewService.SetMatcher(ticketRepo)
 	if embedder, ok := analyzer.(tickets.TicketEmbedder); ok && embedder != nil {
