@@ -172,7 +172,7 @@ func (r *Repository) LatestAnalysis(ctx context.Context, reportID string) (*repo
 	if r.analyses == nil || reportID == "" {
 		return nil, nil
 	}
-	runs, err := r.analyses.LatestByReportIDs(ctx, []string{reportID}, false)
+	runs, err := r.analyses.LatestByReportIDs(ctx, []string{reportID}, true)
 	if err != nil {
 		return nil, err
 	}
@@ -270,6 +270,9 @@ func (r *Repository) assignments(ctx context.Context, ids []string) (map[string]
 
 func (r *Repository) Tickets(ctx context.Context, actor string, filter app.TicketFilter, page pagination.Query) ([]app.TicketSummary, int64, error) {
 	q := r.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id")
+	if len(filter.IDs) > 0 {
+		q = q.Where("t.id IN ?", filter.IDs)
+	}
 	if filter.Status == "" {
 		q = q.Where("t.status IN " + activeStatuses)
 	} else {

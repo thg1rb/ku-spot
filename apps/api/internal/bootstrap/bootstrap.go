@@ -173,6 +173,10 @@ func registerReports(
 	reviewRepo := reviewDB.New(db, repo)
 	reviewService := review.New(ticketRepo, repo, reviewRepo, masterData, db, numbers, recorder,
 		review.NoopHooks{}, review.NoopHooks{}, clock)
+	reviewService.SetMatcher(ticketRepo)
+	if embedder, ok := analyzer.(tickets.TicketEmbedder); ok && embedder != nil {
+		reviewService.SetTicketEmbedder(tickets.NewEmbeddingUpdater(ticketRepo, embedder, clock))
+	}
 	reviewHTTP.Register(api, reviewService, auth)
 	return service, reportService, reviewService, nil
 }
@@ -356,6 +360,43 @@ func (a reportAI) Analyze(ctx context.Context, input reports.AnalyzeInput) (repo
 		}
 	}
 	return out, nil
+}
+
+func (a reportAI) EmbedTicket(ctx context.Context, input tickets.TicketEmbeddingInput, summaryWeight, reportsWeight float64) (reportDomain.Embedding, error) {
+	if a.client == nil {
+		return reportDomain.Embedding{}, errors.New("AI client is not configured")
+	}
+	req := ai.EmbedTicketRequest{
+		Domain:           "campus_facilities",
+		Title:            input.Title,
+		Description:      input.Summary,
+		ReportEmbeddings: input.ReportEmbeddings,
+		SummaryWeight:    summaryWeight,
+		ReportsWeight:    reportsWeight,
+	}
+	if name := strings.TrimSpace(input.LocationName); name != "" {
+		req.LocationName = &name
+	}
+	if cat := strings.TrimSpace(input.CategoryName); cat != "" {
+		req.CategoryName = &cat
+	}
+	if input.ReportEmbeddingMeta != nil && len(input.ReportEmbeddings) > 0 {
+		req.ReportEmbeddingMeta = &ai.EmbeddingIdentity{
+			Model:       input.ReportEmbeddingMeta.Model,
+			Dimensions:  input.ReportEmbeddingMeta.Dimensions,
+			TextVersion: input.ReportEmbeddingMeta.TextVersion,
+		}
+	}
+	res, err := a.client.EmbedTicket(ctx, req)
+	if err != nil {
+		return reportDomain.Embedding{}, err
+	}
+	return reportDomain.Embedding{
+		Model:       res.BlendedEmbedding.Model,
+		Dimensions:  res.BlendedEmbedding.Dimensions,
+		TextVersion: res.BlendedEmbedding.TextVersion,
+		Values:      res.BlendedEmbedding.Values,
+	}, nil
 }
 
 type reportVisibility struct {

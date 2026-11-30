@@ -14,6 +14,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0002-auth-provider-and-resolved-only-final-state.md](0002-auth-provider-and-resolved-only-final-state.md) | MVP Auth Provider (Google OAuth `@ku.th`) and `RESOLVED`-only final Ticket state | Accepted |
 | [0003-identity-session-and-auth-provider.md](0003-identity-session-and-auth-provider.md) | Identity sessions and AuthProvider | Accepted |
 | [0004-media-storage-and-exif-stripping.md](0004-media-storage-and-exif-stripping.md) | Media storage and EXIF stripping | Accepted |
+| [0005-ai-triage-and-similarity.md](0005-ai-triage-and-similarity.md) | AI Triage, Ticket Embeddings, and Hybrid Similarity Matching | Accepted |
 | [0007-reporter-lifecycle-access.md](0007-reporter-lifecycle-access.md) | Reporter lifecycle access | Accepted |
 | [0008-reporter-authored-report-title.md](0008-reporter-authored-report-title.md) | Reporter-authored Report Title | Accepted |
 | [0009-phase-6-map-and-evidence-access.md](0009-phase-6-map-and-evidence-access.md) | Phase 6 Map Limits and Evidence Access | Accepted |
@@ -21,7 +22,6 @@ Record significant architectural, protocol, security, and schema decisions here 
 
 ## Planned ADRs (Create When Implementing)
 
-* `0005-ai-triage-and-similarity.md` — JEV provider protocol, multimodal prompt strategy, candidate shortlist query, similarity weighting, and retry policy.
 * `0006-web-api-integration.md` — Replacing the in-browser `PrototypeStore` and `mockAiService` in `apps/web` with live Go API integration.
 
 ## Template

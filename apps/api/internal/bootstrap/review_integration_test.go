@@ -21,8 +21,10 @@ import (
 	auditDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	reports "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
+	reportDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
 	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
+	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
 	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 )
 
@@ -496,6 +498,281 @@ type stubQueueAnalyzer struct {
 
 func (s stubQueueAnalyzer) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
 	return s.run(ctx, input)
+}
+
+type stubTriageAndEmbedAnalyzer struct {
+	analyze func(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error)
+	embed   func(ctx context.Context, input tickets.TicketEmbeddingInput, summaryWeight, reportsWeight float64) (reportDomain.Embedding, error)
+}
+
+func (s stubTriageAndEmbedAnalyzer) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+	return s.analyze(ctx, input)
+}
+
+func (s stubTriageAndEmbedAnalyzer) EmbedTicket(ctx context.Context, input tickets.TicketEmbeddingInput, summaryWeight, reportsWeight float64) (reportDomain.Embedding, error) {
+	return s.embed(ctx, input, summaryWeight, reportsWeight)
+}
+
+func TestTicketEmbeddingsMigrationPostgres(t *testing.T) {
+	db, dsn := testDatabaseWithURL(t)
+	if !db.DB(t.Context()).Migrator().HasTable("ticket_embeddings") {
+		t.Fatal("expected ticket_embeddings table after initial migrations")
+	}
+	for _, args := range [][]string{{"down-to", "20261130121500"}, {"up"}} {
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+		cmd := exec.CommandContext(ctx, "go", append([]string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}, args...)...)
+		cmd.Dir = "../.."
+		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
+		output, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
+			t.Fatalf("goose %v: %v\n%s", args, err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
+		}
+		hasColumn := db.DB(t.Context()).Migrator().HasColumn("ai_analysis_runs", "match_decision")
+		if args[0] == "down-to" && !hasColumn {
+			t.Fatal("expected match_decision column to be restored on down migration")
+		}
+		if args[0] == "up" && hasColumn {
+			t.Fatal("expected match_decision column to be dropped on up migration")
+		}
+	}
+}
+
+func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
+	db := testDatabase(t)
+	ctx := t.Context()
+	clock := func() time.Time { return time.Date(2026, 11, 30, 11, 0, 0, 0, time.UTC) }
+	app := platform.NewServer(nil, nil)
+	const origin = "http://localhost:3000"
+	settings := config.Auth{AppBaseURL: origin, BootstrapAdminEmails: []string{"admin@ku.th"}}
+	auth, _, master, audit := registerIdentity(app, db, settings, provider{accounts: map[string]identity.ExternalIdentity{
+		"owner": account("owner@ku.th", "owner"), "reviewer": account("reviewer@ku.th", "reviewer"),
+	}}, clock)
+
+	var categories, departments []string
+	if err := db.DB(ctx).Table("categories").Order("id").Pluck("id", &categories).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB(ctx).Table("departments").Order("id").Pluck("id", &departments).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var embedCalls []tickets.TicketEmbeddingInput
+	analyzer := &stubTriageAndEmbedAnalyzer{
+		analyze: func(_ context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+			vec := []float64{1, 0, 0}
+			kws := []string{"สายไฟเปลือย", "ศร.1"}
+			if strings.Contains(input.Title, "ม้านั่ง") {
+				vec = []float64{0, 0, 1}
+				kws = []string{"ม้านั่ง", "ลานกีฬา"}
+			}
+			return reports.AnalyzeOutput{
+				RequestID: "req-embed-match",
+				Provider:  "gemini",
+				Model:     "gemini-2.5-flash",
+				LatencyMS: 85,
+				Keywords:  kws,
+				Classification: &reports.AnalyzeClassification{
+					CategoryCode: categories[0],
+					Confidence:   0.91,
+				},
+				Severity: &reports.AnalyzeSeverity{
+					Level:      "HIGH",
+					RiskScore:  2.2,
+					Confidence: 0.9,
+				},
+				RecommendedDepartments: []reports.AnalyzeDepartment{
+					{DepartmentCode: departments[0], Confidence: 0.9},
+				},
+				Embedding: &reportDomain.Embedding{
+					Model:       "gemini-embedding-001",
+					Dimensions:  3,
+					TextVersion: "v1",
+					Values:      vec,
+				},
+			}, nil
+		},
+		embed: func(_ context.Context, input tickets.TicketEmbeddingInput, summaryWeight, reportsWeight float64) (reportDomain.Embedding, error) {
+			embedCalls = append(embedCalls, input)
+			if summaryWeight != 0.6 || reportsWeight != 0.4 {
+				t.Fatalf("unexpected embed weights: %v / %v", summaryWeight, reportsWeight)
+			}
+			vec := []float64{0.96, 0.28, 0}
+			if strings.Contains(input.Summary, "updated-correction") {
+				vec = []float64{0.98, 0.20, 0}
+			}
+			return reportDomain.Embedding{
+				Model:       "gemini-embedding-001",
+				Dimensions:  3,
+				TextVersion: "v1",
+				Values:      vec,
+			}, nil
+		},
+	}
+
+	_, reportSvc, reviewSvc, err := registerReports(app, db, auth, storage.NewMemory(), master, audit, nil, analyzer, nil, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, owner := login(t, app, "owner", "/")
+	_, reviewer := login(t, app, "reviewer", "/")
+	reviewerID, _ := me(t, app, reviewer)
+	if err := db.DB(ctx).Exec("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER')", reviewerID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var pngBytes bytes.Buffer
+	if err := png.Encode(&pngBytes, image.NewNRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	upload := func() string {
+		res := mediaUpload(t, app, owner, origin, pngBytes.Bytes())
+		res.want(t, 201, "imageId")
+		return reviewJSON[struct{ ImageID string }](t, res).ImageID
+	}
+
+	// 1. Submit & confirm first report -> async ticket embedding persisted in ticket_embeddings
+	r1Img := upload()
+	r1 := readReport(t, send(t, app, "POST", "/api/v1/reports",
+		fmt.Sprintf(`{"title":"สายไฟเปลือย ศร.1","description":"สายไฟหลุดข้างอาคาร","locationName":"ศร.1","lat":13.85,"lng":100.56,"imageIds":[%q]}`, r1Img), owner), 201, "PENDING_REVIEW")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	confirmBody1 := fmt.Sprintf(`{"expectedVersion":1,"title":"สายไฟเปลือยข้าง ศร.1","summary":"ตู้ไฟและสายไฟเปลือย","reportTitle":"สายไฟเปลือย ศร.1","categoryId":%q,"severity":"HIGH","departmentIds":[%q]}`, categories[0], departments[0])
+	t1 := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r1.ID+"/confirm-new", confirmBody1, reviewer))
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(embedCalls) != 1 || embedCalls[0].TicketID != t1.TicketID || len(embedCalls[0].ReportEmbeddings) != 1 || len(embedCalls[0].Keywords) != 2 {
+		t.Fatalf("unexpected embed calls after confirm-new: %+v", embedCalls)
+	}
+	var embRow struct {
+		EmbeddingModel       string
+		EmbeddingDimensions  int
+		EmbeddingTextVersion string
+	}
+	if err := db.DB(ctx).Table("ticket_embeddings").Select("embedding_model, embedding_dimensions, embedding_text_version").Where("ticket_id = ?", t1.TicketID).Take(&embRow).Error; err != nil {
+		t.Fatalf("expected ticket_embeddings row: %v", err)
+	}
+	if embRow.EmbeddingModel != "gemini-embedding-001" || embRow.EmbeddingDimensions != 3 || embRow.EmbeddingTextVersion != "v1" {
+		t.Fatalf("unexpected ticket_embeddings metadata: %+v", embRow)
+	}
+
+	// 2. Correct confirmed report -> async ticket embedding refreshed
+	if err := db.DB(ctx).Exec("UPDATE tickets SET summary = 'updated-correction' WHERE id = ?", t1.TicketID).Error; err != nil {
+		t.Fatal(err)
+	}
+	send(t, app, "PATCH", "/api/v1/reviewer/reports/"+r1.ID+"/correction",
+		`{"reportTitle":"สายไฟเปลือย ศร.1 (อัปเดต)","description":"สายไฟเปลือยจุดเดิมอัปเดต","location":{"locationId":null,"locationName":"ศร.1","detailNote":null,"lat":13.85,"lng":100.56}}`,
+		reviewer).want(t, 200, `"version":2`)
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(embedCalls) != 2 {
+		t.Fatalf("expected second embed call after correction, got %d", len(embedCalls))
+	}
+
+	// 3. Create a RESOLVED ticket with identical vector/title -> must NEVER be matched
+	r2Img := upload()
+	r2 := readReport(t, send(t, app, "POST", "/api/v1/reports",
+		fmt.Sprintf(`{"title":"สายไฟเปลือย ศร.1 เดิม","description":"แก้ไขแล้ว","locationName":"ศร.1","lat":13.85,"lng":100.56,"imageIds":[%q]}`, r2Img), owner), 201, "PENDING_REVIEW")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	confirmBody2 := fmt.Sprintf(`{"expectedVersion":1,"title":"สายไฟเปลือย ศร.1","summary":"แก้ไขเสร็จแล้ว","reportTitle":"สายไฟเปลือย ศร.1","categoryId":%q,"severity":"HIGH","departmentIds":[%q]}`, categories[0], departments[0])
+	t2 := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r2.ID+"/confirm-new", confirmBody2, reviewer))
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB(ctx).Exec("UPDATE tickets SET status = 'RESOLVED', resolved_at = now() WHERE id = ?", t2.TicketID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// 4. Submit matching report -> matches Active t1 ONLY (excludes RESOLVED t2)
+	r3Img := upload()
+	r3 := readReport(t, send(t, app, "POST", "/api/v1/reports",
+		fmt.Sprintf(`{"title":"สายไฟเปลือยข้าง ศร.1","description":"พบสายไฟเปลือย","locationName":"ศร.1","lat":13.85,"lng":100.56,"imageIds":[%q]}`, r3Img), owner), 201, "PENDING_REVIEW")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	qMatched := reviewJSON[review.QueueResult](t, send(t, app, "GET", "/api/v1/reviewer/queue?reportNumber="+*r3.ReportNumber, "", reviewer))
+	if len(qMatched.Items) != 1 || qMatched.Items[0].LatestAiRun == nil {
+		t.Fatalf("expected hydrated matched report in queue: %+v", qMatched)
+	}
+	matchedRun := qMatched.Items[0].LatestAiRun
+	if matchedRun.MatchDecision == nil || *matchedRun.MatchDecision != reportDomain.AIMatched ||
+		matchedRun.CandidateTicketID == nil || *matchedRun.CandidateTicketID != t1.TicketID ||
+		matchedRun.CandidateSimilarity == nil || *matchedRun.CandidateSimilarity < 65 ||
+		len(matchedRun.SimilarCandidates) != 1 || matchedRun.SimilarCandidates[0].TicketID != t1.TicketID {
+		t.Fatalf("unexpected active-only match result: %+v", matchedRun)
+	}
+
+	// 5. Submit unrelated report -> NO_MATCH
+	r4Img := upload()
+	r4 := readReport(t, send(t, app, "POST", "/api/v1/reports",
+		fmt.Sprintf(`{"title":"ม้านั่งหัก","description":"ม้านั่งไม้หักที่ลานกีฬา","locationName":"ลานกีฬา","lat":13.84,"lng":100.57,"imageIds":[%q]}`, r4Img), owner), 201, "PENDING_REVIEW")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	qNoMatch := reviewJSON[review.QueueResult](t, send(t, app, "GET", "/api/v1/reviewer/queue?reportNumber="+*r4.ReportNumber, "", reviewer))
+	noMatchRun := qNoMatch.Items[0].LatestAiRun
+	if noMatchRun == nil || noMatchRun.MatchDecision == nil || *noMatchRun.MatchDecision != reportDomain.AINoMatch ||
+		noMatchRun.CandidateTicketID != nil || len(noMatchRun.SimilarCandidates) != 0 {
+		t.Fatalf("expected NO_MATCH for unrelated report: %+v", noMatchRun)
+	}
+
+	// 5b. Create a new Active Ticket matching r4 AFTER r4 was analyzed -> opening r4 dynamically recalculates to MATCHED
+	r5Img := upload()
+	r5 := readReport(t, send(t, app, "POST", "/api/v1/reports",
+		fmt.Sprintf(`{"title":"ม้านั่งหัก ลานกีฬา","description":"ม้านั่งไม้หักที่ลานกีฬา","locationName":"ลานกีฬา","lat":13.84,"lng":100.57,"imageIds":[%q]}`, r5Img), owner), 201, "PENDING_REVIEW")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	confirmBody3 := fmt.Sprintf(`{"expectedVersion":1,"title":"ม้านั่งหัก ลานกีฬา","summary":"ม้านั่งไม้หักที่ลานกีฬา","reportTitle":"ม้านั่งหัก ลานกีฬา","categoryId":%q,"severity":"MEDIUM","departmentIds":[%q]}`, categories[0], departments[0])
+	t3 := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r5.ID+"/confirm-new", confirmBody3, reviewer))
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Make t3 embedding match r4's {0, 0, 1} vector in ticket_embeddings
+	if err := db.DB(ctx).Exec(`UPDATE ticket_embeddings SET embedding_values = '{0,0,1}' WHERE ticket_id = ?`, t3.TicketID).Error; err != nil {
+		t.Fatal(err)
+	}
+	qLiveRecalc := reviewJSON[review.QueueResult](t, send(t, app, "GET", "/api/v1/reviewer/queue?reportNumber="+*r4.ReportNumber, "", reviewer))
+	recalcRun := qLiveRecalc.Items[0].LatestAiRun
+	if recalcRun == nil || recalcRun.MatchDecision == nil || *recalcRun.MatchDecision != reportDomain.AIMatched ||
+		recalcRun.CandidateTicketID == nil || *recalcRun.CandidateTicketID != t3.TicketID {
+		t.Fatalf("expected live recalculation of r4 to MATCH t3, got: %+v", recalcRun)
+	}
+
+	// 6. Confirm existing report into t1 -> async ticket embedding refreshed with 2 report embeddings
+	confirmExistingBody := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"สายไฟเปลือยข้าง ศร.1 (เพิ่มเติม)","categoryId":%q,"severity":"HIGH","departmentIds":[%q]}`, t1.TicketID, categories[0], departments[0])
+	send(t, app, "POST", "/api/v1/reviewer/reports/"+r3.ID+"/confirm-existing", confirmExistingBody, reviewer).want(t, 200, t1.TicketNumber)
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(embedCalls) != 5 || len(embedCalls[4].ReportEmbeddings) != 2 {
+		t.Fatalf("expected 5th embed call with 2 report embeddings after confirm-existing, got %+v", embedCalls)
+	}
+
+	// 7. GET /api/v1/reviewer/tickets?ids= hydration & validation
+	idsRes := send(t, app, "GET", "/api/v1/reviewer/tickets?ids="+t1.TicketID+","+t1.TicketID+","+t2.TicketID, "", reviewer)
+	idsRes.want(t, 200, t1.TicketNumber)
+	var idsPage struct {
+		Items []review.TicketSummary `json:"items"`
+	}
+	if err := json.Unmarshal(idsRes.body, &idsPage); err != nil {
+		t.Fatalf("decode ids tickets: %v", err)
+	}
+	if len(idsPage.Items) != 1 || idsPage.Items[0].ID != t1.TicketID {
+		t.Fatalf("expected only active t1 once from ?ids=, got: %+v", idsPage.Items)
+	}
+
+	send(t, app, "GET", "/api/v1/reviewer/tickets?ids=not-a-uuid", "", reviewer).want(t, 400, "INVALID_REQUEST")
+	eleven := make([]string, 11)
+	for i := range eleven {
+		eleven[i] = uuid.NewString()
+	}
+	send(t, app, "GET", "/api/v1/reviewer/tickets?ids="+strings.Join(eleven, ","), "", reviewer).want(t, 400, "INVALID_REQUEST")
 }
 
 func TestReviewerQueueAIHydrationAndFilterPostgres(t *testing.T) {

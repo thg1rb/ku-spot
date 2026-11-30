@@ -1,0 +1,216 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"strings"
+
+	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	app "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
+	"gorm.io/gorm"
+)
+
+func (r *Repository) EmbeddingInput(ctx context.Context, ticketID string) (app.TicketEmbeddingInput, bool, error) {
+	var tRow struct {
+		ID, Title, Summary, CategoryName string
+		LocationName                     *string
+		Status                           domain.TicketStatus
+	}
+	err := r.db.DB(ctx).Table("tickets t").
+		Select("t.id, t.title, t.summary, t.location_name, c.name AS category_name, t.status").
+		Joins("JOIN categories c ON c.id = t.category_id").
+		Where("t.id = ?", ticketID).
+		Take(&tRow).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return app.TicketEmbeddingInput{}, false, nil
+	}
+	if err != nil {
+		return app.TicketEmbeddingInput{}, false, err
+	}
+	if !domain.IsActive(tRow.Status) {
+		return app.TicketEmbeddingInput{}, false, nil
+	}
+
+	var runRows []struct {
+		EmbeddingModel       *string
+		EmbeddingDimensions  *int
+		EmbeddingTextVersion *string
+		EmbeddingValues      []byte
+		Keywords             []byte
+	}
+	err = r.db.DB(ctx).Raw(`
+		SELECT DISTINCT ON (r.id)
+			ar.embedding_model,
+			ar.embedding_dimensions,
+			ar.embedding_text_version,
+			to_json(ar.embedding_values) AS embedding_values,
+			to_json(ar.keywords) AS keywords
+		FROM reports r
+		JOIN ai_analysis_runs ar ON ar.report_id = r.id
+		WHERE r.ticket_id = ?
+			AND r.status = 'CONFIRMED'
+			AND ar.status = 'COMPLETED'
+			AND NOT ar.is_outdated
+		ORDER BY r.id, ar.report_version DESC, ar.created_at DESC, ar.id DESC
+	`, ticketID).Scan(&runRows).Error
+	if err != nil {
+		return app.TicketEmbeddingInput{}, false, err
+	}
+
+	locName := ""
+	if tRow.LocationName != nil {
+		locName = *tRow.LocationName
+	}
+	out := app.TicketEmbeddingInput{
+		TicketID:     tRow.ID,
+		Title:        tRow.Title,
+		Summary:      tRow.Summary,
+		LocationName: locName,
+		CategoryName: tRow.CategoryName,
+		Keywords:     []string{},
+	}
+	seenKW := make(map[string]struct{})
+	const maxReportVectors = 50
+	for _, row := range runRows {
+		if len(row.Keywords) > 0 && string(row.Keywords) != "null" {
+			var kws []string
+			if err := json.Unmarshal(row.Keywords, &kws); err == nil {
+				for _, kw := range kws {
+					kw = strings.TrimSpace(kw)
+					if kw == "" {
+						continue
+					}
+					lower := strings.ToLower(kw)
+					if _, dup := seenKW[lower]; dup {
+						continue
+					}
+					seenKW[lower] = struct{}{}
+					out.Keywords = append(out.Keywords, kw)
+				}
+			}
+		}
+		if len(out.ReportEmbeddings) >= maxReportVectors {
+			continue
+		}
+		if row.EmbeddingModel == nil || row.EmbeddingDimensions == nil || row.EmbeddingTextVersion == nil ||
+			len(row.EmbeddingValues) == 0 || string(row.EmbeddingValues) == "null" {
+			continue
+		}
+		var vec []float64
+		if err := json.Unmarshal(row.EmbeddingValues, &vec); err != nil || len(vec) != *row.EmbeddingDimensions {
+			continue
+		}
+		meta := app.TicketEmbeddingIdentity{
+			Model:       *row.EmbeddingModel,
+			Dimensions:  *row.EmbeddingDimensions,
+			TextVersion: *row.EmbeddingTextVersion,
+		}
+		if out.ReportEmbeddingMeta == nil {
+			out.ReportEmbeddingMeta = &meta
+		} else if *out.ReportEmbeddingMeta != meta {
+			continue
+		}
+		out.ReportEmbeddings = append(out.ReportEmbeddings, vec)
+	}
+	return out, true, nil
+}
+
+func (r *Repository) UpsertEmbedding(ctx context.Context, emb app.TicketEmbedding) error {
+	kws := emb.Keywords
+	if kws == nil {
+		kws = []string{}
+	}
+	kwJSON, err := json.Marshal(kws)
+	if err != nil {
+		return err
+	}
+	return r.db.DB(ctx).Exec(`
+		INSERT INTO ticket_embeddings (
+			ticket_id, embedding_model, embedding_dimensions, embedding_text_version,
+			embedding_values, keywords, updated_at
+		) VALUES (
+			?, ?, ?, ?, ?::double precision[],
+			ARRAY(SELECT jsonb_array_elements_text(?::jsonb)), ?
+		)
+		ON CONFLICT (ticket_id) DO UPDATE SET
+			embedding_model = EXCLUDED.embedding_model,
+			embedding_dimensions = EXCLUDED.embedding_dimensions,
+			embedding_text_version = EXCLUDED.embedding_text_version,
+			embedding_values = EXCLUDED.embedding_values,
+			keywords = EXCLUDED.keywords,
+			updated_at = EXCLUDED.updated_at
+	`,
+		emb.TicketID,
+		emb.Embedding.Model,
+		emb.Embedding.Dimensions,
+		emb.Embedding.TextVersion,
+		database.FormatFloat64Array(emb.Embedding.Values),
+		string(kwJSON),
+		emb.UpdatedAt,
+	).Error
+}
+
+func (r *Repository) ListActiveMatchCandidates(ctx context.Context) ([]report.ActiveTicketCandidate, error) {
+	var rows []struct {
+		ID                   string
+		Title                string
+		Summary              string
+		LocationID           *string
+		Lat                  *float64
+		Lng                  *float64
+		EmbeddingModel       *string
+		EmbeddingDimensions  *int
+		EmbeddingTextVersion *string
+		EmbeddingValues      []byte
+		Keywords             []byte
+	}
+	err := r.db.DB(ctx).Raw(`
+		SELECT
+			t.id, t.title, t.summary, t.location_id, t.lat, t.lng,
+			te.embedding_model, te.embedding_dimensions, te.embedding_text_version,
+			to_json(te.embedding_values) AS embedding_values,
+			to_json(te.keywords) AS keywords
+		FROM tickets t
+		LEFT JOIN ticket_embeddings te ON te.ticket_id = t.id
+		WHERE t.status IN ('CONFIRMED', 'IN_PROGRESS', 'WAITING_INFORMATION')
+		ORDER BY t.confirmed_at DESC, t.id DESC
+	`).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	candidates := make([]report.ActiveTicketCandidate, 0, len(rows))
+	for _, row := range rows {
+		cand := report.ActiveTicketCandidate{
+			ID:         row.ID,
+			Title:      row.Title,
+			Summary:    row.Summary,
+			LocationID: row.LocationID,
+			Lat:        row.Lat,
+			Lng:        row.Lng,
+		}
+		if len(row.Keywords) > 0 && string(row.Keywords) != "null" {
+			if err := json.Unmarshal(row.Keywords, &cand.Keywords); err != nil {
+				slog.Warn("unmarshal active ticket keywords", "ticket_id", row.ID, "error", apperror.Diagnostic(err))
+			}
+		}
+		if row.EmbeddingModel != nil && row.EmbeddingDimensions != nil && row.EmbeddingTextVersion != nil &&
+			len(row.EmbeddingValues) > 0 && string(row.EmbeddingValues) != "null" {
+			var values []float64
+			if err := json.Unmarshal(row.EmbeddingValues, &values); err == nil && len(values) == *row.EmbeddingDimensions {
+				cand.Embedding = &report.Embedding{
+					Model:       *row.EmbeddingModel,
+					Dimensions:  *row.EmbeddingDimensions,
+					TextVersion: *row.EmbeddingTextVersion,
+					Values:      values,
+				}
+			}
+		}
+		candidates = append(candidates, cand)
+	}
+	return candidates, nil
+}

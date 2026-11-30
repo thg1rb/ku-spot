@@ -124,6 +124,31 @@ type EmbeddingResult struct {
 	Values      []float64 `json:"values"`
 }
 
+type EmbeddingIdentity struct {
+	Model       string `json:"model"`
+	Dimensions  int    `json:"dimensions"`
+	TextVersion string `json:"text_version"`
+}
+
+type EmbedTicketRequest struct {
+	Domain              string             `json:"domain"`
+	Title               string             `json:"title"`
+	Description         string             `json:"description"`
+	LocationName        *string            `json:"location_name,omitempty"`
+	CategoryName        *string            `json:"category_name,omitempty"`
+	ReportEmbeddings    [][]float64        `json:"report_embeddings,omitempty"`
+	ReportEmbeddingMeta *EmbeddingIdentity `json:"report_embedding_meta,omitempty"`
+	SummaryWeight       float64            `json:"summary_weight,omitempty"`
+	ReportsWeight       float64            `json:"reports_weight,omitempty"`
+}
+
+type EmbedTicketResponse struct {
+	RequestID        string          `json:"request_id"`
+	Provider         string          `json:"provider"`
+	LatencyMS        int             `json:"latency_ms"`
+	BlendedEmbedding EmbeddingResult `json:"blended_embedding"`
+}
+
 type AnalyzeResponse struct {
 	RequestID              string                     `json:"request_id"`
 	Provider               string                     `json:"provider"`
@@ -244,6 +269,21 @@ func (c *Client) Analyze(ctx context.Context, input AnalyzeRequest) (AnalyzeResp
 	var out AnalyzeResponse
 	if err := c.postJSON(ctx, "/v1/triage/analyze", input, &out); err != nil {
 		return AnalyzeResponse{}, err
+	}
+	return out, nil
+}
+
+func (c *Client) EmbedTicket(ctx context.Context, input EmbedTicketRequest) (EmbedTicketResponse, error) {
+	if input.Domain == "" {
+		input.Domain = "campus_facilities"
+	}
+	var out EmbedTicketResponse
+	if err := c.postJSON(ctx, "/v1/triage/embed-ticket", input, &out); err != nil {
+		return EmbedTicketResponse{}, err
+	}
+	if out.BlendedEmbedding.Model == "" || out.BlendedEmbedding.Dimensions <= 0 ||
+		len(out.BlendedEmbedding.Values) != out.BlendedEmbedding.Dimensions {
+		return EmbedTicketResponse{}, fmt.Errorf("%w: invalid blended embedding", ErrUnavailable)
 	}
 	return out, nil
 }

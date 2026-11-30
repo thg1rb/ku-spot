@@ -2,12 +2,14 @@ package application
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
 )
 
@@ -184,6 +186,7 @@ type TicketDetail struct {
 
 type QueueFilter struct{ Search, ReportNumber, Reviewability, AIStatus string }
 type TicketFilter struct {
+	IDs      []string
 	Search   string
 	Status   ticket.TicketStatus
 	Severity ticket.Severity
@@ -206,8 +209,79 @@ func (s *Service) ListQueue(ctx context.Context, actor identity.User, filter Que
 	if err != nil {
 		return QueueResult{}, err
 	}
+	if filter.ReportNumber != "" && s.matcher != nil && len(rows) == 1 {
+		s.refreshLiveMatch(ctx, &rows[0])
+	}
 	counts, err := s.queries.Counts(ctx, actor.ID)
 	return QueueResult{pagination.New(page, rows, total), counts}, err
+}
+
+func (s *Service) refreshLiveMatch(ctx context.Context, item *QueueItem) {
+	if item == nil || item.LatestAiRun == nil ||
+		item.LatestAiRun.IsOutdated ||
+		item.LatestAiRun.ReportVersion != item.Version ||
+		item.LatestAiRun.Status != report.AICompleted {
+		return
+	}
+	run, err := s.queries.LatestAnalysis(ctx, item.ID)
+	if err != nil {
+		slog.Warn("load full AI run for live similarity refresh", "report_id", item.ID, "error", apperror.Diagnostic(err))
+		return
+	}
+	domainReport := report.Report{
+		ID:          item.ID,
+		Version:     item.Version,
+		Title:       item.Title,
+		Description: item.Description,
+		Location: report.Location{
+			ID:         item.Location.LocationID,
+			Name:       item.Location.LocationName,
+			DetailNote: item.Location.DetailNote,
+			Lat:        item.Location.Lat,
+			Lng:        item.Location.Lng,
+		},
+	}
+	outcome, ok := s.recomputeMatch(ctx, domainReport, run)
+	if !ok {
+		return
+	}
+	applyMatchOutcome(item.LatestAiRun, outcome)
+}
+
+func applyMatchOutcome(run *AIAnalysisRun, outcome report.MatchOutcome) {
+	if run == nil {
+		return
+	}
+	decision := outcome.Decision
+	run.MatchDecision = &decision
+	run.CandidateTicketID = outcome.CandidateTicketID
+	run.CandidateSimilarity = outcome.CandidateSimilarity
+	run.SimilarCandidates = outcome.SimilarCandidates
+}
+
+func applyDomainMatchOutcome(run *report.AIAnalysisRun, outcome report.MatchOutcome) {
+	if run == nil {
+		return
+	}
+	decision := outcome.Decision
+	run.MatchDecision = &decision
+	run.CandidateTicketID = outcome.CandidateTicketID
+	run.CandidateSimilarity = outcome.CandidateSimilarity
+	run.SimilarCandidates = outcome.SimilarCandidates
+}
+
+func (s *Service) recomputeMatch(ctx context.Context, r report.Report, run *report.AIAnalysisRun) (report.MatchOutcome, bool) {
+	if s.matcher == nil || run == nil || run.IsOutdated ||
+		run.ReportVersion != r.Version || run.Status != report.AICompleted ||
+		run.Embedding == nil {
+		return report.MatchOutcome{}, false
+	}
+	candidates, err := s.matcher.ListActiveMatchCandidates(ctx)
+	if err != nil {
+		slog.Warn("load active tickets for live similarity refresh", "report_id", r.ID, "error", apperror.Diagnostic(err))
+		return report.MatchOutcome{}, false
+	}
+	return report.MatchActiveTickets(r, run.Keywords, run.Embedding, candidates), true
 }
 
 func (s *Service) ListTickets(ctx context.Context, actor identity.User, filter TicketFilter, page pagination.Query) (pagination.Result[TicketSummary], error) {

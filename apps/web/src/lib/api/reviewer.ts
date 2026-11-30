@@ -78,7 +78,12 @@ type QueueFilters = PageQuery & {
   aiStatus?: AIAnalysisStatus | "NOT_RUN";
 };
 
-type TicketFilters = PageQuery & { q?: string; status?: TicketStatus; severity?: Severity };
+type TicketFilters = (Omit<PageQuery, "pageSize"> & { pageSize?: number }) & {
+  ids?: string;
+  q?: string;
+  status?: TicketStatus;
+  severity?: Severity;
+};
 
 type Confirmation = {
   expectedVersion: number;

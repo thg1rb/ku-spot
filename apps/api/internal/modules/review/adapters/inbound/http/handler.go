@@ -66,7 +66,11 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		if err != nil {
 			return err
 		}
-		filter := app.TicketFilter{Search: strings.TrimSpace(c.Query("q")), Status: ticket.TicketStatus(c.Query("status")),
+		ids, err := parseQueryUUIDs(c.Query("ids"), 10)
+		if err != nil {
+			return err
+		}
+		filter := app.TicketFilter{IDs: ids, Search: strings.TrimSpace(c.Query("q")), Status: ticket.TicketStatus(c.Query("status")),
 			Severity: ticket.Severity(c.Query("severity"))}
 		if strings.ContainsRune(filter.Search, 0) || filter.Status != "" && !filter.Status.Valid() || filter.Severity != "" && !filter.Severity.Valid() {
 			return apperror.Invalid
@@ -188,6 +192,30 @@ func normalizeIDs(ids []string) error {
 		}
 	}
 	return nil
+}
+
+func parseQueryUUIDs(raw string, maxItems int) ([]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	if len(parts) > maxItems {
+		return nil, apperror.Invalid
+	}
+	seen := make(map[string]struct{}, len(parts))
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		id := part
+		if err := normalizeID(&id); err != nil {
+			return nil, err
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		out = append(out, id)
+	}
+	return out, nil
 }
 
 func normalizeConfirmation(in *app.Confirmation) error {
