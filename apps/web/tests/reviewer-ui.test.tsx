@@ -884,3 +884,143 @@ it("auto-fills live reviewer report fields from latestAiRun and renders detailed
     ),
   );
 });
+
+it("preserves reviewer-edited reportTitle when resetting AI recommendations", async () => {
+  const reportWithAI: ReviewerQueueItem = {
+    ...report,
+    latestAiRun: {
+      id: "ai-live-reset",
+      reportId: report.id,
+      reportVersion: 1,
+      status: "COMPLETED",
+      isOutdated: false,
+      suggestedCategoryId: "category",
+      categoryConfidence: 90,
+      categoryReason: null,
+      alternativeCategoryId: null,
+      suggestedSeverity: "HIGH",
+      severityRationale: null,
+      severityDetails: null,
+      recommendedDepartmentIds: [department.id],
+      recommendedDepartments: [],
+      keywords: [],
+      matchDecision: "NO_MATCH",
+      candidateTicketId: null,
+      candidateSimilarity: null,
+      similarCandidates: [],
+      modelVersion: "gemini-2.5-flash",
+      errorMessage: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  };
+  installFetch((path) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue(reportWithAI);
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  await screen.findByText("เติมค่าจาก AI แล้ว");
+  fireEvent.change(screen.getByLabelText("ชื่อรายงานที่ยืนยัน"), {
+    target: { value: "ชื่อรายงานที่ผู้ตรวจสอบปรับแก้เอง" },
+  });
+  fireEvent.change(screen.getByLabelText("ความรุนแรง"), { target: { value: "LOW" } });
+  fireEvent.click(await screen.findByRole("button", { name: /คืนค่าตามที่ AI แนะนำ/ }));
+  expect((screen.getByLabelText("ความรุนแรง") as HTMLSelectElement).value).toBe("HIGH");
+  expect((screen.getByLabelText("ชื่อรายงานที่ยืนยัน") as HTMLInputElement).value).toBe(
+    "ชื่อรายงานที่ผู้ตรวจสอบปรับแก้เอง",
+  );
+});
+
+it("preserves in-progress reviewer edits when refreshing a pending AI run", async () => {
+  let queueCalls = 0;
+  const pendingRun = {
+    id: "ai-pending-1",
+    reportId: report.id,
+    reportVersion: 1,
+    status: "PENDING" as const,
+    isOutdated: false,
+    suggestedCategoryId: null,
+    categoryConfidence: null,
+    categoryReason: null,
+    alternativeCategoryId: null,
+    suggestedSeverity: null,
+    severityRationale: null,
+    severityDetails: null,
+    recommendedDepartmentIds: [],
+    recommendedDepartments: [],
+    keywords: [],
+    matchDecision: null,
+    candidateTicketId: null,
+    candidateSimilarity: null,
+    similarCandidates: [],
+    modelVersion: null,
+    errorMessage: null,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  const completedRun = {
+    ...pendingRun,
+    status: "COMPLETED" as const,
+    suggestedCategoryId: "category",
+    suggestedSeverity: "HIGH" as const,
+    recommendedDepartmentIds: [department.id],
+  };
+  installFetch((path) => {
+    if (path.startsWith(workspace + "/queue")) {
+      queueCalls++;
+      return respondQueue({ ...report, latestAiRun: queueCalls === 1 ? pendingRun : completedRun });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  await screen.findByRole("button", { name: "รีเฟรชผล AI" });
+  fireEvent.change(screen.getByLabelText("ชื่อเรื่องใหม่"), {
+    target: { value: "หัวข้อที่ผู้ตรวจสอบพิมพ์ค้างไว้" },
+  });
+  fireEvent.change(screen.getByLabelText("ความรุนแรง"), { target: { value: "CRITICAL" } });
+  fireEvent.click(screen.getByRole("button", { name: "รีเฟรชผล AI" }));
+  await screen.findByRole("button", { name: /นำค่าไปกรอกเปิดเรื่องใหม่/ });
+  expect((screen.getByLabelText("ชื่อเรื่องใหม่") as HTMLInputElement).value).toBe(
+    "หัวข้อที่ผู้ตรวจสอบพิมพ์ค้างไว้",
+  );
+  expect((screen.getByLabelText("ความรุนแรง") as HTMLSelectElement).value).toBe("CRITICAL");
+});
+
+it("does not show prefilled AI badge when a completed run has no usable active suggestions", async () => {
+  const emptyAI: ReviewerQueueItem = {
+    ...report,
+    latestAiRun: {
+      id: "ai-empty-1",
+      reportId: report.id,
+      reportVersion: 1,
+      status: "COMPLETED",
+      isOutdated: false,
+      suggestedCategoryId: "inactive-category",
+      categoryConfidence: 70,
+      categoryReason: null,
+      alternativeCategoryId: null,
+      suggestedSeverity: null,
+      severityRationale: null,
+      severityDetails: null,
+      recommendedDepartmentIds: ["inactive-dept"],
+      recommendedDepartments: [],
+      keywords: [],
+      matchDecision: "NO_MATCH",
+      candidateTicketId: null,
+      candidateSimilarity: null,
+      similarCandidates: [],
+      modelVersion: "gemini-2.5-flash",
+      errorMessage: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  };
+  installFetch((path) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue(emptyAI);
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  await screen.findByLabelText("ชื่อเรื่องใหม่");
+  expect(screen.queryByText("เติมค่าจาก AI แล้ว")).toBeNull();
+  expect(screen.queryByRole("button", { name: /นำค่าไปกรอกเปิดเรื่องใหม่/ })).toBeNull();
+});

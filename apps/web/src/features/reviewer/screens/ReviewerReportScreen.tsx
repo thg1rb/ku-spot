@@ -39,6 +39,7 @@ import { AIRecommendationStrip } from "../components/AIRecommendationStrip";
 import {
   ReportClassificationFields,
   hasAIOverrides,
+  hasUsableAISuggestions,
   type ReviewedReportFields,
 } from "../components/ReportClassificationFields";
 import {
@@ -133,10 +134,22 @@ function PrototypeReviewWorkspace({ report, blocked }: { report: Report; blocked
     categoryId: activeCategory,
     departmentIds: activeDepartments,
   };
+  const usableAI = hasUsableAISuggestions(run, state.categories, state.departments);
   const aiOverridden = hasAIOverrides(currentFields, run, state.categories, state.departments);
 
+  function resetClassificationFromAI() {
+    setReviewed((current) => ({
+      ...suggestedFields(report, run),
+      reportTitle: current.reportTitle,
+    }));
+    setError("");
+  }
+
   function fillFromAIForNewTicket() {
-    setReviewed(suggestedFields(report, run));
+    setReviewed((current) => ({
+      ...suggestedFields(report, run),
+      reportTitle: current.reportTitle,
+    }));
     setTitle(run?.ticketCandidateDraft?.suggestedTitle ?? report.title ?? "");
     setSummary(run?.ticketCandidateDraft?.suggestedSummary ?? report.description ?? "");
     setMode("new");
@@ -146,7 +159,10 @@ function PrototypeReviewWorkspace({ report, blocked }: { report: Report; blocked
 
   function fillFromAIForMatchedTicket() {
     if (!matchedCandidate) return;
-    setReviewed(suggestedFields(report, run));
+    setReviewed((current) => ({
+      ...suggestedFields(report, run),
+      reportTitle: current.reportTitle,
+    }));
     setTicketId(matchedCandidate.id);
     setMode("existing");
     setError("");
@@ -250,7 +266,7 @@ function PrototypeReviewWorkspace({ report, blocked }: { report: Report; blocked
         categories={state.categories}
         departments={state.departments}
         disabled={fieldsDisabled}
-        onApplyNewTicket={run?.status === "COMPLETED" ? fillFromAIForNewTicket : undefined}
+        onApplyNewTicket={usableAI ? fillFromAIForNewTicket : undefined}
         onSelectMatchedTicket={
           run?.status === "COMPLETED" && matchedCandidate ? fillFromAIForMatchedTicket : undefined
         }
@@ -352,17 +368,14 @@ function PrototypeReviewWorkspace({ report, blocked }: { report: Report; blocked
                     ตรวจสอบหรือปรับแก้ข้อมูลที่จะใช้เปิด Ticket ใหม่
                   </p>
                 </div>
-                {run?.status === "COMPLETED" &&
+                {usableAI &&
                   (aiOverridden ? (
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       disabled={fieldsDisabled}
-                      onClick={() => {
-                        setReviewed(suggestedFields(report, run));
-                        setError("");
-                      }}
+                      onClick={resetClassificationFromAI}
                     >
                       <RotateCcw aria-hidden="true" />
                       คืนค่าตามที่ AI แนะนำ
@@ -516,16 +529,13 @@ function PrototypeReviewWorkspace({ report, blocked }: { report: Report; blocked
                         ใช้ค่าตามเรื่องที่เลือก
                       </Button>
                     )}
-                    {run?.status === "COMPLETED" && aiOverridden && (
+                    {usableAI && aiOverridden && (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
                         disabled={fieldsDisabled}
-                        onClick={() => {
-                          setReviewed(suggestedFields(report, run));
-                          setError("");
-                        }}
+                        onClick={resetClassificationFromAI}
                       >
                         <RotateCcw aria-hidden="true" />
                         คืนค่าตาม AI

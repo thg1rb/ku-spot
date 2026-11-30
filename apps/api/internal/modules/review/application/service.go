@@ -208,6 +208,45 @@ func (s *Service) record(ctx context.Context, actor identity.User, entity, id, a
 	return s.audit.Record(ctx, entry)
 }
 
+func sameIDSet(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for _, id := range a {
+		if !slices.Contains(b, id) {
+			return false
+		}
+	}
+	return true
+}
+
+func aiAuditOverrides(run *report.AIAnalysisRun, r report.Report, input Confirmation, targetTicketID string) (any, map[string]bool) {
+	overrides := map[string]bool{
+		"categoryId":     false,
+		"severity":       false,
+		"departmentIds":  false,
+		"reportTitle":    false,
+		"targetTicketId": r.RequestedTargetTicketID != nil && *r.RequestedTargetTicketID != targetTicketID,
+	}
+	if run == nil || run.IsOutdated || run.ReportVersion != r.Version || run.Status != report.AICompleted {
+		return nil, overrides
+	}
+	if run.SuggestedCategoryID != nil && *run.SuggestedCategoryID != input.CategoryID {
+		overrides["categoryId"] = true
+	}
+	if run.SuggestedSeverity != nil && *run.SuggestedSeverity != string(input.Severity) {
+		overrides["severity"] = true
+	}
+	if recommended := run.DepartmentIDs(); len(recommended) > 0 && !sameIDSet(recommended, input.DepartmentIDs) {
+		overrides["departmentIds"] = true
+	}
+	if run.MatchDecision != nil && *run.MatchDecision == report.AIMatched &&
+		run.CandidateTicketID != nil && *run.CandidateTicketID != targetTicketID {
+		overrides["targetTicketId"] = true
+	}
+	return run.ID, overrides
+}
+
 func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, target string, input Confirmation, title, summary string) (ConfirmResult, error) {
 	if err := authorize(actor); err != nil {
 		return ConfirmResult{}, err
@@ -284,11 +323,18 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 		if err := s.tickets.AppendActivity(tx, activity); err != nil {
 			return err
 		}
+		var latestRun *report.AIAnalysisRun
+		if s.queries != nil {
+			latestRun, err = s.queries.LatestAnalysis(tx, r.ID)
+			if err != nil {
+				return err
+			}
+		}
+		aiRunID, overrides := aiAuditOverrides(latestRun, r, input, t.ID)
 		details := map[string]any{"ticketId": t.ID, "ticketNumber": t.TicketNumber, "reportId": r.ID, "reporterId": r.ReporterID,
 			"reportTitle": reviewedTitle, "version": r.Version, "categoryId": input.CategoryID, "severity": input.Severity,
-			"departmentIds": input.DepartmentIDs, "requestedTargetTicketId": r.RequestedTargetTicketID, "aiRunId": nil,
-			"overrides": map[string]bool{"categoryId": false, "severity": false, "departmentIds": false, "reportTitle": false,
-				"targetTicketId": r.RequestedTargetTicketID != nil && *r.RequestedTargetTicketID != t.ID}}
+			"departmentIds": input.DepartmentIDs, "requestedTargetTicketId": r.RequestedTargetTicketID, "aiRunId": aiRunID,
+			"overrides": overrides}
 		if target == "" {
 			details["title"], details["summary"] = title, summary
 			if err := s.record(tx, actor, "TICKET", t.ID, "CREATE", details); err != nil {

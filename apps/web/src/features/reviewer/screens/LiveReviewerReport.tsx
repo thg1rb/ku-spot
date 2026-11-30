@@ -43,6 +43,7 @@ import { AIRecommendationStrip } from "../components/AIRecommendationStrip";
 import {
   ReportClassificationFields,
   hasAIOverrides,
+  hasUsableAISuggestions,
   type ReviewedReportFields,
 } from "../components/ReportClassificationFields";
 import {
@@ -223,10 +224,12 @@ function LiveReviewWorkspace({
   report,
   data,
   reload,
+  refreshing,
 }: {
   report: ReviewerQueueItem;
   data: PublicMasterData;
   reload: () => void;
+  refreshing: boolean;
 }) {
   const router = useRouter();
   const newTabRef = useRef<HTMLButtonElement>(null);
@@ -264,10 +267,22 @@ function LiveReviewWorkspace({
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
   const disabled = report.isSelfReported || !!stale || transitioned || busy;
+  const usableAI = hasUsableAISuggestions(completedAI, data.categories, data.departments);
   const aiOverridden = hasAIOverrides(verified, completedAI, data.categories, data.departments);
 
+  function resetClassificationFromAI() {
+    setVerified((current) => ({
+      ...suggestedFieldsFromAI(report, data),
+      reportTitle: current.reportTitle,
+    }));
+    setError("");
+  }
+
   function fillFromAIForNewTicket() {
-    setVerified(suggestedFieldsFromAI(report, data));
+    setVerified((current) => ({
+      ...suggestedFieldsFromAI(report, data),
+      reportTitle: current.reportTitle,
+    }));
     setTitle(report.title);
     setSummary(report.description);
     setMode("new");
@@ -386,7 +401,8 @@ function LiveReviewWorkspace({
         categories={data.categories}
         departments={data.departments}
         disabled={disabled}
-        onApplyNewTicket={completedAI ? fillFromAIForNewTicket : undefined}
+        refreshing={refreshing}
+        onApplyNewTicket={usableAI ? fillFromAIForNewTicket : undefined}
         onRefresh={reload}
       />
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,13fr)]">
@@ -430,17 +446,14 @@ function LiveReviewWorkspace({
                     กำหนดชื่อเรื่อง สรุปปัญหา ประเภท ความรุนแรง และหน่วยงานที่รับผิดชอบสำหรับเรื่องใหม่
                   </p>
                 </div>
-                {completedAI &&
+                {usableAI &&
                   (aiOverridden ? (
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       disabled={disabled}
-                      onClick={() => {
-                        setVerified(suggestedFieldsFromAI(report, data));
-                        setError("");
-                      }}
+                      onClick={resetClassificationFromAI}
                     >
                       <RotateCcw aria-hidden="true" />
                       คืนค่าตามที่ AI แนะนำ
@@ -527,16 +540,13 @@ function LiveReviewWorkspace({
                         ใช้ค่าตามเรื่องที่เลือก
                       </Button>
                     )}
-                    {completedAI && aiOverridden && (
+                    {usableAI && aiOverridden && (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
                         disabled={disabled}
-                        onClick={() => {
-                          setVerified(suggestedFieldsFromAI(report, data));
-                          setError("");
-                        }}
+                        onClick={resetClassificationFromAI}
                       >
                         <RotateCcw aria-hidden="true" />
                         คืนค่าตาม AI
@@ -616,7 +626,13 @@ function ReviewerReportResource({ reportNumber }: { reportNumber: string }) {
     ),
   );
   const master = useApiResource(getPublicMasterData);
-  if (resource.result.status === "loading") return <ReportLoading />;
+  const report =
+    resource.result.status === "ready"
+      ? resource.result.value
+      : resource.isRefreshing
+        ? resource.previousValue
+        : undefined;
+  if (resource.result.status === "loading" && !resource.isRefreshing) return <ReportLoading />;
   return (
     <PageFrame>
       <BackButton
@@ -629,8 +645,13 @@ function ReviewerReportResource({ reportNumber }: { reportNumber: string }) {
           message={reviewerErrorMessage(resource.result.error)}
           retry={resource.reload}
         />
-      ) : resource.result.value ? (
-        <ReportReview report={resource.result.value} master={master} reload={resource.reload} />
+      ) : report ? (
+        <ReportReview
+          report={report}
+          master={master}
+          reload={resource.reload}
+          refreshing={resource.isRefreshing}
+        />
       ) : (
         <EmptyState title="ไม่พบรายงานรอตรวจสอบ" />
       )}
@@ -642,11 +663,14 @@ function ReportReview({
   report,
   master,
   reload,
+  refreshing,
 }: {
   report: ReviewerQueueItem;
   master: ReturnType<typeof useApiResource<PublicMasterData>>;
   reload: () => void;
+  refreshing: boolean;
 }) {
+  const masterData = master.result.status === "ready" ? master.result.value : master.previousValue;
   return (
     <>
       <CampusHeading
@@ -662,12 +686,13 @@ function ReportReview({
         }
       />
       {report.isSelfReported && <SoDGuardBanner reason="คุณเป็นผู้แจ้งรายงานนี้ จึงตรวจสอบรายงานนี้ไม่ได้" />}
-      {master.result.status === "ready" ? (
+      {masterData ? (
         <LiveReviewWorkspace
           key={`${report.id}:${report.version}`}
           report={report}
-          data={master.result.value}
+          data={masterData}
           reload={reload}
+          refreshing={refreshing}
         />
       ) : (
         <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,13fr)]">

@@ -31,6 +31,7 @@ export function AIRecommendationStrip({
   categories,
   departments,
   disabled,
+  refreshing = false,
   onApplyNewTicket,
   onSelectMatchedTicket,
   onRefresh,
@@ -41,6 +42,7 @@ export function AIRecommendationStrip({
   categories: Category[];
   departments: Department[];
   disabled: boolean;
+  refreshing?: boolean;
   onApplyNewTicket?: () => void;
   onSelectMatchedTicket?: () => void;
   onRefresh?: () => void;
@@ -72,9 +74,15 @@ export function AIRecommendationStrip({
           ผลวิเคราะห์ AI ก่อนหน้าล้าสมัยหลังผู้แจ้งแก้ไขรายงาน — กรุณารอผลวิเคราะห์ใหม่หรือกรอกข้อมูลด้วยตนเอง
         </span>
         {onRefresh && (
-          <Button type="button" size="sm" variant="outline" onClick={onRefresh}>
-            <RefreshCw aria-hidden="true" />
-            รีเฟรชผล AI
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={refreshing}
+            onClick={onRefresh}
+          >
+            <RefreshCw className={refreshing ? "animate-spin" : undefined} aria-hidden="true" />
+            {refreshing ? "กำลังรีเฟรช…" : "รีเฟรชผล AI"}
           </Button>
         )}
       </div>
@@ -88,9 +96,15 @@ export function AIRecommendationStrip({
         <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
           <span>AI กำลังวิเคราะห์รายงานนี้ — คุณสามารถตรวจสอบและดำเนินการด้วยตนเองได้ทันที</span>
           {onRefresh && (
-            <Button type="button" size="sm" variant="outline" onClick={onRefresh}>
-              <RefreshCw aria-hidden="true" />
-              รีเฟรชผล AI
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={refreshing}
+              onClick={onRefresh}
+            >
+              <RefreshCw className={refreshing ? "animate-spin" : undefined} aria-hidden="true" />
+              {refreshing ? "กำลังรีเฟรช…" : "รีเฟรชผล AI"}
             </Button>
           )}
         </AlertDescription>

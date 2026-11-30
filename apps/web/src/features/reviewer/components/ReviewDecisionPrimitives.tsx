@@ -31,7 +31,7 @@ export function DecisionTabsList({
         ref={newTabRef}
         value="new"
         disabled={disabled}
-        className="min-h-17 w-full flex-col items-start justify-start gap-1 rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-left text-foreground hover:bg-muted/60 data-[state=active]:border-primary! data-[state=active]:bg-(--color-brand-soft)! data-[state=active]:text-primary! data-[state=active]:ring-1 data-[state=active]:ring-primary"
+        className="min-h-17 w-full flex-col items-start justify-start gap-1 rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-left text-foreground hover:bg-muted/60 data-[state=active]:enabled:border-primary! data-[state=active]:enabled:bg-(--color-brand-soft)! data-[state=active]:enabled:text-primary! data-[state=active]:enabled:ring-1 data-[state=active]:enabled:ring-primary"
       >
         <span className="flex items-center gap-1.5 text-sm font-semibold">
           <FilePlus2 aria-hidden="true" className="size-4 shrink-0" />
@@ -45,7 +45,7 @@ export function DecisionTabsList({
       <TabsTrigger
         value="existing"
         disabled={disabled}
-        className="min-h-17 w-full flex-col items-start justify-start gap-1 rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-left text-foreground hover:bg-muted/60 data-[state=active]:border-primary! data-[state=active]:bg-(--color-brand-soft)! data-[state=active]:text-primary! data-[state=active]:ring-1 data-[state=active]:ring-primary"
+        className="min-h-17 w-full flex-col items-start justify-start gap-1 rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-left text-foreground hover:bg-muted/60 data-[state=active]:enabled:border-primary! data-[state=active]:enabled:bg-(--color-brand-soft)! data-[state=active]:enabled:text-primary! data-[state=active]:enabled:ring-1 data-[state=active]:enabled:ring-primary"
       >
         <span className="flex items-center gap-1.5 text-sm font-semibold">
           <GitMerge aria-hidden="true" className="size-4 shrink-0" />
@@ -59,7 +59,7 @@ export function DecisionTabsList({
       <TabsTrigger
         value="reject"
         disabled={disabled}
-        className="min-h-17 w-full flex-col items-start justify-start gap-1 rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-left text-foreground hover:bg-muted/60 data-[state=active]:border-(--color-danger)! data-[state=active]:bg-(--color-danger-bg)! data-[state=active]:text-(--color-danger)! data-[state=active]:ring-1 data-[state=active]:ring-(--color-danger)"
+        className="min-h-17 w-full flex-col items-start justify-start gap-1 rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-left text-foreground hover:bg-muted/60 data-[state=active]:enabled:border-(--color-danger)! data-[state=active]:enabled:bg-(--color-danger-bg)! data-[state=active]:enabled:text-(--color-danger)! data-[state=active]:enabled:ring-1 data-[state=active]:enabled:ring-(--color-danger)"
       >
         <span className="flex items-center gap-1.5 text-sm font-semibold">
           <Ban aria-hidden="true" className="size-4 shrink-0" />

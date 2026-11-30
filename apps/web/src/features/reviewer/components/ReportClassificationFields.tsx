@@ -19,6 +19,21 @@ export type ReviewedReportFields = {
   departmentIds: string[];
 };
 
+export function hasUsableAISuggestions(
+  run: ReviewerAIRun | null | undefined,
+  categories: Category[],
+  departments: Department[],
+) {
+  if (!run || run.isOutdated || run.status !== "COMPLETED") return false;
+  const hasActiveCategory = categories.some(
+    (item) => item.id === run.suggestedCategoryId && item.isActive,
+  );
+  const hasActiveDepartment = run.recommendedDepartmentIds.some((id) =>
+    departments.some((dept) => dept.id === id && dept.isActive),
+  );
+  return Boolean(hasActiveCategory || run.suggestedSeverity || hasActiveDepartment);
+}
+
 export function hasAIOverrides(
   fields: ReviewedReportFields,
   run: ReviewerAIRun | null | undefined,

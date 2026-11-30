@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	"strings"
 	"time"
 
+	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 	app "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
@@ -95,6 +95,8 @@ func (r *Repository) Queue(ctx context.Context, actor string, filter app.QueueFi
 		q = q.Joins(`LEFT JOIN LATERAL (
 			SELECT status FROM ai_analysis_runs ar
 			WHERE ar.report_id = r.id
+				AND ar.report_version = r.version
+				AND NOT ar.is_outdated
 			ORDER BY ar.report_version DESC, ar.created_at DESC, ar.id DESC
 			LIMIT 1
 		) latest_ai ON true`)
@@ -164,6 +166,21 @@ func (r *Repository) ConfirmedReporterIDs(ctx context.Context, id string) ([]str
 	err := r.db.DB(ctx).Table("reports").Where("ticket_id = ? AND status = 'CONFIRMED'", id).
 		Distinct().Pluck("reporter_id", &ids).Error
 	return ids, err
+}
+
+func (r *Repository) LatestAnalysis(ctx context.Context, reportID string) (*report.AIAnalysisRun, error) {
+	if r.analyses == nil || reportID == "" {
+		return nil, nil
+	}
+	runs, err := r.analyses.LatestByReportIDs(ctx, []string{reportID}, false)
+	if err != nil {
+		return nil, err
+	}
+	run, ok := runs[reportID]
+	if !ok {
+		return nil, nil
+	}
+	return &run, nil
 }
 
 func (r *Repository) images(ctx context.Context, ids []string) (map[string][]app.Image, error) {

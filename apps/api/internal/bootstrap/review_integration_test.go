@@ -518,7 +518,11 @@ func TestReviewerQueueAIHydrationAndFilterPostgres(t *testing.T) {
 	}
 
 	shouldFail := false
-	analyzer := stubQueueAnalyzer{run: func(_ context.Context, _ reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+	var overrideRun func(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error)
+	analyzer := stubQueueAnalyzer{run: func(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+		if overrideRun != nil {
+			return overrideRun(ctx, input)
+		}
 		if shouldFail {
 			return reports.AnalyzeOutput{}, fmt.Errorf("upstream timeout")
 		}
@@ -614,4 +618,78 @@ func TestReviewerQueueAIHydrationAndFilterPostgres(t *testing.T) {
 	}
 
 	send(t, app, "GET", "/api/v1/reviewer/queue?aiStatus=NOT_RUN", "", reviewer).want(t, 200, `"items":[]`)
+
+	// Pending AI run filter
+	thirdImg := upload()
+	blockPending := make(chan struct{})
+	pendingStarted := make(chan struct{})
+	overrideRun = func(_ context.Context, _ reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+		close(pendingStarted)
+		<-blockPending
+		return reports.AnalyzeOutput{}, fmt.Errorf("cancelled")
+	}
+	third := readReport(t, send(t, app, "POST", "/api/v1/reports",
+		fmt.Sprintf(`{"title":"Pending AI report","description":"Waiting for AI","locationName":"Gate","lat":13.85,"lng":100.56,"imageIds":[%q]}`, thirdImg), owner), 201, "PENDING_REVIEW")
+	select {
+	case <-pendingStarted:
+	case <-time.After(3 * time.Second):
+		close(blockPending)
+		t.Fatal("pending AI run did not start")
+	}
+	pendingRes := send(t, app, "GET", "/api/v1/reviewer/queue?aiStatus=PENDING", "", reviewer)
+	pendingRes.want(t, 200, *third.ReportNumber)
+	pendingQueue := reviewJSON[review.QueueResult](t, pendingRes)
+	if len(pendingQueue.Items) != 1 || pendingQueue.Items[0].ID != third.ID ||
+		pendingQueue.Items[0].LatestAiRun == nil || pendingQueue.Items[0].LatestAiRun.Status != "PENDING" {
+		close(blockPending)
+		t.Fatalf("unexpected PENDING queue response: %s", pendingRes.body)
+	}
+	close(blockPending)
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Edited report (v2) with only an outdated v1 COMPLETED run must match NOT_RUN and NOT match COMPLETED
+	if err := db.DB(ctx).Exec("UPDATE reports SET version = 2 WHERE id = ?", first.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB(ctx).Exec("UPDATE ai_analysis_runs SET is_outdated = true WHERE report_id = ?", first.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	send(t, app, "GET", "/api/v1/reviewer/queue?aiStatus=COMPLETED", "", reviewer).want(t, 200, `"items":[]`)
+	notRunRes := send(t, app, "GET", "/api/v1/reviewer/queue?aiStatus=NOT_RUN", "", reviewer)
+	notRunRes.want(t, 200, *first.ReportNumber)
+	notRunQueue := reviewJSON[review.QueueResult](t, notRunRes)
+	if len(notRunQueue.Items) != 1 || notRunQueue.Items[0].ID != first.ID {
+		t.Fatalf("expected outdated v1 report to match NOT_RUN, got: %s", notRunRes.body)
+	}
+
+	// Restore active v1 COMPLETED run on first report and verify BR-AUD-005 AI override auditing on confirm-new
+	if err := db.DB(ctx).Exec("UPDATE reports SET version = 1 WHERE id = ?", first.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB(ctx).Exec("UPDATE ai_analysis_runs SET is_outdated = false WHERE report_id = ?", first.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	confirmBody := fmt.Sprintf(`{"expectedVersion":1,"title":"Dark walkway","summary":"No lights","reportTitle":"Dark walkway","categoryId":%q,"severity":"CRITICAL","departmentIds":[%q]}`,
+		categories[1], departments[0])
+	send(t, app, "POST", "/api/v1/reviewer/reports/"+first.ID+"/confirm-new", confirmBody, reviewer).want(t, 201, "ticketNumber")
+	var auditDetailsRaw string
+	if err := db.DB(ctx).Table("audit_logs").Select("details::text").
+		Where("entity_type = 'REPORT' AND entity_id = ? AND action = 'CONFIRM_NEW'", first.ID).
+		Order("created_at DESC").Limit(1).Scan(&auditDetailsRaw).Error; err != nil {
+		t.Fatal(err)
+	}
+	var auditDetails struct {
+		AIRunID   *string         `json:"aiRunId"`
+		Overrides map[string]bool `json:"overrides"`
+	}
+	if err := json.Unmarshal([]byte(auditDetailsRaw), &auditDetails); err != nil {
+		t.Fatalf("decode confirm audit details: %v (%s)", err, auditDetailsRaw)
+	}
+	if auditDetails.AIRunID == nil || *auditDetails.AIRunID != aiRun.ID ||
+		!auditDetails.Overrides["categoryId"] || !auditDetails.Overrides["severity"] ||
+		auditDetails.Overrides["departmentIds"] || auditDetails.Overrides["reportTitle"] {
+		t.Fatalf("unexpected BR-AUD-005 AI override audit: %s", auditDetailsRaw)
+	}
 }

@@ -2,10 +2,10 @@ package application
 
 import (
 	"context"
-	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	"time"
 
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
@@ -195,6 +195,7 @@ type QueryStore interface {
 	Tickets(context.Context, string, TicketFilter, pagination.Query) ([]TicketSummary, int64, error)
 	Ticket(context.Context, string, string) (TicketDetail, error)
 	ConfirmedReporterIDs(context.Context, string) ([]string, error)
+	LatestAnalysis(context.Context, string) (*report.AIAnalysisRun, error)
 }
 
 func (s *Service) ListQueue(ctx context.Context, actor identity.User, filter QueueFilter, page pagination.Query) (QueueResult, error) {
