@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback } from "react";
 import Link from "next/link";
 import { FileText, MapPin } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
@@ -10,65 +11,56 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { PageFrame } from "@/components/shared/Controls";
 import { ReportStatusBadge } from "@/components/shared/Badges";
 import { CampusMap } from "@/features/map";
-import { canReadReport } from "@/lib/domain/permissions";
+import { ApiError } from "@/lib/api/client";
+import { asReportImage, getPublicReport } from "@/lib/api/publicTickets";
+import { useApiResource } from "@/lib/api/useApiResource";
+import { ReportLoading, ReportLoadError } from "../components/ReporterAccess";
 import { formatThaiDateTime } from "@/lib/format";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import { EvidenceGallery } from "../components/EvidenceGallery";
 
 export default function PublicReportDetailScreen({ reportNumber }: { reportNumber: string }) {
-  const { state, user } = usePrototype();
-  const report = state?.reports.find((item) => item.reportNumber === reportNumber);
-  if (!report || !state || !canReadReport(user, report))
+  const load = useCallback(
+    (signal: AbortSignal) => getPublicReport(reportNumber, signal),
+    [reportNumber],
+  );
+  const { result, reload } = useApiResource(load);
+  if (result.status === "loading") return <ReportLoading />;
+  if (result.status === "error") {
+    if (!(result.error instanceof ApiError && result.error.status === 404))
+      return <ReportLoadError error={result.error} reload={reload} />;
     return (
       <PageFrame>
         <BackButton href={publicFeedPath} label="กลับรายการปัญหา" />
         <EmptyState title="ไม่พบรายงานสาธารณะนี้" />
       </PageFrame>
     );
-  const ticket = state.tickets.find((item) => item.id === report.ticketId);
-  const owner = state.users.find((item) => item.id === report.reporterId);
+  }
+  const report = result.value;
   return (
     <PageFrame>
-      {ticket ? (
-        <BackButton
-          href={`/tickets/${ticket.ticketNumber}`}
-          label="กลับรายละเอียดเรื่อง"
-          breadcrumb={{ parent: ticket.ticketNumber, current: reportNumber }}
-        />
-      ) : (
-        <BackButton
-          href="/my-reports"
-          label="กลับรายงานของฉัน"
-          breadcrumb={{ parent: "รายงานของฉัน", current: reportNumber }}
-        />
-      )}
+      <BackButton
+        href={`/tickets/${report.ticketNumber}`}
+        label="กลับรายละเอียดเรื่อง"
+        breadcrumb={{ parent: report.ticketNumber, current: reportNumber }}
+      />
       <CampusHeading
         icon={FileText}
         context="รายละเอียดรายงาน"
-        title={
-          (report.status === "CONFIRMED" && (report.aiGeneratedTitle || report.title)) ||
-          report.title ||
-          "รายละเอียดรายงาน"
-        }
+        title={report.aiGeneratedTitle || report.title}
         badges={
           <>
             <span className="text-sm font-medium" translate="no">
               {report.reportNumber}
             </span>
-            <ReportStatusBadge status={report.status} />
+            <ReportStatusBadge status="CONFIRMED" />
           </>
         }
-        meta={
-          <>
-            ส่งเมื่อ {formatThaiDateTime(report.submittedAt)}
-            {report.status === "CONFIRMED" && ` · ยืนยันเมื่อ ${formatThaiDateTime(report.reviewedAt)}`}
-          </>
-        }
+        meta={<>ส่งเมื่อ {formatThaiDateTime(report.submittedAt)}</>}
       >
-        {owner && (
+        {report.reporterUsername && (
           <Button asChild variant="outline">
-            <Link href={`/u/${encodeURIComponent(owner.username)}`} translate="no">
-              @{owner.username}
+            <Link href={`/u/${encodeURIComponent(report.reporterUsername)}`} translate="no">
+              @{report.reporterUsername}
             </Link>
           </Button>
         )}
@@ -77,7 +69,7 @@ export default function PublicReportDetailScreen({ reportNumber }: { reportNumbe
         <section className="grid min-w-0 content-start gap-3 rounded-lg border bg-card p-4">
           <h2>รายละเอียดปัญหา</h2>
           <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{report.description}</p>
-          <EvidenceGallery images={report.images} />
+          <EvidenceGallery images={report.images.map(asReportImage)} />
         </section>
         {report.location && (
           <section className="grid content-start gap-3 rounded-lg border bg-card p-4">

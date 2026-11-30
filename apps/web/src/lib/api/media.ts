@@ -20,3 +20,13 @@ export function uploadReportImage(file: File, signal?: AbortSignal): Promise<Sta
 export function reportImagePreviewUrl(imageId: string): string {
   return "/api/v1" + imagePath + "/" + encodeURIComponent(imageId);
 }
+
+export function uploadActivityImage(file: File, signal?: AbortSignal): Promise<StagedReportImage> {
+  const body = new FormData();
+  body.append("file", file);
+  return apiFetch("/media/activity-images", { method: "POST", body, signal });
+}
+
+export function activityImagePreviewUrl(imageId: string): string {
+  return "/api/v1/media/activity-images/" + encodeURIComponent(imageId);
+}

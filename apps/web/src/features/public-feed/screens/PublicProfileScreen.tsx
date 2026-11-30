@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useState } from "react";
 import { BackButton } from "@/components/shared/BackButton";
 import { CampusHeading } from "@/components/shared/CampusHeading";
 import { UserRound } from "lucide-react";
@@ -7,23 +8,33 @@ import { publicFeedPath } from "@/features/auth";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageFrame } from "@/components/shared/Controls";
 import { ReportPreview } from "@/features/reports";
-import { usePrototype } from "@/lib/store/PrototypeStore";
+import { ApiError, type PageSize } from "@/lib/api/client";
+import { PaginationBar } from "@/components/shared/PaginationBar";
+import { getPublicUserProfile } from "@/lib/api/publicTickets";
+import { useApiResource } from "@/lib/api/useApiResource";
+import { ReportLoading, ReportLoadError } from "@/features/reports/components/ReporterAccess";
 
 export default function PublicProfileScreen({ username }: { username: string }) {
-  const { state } = usePrototype();
-  const person = state?.users.find(
-    (item) => item.username.toLowerCase() === username.toLowerCase(),
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(25);
+  const load = useCallback(
+    (signal: AbortSignal) => getPublicUserProfile(username, { page, pageSize }, signal),
+    [username, page, pageSize],
   );
-  if (!state || !person)
+  const { result, reload } = useApiResource(load);
+  if (result.status === "loading") return <ReportLoading />;
+  if (result.status === "error") {
+    if (!(result.error instanceof ApiError && result.error.status === 404))
+      return <ReportLoadError error={result.error} reload={reload} />;
     return (
       <PageFrame>
         <BackButton href={publicFeedPath} label="กลับรายการปัญหา" />
         <EmptyState title="ไม่พบโปรไฟล์สาธารณะนี้" />
       </PageFrame>
     );
-  const reports = state.reports.filter(
-    (item) => item.status === "CONFIRMED" && item.reporterId === person.id,
-  );
+  }
+  const person = result.value;
+  const reports = person.items;
   return (
     <PageFrame>
       <BackButton
@@ -32,7 +43,7 @@ export default function PublicProfileScreen({ username }: { username: string }) 
         breadcrumb={{ parent: "รายการปัญหา", current: `@${person.username}` }}
       />
       <CampusHeading title={`@${person.username}`} context="โปรไฟล์สาธารณะ" icon={UserRound} />
-      <h2>รายงานที่ยืนยันแล้ว ({reports.length})</h2>
+      <h2>รายงานที่ยืนยันแล้ว ({person.confirmedReportCount})</h2>
       {reports.length ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {reports.map((report) => (
@@ -42,6 +53,16 @@ export default function PublicProfileScreen({ username }: { username: string }) 
       ) : (
         <EmptyState title="ยังไม่มีรายงานสาธารณะ" />
       )}
+      <PaginationBar
+        page={page}
+        size={pageSize}
+        total={person.confirmedReportCount}
+        onPage={setPage}
+        onSize={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+      />
     </PageFrame>
   );
 }

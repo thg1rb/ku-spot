@@ -3,7 +3,7 @@ info:
   title: KU Spot API
   version: 1.0.0
   description: |
-    KU Spot is Kasetsart University's platform for reporting and resolving campus facility issues. This reference covers the Phase 0–5 Go API.
+    KU Spot is Kasetsart University's platform for reporting and resolving campus facility issues. This reference covers the Phase 0–6 Go API.
 
     ### Authentication and writes
     Google OAuth 2.0 accepts verified @ku.th identities. A successful callback issues an HttpOnly, SameSite=Lax session cookie. HTTPS requires Secure cookies. The API checks the current active account and session on each protected request. Administrator routes require ADMINISTRATOR as the sole role and no department.
@@ -35,7 +35,410 @@ tags:
 - name: Media
 - name: Reports
 - name: Reviewer
+- name: Public Tickets
+- name: Public Reports
+- name: Public Users
+- name: Department Operations
+- name: Ticket Engagement
 paths:
+  /api/v1/public/tickets:
+    get:
+      operationId: listPublicTickets
+      tags: ["Public Tickets"]
+      summary: "Browse Tickets"
+      description: "Returns published Tickets. Searches each Ticket field independently, including linked confirmed Report descriptions, location name, location detail, category, and department names."
+      security: [{}, {"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"$ref": "#/components/parameters/Page"}
+      - {"$ref": "#/components/parameters/PageSize"}
+      - {"name": "q", "in": "query", "required": false, "schema": {"type": "string"}, "description": "Literal case-insensitive search."}
+      - {"name": "status", "in": "query", "required": false, "schema": {"type": "string", "pattern": "^(CONFIRMED|IN_PROGRESS|WAITING_INFORMATION|RESOLVED)(,(CONFIRMED|IN_PROGRESS|WAITING_INFORMATION|RESOLVED))*$"}, "description": "Comma-separated Ticket statuses. Defaults to Active statuses."}
+      - {"name": "severity", "in": "query", "required": false, "schema": {"$ref": "#/components/schemas/Severity"}, "description": "Ticket severity."}
+      - {"name": "categoryId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}, "description": "Category ID."}
+      - {"name": "locationId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}, "description": "Campus location ID."}
+      - {"name": "departmentId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}, "description": "Responsible department ID."}
+      - {"name": "dateFrom", "in": "query", "required": false, "schema": {"type": "string", "format": "date"}, "description": "Inclusive first confirmation day in Asia/Bangkok."}
+      - {"name": "dateTo", "in": "query", "required": false, "schema": {"type": "string", "format": "date"}, "description": "Inclusive last confirmation day in Asia/Bangkok."}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicTicketPage"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/public/tickets/map:
+    get:
+      operationId: listPublicMapTickets
+      tags: ["Public Tickets"]
+      summary: "List campus map markers"
+      description: "Returns up to 500 matching markers in Feed order with totalItems and truncated indicators unless page or pageSize is explicitly supplied."
+      security: [{}, {"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"$ref": "#/components/parameters/Page"}
+      - {"$ref": "#/components/parameters/PageSize"}
+      - {"name": "q", "in": "query", "required": false, "schema": {"type": "string"}, "description": "Literal case-insensitive search."}
+      - {"name": "status", "in": "query", "required": false, "schema": {"type": "string", "pattern": "^(CONFIRMED|IN_PROGRESS|WAITING_INFORMATION|RESOLVED)(,(CONFIRMED|IN_PROGRESS|WAITING_INFORMATION|RESOLVED))*$"}, "description": "Comma-separated Ticket statuses. Defaults to Active statuses."}
+      - {"name": "severity", "in": "query", "required": false, "schema": {"$ref": "#/components/schemas/Severity"}, "description": "Ticket severity."}
+      - {"name": "categoryId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}, "description": "Category ID."}
+      - {"name": "locationId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}, "description": "Campus location ID."}
+      - {"name": "departmentId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}, "description": "Responsible department ID."}
+      - {"name": "dateFrom", "in": "query", "required": false, "schema": {"type": "string", "format": "date"}, "description": "Inclusive first confirmation day in Asia/Bangkok."}
+      - {"name": "dateTo", "in": "query", "required": false, "schema": {"type": "string", "format": "date"}, "description": "Inclusive last confirmation day in Asia/Bangkok."}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicMapResult"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/public/tickets/{ticketNumber}:
+    get:
+      operationId: getPublicTicket
+      tags: ["Public Tickets"]
+      summary: "Read a public Ticket"
+      description: "Returns confirmed reports, public activity, and optional viewer flags. Feedback is null in Phase 6."
+      security: [{}, {"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketNumber", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}, "description": "The ticketNumber identifying the resource."}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicTicketDetail"}}}}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/public/reports/{reportNumber}:
+    get:
+      operationId: getPublicReport
+      tags: ["Public Reports"]
+      summary: "Read a confirmed Report"
+      description: "Returns public report content, EXIF-stripped images, and the current reporter username."
+      security: [{}, {"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "reportNumber", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^RPT-[0-9]{4}-[0-9]{5}$"}, "description": "The reportNumber identifying the resource."}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicReport"}}}}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/public/users/{username}:
+    get:
+      operationId: getPublicProfile
+      tags: ["Public Users"]
+      summary: "Read a reporter profile"
+      description: "Looks up the username case-insensitively and returns paginated confirmed reports. Exclusive administrators have no public profile; deactivated non-admin accounts remain readable to preserve historical confirmed report attribution."
+      security: [{}, {"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "username", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9_]{3,30}$"}, "description": "The username identifying the resource."}
+      - {"$ref": "#/components/parameters/Page"}
+      - {"$ref": "#/components/parameters/PageSize"}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicReporterProfile"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/department/tickets:
+    get:
+      operationId: listDepartmentTickets
+      tags: ["Department Operations"]
+      summary: "List assigned Tickets"
+      description: "Lists Tickets assigned to the staff member’s department and unfiltered department counts."
+      security: [{"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"$ref": "#/components/parameters/Page"}
+      - {"$ref": "#/components/parameters/PageSize"}
+      - {"name": "q", "in": "query", "required": false, "schema": {"type": "string"}, "description": "Literal case-insensitive search."}
+      - {"name": "status", "in": "query", "required": false, "schema": {"type": "string", "pattern": "^(CONFIRMED|IN_PROGRESS|WAITING_INFORMATION|RESOLVED)(,(CONFIRMED|IN_PROGRESS|WAITING_INFORMATION|RESOLVED))*$"}, "description": "Comma-separated Ticket statuses. Defaults to Active statuses."}
+      - {"name": "severity", "in": "query", "required": false, "schema": {"$ref": "#/components/schemas/Severity"}, "description": "Ticket severity."}
+      - {"name": "categoryId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}, "description": "Category ID."}
+      - {"name": "locationId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}, "description": "Campus location ID."}
+      - {"name": "group", "in": "query", "required": false, "schema": {"type": "string", "enum": ["active", "resolved"]}, "description": "Status group. Send group or status."}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketPage"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/DepartmentReadForbidden"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/department/tickets/{ticketNumber}:
+    get:
+      operationId: getDepartmentTicket
+      tags: ["Department Operations"]
+      summary: "Read the Department Ticket workspace"
+      description: "Returns assigned Ticket details and the caller’s department progress and action eligibility."
+      security: [{"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketNumber", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}, "description": "The ticketNumber identifying the resource."}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketDetail"}}}}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/DepartmentReadForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/tickets/{ticketId}/start:
+    post:
+      operationId: startTicket
+      tags: ["Department Operations"]
+      summary: "Start Ticket work"
+      description: "Transitions CONFIRMED to IN_PROGRESS."
+      security: [{"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}, "description": "The ticketId identifying the resource."}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketDetail"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/DepartmentWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/DepartmentTransitionConflict"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/tickets/{ticketId}/resume:
+    post:
+      operationId: resumeTicket
+      tags: ["Department Operations"]
+      summary: "Resume Ticket work"
+      description: "Transitions WAITING_INFORMATION to IN_PROGRESS."
+      security: [{"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}, "description": "The ticketId identifying the resource."}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketDetail"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/DepartmentWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/DepartmentTransitionConflict"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/tickets/{ticketId}/actions:
+    post:
+      operationId: recordDepartmentAction
+      tags: ["Department Operations"]
+      summary: "Record a Department action"
+      description: "Records a public operational update with optional staged evidence while the Ticket is IN_PROGRESS, including follow-up updates from an already-completed department on multi-department Tickets."
+      security: [{"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}, "description": "The ticketId identifying the resource."}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentActionInput"}}}}
+      responses:
+        '201': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentActionResult"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/DepartmentWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/DepartmentTransitionConflict"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"$ref": "#/components/responses/OperationValidation"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/tickets/{ticketId}/departments/complete:
+    post:
+      operationId: completeDepartmentWork
+      tags: ["Department Operations"]
+      summary: "Complete Department work"
+      description: "Records the assignment completion and resolves the Ticket when every department has completed."
+      security: [{"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}, "description": "The ticketId identifying the resource."}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentCompletionInput"}}}}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentCompletionResult"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/DepartmentWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/CompletionConflict"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"$ref": "#/components/responses/OperationValidation"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/tickets/{ticketId}/affected:
+    put:
+      operationId: markTicketAffected
+      tags: ["Ticket Engagement"]
+      summary: "Mark a Ticket as affected"
+      description: "Idempotently sets the signed-in user’s affected status on an Active Ticket."
+      security: [{"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}, "description": "The ticketId identifying the resource."}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TicketAffectedResult"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/MediaUploadForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/AffectedTicketFinal"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+    delete:
+      operationId: unmarkTicketAffected
+      tags: ["Ticket Engagement"]
+      summary: "Unmark a Ticket as affected"
+      description: "Idempotently sets the signed-in user’s affected status on an Active Ticket."
+      security: [{"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}, "description": "The ticketId identifying the resource."}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TicketAffectedResult"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/MediaUploadForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/AffectedTicketFinal"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/media/activity-images:
+    post:
+      operationId: stageActivityImage
+      tags: [Media]
+      summary: Stage one activity evidence image
+      description: Sanitizes one PNG or JPEG and stages it for the authenticated Department Staff uploader for 24 hours. The file can be up to 10 MiB before and after sanitization. The image can be up to 10000 pixels on each axis and 40000000 pixels in total.
+      security:
+      - cookieAuth: []
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Origin'
+      - $ref: '#/components/parameters/Referer'
+      - $ref: '#/components/parameters/SecFetchSite'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PNG or JPEG image. The server verifies the file bytes.
+            encoding:
+              file:
+                contentType: image/png, image/jpeg
+      responses:
+        '201':
+          description: Image staged.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StagedReportImageResponse'
+        '400':
+          $ref: '#/components/responses/InvalidMediaUpload'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/DepartmentUploadForbidden'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaUpload'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/media/activity-images/{imageId}:
+    get:
+      operationId: getActivityImage
+      tags: [Media]
+      summary: Preview an activity evidence image
+      description: Staged images require their uploader’s session until expiry. Missing, expired, or inaccessible images return 404, including requests without an active session. Bound activity evidence is public.
+      security:
+      - {}
+      - cookieAuth: []
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - name: imageId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Sanitized PNG or JPEG bytes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              description: private, no-store for private previews or public, max-age=3600, immutable for public images.
+              schema:
+                type: string
+                enum: ['private, no-store', 'public, max-age=3600, immutable']
+            X-Content-Type-Options:
+              schema:
+                type: string
+                enum: [nosniff]
+            Content-Disposition:
+              description: Inline image with a safe filename.
+              schema:
+                type: string
+                example: 'inline; filename="photo.jpg"'
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /healthz:
     get:
       operationId: getHealth
@@ -1791,6 +2194,34 @@ components:
           examples:
             FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
             ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+    DepartmentReadForbidden:
+      description: "Department staff access or assigned department check failed."
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
+            ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+    DepartmentWriteForbidden:
+      description: "Department staff access, assigned department, write origin, or separation of duties check failed."
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
+            ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+            SEPARATION_OF_DUTIES_VIOLATION: {"value": {"error": {"code": "SEPARATION_OF_DUTIES_VIOLATION", "message": "You cannot operate on a ticket you reported.", "details": {}, "requestId": "ku-request-2026"}}}
+    DepartmentUploadForbidden:
+      description: "Department staff access or write origin check failed."
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
+            ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
     ReviewerWriteForbidden:
       description: "The role, write origin, or separation of duties check failed."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
@@ -2423,7 +2854,329 @@ components:
                   message: The service is temporarily unavailable.
                   details: {}
                   requestId: ku-request-2026
+    DepartmentTransitionConflict:
+      description: Ticket status disallows the requested operation.
+      headers:
+        X-Request-Id: {"$ref": "#/components/headers/X-Request-Id"}
+        Cache-Control: {"$ref": "#/components/headers/Cache-Control"}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "phase6-example"}}}
+            TRANSITION_FORBIDDEN: {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "This operation is unavailable in the current ticket status.", "details": {}, "requestId": "phase6-example"}}}
+    CompletionConflict:
+      description: Ticket or assignment status disallows completion.
+      headers:
+        X-Request-Id: {"$ref": "#/components/headers/X-Request-Id"}
+        Cache-Control: {"$ref": "#/components/headers/Cache-Control"}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "phase6-example"}}}
+            TRANSITION_FORBIDDEN: {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "This operation is unavailable in the current ticket status.", "details": {}, "requestId": "phase6-example"}}}
+            ALREADY_COMPLETED: {"value": {"error": {"code": "ALREADY_COMPLETED", "message": "The department has already completed work.", "details": {}, "requestId": "phase6-example"}}}
+    AffectedTicketFinal:
+      description: The affected state is immutable on resolved Tickets.
+      headers:
+        X-Request-Id: {"$ref": "#/components/headers/X-Request-Id"}
+        Cache-Control: {"$ref": "#/components/headers/Cache-Control"}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "phase6-example"}}}
+    OperationValidation:
+      description: The operation text or evidence selection is invalid.
+      headers:
+        X-Request-Id: {"$ref": "#/components/headers/X-Request-Id"}
+        Cache-Control: {"$ref": "#/components/headers/Cache-Control"}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Provide valid operation text and staged evidence images.", "details": {}, "requestId": "phase6-example"}}}
   schemas:
+    PublicLocation:
+      type: object
+      additionalProperties: false
+      required: ["locationId", "locationName", "detailNote", "lat", "lng"]
+      properties:
+        locationId: {"type": "string", "format": "uuid", "nullable": true}
+        locationName: {"type": "string"}
+        detailNote: {"type": "string", "nullable": true}
+        lat: {"type": "number", "format": "double"}
+        lng: {"type": "number", "format": "double"}
+    PublicDepartmentProgress:
+      type: object
+      additionalProperties: false
+      required: ["departmentId", "departmentName", "isCompleted", "completedAt", "completionNote"]
+      properties:
+        departmentId: {"type": "string", "format": "uuid"}
+        departmentName: {"type": "string"}
+        isCompleted: {"type": "boolean"}
+        completedAt: {"type": "string", "format": "date-time", "nullable": true}
+        completionNote: {"type": "string", "nullable": true}
+    PublicEvidenceImage:
+      type: object
+      additionalProperties: false
+      required: ["id", "fileName", "mimeType", "sizeBytes", "sortOrder", "previewUrl"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        fileName: {"type": "string"}
+        mimeType: {"type": "string", "enum": ["image/png", "image/jpeg"]}
+        sizeBytes: {"type": "integer", "minimum": 0}
+        sortOrder: {"type": "integer", "minimum": 0}
+        previewUrl: {"type": "string"}
+    PublicTicketActivity:
+      type: object
+      additionalProperties: false
+      required: ["id", "type", "actorRole", "departmentId", "departmentName", "oldStatus", "newStatus", "summary", "evidenceImages", "createdAt"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        type: {"type": "string", "enum": ["TICKET_CONFIRMED", "REPORT_ATTACHED", "STATUS_CHANGED", "DEPARTMENT_ADDED", "DEPARTMENT_REMOVED", "DEPARTMENT_ACTION", "DEPARTMENT_COMPLETED", "AUTO_RESOLVED"]}
+        actorRole: {"type": "string", "enum": ["REVIEWER", "DEPARTMENT_STAFF", "SYSTEM", "REPORTER", "ADMINISTRATOR"]}
+        departmentId: {"type": "string", "format": "uuid", "nullable": true}
+        departmentName: {"type": "string", "nullable": true}
+        oldStatus: {"type": "string", "nullable": true, "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED", null]}
+        newStatus: {"type": "string", "nullable": true, "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED", null]}
+        summary: {"type": "string"}
+        evidenceImages: {"type": "array", "items": {"$ref": "#/components/schemas/PublicEvidenceImage"}}
+        createdAt: {"type": "string", "format": "date-time"}
+    PublicTicketCard:
+      type: object
+      additionalProperties: false
+      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        ticketNumber: {"type": "string"}
+        title: {"type": "string"}
+        status: {"$ref": "#/components/schemas/TicketStatus"}
+        severity: {"$ref": "#/components/schemas/Severity"}
+        categoryId: {"type": "string", "format": "uuid"}
+        categoryName: {"type": "string"}
+        reportCount: {"type": "integer", "minimum": 0}
+        affectedCount: {"type": "integer", "minimum": 0}
+        confirmedAt: {"type": "string", "format": "date-time"}
+        summary: {"type": "string"}
+        location: {"$ref": "#/components/schemas/PublicLocation"}
+        departments: {"type": "array", "items": {"$ref": "#/components/schemas/PublicDepartmentProgress"}}
+        thumbnailUrl: {"type": "string", "nullable": true}
+        resolvedAt: {"type": "string", "format": "date-time", "nullable": true}
+    PublicMapMarker:
+      type: object
+      additionalProperties: false
+      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "lat", "lng", "locationName"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        ticketNumber: {"type": "string"}
+        title: {"type": "string"}
+        status: {"$ref": "#/components/schemas/TicketStatus"}
+        severity: {"$ref": "#/components/schemas/Severity"}
+        categoryId: {"type": "string", "format": "uuid"}
+        categoryName: {"type": "string"}
+        reportCount: {"type": "integer", "minimum": 0}
+        affectedCount: {"type": "integer", "minimum": 0}
+        confirmedAt: {"type": "string", "format": "date-time"}
+        lat: {"type": "number", "format": "double"}
+        lng: {"type": "number", "format": "double"}
+        locationName: {"type": "string"}
+    PublicReportPreview:
+      type: object
+      additionalProperties: false
+      required: ["id", "reportNumber", "ticketNumber", "title", "aiGeneratedTitle", "description", "thumbnailUrl", "locationName", "submittedAt"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        reportNumber: {"type": "string"}
+        ticketNumber: {"type": "string"}
+        title: {"type": "string"}
+        aiGeneratedTitle: {"type": "string", "nullable": true}
+        description: {"type": "string"}
+        thumbnailUrl: {"type": "string", "nullable": true}
+        locationName: {"type": "string"}
+        submittedAt: {"type": "string", "format": "date-time"}
+    PublicReport:
+      type: object
+      additionalProperties: false
+      required: ["id", "reportNumber", "ticketNumber", "title", "aiGeneratedTitle", "description", "thumbnailUrl", "locationName", "submittedAt", "reporterUsername", "location", "images"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        reportNumber: {"type": "string"}
+        ticketNumber: {"type": "string"}
+        title: {"type": "string"}
+        aiGeneratedTitle: {"type": "string", "nullable": true}
+        description: {"type": "string"}
+        thumbnailUrl: {"type": "string", "nullable": true}
+        locationName: {"type": "string"}
+        submittedAt: {"type": "string", "format": "date-time"}
+        reporterUsername: {"type": "string"}
+        location: {"$ref": "#/components/schemas/PublicLocation"}
+        images: {"type": "array", "items": {"$ref": "#/components/schemas/PublicEvidenceImage"}}
+    PublicTicketPage:
+      type: object
+      additionalProperties: false
+      required: ["items", "pagination"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/PublicTicketCard"}}
+        pagination: {"$ref": "#/components/schemas/PaginationMeta"}
+    PublicMapResult:
+      type: object
+      additionalProperties: false
+      required: ["items", "totalItems", "truncated"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/PublicMapMarker"}}
+        totalItems: {"type": "integer", "minimum": 0}
+        truncated: {"type": "boolean"}
+    PublicReporterProfile:
+      type: object
+      additionalProperties: false
+      required: ["items", "pagination", "username", "confirmedReportCount"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/PublicReportPreview"}}
+        pagination: {"$ref": "#/components/schemas/PaginationMeta"}
+        username: {"type": "string"}
+        confirmedReportCount: {"type": "integer", "minimum": 0}
+    PublicTicketDetail:
+      type: object
+      additionalProperties: false
+      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt", "resolutionSummary", "publicActivities", "category", "reports", "viewerHasMarkedAffected", "viewerCanManageAsReviewer", "viewerCanOperateAsDepartment", "feedbackAggregate"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        ticketNumber: {"type": "string"}
+        title: {"type": "string"}
+        status: {"$ref": "#/components/schemas/TicketStatus"}
+        severity: {"$ref": "#/components/schemas/Severity"}
+        categoryId: {"type": "string", "format": "uuid"}
+        categoryName: {"type": "string"}
+        reportCount: {"type": "integer", "minimum": 0}
+        affectedCount: {"type": "integer", "minimum": 0}
+        confirmedAt: {"type": "string", "format": "date-time"}
+        summary: {"type": "string"}
+        location: {"$ref": "#/components/schemas/PublicLocation"}
+        departments: {"type": "array", "items": {"$ref": "#/components/schemas/PublicDepartmentProgress"}}
+        thumbnailUrl: {"type": "string", "nullable": true}
+        resolvedAt: {"type": "string", "format": "date-time", "nullable": true}
+        resolutionSummary: {"type": "string", "nullable": true}
+        publicActivities: {"type": "array", "items": {"$ref": "#/components/schemas/PublicTicketActivity"}}
+        category: {"type": "object", "additionalProperties": false, "required": ["id", "name"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}}}
+        reports: {"type": "array", "items": {"$ref": "#/components/schemas/PublicReport"}}
+        viewerHasMarkedAffected: {"type": "boolean"}
+        viewerCanManageAsReviewer: {"type": "boolean"}
+        viewerCanOperateAsDepartment: {"type": "boolean"}
+        feedbackAggregate: {"type": "object", "nullable": true, "enum": [null]}
+    DepartmentTicketCard:
+      type: object
+      additionalProperties: false
+      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt", "confirmedReportCount", "myDepartmentCompleted", "isSelfReported"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        ticketNumber: {"type": "string"}
+        title: {"type": "string"}
+        status: {"$ref": "#/components/schemas/TicketStatus"}
+        severity: {"$ref": "#/components/schemas/Severity"}
+        categoryId: {"type": "string", "format": "uuid"}
+        categoryName: {"type": "string"}
+        reportCount: {"type": "integer", "minimum": 0}
+        affectedCount: {"type": "integer", "minimum": 0}
+        confirmedAt: {"type": "string", "format": "date-time"}
+        summary: {"type": "string"}
+        location: {"$ref": "#/components/schemas/PublicLocation"}
+        departments: {"type": "array", "items": {"$ref": "#/components/schemas/PublicDepartmentProgress"}}
+        thumbnailUrl: {"type": "string", "nullable": true}
+        resolvedAt: {"type": "string", "format": "date-time", "nullable": true}
+        confirmedReportCount: {"type": "integer", "minimum": 0}
+        myDepartmentCompleted: {"type": "boolean"}
+        isSelfReported: {"type": "boolean"}
+    DepartmentTicketPage:
+      type: object
+      additionalProperties: false
+      required: ["items", "pagination", "summary"]
+      properties:
+        items: {"type": "array", "items": {"$ref": "#/components/schemas/DepartmentTicketCard"}}
+        pagination: {"$ref": "#/components/schemas/PaginationMeta"}
+        summary: {"type": "object", "additionalProperties": false, "required": ["departmentId", "departmentName", "activeCount", "resolvedCount"], "properties": {"departmentId": {"type": "string", "format": "uuid"}, "departmentName": {"type": "string"}, "activeCount": {"type": "integer", "minimum": 0}, "resolvedCount": {"type": "integer", "minimum": 0}}}
+    DepartmentTicketDetail:
+      type: object
+      additionalProperties: false
+      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt", "resolutionSummary", "publicActivities", "myAssignment", "isSelfReported", "isLastIncompleteDepartment", "confirmedReportCount"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        ticketNumber: {"type": "string"}
+        title: {"type": "string"}
+        status: {"$ref": "#/components/schemas/TicketStatus"}
+        severity: {"$ref": "#/components/schemas/Severity"}
+        categoryId: {"type": "string", "format": "uuid"}
+        categoryName: {"type": "string"}
+        reportCount: {"type": "integer", "minimum": 0}
+        affectedCount: {"type": "integer", "minimum": 0}
+        confirmedAt: {"type": "string", "format": "date-time"}
+        summary: {"type": "string"}
+        location: {"$ref": "#/components/schemas/PublicLocation"}
+        departments: {"type": "array", "items": {"$ref": "#/components/schemas/PublicDepartmentProgress"}}
+        thumbnailUrl: {"type": "string", "nullable": true}
+        resolvedAt: {"type": "string", "format": "date-time", "nullable": true}
+        resolutionSummary: {"type": "string", "nullable": true}
+        publicActivities: {"type": "array", "items": {"$ref": "#/components/schemas/PublicTicketActivity"}}
+        myAssignment: {"$ref": "#/components/schemas/PublicDepartmentProgress"}
+        isSelfReported: {"type": "boolean"}
+        isLastIncompleteDepartment: {"type": "boolean"}
+        confirmedReportCount: {"type": "integer", "minimum": 0}
+    DepartmentCompletionResult:
+      type: object
+      additionalProperties: false
+      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt", "resolutionSummary", "publicActivities", "myAssignment", "isSelfReported", "isLastIncompleteDepartment", "confirmedReportCount", "autoResolved"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        ticketNumber: {"type": "string"}
+        title: {"type": "string"}
+        status: {"$ref": "#/components/schemas/TicketStatus"}
+        severity: {"$ref": "#/components/schemas/Severity"}
+        categoryId: {"type": "string", "format": "uuid"}
+        categoryName: {"type": "string"}
+        reportCount: {"type": "integer", "minimum": 0}
+        affectedCount: {"type": "integer", "minimum": 0}
+        confirmedAt: {"type": "string", "format": "date-time"}
+        summary: {"type": "string"}
+        location: {"$ref": "#/components/schemas/PublicLocation"}
+        departments: {"type": "array", "items": {"$ref": "#/components/schemas/PublicDepartmentProgress"}}
+        thumbnailUrl: {"type": "string", "nullable": true}
+        resolvedAt: {"type": "string", "format": "date-time", "nullable": true}
+        resolutionSummary: {"type": "string", "nullable": true}
+        publicActivities: {"type": "array", "items": {"$ref": "#/components/schemas/PublicTicketActivity"}}
+        myAssignment: {"$ref": "#/components/schemas/PublicDepartmentProgress"}
+        isSelfReported: {"type": "boolean"}
+        isLastIncompleteDepartment: {"type": "boolean"}
+        confirmedReportCount: {"type": "integer", "minimum": 0}
+        autoResolved: {"type": "boolean"}
+    DepartmentActionResult:
+      type: object
+      additionalProperties: false
+      required: ["activity", "ticket"]
+      properties:
+        activity: {"$ref": "#/components/schemas/PublicTicketActivity"}
+        ticket: {"$ref": "#/components/schemas/DepartmentTicketDetail"}
+    TicketAffectedResult:
+      type: object
+      additionalProperties: false
+      required: ["ticketId", "marked", "affectedCount"]
+      properties:
+        ticketId: {"type": "string", "format": "uuid"}
+        marked: {"type": "boolean"}
+        affectedCount: {"type": "integer", "minimum": 0}
+    DepartmentActionInput:
+      type: object
+      additionalProperties: false
+      required: ["summary"]
+      properties:
+        summary: {"type": "string", "minLength": 1, "maxLength": 2000}
+        evidenceImageIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 5, "uniqueItems": true}
+    DepartmentCompletionInput:
+      type: object
+      additionalProperties: false
+      properties:
+        note: {"type": "string", "maxLength": 2000}
+        evidenceImageIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 5, "uniqueItems": true}
     TicketStatus: {"type": "string", "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED"]}
     Severity: {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}
     PublicActivityType: {"type": "string", "enum": ["TICKET_CONFIRMED", "REPORT_ATTACHED", "STATUS_CHANGED", "DEPARTMENT_ADDED", "DEPARTMENT_REMOVED", "DEPARTMENT_ACTION", "DEPARTMENT_COMPLETED", "AUTO_RESOLVED"]}
@@ -2450,20 +3203,6 @@ components:
         completedBy: {"type": "string", "format": "uuid", "nullable": true}
         completedAt: {"type": "string", "format": "date-time", "nullable": true}
         completionNote: {"type": "string", "nullable": true}
-    PublicActivityEvent:
-      type: object
-      additionalProperties: false
-      required: ["id", "type", "actorRole", "departmentId", "departmentName", "oldStatus", "newStatus", "summary", "createdAt"]
-      properties:
-        id: {"type": "string", "format": "uuid"}
-        type: {"$ref": "#/components/schemas/PublicActivityType"}
-        actorRole: {"type": "string", "enum": ["REPORTER", "REVIEWER", "DEPARTMENT_STAFF", "ADMINISTRATOR", "SYSTEM"]}
-        departmentName: {"type": "string", "nullable": true}
-        departmentId: {"type": "string", "format": "uuid", "nullable": true}
-        oldStatus: {"type": "string", "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED", null], "nullable": true}
-        newStatus: {"type": "string", "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED", null], "nullable": true}
-        summary: {"type": "string"}
-        createdAt: {"type": "string", "format": "date-time"}
     ReviewerConfirmedReport:
       type: object
       additionalProperties: false
@@ -2563,7 +3302,7 @@ components:
         confirmedAt: {"type": "string", "format": "date-time"}
         pendingReevaluation: {"type": "object", "nullable": true, "enum": [null]}
         reports: {"type": "array", "items": {"$ref": "#/components/schemas/ReviewerConfirmedReport"}}
-        publicActivities: {"type": "array", "items": {"$ref": "#/components/schemas/PublicActivityEvent"}}
+        publicActivities: {"type": "array", "items": {"$ref": "#/components/schemas/PublicTicketActivity"}}
         reevaluationRevision: {"type": "integer", "minimum": 0}
         resolvedAt: {"type": "string", "format": "date-time", "nullable": true}
         resolutionSummary: {"type": "string", "nullable": true}

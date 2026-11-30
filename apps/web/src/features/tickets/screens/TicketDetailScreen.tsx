@@ -2,7 +2,7 @@
 
 import { BackButton } from "@/components/shared/BackButton";
 import { CampusHeading } from "@/components/shared/CampusHeading";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import { publicFeedPath } from "@/features/auth";
 import { FileText, MapPin, Plus, Users } from "lucide-react";
@@ -12,44 +12,76 @@ import { loginLink, PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CampusMap } from "@/features/map";
 import { ReportPreview } from "@/features/reports";
-import {
-  canOperateAsDepartmentOnTicket,
-  canReviewOrManageTicket,
-  isActiveTicket,
-  isExclusiveAdmin,
-} from "@/lib/domain/permissions";
+import { isActiveTicket, isExclusiveAdmin } from "@/lib/domain/permissions";
 import { formatDuration, formatThaiDateTime } from "@/lib/format";
-import { usePrototype } from "@/lib/store/PrototypeStore";
-import {
-  DepartmentProgress,
-  FeedbackPanel,
-  PublicActivityTimeline,
-} from "../components/TicketPanels";
-import { PrivateThread } from "../components/PrivateThread";
+import { useLiveSession } from "@/features/auth/LiveSession";
+import { ApiError } from "@/lib/api/client";
+import { getPublicTicket, type Affected, type PublicTicket } from "@/lib/api/publicTickets";
+import { useApiResource } from "@/lib/api/useApiResource";
+import { ReportLoading, ReportLoadError } from "@/features/reports/components/ReporterAccess";
+import { DepartmentAssignmentProgress, PublicActivityTimeline } from "../components/TicketPanels";
 
 import { TicketLifecycle } from "../components/TicketLifecycle";
 import { AffectedToggleButton } from "../components/AffectedToggleButton";
 
 export default function TicketDetailScreen({ ticketNumber }: { ticketNumber: string }) {
-  const { state, user } = usePrototype();
-  const [now] = useState(Date.now);
-  const ticket = state?.tickets.find((item) => item.ticketNumber === ticketNumber);
-  if (!state || !ticket)
+  const { session } = useLiveSession();
+  return (
+    <LoadedTicket
+      key={`${ticketNumber}:${session.user?.id ?? ""}`}
+      ticketNumber={ticketNumber}
+      user={session.user}
+    />
+  );
+}
+
+type Viewer = ReturnType<typeof useLiveSession>["session"]["user"];
+
+function LoadedTicket({ ticketNumber, user }: { ticketNumber: string; user: Viewer }) {
+  const load = useCallback(
+    (signal: AbortSignal) => getPublicTicket(ticketNumber, signal),
+    [ticketNumber],
+  );
+  const selected = useApiResource(load);
+  if (selected.result.status === "loading") return <ReportLoading />;
+  if (selected.result.status === "error") {
+    if (!(selected.result.error instanceof ApiError && selected.result.error.status === 404))
+      return <ReportLoadError error={selected.result.error} reload={selected.reload} />;
     return (
       <PageFrame>
         <BackButton href={publicFeedPath} label="กลับรายการปัญหา" />
         <EmptyState title="ไม่พบเรื่องที่ระบุ" />
       </PageFrame>
     );
-  const reports = state.reports.filter(
-    (item) => item.ticketId === ticket.id && item.status === "CONFIRMED",
+  }
+  const ticket = selected.result.value;
+  return (
+    <TicketContent
+      key={`${ticket.id}:${ticket.status}`}
+      ticket={ticket}
+      user={user}
+      reload={selected.reload}
+    />
   );
-  const affected = state.affected.filter((item) => item.ticketId === ticket.id);
-  const marked = affected.some((item) => item.userId === user?.id);
+}
+
+function TicketContent({
+  ticket,
+  user,
+  reload,
+}: {
+  ticket: PublicTicket;
+  user: Viewer;
+  reload: () => void;
+}) {
+  const [now] = useState(Date.now);
+  const [affected, setAffected] = useState<Affected>();
+  const marked = affected?.marked ?? ticket.viewerHasMarkedAffected;
+  const count = affected?.affectedCount ?? ticket.affectedCount;
+  const reports = ticket.reports;
   const active = isActiveTicket(ticket.status);
   const admin = isExclusiveAdmin(user);
-  const addReport = `/reports/new?targetTicketNumber=${ticket.ticketNumber}`;
-  const category = state.categories.find((item) => item.id === ticket.categoryId);
+  const addReport = `/reports/new?targetTicketNumber=${encodeURIComponent(ticket.ticketNumber)}`;
   return (
     <PageFrame>
       <BackButton
@@ -59,7 +91,7 @@ export default function TicketDetailScreen({ ticketNumber }: { ticketNumber: str
       />
       <CampusHeading
         title={ticket.title}
-        context={category?.name}
+        context={ticket.categoryName}
         badges={
           <>
             <span className="text-sm font-medium" translate="no">
@@ -77,8 +109,8 @@ export default function TicketDetailScreen({ ticketNumber }: { ticketNumber: str
         }
         announceStats
         stats={[
-          { label: "รายงาน", value: reports.length, icon: FileText },
-          { label: "ผู้ได้รับผลกระทบ", value: affected.length, icon: Users },
+          { label: "รายงาน", value: ticket.reportCount, icon: FileText },
+          { label: "ผู้ได้รับผลกระทบ", value: count, icon: Users },
         ]}
       >
         {!admin && (
@@ -86,9 +118,12 @@ export default function TicketDetailScreen({ ticketNumber }: { ticketNumber: str
             <AffectedToggleButton
               active={active}
               marked={marked}
-              count={affected.length}
+              count={count}
               ticketId={ticket.id}
               ticketNumber={ticket.ticketNumber}
+              signedIn={!!user}
+              onChange={setAffected}
+              onConflict={reload}
             />
             {active && (
               <Button asChild variant="outline">
@@ -97,12 +132,12 @@ export default function TicketDetailScreen({ ticketNumber }: { ticketNumber: str
                 </Link>
               </Button>
             )}
-            {active && canReviewOrManageTicket(user, ticket, state.reports).allowed && (
+            {ticket.viewerCanManageAsReviewer && (
               <Button asChild variant="outline">
                 <Link href={`/reviewer/tickets/${ticket.ticketNumber}`}>จัดการเรื่อง</Link>
               </Button>
             )}
-            {canOperateAsDepartmentOnTicket(user, ticket, state.reports).allowed && (
+            {ticket.viewerCanOperateAsDepartment && (
               <Button asChild variant="outline">
                 <Link href={`/department/tickets/${ticket.ticketNumber}`}>ดำเนินการเรื่องนี้</Link>
               </Button>
@@ -125,19 +160,21 @@ export default function TicketDetailScreen({ ticketNumber }: { ticketNumber: str
           <section className="grid gap-3">
             <h2>รายงานที่ยืนยันแล้ว ({reports.length})</h2>
             {reports.map((report) => (
-              <ReportPreview
-                key={report.id}
-                report={report}
-                username={state.users.find((item) => item.id === report.reporterId)?.username}
-              />
+              <ReportPreview key={report.id} report={report} username={report.reporterUsername} />
             ))}
           </section>
         </div>
         <div className="grid min-w-0 content-start gap-4">
-          <DepartmentProgress ticket={ticket} />
-          <PublicActivityTimeline ticket={ticket} />
-          <FeedbackPanel ticket={ticket} />
-          <PrivateThread key={user?.id} ticket={ticket} />
+          <DepartmentAssignmentProgress
+            departments={ticket.departments.map((item) => ({ ...item, name: item.departmentName }))}
+          />
+          <PublicActivityTimeline events={ticket.publicActivities} />
+          {ticket.resolutionSummary && (
+            <section className="campus-panel grid gap-3 p-4">
+              <h2>สรุปการแก้ไข</h2>
+              <p className="whitespace-pre-wrap">{ticket.resolutionSummary}</p>
+            </section>
+          )}
         </div>
       </div>
     </PageFrame>

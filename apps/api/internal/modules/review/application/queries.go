@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	"time"
 
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
@@ -142,15 +143,16 @@ type TicketDepartment struct {
 }
 
 type PublicActivity struct {
-	ID             string                    `json:"id"`
-	Type           ticket.PublicActivityType `json:"type"`
-	ActorRole      string                    `json:"actorRole"`
-	DepartmentID   *string                   `json:"departmentId"`
-	DepartmentName *string                   `json:"departmentName"`
-	OldStatus      *ticket.TicketStatus      `json:"oldStatus"`
-	NewStatus      *ticket.TicketStatus      `json:"newStatus"`
-	Summary        string                    `json:"summary"`
-	CreatedAt      time.Time                 `json:"createdAt"`
+	ID             string                      `json:"id"`
+	Type           ticket.PublicActivityType   `json:"type"`
+	ActorRole      string                      `json:"actorRole"`
+	DepartmentID   *string                     `json:"departmentId"`
+	DepartmentName *string                     `json:"departmentName"`
+	OldStatus      *ticket.TicketStatus        `json:"oldStatus"`
+	NewStatus      *ticket.TicketStatus        `json:"newStatus"`
+	Summary        string                      `json:"summary"`
+	CreatedAt      time.Time                   `json:"createdAt"`
+	EvidenceImages []media.PublicEvidenceImage `json:"evidenceImages"`
 }
 
 type TicketSummary struct {

@@ -462,5 +462,5 @@ it("links confirmed live reports to their server-provided ticket number", async 
   });
   open(<MyReportsScreen />);
   const link = await screen.findByRole("link", { name: `ดูเรื่อง ${ticketNumber}` });
-  expect(link.getAttribute("href")).toBe(`/tickets/${ticketNumber}?view=live`);
+  expect(link.getAttribute("href")).toBe(`/tickets/${ticketNumber}`);
 });

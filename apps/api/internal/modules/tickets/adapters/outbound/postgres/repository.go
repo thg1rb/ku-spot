@@ -77,7 +77,7 @@ func (r *Repository) Insert(ctx context.Context, t domain.Ticket) error {
 
 func (r *Repository) SaveState(ctx context.Context, t domain.Ticket) error {
 	return r.db.DB(ctx).Table("tickets").Where("id = ?", t.ID).Updates(map[string]any{
-		"status": t.Status, "resolved_at": t.ResolvedAt, "updated_at": t.UpdatedAt, "reevaluation_revision": t.ReevaluationRevision,
+		"status": t.Status, "resolved_at": t.ResolvedAt, "resolution_summary": t.ResolutionSummary, "updated_at": t.UpdatedAt, "reevaluation_revision": t.ReevaluationRevision,
 	}).Error
 }
 
@@ -116,9 +116,13 @@ func (r *Repository) RemoveAssignments(ctx context.Context, id string, ids []str
 }
 
 func (r *Repository) AppendActivity(ctx context.Context, e domain.PublicActivityEvent) error {
-	return r.db.DB(ctx).Table("public_activity_events").Create(map[string]any{
+	values := map[string]any{
 		"ticket_id": e.TicketID, "type": e.Type, "actor_id": e.ActorID, "actor_role": e.ActorRole,
 		"department_id": e.DepartmentID, "old_status": e.OldStatus, "new_status": e.NewStatus,
 		"summary": e.Summary, "created_at": e.CreatedAt,
-	}).Error
+	}
+	if e.ID != "" {
+		values["id"] = e.ID
+	}
+	return r.db.DB(ctx).Table("public_activity_events").Create(values).Error
 }

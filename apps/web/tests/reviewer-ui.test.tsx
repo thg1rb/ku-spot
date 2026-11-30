@@ -593,6 +593,7 @@ it("renders historical category, mapped location text and enriched activities wi
           newStatus: "IN_PROGRESS",
           summary: "เพิ่มหน่วยงาน",
           createdAt: stamp,
+          evidenceImages: [],
         },
         {
           id: "system",
@@ -604,6 +605,16 @@ it("renders historical category, mapped location text and enriched activities wi
           newStatus: null,
           summary: "บันทึกสถานะ",
           createdAt: stamp,
+          evidenceImages: [
+            {
+              id: "evidence",
+              fileName: "repair.png",
+              mimeType: "image/png",
+              sizeBytes: 12,
+              sortOrder: 0,
+              previewUrl: "/api/v1/media/activity-images/evidence",
+            },
+          ],
         },
       ],
     }),
@@ -614,6 +625,9 @@ it("renders historical category, mapped location text and enriched activities wi
   expect(screen.getByText(/ผู้ตรวจสอบ · หน่วยงานเดิม/)).toBeTruthy();
   expect(screen.getByText(/ยืนยันแล้ว → กำลังดำเนินการ/)).toBeTruthy();
   expect(screen.getByText(/^ระบบ ·/)).toBeTruthy();
+  expect(screen.getByAltText("ภาพประกอบ").getAttribute("src")).toBe(
+    "/api/v1/media/activity-images/evidence",
+  );
   expect(screen.getByText("จำกัดสิทธิ์ดำเนินการ")).toBeTruthy();
   expect(
     (screen.getByRole("button", { name: "บันทึกหน่วยงานที่รับผิดชอบ" }) as HTMLButtonElement).disabled,

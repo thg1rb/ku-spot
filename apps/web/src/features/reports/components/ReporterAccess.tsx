@@ -35,15 +35,18 @@ export function ReportLoadError({ error, reload }: { error: unknown; reload: () 
 export function ReporterAccess({
   path,
   write = false,
+  allowDemo = true,
   children,
 }: {
   path: string;
   write?: boolean;
+  allowDemo?: boolean;
   children: (access: { live: boolean; userId: string; canWrite: boolean }) => ReactNode;
 }) {
   const { session, refresh } = useLiveSession();
   const { state, user, demoAvailable } = usePrototype();
-  if (session.status === "loading" || (demoAvailable && !state)) return <ReportLoading />;
+  if (session.status === "loading" || (allowDemo && demoAvailable && !state))
+    return <ReportLoading />;
   if (session.status === "unavailable") {
     return (
       <PageFrame>
@@ -55,7 +58,7 @@ export function ReporterAccess({
     );
   }
   const live = session.status === "authenticated";
-  const actor = live ? session.user : demoAvailable ? user : null;
+  const actor = live ? session.user : allowDemo && demoAvailable ? user : null;
   const canWrite = !live || !!actor?.roles.includes("REPORTER");
   if (!actor || isExclusiveAdmin(actor) || (write && !canWrite))
     return <AccessNotice loggedIn={!!actor} path={path} />;

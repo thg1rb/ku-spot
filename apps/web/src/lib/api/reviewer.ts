@@ -1,8 +1,7 @@
+import type { PublicActivity } from "./publicTickets";
 import type {
   AIAnalysisStatus,
-  PublicActivityType,
   ReportStatus,
-  Role,
   Severity,
   TicketDepartmentAssignment,
   TicketStatus,
@@ -64,21 +63,9 @@ export type ReviewerTicketSummary = {
   pendingReevaluation: null;
 };
 
-type ReviewerActivity = {
-  id: string;
-  type: PublicActivityType;
-  actorRole: Role | "SYSTEM";
-  departmentId: string | null;
-  departmentName: string | null;
-  oldStatus: TicketStatus | null;
-  newStatus: TicketStatus | null;
-  summary: string;
-  createdAt: string;
-};
-
 export type ReviewerTicketDetail = ReviewerTicketSummary & {
   reports: ReviewerConfirmedReport[];
-  publicActivities: ReviewerActivity[];
+  publicActivities: PublicActivity[];
   reevaluationRevision: number;
   resolvedAt: string | null;
   resolutionSummary: string | null;

@@ -22,6 +22,7 @@ import {
   getReviewerTicket,
   updateTicketDepartments,
 } from "@/lib/api/reviewer";
+import { asReportImage } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { formatThaiDateTime } from "@/lib/format";
@@ -307,6 +308,9 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
+                    {!!event.evidenceImages?.length && (
+                      <EvidenceGallery images={event.evidenceImages.map(asReportImage)} />
+                    )}
                   </li>
                 ))}
               </ol>

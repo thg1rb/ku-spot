@@ -1,12 +1,16 @@
 "use client";
 
+import { useCallback, useId, useState } from "react";
+import Link from "next/link";
+import { Wrench } from "lucide-react";
+import { toast } from "sonner";
 import { BackButton } from "@/components/shared/BackButton";
 import { CampusHeading } from "@/components/shared/CampusHeading";
-import { Wrench } from "lucide-react";
-import { useState } from "react";
-import Link from "next/link";
-import { toast } from "sonner";
 import { ActionLabel, useActionFeedback } from "@/components/shared/ActionFeedback";
+import { ErrorNotice, PageFrame } from "@/components/shared/Controls";
+import { TextField } from "@/components/shared/FormControls";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,54 +21,99 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { AccessNotice, ErrorNotice, PageFrame } from "@/components/shared/Controls";
-import { TextField } from "@/components/shared/FormControls";
-import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
-import { EmptyState } from "@/components/shared/EmptyState";
-import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
 import { ImageUploader } from "@/features/reports";
+import { ReportLoading, ReportLoadError } from "@/features/reports/components/ReporterAccess";
 import {
-  DepartmentProgress,
-  PrivateThread,
+  DepartmentAssignmentProgress,
   PublicActivityTimeline,
-  TicketStatusActions,
-} from "@/features/tickets";
+} from "@/features/tickets/components/TicketPanels";
+import { useLiveSession } from "@/features/auth/LiveSession";
+import { ApiError } from "@/lib/api/client";
 import {
-  canOperateAsDepartmentOnTicket,
-  isActiveTicket,
-  isExclusiveAdmin,
-} from "@/lib/domain/permissions";
-import { usePrototype } from "@/lib/store/PrototypeStore";
-import type { ReportImage, Ticket } from "@/types/domain";
+  completeDepartmentWork,
+  getDepartmentTicket,
+  recordDepartmentAction,
+  resumeTicket,
+  startTicket,
+  type DepartmentTicket,
+} from "@/lib/api/department";
+import { uploadActivityImage } from "@/lib/api/media";
+import { useApiResource } from "@/lib/api/useApiResource";
+import type { ReportImage } from "@/types/domain";
+import { DepartmentAccess, departmentError } from "../liveDepartment";
 
 function OperationDialog({
   ticket,
-  disabled,
   complete,
-  last,
+  disabled,
+  onUpdated,
+  onConflict,
 }: {
-  ticket: Ticket;
-  disabled: boolean;
+  ticket: DepartmentTicket;
   complete: boolean;
-  last: boolean;
+  disabled: boolean;
+  onUpdated: (ticket: DepartmentTicket) => void;
+  onConflict: () => void;
 }) {
-  const { dispatch } = usePrototype();
+  const { refresh } = useLiveSession();
   const action = useActionFeedback();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [evidence, setEvidence] = useState<ReportImage[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState("");
+  const noteHint = useId();
+  const length = [...note].length;
+  const tooLong = length > 2000;
   const heading = complete ? "ยืนยันเสร็จสิ้นในส่วนของหน่วยงาน" : "บันทึกการดำเนินงาน";
+  function close() {
+    setOpen(false);
+    setNote("");
+    setEvidence([]);
+    setUploading(false);
+    setError("");
+  }
+
+  async function submit() {
+    try {
+      const evidenceImageIds = evidence.map((image) => image.id);
+      if (complete) {
+        const updated = await completeDepartmentWork(ticket.id, {
+          note: note.trim(),
+          evidenceImageIds,
+        });
+        toast.success(updated.autoResolved ? "แก้ไขเรื่องเสร็จแล้ว" : "ยืนยันการเสร็จสิ้นของหน่วยงานแล้ว");
+        onUpdated(updated);
+      } else {
+        const updated = await recordDepartmentAction(ticket.id, {
+          summary: note.trim(),
+          evidenceImageIds,
+        });
+        toast.success("บันทึกการดำเนินงานแล้ว");
+        onUpdated(updated.ticket);
+      }
+      close();
+    } catch (failure) {
+      setError(departmentError(failure));
+      if (
+        failure instanceof ApiError &&
+        failure.status === 401 &&
+        failure.code === "UNAUTHENTICATED"
+      ) {
+        await refresh();
+      } else if (failure instanceof ApiError && failure.status === 409) {
+        toast.error(departmentError(failure));
+        onConflict();
+      }
+    }
+  }
+
   return (
     <Dialog
       open={open}
       onOpenChange={(value) => {
-        setOpen(value);
-        if (!value) {
-          setNote("");
-          setEvidence([]);
-          setError("");
-        }
+        if (value) setOpen(true);
+        else if (!action.pending && !uploading) close();
       }}
     >
       <DialogTrigger asChild>
@@ -72,11 +121,14 @@ function OperationDialog({
           {heading}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto">
+      <DialogContent
+        className="max-h-[85dvh] overflow-y-auto"
+        showCloseButton={!uploading && !action.pending}
+      >
         <DialogHeader>
           <DialogTitle>{heading}</DialogTitle>
           <DialogDescription>
-            {complete && last
+            {complete && ticket.isLastIncompleteDepartment
               ? "เมื่อยืนยัน หน่วยงานที่รับผิดชอบจะเสร็จสิ้นครบและระบบจะเปลี่ยนสถานะเป็นแก้ไขเสร็จแล้วทันที"
               : "ข้อมูลการดำเนินงานและภาพหลักฐานจะแสดงในไทม์ไลน์สาธารณะ"}
           </DialogDescription>
@@ -86,36 +138,34 @@ function OperationDialog({
           value={note}
           onChange={setNote}
           required={!complete}
+          invalid={tooLong}
+          describedBy={noteHint}
           multiline
         />
-        <ImageUploader images={evidence} onChange={setEvidence} optional />
+        <div id={noteHint} className="text-sm text-muted-foreground">
+          <p aria-live="polite" className="tabular-nums">
+            {length} / 2000
+          </p>
+          {tooLong && (
+            <p role="alert" className="text-destructive">
+              กรอกได้ไม่เกิน 2,000 ตัวอักษร
+            </p>
+          )}
+        </div>
+        <ImageUploader
+          images={evidence}
+          onChange={setEvidence}
+          optional
+          live
+          upload={uploadActivityImage}
+          onBusyChange={setUploading}
+          disabled={action.pending}
+        />
         {error && <ErrorNotice message={error} />}
         <DialogFooter>
           <Button
-            disabled={action.pending}
-            onClick={() => {
-              void action.run(
-                () => dispatch({ type: "operation", id: ticket.id, complete, note, evidence }),
-                (result) => {
-                  if (!result.ok) {
-                    setError(result.message);
-                    return;
-                  }
-                  toast.success(
-                    complete
-                      ? last
-                        ? "แก้ไขเสร็จแล้วและบันทึกอีเมลจำลองแล้ว"
-                        : "ยืนยันการเสร็จสิ้นของหน่วยงานแล้ว"
-                      : "บันทึกการดำเนินงานแล้ว",
-                  );
-                  setOpen(false);
-                  setNote("");
-                  setEvidence([]);
-                  setError("");
-                },
-                complete,
-              );
-            }}
+            disabled={action.pending || uploading || (!complete && !note.trim()) || tooLong}
+            onClick={() => void action.run(submit, () => undefined)}
           >
             <ActionLabel pending={action.pending}>
               {complete ? "ยืนยันเสร็จสิ้น" : "บันทึกการดำเนินงาน"}
@@ -128,29 +178,62 @@ function OperationDialog({
 }
 
 export default function DepartmentTicketScreen({ ticketNumber }: { ticketNumber: string }) {
-  const { state, user } = usePrototype();
-  const path = `/department/tickets/${ticketNumber}`;
-  if (
-    !state ||
-    !user?.roles.includes("DEPARTMENT_STAFF") ||
-    !user.departmentId ||
-    isExclusiveAdmin(user)
-  )
-    return <AccessNotice loggedIn={!!user} path={path} />;
-  const ticket = state.tickets.find((item) => item.ticketNumber === ticketNumber);
-  if (!ticket)
-    return (
-      <PageFrame>
-        <BackButton href="/department" label="กลับรายการงานของหน่วยงาน" />
-        <EmptyState title="ไม่พบเรื่องที่ระบุ" />
-      </PageFrame>
-    );
-  const assignment = ticket.departments.find((item) => item.departmentId === user.departmentId);
-  if (!assignment) return <AccessNotice loggedIn path={path} />;
-  const guard = canOperateAsDepartmentOnTicket(user, ticket, state.reports);
-  const active = isActiveTicket(ticket.status);
-  const last = ticket.departments.every((item) => item === assignment || item.isCompleted);
-  const disabled = !guard.allowed || !active;
+  return (
+    <DepartmentAccess path={`/department/tickets/${ticketNumber}`}>
+      <Workspace key={ticketNumber} ticketNumber={ticketNumber} />
+    </DepartmentAccess>
+  );
+}
+
+function Workspace({ ticketNumber }: { ticketNumber: string }) {
+  const load = useCallback(
+    (signal: AbortSignal) => getDepartmentTicket(ticketNumber, signal),
+    [ticketNumber],
+  );
+  const { result, reload } = useApiResource(load);
+  if (result.status === "loading") return <ReportLoading />;
+  if (result.status === "error") {
+    const error = result.error;
+    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+      return (
+        <PageFrame>
+          <BackButton href="/department" label="กลับรายการงานของหน่วยงาน" />
+          <EmptyState title={error.status === 404 ? "ไม่พบเรื่องที่ระบุ" : departmentError(error)} />
+        </PageFrame>
+      );
+    }
+    return <ReportLoadError error={error} reload={reload} />;
+  }
+  return <TicketWorkspace initial={result.value} reload={reload} />;
+}
+
+function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reload: () => void }) {
+  const [ticket, setTicket] = useState(initial);
+  const [error, setError] = useState("");
+  const { refresh } = useLiveSession();
+  const action = useActionFeedback();
+  const canTransition = ticket.status === "CONFIRMED" || ticket.status === "WAITING_INFORMATION";
+  const active = ticket.status !== "RESOLVED";
+  const disabled = ticket.isSelfReported || !active;
+  async function transition() {
+    setError("");
+    try {
+      const change = ticket.status === "CONFIRMED" ? startTicket : resumeTicket;
+      setTicket(await change(ticket.id));
+    } catch (failure) {
+      setError(departmentError(failure));
+      if (
+        failure instanceof ApiError &&
+        failure.status === 401 &&
+        failure.code === "UNAUTHENTICATED"
+      ) {
+        await refresh();
+      } else if (failure instanceof ApiError && failure.status === 409) {
+        toast.error(departmentError(failure));
+        reload();
+      }
+    }
+  }
   return (
     <PageFrame>
       <BackButton
@@ -160,7 +243,7 @@ export default function DepartmentTicketScreen({ ticketNumber }: { ticketNumber:
       />
       <CampusHeading
         title={ticket.title}
-        context="งานของหน่วยงาน"
+        context={ticket.myAssignment.departmentName}
         icon={Wrench}
         subtitle={ticket.location.locationName}
         badges={
@@ -177,36 +260,55 @@ export default function DepartmentTicketScreen({ ticketNumber }: { ticketNumber:
           <Link href={`/tickets/${ticket.ticketNumber}`}>เปิดรายละเอียดสาธารณะ</Link>
         </Button>
       </CampusHeading>
-      {!guard.allowed && <SoDGuardBanner reason={guard.reason} />}
-      {!active && (
-        <p className="rounded-md border bg-card p-3">
-          เรื่องนี้สิ้นสุดแล้ว รายละเอียดการดำเนินงานแสดงในหน้าสาธารณะ
-        </p>
+      {ticket.isSelfReported && <ErrorNotice message="คุณเป็นผู้แจ้งเรื่องนี้และไม่สามารถดำเนินงานได้" />}
+      {error && <ErrorNotice message={error} />}
+      {canTransition && (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            disabled={disabled || action.pending}
+            onClick={() => void action.run(transition, () => undefined)}
+          >
+            <ActionLabel pending={action.pending}>
+              {ticket.status === "CONFIRMED" ? "เริ่มดำเนินการ" : "กลับมาดำเนินการ"}
+            </ActionLabel>
+          </Button>
+        </div>
       )}
-      <TicketStatusActions ticket={ticket} disabled={disabled} workspace="department" />
       {ticket.status === "IN_PROGRESS" && (
         <div className="flex flex-wrap gap-2">
-          <OperationDialog ticket={ticket} disabled={disabled} complete={false} last={false} />
           <OperationDialog
             ticket={ticket}
-            disabled={disabled || assignment.isCompleted}
+            disabled={disabled}
+            complete={false}
+            onUpdated={setTicket}
+            onConflict={reload}
+          />
+          <OperationDialog
+            ticket={ticket}
+            disabled={disabled || ticket.myAssignment.isCompleted}
             complete
-            last={last}
+            onUpdated={setTicket}
+            onConflict={reload}
           />
         </div>
       )}
       <div className="grid min-w-0 gap-4 md:grid-cols-2">
         <div className="grid min-w-0 content-start gap-4">
-          <section className="grid gap-2 rounded-lg border bg-card p-4">
+          <section className="campus-panel grid gap-2 p-4">
             <h2>รายละเอียดปัญหา</h2>
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{ticket.summary}</p>
           </section>
-          <DepartmentProgress ticket={ticket} />
-          <PublicActivityTimeline ticket={ticket} />
+          {ticket.resolutionSummary && (
+            <section className="campus-panel grid gap-2 p-4">
+              <h2>สรุปการแก้ไข</h2>
+              <p className="whitespace-pre-wrap">{ticket.resolutionSummary}</p>
+            </section>
+          )}
+          <DepartmentAssignmentProgress
+            departments={ticket.departments.map((item) => ({ ...item, name: item.departmentName }))}
+          />
         </div>
-        <div className="min-w-0">
-          <PrivateThread key={user.id} ticket={ticket} />
-        </div>
+        <PublicActivityTimeline events={ticket.publicActivities} />
       </div>
     </PageFrame>
   );

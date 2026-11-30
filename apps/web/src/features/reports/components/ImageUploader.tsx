@@ -39,7 +39,9 @@ export function ImageUploader({
   live = false,
   disabled = false,
   onBusyChange,
+  upload = uploadReportImage,
 }: {
+  upload?: typeof uploadReportImage;
   images: ReportImage[];
   onChange: (images: ReportImage[]) => void;
   error?: string;
@@ -106,7 +108,7 @@ export function ImageUploader({
           try {
             if (live) {
               const results = await Promise.allSettled(
-                files.map((file) => uploadReportImage(file, request.signal)),
+                files.map((file) => upload(file, request.signal)),
               );
               if (request.signal.aborted) return;
               const additions: ReportImage[] = [];

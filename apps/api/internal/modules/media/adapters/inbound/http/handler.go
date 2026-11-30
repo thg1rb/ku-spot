@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"errors"
 	"io"
 	"mime"
@@ -16,6 +17,7 @@ import (
 )
 
 const Path = "/media/report-images"
+const ActivityPath = "/media/activity-images"
 
 var (
 	tooLarge      = apperror.New(400, "MEDIA_TOO_LARGE", "The image exceeds 10 MiB.")
@@ -25,11 +27,18 @@ var (
 
 func Register(router fiber.Router, service *application.Service, auth *identityHTTP.Handler) {
 	router.Post(Path, auth.CheckWriteOrigin, auth.OptionalAuth, identityHTTP.RequireAuth,
-		identityHTTP.RejectAdminOperational, stage(service))
-	router.Get(Path+"/:imageId", auth.OptionalAuth, get(service))
+		identityHTTP.RejectAdminOperational, stage(service.StageReportImage, application.PreviewURL))
+	router.Get(Path+"/:imageId", auth.OptionalAuth, get(service.GetReportImage))
 }
 
-func stage(service *application.Service) fiber.Handler {
+func RegisterActivity(router fiber.Router, service *application.ActivityService, auth *identityHTTP.Handler) {
+	router.Post(ActivityPath, auth.CheckWriteOrigin, auth.OptionalAuth, identityHTTP.RequireAuth,
+		identityHTTP.RejectAdminOperational, identityHTTP.RequireDepartmentStaff,
+		stage(service.StageActivityImage, application.ActivityPreviewURL))
+	router.Get(ActivityPath+"/:imageId", auth.OptionalAuth, get(service.GetActivityImage))
+}
+
+func stage(save func(context.Context, identity.User, string, []byte) (domain.ReportImage, error), previewURL func(string) string) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		contentType := c.Get("Content-Type")
 		if value, _, _ := strings.Cut(contentType, ";"); !strings.EqualFold(strings.TrimSpace(value), "multipart/form-data") {
@@ -60,18 +69,18 @@ func stage(service *application.Service) fiber.Handler {
 			return err
 		}
 		actor, _ := identityHTTP.Actor(c)
-		img, err := service.StageReportImage(c.Context(), actor, file.Filename, raw)
+		img, err := save(c.Context(), actor, file.Filename, raw)
 		if err != nil {
 			return mapError(err)
 		}
 		return c.Status(201).JSON(fiber.Map{
 			"imageId": img.ID, "fileName": img.FileName, "mimeType": img.MIMEType,
-			"sizeBytes": img.SizeBytes, "previewUrl": application.PreviewURL(img.ID), "expiresAt": img.ExpiresAt,
+			"sizeBytes": img.SizeBytes, "previewUrl": previewURL(img.ID), "expiresAt": img.ExpiresAt,
 		})
 	}
 }
 
-func get(service *application.Service) fiber.Handler {
+func get(read func(context.Context, *identity.User, string) (application.ImageContent, error)) fiber.Handler {
 	return func(c fiber.Ctx) error {
 		id, err := uuid.Parse(c.Params("imageId"))
 		if err != nil || len(c.Params("imageId")) != 36 {
@@ -81,7 +90,7 @@ func get(service *application.Service) fiber.Handler {
 		if actor, ok := identityHTTP.Actor(c); ok {
 			viewer = &actor
 		}
-		img, err := service.GetReportImage(c.Context(), viewer, id.String())
+		img, err := read(c.Context(), viewer, id.String())
 		if err != nil {
 			return mapError(err)
 		}
