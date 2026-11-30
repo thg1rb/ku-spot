@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Heading}}</title>
+<style>
+@media only screen and (max-width: 480px) {
+  .canvas { padding: 16px 8px !important; }
+  .frame-section { padding-left: 16px !important; padding-right: 16px !important; }
+  .card-section { padding-left: 12px !important; padding-right: 12px !important; }
+}
+@media only screen and (max-width: 360px) {
+  .brand-reference { display: block !important; padding: 8px 0 0 !important; text-align: left !important; }
+  .card-reference, .card-badges { display: block !important; width: auto !important; text-align: left !important; }
+  .card-badges { padding-top: 0 !important; }
+  .metadata-label { width: 88px !important; }
+}
+</style>
+</head>
+<body style="margin:0;background-color:#F7F7F5;color:#161B18;">
+<div aria-hidden="true" style="display:none!important;font-size:1px;line-height:1px;max-height:0;max-width:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">{{.Preheader}}{{template "preheader-padding"}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#F7F7F5" style="background-color:#F7F7F5;">
+<tr><td align="center" class="canvas" style="padding:32px 16px;">
+{{outlookOpen}}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#FFFFFF" style="max-width:580px;overflow:hidden;border:1px solid #E2E4DF;border-radius:10px;background-color:#FFFFFF;color:#161B18;font-family:'IBM Plex Sans Thai',-apple-system,BlinkMacSystemFont,'Segoe UI',Tahoma,Arial,sans-serif;font-size:14px;line-height:1.65;text-align:left;">
+<tr><td height="3" bgcolor="#006B54" style="font-size:0;line-height:3px;background-color:#006B54;">&nbsp;</td></tr>
+<tr><td class="frame-section" style="padding:20px 28px;border-bottom:1px solid #EAECE8;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+    <td valign="middle">
+      <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+        <td aria-hidden="true" width="24" valign="middle"><span style="display:block;width:24px;height:24px;text-align:center;background-color:#006B54;color:#FFFFFF;border-radius:6px;font-size:10px;font-weight:700;line-height:24px;">KU</span></td>
+        <td style="padding-left:9px;"><strong lang="en" style="display:block;font-size:16px;line-height:1.4;">KU Spot</strong><span style="font-size:12px;color:#525C56;">ม.เกษตรศาสตร์ บางเขน</span></td>
+      </tr></table>
+    </td>
+    {{if .Reference}}<td class="brand-reference" align="right" valign="middle" style="padding-left:8px;"><span style="display:inline-block;padding:3px 7px;background-color:#F4F5F2;border-radius:4px;white-space:nowrap;">{{template "number" .Reference}}</span></td>{{end}}
+  </tr></table>
+</td></tr>
+<tr><td class="frame-section" style="padding:28px;">
+  {{if not .Confirmation}}{{template "badge" .Status}}{{end}}
+  <h1 style="margin:{{if and .Status (not .Confirmation)}}8px{{else}}0{{end}} 0 8px;font-size:21px;font-weight:700;line-height:1.4;color:#161B18;">{{.Heading}}</h1>
+  {{if .Confirmation}}<p style="margin:0 0 16px;color:#525C56;">รายงาน {{template "number" .ReportNumber}} · <strong style="color:#161B18;">{{.ReportTitle}}</strong> {{.Lead}}</p>
+  {{else if .Lead}}<p style="margin:0 0 16px;color:#525C56;">{{.Lead}}</p>{{end}}
+
+  {{if .Confirmation}}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#FAFAF8" style="border:1px solid #E2E4DF;border-radius:8px;background-color:#FAFAF8;">
+    <tr><td style="border-bottom:1px solid #EAECE8;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+        <td class="card-section card-reference" valign="middle" style="padding:14px 0 14px 18px;white-space:nowrap;">{{template "number" .TicketNumber}}</td>
+        <td class="card-section card-badges" align="right" valign="middle" style="padding:10px 18px 10px 8px;">{{template "badge" .Status}} {{template "badge" .Severity}}</td>
+      </tr></table>
+    </td></tr>
+    <tr><td class="card-section" style="padding:14px 18px 10px;font-size:16px;font-weight:700;overflow-wrap:anywhere;">{{.TicketTitle}}</td></tr>
+    <tr><td class="card-section" style="padding:0 18px 12px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+        {{template "metadata" (meta "หมวดหมู่" .Category)}}
+        {{template "metadata" (meta "สถานที่" .Location)}}
+        {{if .Departments}}<tr>
+          <td class="metadata-label" width="110" valign="top" style="padding:7px 8px 6px 0;border-top:1px solid #EFEFED;font-size:12px;color:#525C56;">หน่วยงานที่รับผิดชอบ</td>
+          <td valign="top" style="padding:4px 0;border-top:1px solid #EFEFED;">{{range .Departments}}<span style="display:inline-block;max-width:100%;margin:2px 4px 2px 0;padding:2px 8px;border:1px solid #E2E4DF;border-radius:4px;background-color:#FFFFFF;font-size:12px;overflow-wrap:anywhere;">{{.}}</span> {{end}}</td>
+        </tr>{{end}}
+      </table>
+    </td></tr>
+  </table>
+
+  {{else if .Rejection}}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E2E4DF;border-radius:8px;"><tr><td class="card-section" style="padding:16px 18px;">
+    {{template "number" .ReportNumber}}
+    <div style="margin:2px 0 8px;font-size:16px;font-weight:700;overflow-wrap:anywhere;">{{.ReportTitle}}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      {{template "metadata" (meta "สถานที่" .Location)}}
+      {{template "metadata" (meta "ส่งรายงานเมื่อ" (date .SubmittedAt))}}
+    </table>
+  </td></tr></table>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="12" style="font-size:0;line-height:12px;">&nbsp;</td></tr></table>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#FEF7F7" style="border:1px solid #F5D0D0;border-left:3px solid #991B1B;border-radius:6px;background-color:#FEF7F7;"><tr><td class="card-section" style="padding:16px 18px;">
+    <h2 style="margin:0;font-size:13px;line-height:1.4;color:#991B1B;">เหตุผลประกอบการพิจารณา</h2>
+    {{with date .ReviewedAt}}<p style="margin:3px 0 0;font-size:12px;color:#7F4F4F;">ตรวจสอบเมื่อ {{.}}</p>{{end}}
+    <p style="margin:8px 0 0;overflow-wrap:anywhere;">{{template "multiline" .Reason}}</p>
+  </td></tr></table>
+  <p style="margin:12px 0 0;color:#525C56;">คุณสามารถดูรายละเอียดในรายงานของฉัน หรือส่งรายงานใหม่พร้อมข้อมูลที่ปรับปรุงแล้ว</p>
+
+  {{else if .Thread}}
+  <p style="margin:0 0 12px;font-size:13px;color:#525C56;overflow-wrap:anywhere;">เรื่องที่เกี่ยวข้อง: {{template "number" .TicketNumber}} · <strong style="color:#161B18;">{{.TicketTitle}}</strong></p>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#FFFFFF" style="border:1px solid #E2E4DF;{{roleBorder .Role}};border-radius:8px;">
+    <tr><td class="card-section" bgcolor="#FAFAF8" style="padding:14px 18px;border-bottom:1px solid #EAECE8;background-color:#FAFAF8;">
+      <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+        <td aria-hidden="true" width="32" valign="top"><span style="display:block;width:32px;height:32px;text-align:center;border-radius:999px;font-size:14px;font-weight:700;line-height:32px;{{roleTint .Role}}">{{initial .Username}}</span></td>
+        <td valign="middle" style="padding-left:10px;">
+          <strong style="overflow-wrap:anywhere;">@{{.Username}}</strong> <span style="display:inline-block;padding:1px 6px;border:1px solid #E2E4DF;border-radius:4px;background-color:#FFFFFF;font-size:12px;color:#525C56;">{{role .Role}}</span>
+          {{if or (and (eq .Role "DEPARTMENT_STAFF") .AuthorDepartment) (date .MessageAt)}}<div style="margin-top:3px;font-size:12px;color:#525C56;">{{if and (eq .Role "DEPARTMENT_STAFF") .AuthorDepartment}}สังกัด: {{.AuthorDepartment}}{{if date .MessageAt}} · {{end}}{{end}}{{date .MessageAt}}</div>{{end}}
+        </td>
+      </tr></table>
+    </td></tr>
+    <tr><td class="card-section" style="padding:16px 18px;overflow-wrap:anywhere;">{{template "multiline" .Excerpt}}</td></tr>
+  </table>
+  <p style="margin:12px 0 0;font-size:12px;color:#525C56;">ข้อความนี้อยู่ในช่องทางสนทนาส่วนตัว มองเห็นได้เฉพาะผู้แจ้งปัญหา เจ้าหน้าที่หน่วยงานที่รับผิดชอบ และผู้ตรวจสอบเท่านั้น</p>
+
+  {{else if .Resolution}}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#FAFAF8" style="border:1px solid #E2E4DF;border-radius:8px;background-color:#FAFAF8;"><tr><td class="card-section" style="padding:16px 18px;">
+    <div style="margin:0 0 8px;font-size:16px;font-weight:700;overflow-wrap:anywhere;">{{.TicketTitle}}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      <tr><td class="metadata-label" width="110" valign="top" style="padding:6px 8px 6px 0;border-top:1px solid #EFEFED;font-size:12px;color:#525C56;">เลขที่เรื่อง</td><td valign="top" style="padding:6px 0;border-top:1px solid #EFEFED;">{{template "number" .TicketNumber}}</td></tr>
+      {{template "metadata" (meta "สถานที่" .Location)}}
+      {{template "metadata" (meta "แก้ไขเสร็จเมื่อ" (date .ResolvedAt))}}
+    </table>
+  </td></tr></table>
+  <h2 style="margin:18px 0 8px;color:#525C56;font-size:12px;font-weight:700;line-height:1.4;letter-spacing:0.02em;">สรุปผลการดำเนินงาน</h2>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E2E4DF;border-left:3px solid #006B54;border-radius:6px;"><tr><td class="card-section" style="padding:16px 18px;overflow-wrap:anywhere;">
+    {{template "multiline" .ResolutionSummary}}
+    {{if .CompletionNotes}}<div style="margin-top:12px;padding-top:4px;border-top:1px solid #EAECE8;">
+      {{range .CompletionNotes}}<div style="padding-top:8px;"><strong>{{.Name}}</strong><div style="color:#525C56;">{{template "multiline" .Note}}</div></div>{{end}}
+    </div>{{end}}
+  </td></tr></table>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="20" style="font-size:0;line-height:20px;">&nbsp;</td></tr></table>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#F4FAF7" style="border:1px solid #D1E7DF;border-radius:8px;background-color:#F4FAF7;"><tr><td class="card-section" style="padding:16px 18px;">
+    <h2 style="margin:0 0 4px;font-size:14px;font-weight:700;line-height:1.4;color:#065F46;">ร่วมประเมินความพึงพอใจการแก้ไข</h2>
+    <p style="margin:0;color:#525C56;">ความรวดเร็ว · คุณภาพการแก้ไข · การสื่อสาร · ความพึงพอใจโดยรวม</p>
+  </td></tr></table>
+  {{end}}
+
+  <table role="presentation" cellpadding="0" cellspacing="0">
+    <tr><td height="24" style="font-size:0;line-height:24px;">&nbsp;</td></tr>
+    <tr><td bgcolor="#006B54" style="background-color:#006B54;border-radius:6px;mso-padding-alt:12px 22px;">
+      <a href="{{.CTAURL}}" style="display:inline-block;padding:12px 22px;mso-padding-alt:0;color:#FFFFFF;font-size:14px;font-weight:600;line-height:1.65;text-decoration:none;">{{.CTA}}</a>
+    </td></tr>
+  </table>
+  {{if .SecondaryURL}}<p style="margin:9px 0 0;"><a href="{{.SecondaryURL}}" style="color:#006B54;font-size:13px;">ดูรายละเอียดเรื่อง →</a></p>{{end}}
+</td></tr>
+<tr><td class="frame-section" bgcolor="#FAFAF8" style="padding:18px 28px;border-top:1px solid #EAECE8;background-color:#FAFAF8;font-size:12px;color:#6B756F;">
+  <div>หากปุ่มด้านบนไม่ทำงาน สามารถคัดลอกลิงก์นี้ไปเปิดในเบราว์เซอร์:</div>
+  <div style="margin:2px 0 12px;word-break:break-all;overflow-wrap:anywhere;"><a href="{{.CTAURL}}" style="font-size:11px;color:#6B756F;">{{.CTAURL}}</a></div>
+  <div style="padding-top:12px;border-top:1px solid #EAECE8;">อีเมลแจ้งเตือนอัตโนมัติจาก <a href="{{.BaseURL}}" style="color:#525C56;">KU Spot</a> · กรุณาอย่าตอบกลับอีเมลนี้</div>
+  <div>มหาวิทยาลัยเกษตรศาสตร์ บางเขน · <span lang="en">Kasetsart University Bangkhen Campus</span></div>
+</td></tr>
+</table>
+{{outlookClose}}
+</td></tr></table>
+</body>
+</html>
+{{define "badge"}}{{if label .}}<span style="display:inline-block;margin:2px 0;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;line-height:1.4;{{badgeStyle .}}">{{label .}}</span>{{end}}{{end}}
+{{define "number"}}<span style="font-family:'IBM Plex Mono',ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px;font-weight:600;letter-spacing:0.02em;color:#525C56;">{{.}}</span>{{end}}
+{{define "metadata"}}{{if .Value}}<tr>
+<td class="metadata-label" width="110" valign="top" style="padding:6px 8px 6px 0;border-top:1px solid #EFEFED;font-size:12px;color:#525C56;">{{.Label}}</td>
+<td valign="top" style="padding:6px 0;border-top:1px solid #EFEFED;color:#161B18;font-size:14px;font-weight:500;overflow-wrap:anywhere;">{{.Value}}</td>
+</tr>{{end}}{{end}}
+{{define "multiline"}}{{range $i, $line := lines .}}{{if $i}}<br>{{end}}{{$line}}{{end}}{{end}}
+{{define "preheader-padding"}}&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;{{end}}

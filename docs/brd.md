@@ -192,13 +192,11 @@ AI operates strictly as a **Decision Support System**:
 * One Feedback Set per Reporter per Ticket; editable after submission.
 * Multi-dimensional `1–5` star ratings; system computes per-dimension averages and an aggregate Ticket average.
 
-### 6.5 Major Event Email Notifications (`BR-NOT-001`..`005`)
+### 6.5 Major Event Email Notifications (`BR-NOT-001`..`006`)
 
-* MVP delivers Email notifications to **Reporters of the Ticket only** for major events:
-  1. Report Confirmed → New Ticket created
-  2. Report Confirmed → Attached to Existing Ticket
-  3. Ticket transitioned to `WAITING_INFORMATION`
-  4. Ticket transitioned to `RESOLVED`
+* Confirmation of a new or existing Ticket and rejection of a Report email the affected Report’s owner.
+* Opening an additional-information request and each authorized follow-up email the other active Confirmed Reporters on the Ticket. The email identifies the sender by public username and Ticket role, includes a bounded excerpt, and links to the private Thread.
+* Auto-resolution emails the distinct Confirmed Reporters with the resolution summary and a Feedback link. Each email includes Thai plain text and HTML. Affected-only users are excluded.
 
 ---
 

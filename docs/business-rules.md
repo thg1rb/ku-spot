@@ -283,9 +283,10 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | --- | --- |
 | `BR-NOT-001` | MVP delivers notifications via Email. |
 | `BR-NOT-002` | Emails are sent only for Major Events. |
-| `BR-NOT-003` | Major Events include: `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `WAITING_INFORMATION`, and `RESOLVED`. |
-| `BR-NOT-004` | Email recipients are strictly the Reporters of the Ticket. |
+| `BR-NOT-003` | Major Events include: `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `REPORT_REJECTED`, `WAITING_INFORMATION` (opening request and each authorized private thread message), and `RESOLVED`. |
+| `BR-NOT-004` | Confirmation and rejection emails go only to the affected Report’s owner. Resolution goes to distinct Confirmed Reporters of the Ticket. Private thread emails go to distinct active Confirmed Reporters other than the author. Before each delivery attempt, the recipient must still be active, linked through a Confirmed Report, and using the snapshotted address. |
 | `BR-NOT-005` | Affected-only users do not receive Major Event Emails. |
+| `BR-NOT-006` | The outbox captures a point-in-time snapshot in the triggering transaction. Rendering and transport run after commit. A private message excerpt may appear in its email and private outbox payload only. Private account fields, thread excerpts, and outbox payloads are excluded from public responses, public activities, and audit projections. |
 
 ---
 
@@ -333,7 +334,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Correct Confirmed Report / Review Ticket AI Re-evaluation | No | No | Yes | No | No | **Active Parent Ticket** + **Not Reporter of Report OR Parent Ticket** |
 | Add / Remove Responsible Departments on Active Ticket | No | No | Yes | No | No | Active Ticket + **Not Reporter of Ticket** |
 | Start Work / Resume Work / Record Action / Confirm Dept Completion | No | No | No | Yes | No | Assigned Dept + **Not Reporter of Ticket** (`BR-ROLE-005`) |
-| Request Additional Info (`WAITING_INFORMATION`) | No | No | Yes | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept (if Staff) + **Not Reporter of Ticket** (follow-up questions while already `WAITING_INFORMATION` use Thread messages without duplicate status/email events) |
+| Request Additional Info (`WAITING_INFORMATION`) | No | No | Yes | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept (if Staff) + **Not Reporter of Ticket** (follow-up questions while already `WAITING_INFORMATION` use Thread messages with one email per eligible recipient and no additional status event) |
 | Read / Post in Additional Information Thread | No | Own Ticket | Any active Reviewer | Assigned Dept | No | Active non-Admin participant (`BR-THR-002`..`005`); **post only in `WAITING_INFORMATION`**, read-only history in `IN_PROGRESS` when messages exist |
 | Mark / Unmark Affected | No | Yes | Yes* | Yes* | No | Active Ticket only; Admin excluded (`BR-ROLE-007`) |
 | Submit / Edit Feedback | No | Own Ticket | — | — | No | `RESOLVED` Ticket + Reporter with Confirmed Report (`BR-FBK-001`..`002`) |

@@ -464,3 +464,13 @@ it("links confirmed live reports to their server-provided ticket number", async 
   const link = await screen.findByRole("link", { name: `ดูเรื่อง ${ticketNumber}` });
   expect(link.getAttribute("href")).toBe(`/tickets/${ticketNumber}`);
 });
+
+it("shows the rejection reason on the authenticated My Reports destination", async () => {
+  installFetch((path) => {
+    expect(path).toMatch(/^\/api\/v1\/my-reports/);
+    return list([{ ...pending, status: "REJECTED", rejectionReason: "อยู่นอกขอบเขต" }]);
+  });
+  open(<MyReportsScreen />);
+  expect(await screen.findByText("เหตุผลการปฏิเสธ · อยู่นอกขอบเขต")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /ดูเรื่อง/ })).toBeNull();
+});

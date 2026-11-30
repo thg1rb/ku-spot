@@ -402,6 +402,7 @@ func (s *Service) Reject(ctx context.Context, actor identity.User, id string, ex
 	if err := authorize(actor); err != nil {
 		return ReportResult{}, err
 	}
+	event := MajorEvent{Type: notifications.ReportRejected, ReportID: id}
 	var result ReportResult
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
 		r, err := s.reports.Find(tx, id, true)
@@ -424,8 +425,16 @@ func (s *Service) Reject(ctx context.Context, actor identity.User, id string, ex
 			return err
 		}
 		result = ReportResult{id, r.Status, r.Version}
-		return s.record(tx, actor, "REPORT", id, "REJECT", map[string]any{"reporterId": r.ReporterID, "reason": reason, "version": r.Version})
+		if err := s.record(tx, actor, "REPORT", id, "REJECT", map[string]any{
+			"reporterId": r.ReporterID, "reason": reason, "version": r.Version,
+		}); err != nil {
+			return err
+		}
+		return s.enqueueNotification(tx, event)
 	})
+	if err == nil {
+		s.dispatchNotification(ctx, event)
+	}
 	return result, err
 }
 

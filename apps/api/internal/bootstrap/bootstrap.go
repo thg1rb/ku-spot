@@ -122,10 +122,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	if settings.GeocoderEnabled {
 		reverseGeocoder = geocoder.NewNominatim(settings.GeocoderBaseURL)
 	}
-	var sender email.Sender = email.LogSender{}
-	if settings.Email.Host != "" {
-		sender = email.SMTPSender{Settings: settings.Email}
-	}
+	sender := email.NewSender(settings.Email)
 	notificationService := notifications.New(notificationDB.Repository{DB: db}, sender, strings.TrimRight(settings.Auth.AppBaseURL, "/"))
 	hook := emailHooks{notificationService}
 	aiAdapter := reportAI{aiClient}

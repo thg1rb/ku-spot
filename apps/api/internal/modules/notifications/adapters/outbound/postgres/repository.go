@@ -5,51 +5,60 @@ import (
 	"errors"
 	"time"
 
-	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/email"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
 )
 
 type Repository struct{ DB *database.Connection }
 
-func (r Repository) Enqueue(ctx context.Context, event domain.Event, base string) error {
-	return r.DB.DB(ctx).Exec(`
- INSERT INTO email_notification_logs (event_type,ticket_id,report_id,recipient_user_id,recipient_email,subject,body_preview)
- SELECT DISTINCT ?,t.id,CAST(NULLIF(?, '') AS uuid),u.id,u.email,?,? || '/tickets/' || t.ticket_number
- FROM tickets t JOIN reports p ON p.ticket_id=t.id JOIN users u ON u.id=p.reporter_id
- WHERE t.id=? AND p.status='CONFIRMED' AND (NULLIF(?, '') IS NULL OR p.id=CAST(NULLIF(?, '') AS uuid))`,
-		event.Type, event.ReportID, event.Subject(), base, event.TicketID, event.ReportID, event.ReportID).Error
-}
+const ineligibleRecipient = "email recipient no longer eligible"
 
-func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, email.Message) error) (bool, error) {
-	var msg email.Message
+func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, domain.Delivery) error) (bool, error) {
+	var row domain.Delivery
 	var found bool
 	if err := r.DB.WithTx(ctx, func(tx context.Context) error {
-		var row struct{ ID, RecipientEmail, Subject, BodyPreview string }
 		result := r.DB.DB(tx).Raw(`
    UPDATE email_notification_logs
    SET last_attempt_at = clock_timestamp()
    WHERE id = (
     SELECT id FROM email_notification_logs
     WHERE (status = 'PENDING' AND (last_attempt_at IS NULL OR last_attempt_at <= clock_timestamp() - interval '1 minute'))
-       OR (status = 'FAILED' AND retry_count < 3 AND
+       OR (status = 'FAILED' AND retry_count < 3 AND last_error IS DISTINCT FROM ? AND
            last_attempt_at <= clock_timestamp() - CASE WHEN retry_count = 1 THEN interval '1 minute' ELSE interval '5 minutes' END)
     ORDER BY created_at, id
     LIMIT 1
     FOR UPDATE SKIP LOCKED
    )
-   RETURNING id, recipient_email, subject, body_preview`).Scan(&row)
+   RETURNING id, recipient_email, subject, body_preview, event_type, payload`, ineligibleRecipient).Scan(&row)
 		if result.Error != nil || result.RowsAffected == 0 {
 			return result.Error
 		}
 		found = true
-		msg = email.Message{ID: row.ID, To: row.RecipientEmail, Subject: row.Subject, Body: row.BodyPreview}
 		return nil
 	}); err != nil || !found {
 		return found, err
 	}
 
-	sendErr := send(ctx, msg)
+	if row.EventType == domain.WaitingInformation {
+		var eligible bool
+		err := r.DB.DB(ctx).Raw(`
+ SELECT EXISTS (
+   SELECT 1 FROM email_notification_logs n JOIN users u ON u.id = n.recipient_user_id
+   WHERE n.id = ? AND u.is_active AND u.email = n.recipient_email
+     AND EXISTS (
+       SELECT 1 FROM reports p WHERE p.ticket_id = n.ticket_id AND p.reporter_id = u.id AND p.status = 'CONFIRMED'
+     )
+ )`, row.ID).Scan(&eligible).Error
+		if err != nil {
+			return true, err
+		}
+		if !eligible {
+			return true, r.DB.DB(ctx).Exec(`
+ UPDATE email_notification_logs SET status = 'FAILED', last_error = ? WHERE id = ?`,
+				ineligibleRecipient, row.ID).Error
+		}
+	}
+	sendErr := send(ctx, row)
 	if sendErr != nil && errors.Is(ctx.Err(), context.Canceled) {
 		return true, ctx.Err()
 	}
@@ -61,11 +70,11 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
    UPDATE email_notification_logs
    SET status = 'FAILED', last_attempt_at = clock_timestamp(),
        retry_count = retry_count + 1, last_error = ?
-   WHERE id = ?`, sendErr.Error(), msg.ID).Error
+   WHERE id = ?`, sendErr.Error(), row.ID).Error
 	}
 	return true, r.DB.DB(writeCtx).Exec(`
   UPDATE email_notification_logs
   SET status = 'SENT', last_attempt_at = clock_timestamp(),
       sent_at = clock_timestamp(), last_error = NULL
-  WHERE id = ?`, msg.ID).Error
+  WHERE id = ?`, row.ID).Error
 }

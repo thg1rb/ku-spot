@@ -26,6 +26,7 @@ import (
 	notificationDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/adapters/outbound/postgres"
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/application"
 	notification "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/templates"
 	threadsHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/adapters/inbound/http"
 	threadsDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/adapters/outbound/postgres"
 	threads "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/application"
@@ -42,10 +43,7 @@ func TestPhase7MigrationPostgres(t *testing.T) {
 	for _, step := range []struct {
 		args    []string
 		present bool
-	}{
-		{[]string{"down-to", "20261129110647"}, false},
-		{[]string{"up"}, true},
-	} {
+	}{{[]string{"down-to", "20261129110647"}, false}, {[]string{"up"}, true}} {
 		cmd := exec.CommandContext(t.Context(), "go", append([]string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}, step.args...)...)
 		cmd.Dir = "../.."
 		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
@@ -66,7 +64,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	app := platform.NewServer(nil, nil)
 	origin := "http://localhost:3000"
 	users := map[string]identity.ExternalIdentity{}
-	for _, name := range []string{"reviewer", "reporter", "staff", "outsider", "admin", "inactive", "affected"} {
+	for _, name := range []string{"reviewer", "reporter", "second", "staff", "outsider", "admin", "inactive", "affected"} {
 		users[name] = account(name+"@ku.th", name)
 	}
 	now := time.Now().UTC().Truncate(time.Second)
@@ -169,7 +167,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	}
 	ratings := `{"ratings":{"speed":1,"quality":3,"communication":5,"overall":3},"comment":"PRIVATE_FEEDBACK"}`
 	send(t, app, "PUT", path+"/feedback", ratings, cookies["reporter"]).want(t, 409, "TRANSITION_FORBIDDEN")
-	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["staff"]).want(t, 200, "RESOLVED")
+	send(t, app, "POST", path+"/departments/complete", `{"note":"Completed lamp repair"}`, cookies["staff"]).want(t, 200, "RESOLVED")
 	send(t, app, "GET", thread, "", cookies["reporter"]).want(t, 200, `"messages":[]`)
 	send(t, app, "POST", thread+"/request-info", body, cookies["staff"]).want(t, 409, "TRANSITION_FORBIDDEN")
 	send(t, app, "POST", thread+"/messages", body, cookies["reporter"]).want(t, 409, "THREAD_READ_ONLY")
@@ -204,13 +202,13 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	notify.Wake()
 	wait()
 	var rows []struct {
-		EventType, RecipientUserID, Subject, Status string
-		RetryCount                                  int
-		LastError                                   *string
+		EventType, RecipientUserID, Subject, Status, Snapshot string
+		RetryCount                                            int
+		LastError                                             *string
 	}
 	loadRows := func() {
 		t.Helper()
-		if err := db.DB(ctx).Table("email_notification_logs").Order("event_type").Find(&rows).Error; err != nil {
+		if err := db.DB(ctx).Table("email_notification_logs").Select("*, payload::text AS snapshot").Order("event_type").Find(&rows).Error; err != nil {
 			t.Fatal(err)
 		}
 		if len(rows) != 4 {
@@ -220,10 +218,40 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 			if r.RecipientUserID != ids["reporter"] || !strings.HasPrefix(r.Subject, "[KU Spot] ") || r.Status != "FAILED" || r.LastError == nil {
 				t.Fatalf("bad outbox row: %+v", r)
 			}
+			switch r.EventType {
+			case "WAITING_INFORMATION":
+				for _, field := range []string{"PRIVATE_QUESTION", "DEPARTMENT_STAFF", "authorDepartment", "username", "#thread"} {
+					if !strings.Contains(r.Snapshot, field) {
+						t.Errorf("thread snapshot missing %s", field)
+					}
+				}
+			case "RESOLVED":
+				if !strings.Contains(r.Snapshot, "Completed lamp repair") || !strings.Contains(r.Snapshot, "#feedback") {
+					t.Errorf("missing resolution details: %s", r.Snapshot)
+				}
+			}
+			if *r.LastError != "email sender rejected delivery" {
+				t.Errorf("expected sanitized transport failure, got %s", *r.LastError)
+			}
 		}
 	}
 	loadRows()
-	for range 3 {
+	for _, elapsed := range []string{"30 seconds", "2 minutes", "4 minutes"} {
+		execute("UPDATE email_notification_logs SET last_attempt_at=now()-CAST(? AS interval)", elapsed)
+		notify.Wake()
+		wait()
+		loadRows()
+		expected := 1
+		if elapsed != "30 seconds" {
+			expected = 2
+		}
+		for _, row := range rows {
+			if row.RetryCount != expected {
+				t.Fatalf("retry count after %s = %d, want %d", elapsed, row.RetryCount, expected)
+			}
+		}
+	}
+	for range 2 {
 		execute("UPDATE email_notification_logs SET last_attempt_at=now()-interval '6 minutes'")
 		notify.Wake()
 		wait()
@@ -240,14 +268,19 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	if err := outbox.Enqueue(ctx, notification.Event{Type: notification.Resolved, TicketID: id}, origin); err != nil {
 		t.Fatal(err)
 	}
-	delivered, err := outbox.DeliverNext(ctx, func(sendCtx context.Context, msg email.Message) error {
+	execute("UPDATE email_notification_logs SET payload='{}' WHERE status='PENDING'")
+	delivered, err := outbox.DeliverNext(ctx, func(sendCtx context.Context, msg notification.Delivery) error {
+		plain, rich, err := templates.Render(msg.EventType, msg.Subject, msg.BodyPreview, msg.Payload)
+		if err != nil || !strings.Contains(rich, "KU Spot") || !strings.Contains(plain, "/tickets/TKT-2026-00001") {
+			t.Fatal("legacy row did not render with the shared layout and its original link")
+		}
 		var lockedID string
 		if lockErr := db.WithTx(sendCtx, func(tx context.Context) error {
 			return db.DB(tx).Raw("SELECT id FROM email_notification_logs WHERE id=? FOR UPDATE NOWAIT", msg.ID).Scan(&lockedID).Error
 		}); lockErr != nil || lockedID != msg.ID {
 			t.Fatalf("expected row lock to be released during SMTP I/O, got id=%q err=%v", lockedID, lockErr)
 		}
-		concurrentFound, concurrentErr := outbox.DeliverNext(sendCtx, func(context.Context, email.Message) error {
+		concurrentFound, concurrentErr := outbox.DeliverNext(sendCtx, func(context.Context, notification.Delivery) error {
 			t.Fatal("claimed row must not be delivered concurrently by another worker")
 			return nil
 		})
@@ -298,4 +331,78 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 			t.Fatalf("unexpected analytics %s", response.body)
 		}
 	}
+
+	// Exercise multi-reporter thread routing separately from the analytics fixture.
+	secondTicket := makeTicket(4, now, depts[0])
+	for index, name := range []string{"reporter", "reporter", "second", "inactive"} {
+		execute(`INSERT INTO reports(report_number,reporter_id,status,title,description,location_name,lat,lng,
+			submitted_at,reviewed_at,reviewed_by,ticket_id)
+			VALUES (?,?,'CONFIRMED','Lamp','Broken lamp','Gate',13.85,100.56,?,?,?,?)`,
+			fmt.Sprintf("RPT-2026-%05d", 10+index), ids[name], now, now, ids["reviewer"], secondTicket)
+	}
+	newThread := "/api/v1/tickets/" + secondTicket + "/thread"
+	send(t, app, "POST", newThread+"/request-info", `{"body":"PRIVATE_REVIEWER"}`, cookies["reviewer"]).want(t, 201, "REVIEWER")
+	send(t, app, "POST", newThread+"/messages", `{"body":"PRIVATE_REPORTER"}`, cookies["reporter"]).want(t, 201, "REPORTER")
+	send(t, app, "POST", newThread+"/messages", `{"body":"PRIVATE_STAFF"}`, cookies["staff"]).want(t, 201, "DEPARTMENT_STAFF")
+	wait()
+	var messages []struct{ RecipientUserID, Excerpt, Role, Username, Snapshot string }
+	err = db.DB(ctx).Table("email_notification_logs").Select(`recipient_user_id, payload ->> 'excerpt' AS excerpt,
+		payload ->> 'role' AS role, payload ->> 'username' AS username, payload::text AS snapshot`).
+		Where("ticket_id=? AND event_type='WAITING_INFORMATION'", secondTicket).Scan(&messages).Error
+	if err != nil || len(messages) != 5 {
+		t.Fatalf("expected five outbox snapshots, got %d: %v", len(messages), err)
+	}
+	counts := map[string]int{}
+	for _, msg := range messages {
+		counts[msg.Excerpt]++
+		if msg.Username == "" || strings.Contains(msg.Snapshot, "@ku.th") ||
+			(msg.RecipientUserID != ids["reporter"] && msg.RecipientUserID != ids["second"]) {
+			t.Fatalf("unexpected recipient or author fields: %+v", msg)
+		}
+		if msg.Excerpt == "PRIVATE_REPORTER" && (msg.RecipientUserID != ids["second"] || msg.Role != "REPORTER") {
+			t.Fatal("reporter reply was not routed to the other reporter only")
+		}
+	}
+	if counts["PRIVATE_REVIEWER"] != 2 || counts["PRIVATE_STAFF"] != 2 || counts["PRIVATE_REPORTER"] != 1 {
+		t.Fatalf("unexpected message counts: %v", counts)
+	}
+	var leaked int64
+	err = db.DB(ctx).Table("audit_logs").Where("entity_id=? AND details::text LIKE '%PRIVATE_%'", secondTicket).Count(&leaked).Error
+	if err != nil || leaked != 0 {
+		t.Fatalf("thread content leaked to audit: %d %v", leaked, err)
+	}
+	execute("UPDATE users SET is_active=false WHERE id=?", ids["second"])
+	execute("UPDATE thread_messages SET body='CHANGED_SOURCE' WHERE ticket_id=?", secondTicket)
+	execute("UPDATE email_notification_logs SET last_attempt_at=now()-interval '2 minutes' WHERE ticket_id=?", secondTicket)
+	for range 5 {
+		didWork, err := outbox.DeliverNext(ctx, func(_ context.Context, msg notification.Delivery) error {
+			plain, rich, err := templates.Render(msg.EventType, msg.Subject, msg.BodyPreview, msg.Payload)
+			if err != nil || msg.RecipientEmail != "reporter@ku.th" || strings.Contains(plain, "CHANGED_SOURCE") ||
+				!strings.Contains(rich, "PRIVATE_") {
+				t.Fatalf("unexpected attempted delivery: %s", msg.ID)
+			}
+			return nil
+		})
+		if err != nil || !didWork {
+			t.Fatalf("retry didWork=%v: %v", didWork, err)
+		}
+	}
+	var withheld int64
+	err = db.DB(ctx).Table("email_notification_logs").Where(`ticket_id=? AND recipient_user_id=?
+		AND status='FAILED' AND retry_count=1 AND last_error='email recipient no longer eligible'`, secondTicket, ids["second"]).Count(&withheld).Error
+	if err != nil || withheld != 3 {
+		t.Fatalf("expected 3 terminal withheld deliveries, got %d: %v", withheld, err)
+	}
+
+	execute(`UPDATE email_notification_logs SET payload='{"ctaURL":false}', status='PENDING',
+		sent_at=NULL, last_attempt_at=NULL WHERE id=(
+			SELECT id FROM email_notification_logs WHERE ticket_id=? AND status='SENT' ORDER BY id LIMIT 1
+		)`, secondTicket)
+	notify.Wake()
+	wait()
+	err = db.DB(ctx).Table("email_notification_logs").Where("ticket_id=? AND last_error='email rendering failed'", secondTicket).Count(&withheld).Error
+	if err != nil || withheld != 1 {
+		t.Fatalf("expected one recorded rendering failure, got %d: %v", withheld, err)
+	}
+	send(t, app, "GET", newThread, "", cookies["reporter"]).want(t, 200, "CHANGED_SOURCE")
 }

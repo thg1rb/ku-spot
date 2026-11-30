@@ -1,0 +1,202 @@
+package templates
+
+import (
+	"bytes"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"net/url"
+	"strings"
+	texttemplate "text/template"
+	"time"
+	_ "time/tzdata"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
+)
+
+//go:embed *.tmpl
+var files embed.FS
+
+var bangkok, _ = time.LoadLocation("Asia/Bangkok")
+
+var roles = map[string]struct{ label, accent, tint string }{
+	"REPORTER":         {"ผู้แจ้งปัญหา", "#92400E", "#FFFBEB"},
+	"REVIEWER":         {"ผู้ตรวจสอบ", "#1D4ED8", "#EFF6FF"},
+	"DEPARTMENT_STAFF": {"หน่วยงานที่รับผิดชอบ", "#006B54", "#E6F3EF"},
+}
+
+var badges = map[string]struct{ label, ink, surface, border string }{
+	"CONFIRMED":           {"ยืนยันแล้ว", "#065F46", "#ECFDF5", "#A7F3D0"},
+	"IN_PROGRESS":         {"กำลังดำเนินการ", "#1D4ED8", "#EFF6FF", "#BFDBFE"},
+	"WAITING_INFORMATION": {"รอข้อมูลเพิ่มเติม", "#92400E", "#FFFBEB", "#FDE68A"},
+	"RESOLVED":            {"แก้ไขเสร็จแล้ว", "#115E59", "#F0FDFA", "#99F6E4"},
+	"REJECTED":            {"ไม่ผ่านการตรวจสอบ", "#991B1B", "#FEF2F2", "#FECACA"},
+	"LOW":                 {"ความรุนแรง: ต่ำ", "#475569", "#F1F5F9", "#CBD5E1"},
+	"MEDIUM":              {"ความรุนแรง: ปานกลาง", "#92400E", "#FEF3C7", "#FCD34D"},
+	"HIGH":                {"ความรุนแรง: สูง", "#9A3412", "#FFEDD5", "#FDBA74"},
+	"CRITICAL":            {"ความรุนแรง: วิกฤต", "#991B1B", "#FEE2E2", "#FCA5A5"},
+}
+
+var thaiMonths = [...]string{"ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."}
+
+func thaiDate(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	local := t.In(bangkok)
+	year, month, day := local.Date()
+	return fmt.Sprintf("%d %s %d, %s น.", day, thaiMonths[month-1], year+543, local.Format("15:04"))
+}
+
+var commonFunctions = map[string]any{
+	"date":  thaiDate,
+	"role":  func(key string) string { return roles[key].label },
+	"label": func(key string) string { return badges[key].label },
+	"names": func(names []string) string { return strings.Join(names, " · ") },
+}
+
+var htmlLayout = template.Must(template.New("email.html.tmpl").Funcs(commonFunctions).Funcs(template.FuncMap{
+	// html/template removes literal HTML comments. These fixed comments support Word-based Outlook.
+	"outlookOpen": func() template.HTML {
+		return `<!--[if mso]><table role="presentation" width="580" align="center" cellpadding="0" cellspacing="0"><tr><td><![endif]-->`
+	},
+	"outlookClose": func() template.HTML {
+		return `<!--[if mso]></td></tr></table><![endif]-->`
+	},
+	"meta": func(label, value string) struct{ Label, Value string } {
+		return struct{ Label, Value string }{Label: label, Value: value}
+	},
+	"lines": func(value string) []string {
+		return strings.Split(strings.ReplaceAll(strings.ReplaceAll(value, "\r\n", "\n"), "\r", "\n"), "\n")
+	},
+	"badgeStyle": func(key string) template.CSS {
+		color := badges[key]
+		// Only static palette values enter CSS contexts.
+		return template.CSS("color:" + color.ink + ";background-color:" + color.surface + ";border:1px solid " + color.border)
+	},
+	"roleBorder": func(key string) template.CSS {
+		return template.CSS("border-left:3px solid " + roles[key].accent)
+	},
+	"roleTint": func(key string) template.CSS {
+		return template.CSS("background-color:" + roles[key].tint + ";color:" + roles[key].accent)
+	},
+	"initial": func(username string) string {
+		first, _ := utf8.DecodeRuneInString(username)
+		return string(unicode.ToUpper(first))
+	},
+}).ParseFS(files, "email.html.tmpl"))
+
+var textLayout = texttemplate.Must(texttemplate.New("email.txt.tmpl").
+	Funcs(commonFunctions).ParseFS(files, "email.txt.tmpl"))
+
+type snapshot struct {
+	BaseURL, CTAURL                                                      string
+	Status, Severity, Category, Location                                 string
+	TicketNumber, TicketTitle, ReportNumber, ReportTitle                 string
+	Username, Role, AuthorDepartment, Excerpt, Reason, ResolutionSummary string
+	SubmittedAt, ReviewedAt, MessageAt, ResolvedAt                       time.Time
+	Departments                                                          []string
+	CompletionNotes                                                      []struct{ Name, Note string }
+	InitialRequest                                                       bool
+}
+
+type view struct {
+	snapshot
+	SecondaryURL, Heading, CTA, Reference, Preheader, Lead string
+	Confirmation, Rejection, Thread, Resolution            bool
+}
+
+func Render(event domain.EventType, subject, preview string, payload []byte) (string, string, error) {
+	var data view
+	if err := json.Unmarshal(payload, &data.snapshot); err != nil {
+		return "", "", err
+	}
+	data.Heading = strings.TrimPrefix(subject, "[KU Spot] ")
+	if bytes.Equal(bytes.TrimSpace(payload), []byte("{}")) {
+		link, err := url.Parse(preview)
+		if err != nil || !safeURL(link) {
+			return "", "", errors.New("invalid legacy notification link")
+		}
+		data.BaseURL, data.CTAURL = link.Scheme+"://"+link.Host, preview
+		data.CTA = "ดูรายละเอียด"
+		data.Preheader = "มีอัปเดตเกี่ยวกับเรื่องที่คุณแจ้งใน KU Spot"
+	} else {
+		switch event {
+		case domain.ConfirmedNew, domain.ConfirmedExisting:
+			data.Confirmation = true
+			data.Reference = data.TicketNumber
+			data.Heading = "ยืนยันรายงานและเชื่อมเข้ากับเรื่องเดิม"
+			data.Lead = "เชื่อมเข้ากับเรื่องที่กำลังดำเนินการอยู่แล้ว"
+			data.Preheader = "เชื่อมรายงานของคุณเข้ากับเรื่องเดิมแล้ว"
+			if event == domain.ConfirmedNew {
+				data.Heading = "ยืนยันรายงานและสร้างเรื่องใหม่"
+				data.Lead = "ได้รับการยืนยันและเปิดเป็นเรื่องใหม่ให้หน่วยงานดำเนินการ"
+				data.Preheader = "เปิดเรื่องใหม่จากรายงานของคุณแล้ว"
+			}
+			data.CTA = "ดูรายละเอียดเรื่อง"
+			if data.ReportNumber == "" || data.TicketNumber == "" || data.Status == "" || data.Severity == "" {
+				return "", "", errors.New("missing confirmation details")
+			}
+		case domain.ReportRejected:
+			data.Rejection, data.Status, data.CTA = true, "REJECTED", "ดูรายงานของฉัน"
+			data.Reference = data.ReportNumber
+			data.Heading = "รายงานของคุณไม่ได้รับการยืนยัน"
+			data.Lead = "ผู้ตรวจสอบพิจารณารายงานของคุณแล้ว คุณสามารถอ่านเหตุผลด้านล่าง"
+			data.Preheader = "แจ้งผลการตรวจสอบรายงานของคุณ"
+			if data.ReportNumber == "" || data.Reason == "" {
+				return "", "", errors.New("missing rejection details")
+			}
+		case domain.WaitingInformation:
+			data.Thread, data.Status, data.CTA = true, "WAITING_INFORMATION", "อ่านข้อความในช่องทางส่วนตัว"
+			data.Reference = data.TicketNumber
+			data.Heading = "มีข้อความใหม่ในช่องทางส่วนตัว"
+			data.Lead = "มีข้อความใหม่เกี่ยวกับเรื่องที่คุณแจ้ง"
+			data.Preheader = "มีข้อความใหม่ในช่องทางขอข้อมูลเพิ่มเติม"
+			if data.InitialRequest {
+				data.Heading = "ขอข้อมูลเพิ่มเติม"
+				data.Lead = "ผู้ดูแลเรื่องขอข้อมูลเพิ่มเติมเพื่อดำเนินการต่อ"
+				data.Preheader = "มีคำขอข้อมูลเพิ่มเติมเกี่ยวกับเรื่องที่คุณแจ้ง"
+			}
+			if data.TicketNumber == "" || data.Username == "" || roles[data.Role].label == "" || data.Excerpt == "" {
+				return "", "", errors.New("missing thread details")
+			}
+		case domain.Resolved:
+			data.Resolution, data.Status, data.CTA = true, "RESOLVED", "ให้คะแนนการแก้ไข"
+			data.SecondaryURL = preview
+			data.Reference = data.TicketNumber
+			data.Heading = "เรื่องที่คุณแจ้งได้รับการแก้ไขแล้ว"
+			data.Lead = "หน่วยงานที่รับผิดชอบดำเนินการเสร็จแล้ว คุณสามารถอ่านสรุปและให้คะแนนได้"
+			data.Preheader = "อ่านสรุปผลและให้คะแนนการแก้ไข"
+			if data.TicketNumber == "" || data.ResolvedAt.IsZero() {
+				return "", "", errors.New("missing resolution details")
+			}
+		default:
+			return "", "", errors.New("unsupported notification event")
+		}
+	}
+	if data.Reference != "" {
+		data.Preheader = data.Reference + " · " + data.Preheader
+	}
+	for _, raw := range []string{data.CTAURL, data.BaseURL, preview} {
+		link, err := url.Parse(raw)
+		if err != nil || !safeURL(link) {
+			return "", "", errors.New("invalid notification link")
+		}
+	}
+	var plain, rich bytes.Buffer
+	if err := textLayout.Execute(&plain, data); err != nil {
+		return "", "", err
+	}
+	if err := htmlLayout.Execute(&rich, data); err != nil {
+		return "", "", err
+	}
+	return plain.String(), rich.String(), nil
+}
+
+func safeURL(link *url.URL) bool {
+	return (link.Scheme == "http" || link.Scheme == "https") && link.Hostname() != "" && link.User == nil
+}

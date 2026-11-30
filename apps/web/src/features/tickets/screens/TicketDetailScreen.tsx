@@ -2,7 +2,14 @@
 
 import { BackButton } from "@/components/shared/BackButton";
 import { CampusHeading } from "@/components/shared/CampusHeading";
-import { useCallback, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import Link from "next/link";
 import { publicFeedPath } from "@/features/auth";
 import { FileText, MapPin, Plus, Users } from "lucide-react";
@@ -173,9 +180,17 @@ function TicketContent({
           <DepartmentAssignmentProgress
             departments={ticket.departments.map((item) => ({ ...item, name: item.departmentName }))}
           />
-          <LivePrivateThread ticketId={ticket.id} status={ticket.status} />
+          {(ticket.status === "WAITING_INFORMATION" || ticket.status === "IN_PROGRESS") && (
+            <EmailTarget id="thread" ticketNumber={ticket.ticketNumber} signedIn={!!user}>
+              <LivePrivateThread ticketId={ticket.id} status={ticket.status} />
+            </EmailTarget>
+          )}
           <PublicActivityTimeline events={ticket.publicActivities} />
-          {ticket.status === "RESOLVED" && <LiveFeedbackPanel key={ticket.id} ticket={ticket} />}
+          {ticket.status === "RESOLVED" && (
+            <EmailTarget id="feedback" ticketNumber={ticket.ticketNumber} signedIn={!!user}>
+              <LiveFeedbackPanel key={ticket.id} ticket={ticket} />
+            </EmailTarget>
+          )}
           {ticket.resolutionSummary && (
             <section className="campus-panel grid gap-3 p-4">
               <h2>สรุปการแก้ไข</h2>
@@ -185,5 +200,61 @@ function TicketContent({
         </div>
       </div>
     </PageFrame>
+  );
+}
+
+function subscribeToHash(callback: () => void) {
+  window.addEventListener("hashchange", callback);
+  return () => window.removeEventListener("hashchange", callback);
+}
+
+function EmailTarget({
+  id,
+  ticketNumber,
+  signedIn,
+  children,
+}: {
+  id: "thread" | "feedback";
+  ticketNumber: string;
+  signedIn: boolean;
+  children: ReactNode;
+}) {
+  const hash = useSyncExternalStore(
+    subscribeToHash,
+    () => window.location.hash,
+    () => "",
+  );
+  const selected = hash === `#${id}`;
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const anchor = ref.current;
+    if (!selected || !anchor) return;
+    // Thread permissions and messages load separately from the Ticket.
+    if (anchor.firstElementChild) {
+      anchor.scrollIntoView?.();
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (anchor.firstElementChild) {
+        anchor.scrollIntoView?.();
+        observer.disconnect();
+      }
+    });
+    observer.observe(anchor, { childList: true });
+    return () => observer.disconnect();
+  }, [selected, signedIn]);
+  return (
+    <div id={id} ref={ref} className="grid gap-3 scroll-mt-20 empty:hidden">
+      {selected && !signedIn && (
+        <div>
+          <Button asChild variant="outline">
+            <Link href={loginLink(`/tickets/${ticketNumber}#${id}`)}>
+              {id === "thread" ? "เข้าสู่ระบบเพื่ออ่านข้อความ" : "เข้าสู่ระบบเพื่อให้คะแนนการแก้ไข"}
+            </Link>
+          </Button>
+        </div>
+      )}
+      {children}
+    </div>
   );
 }

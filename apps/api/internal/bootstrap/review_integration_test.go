@@ -20,6 +20,8 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/config"
 	auditDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	notificationDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/adapters/outbound/postgres"
+	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/application"
 	reports "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
 	reportDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
@@ -76,7 +78,7 @@ func TestReviewMigrationPostgres(t *testing.T) {
 }
 
 func TestReviewerTriagePostgres(t *testing.T) {
-	db := testDatabase(t)
+	db, dsn := testDatabaseWithURL(t)
 	ctx := t.Context()
 	clock := func() time.Time { return time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC) }
 	app := platform.NewServer(nil, nil)
@@ -87,7 +89,18 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		"reviewer": account("reviewer@ku.th", "reviewer"), "admin": account("admin@ku.th", "admin"),
 	}}, clock)
 	recorder := &reviewAuditGate{failingReportAudit: &failingReportAudit{recorder: audit}}
-	if _, _, _, err := registerReports(app, db, auth, storage.NewMemory(), master, recorder, nil, nil, nil, clock); err != nil {
+	notify := notifications.New(notificationDB.Repository{DB: db}, failingEmail{}, origin)
+	base, cancel := context.WithCancel(context.Background())
+	notify.SetBaseContext(base)
+	t.Cleanup(func() {
+		cancel()
+		ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		if err := notify.Wait(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, _, _, err := registerReports(app, db, auth, storage.NewMemory(), master, recorder, nil, nil, nil, clock, emailHooks{notify}); err != nil {
 		t.Fatal(err)
 	}
 	_, owner := login(t, app, "owner", "/")
@@ -375,6 +388,45 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	detail := reviewJSON[review.TicketDetail](t, workspaceResult)
 	if detail.ResolutionSummary == nil || !strings.HasSuffix(*detail.ResolutionSummary, ": Repaired entrance") {
 		t.Fatalf("reviewer resolution summary: %+v", detail)
+	}
+	ownerID, _ := me(t, app, owner)
+	for _, expectation := range []struct {
+		event, reportID, recipient, fragment, key, value string
+	}{
+		{"CONFIRMED_NEW_TICKET", first.ID, dualID, "", "ticketTitle", "Verified light"},
+		{"CONFIRMED_EXISTING_TICKET", second.ID, ownerID, "", "ticketTitle", "Verified light"},
+		{"REPORT_REJECTED", reject.ID, dualID, "", "reason", "outside scope"},
+		{"RESOLVED", "", dualID, "#feedback", "resolutionSummary", "Repaired entrance"},
+		{"RESOLVED", "", ownerID, "#feedback", "resolutionSummary", "Repaired entrance"},
+	} {
+		var snapshots []struct{ Detail, Link string }
+		query := db.DB(ctx).Table("email_notification_logs").
+			Select("payload ->> ? AS detail, payload ->> 'ctaURL' AS link", expectation.key).
+			Where("event_type=? AND recipient_user_id=?", expectation.event, expectation.recipient)
+		switch expectation.event {
+		case "REPORT_REJECTED":
+			query = query.Where("ticket_id IS NULL AND report_id=?", expectation.reportID)
+		case "RESOLVED":
+			query = query.Where("ticket_id=? AND report_id IS NULL AND payload ->> 'completionNotes' LIKE ?", target.TicketID, "%Repaired entrance%")
+		default:
+			query = query.Where("ticket_id=? AND report_id=?", target.TicketID, expectation.reportID)
+		}
+		if err := query.Scan(&snapshots).Error; err != nil || len(snapshots) != 1 {
+			t.Fatalf("%s: expected one recipient snapshot, got %d: %v", expectation.event, len(snapshots), err)
+		}
+		path := "/tickets/" + target.TicketNumber + expectation.fragment
+		if expectation.event == "REPORT_REJECTED" {
+			path = "/my-reports"
+		}
+		if snapshots[0].Link != origin+path || !strings.Contains(snapshots[0].Detail, expectation.value) {
+			t.Fatalf("%s: wrong snapshot %+v", expectation.event, snapshots[0])
+		}
+	}
+	cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "down")
+	cmd.Dir = "../.."
+	cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "while rejection notifications exist") {
+		t.Fatalf("expected rollback guard: %v %s", err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
 	}
 	var autoCount int64
 	err := db.DB(ctx).Table("public_activity_events").Where("ticket_id=? AND type='AUTO_RESOLVED' AND actor_role='SYSTEM' AND actor_id IS NULL", target.TicketID).Count(&autoCount).Error
