@@ -38,7 +38,7 @@ func (s SMTPSender) Send(ctx context.Context, msg Message) error {
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	tlsConfig := &tls.Config{ServerName: settings.Host, MinVersion: tls.VersionTLS12}
-	var transport net.Conn = conn
+	transport := conn
 	if settings.TLSMode == "tls" {
 		transport = tls.Client(conn, tlsConfig)
 	}
