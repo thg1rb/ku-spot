@@ -1,0 +1,43 @@
+package domain_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/domain"
+)
+
+func strPtr(s string) *string { return &s }
+
+func TestInputNormalizedAndValid(t *testing.T) {
+	validRatings := domain.Ratings{Speed: 4, Quality: 5, Communication: 3, Overall: 4}
+
+	t.Run("whitespace-only comment normalizes to nil", func(t *testing.T) {
+		in := domain.Input{Ratings: validRatings, Comment: strPtr("  \t\n  ")}.Normalized()
+		if in.Comment != nil {
+			t.Fatalf("expected nil comment, got %q", *in.Comment)
+		}
+		if !in.Valid() {
+			t.Fatal("expected normalized input to be valid")
+		}
+	})
+
+	t.Run("surrounding whitespace is trimmed", func(t *testing.T) {
+		in := domain.Input{Ratings: validRatings, Comment: strPtr("  Fixed quickly  \n")}.Normalized()
+		if in.Comment == nil || *in.Comment != "Fixed quickly" {
+			t.Fatalf("expected trimmed comment, got %v", in.Comment)
+		}
+		if !in.Valid() {
+			t.Fatal("expected normalized input to be valid")
+		}
+	})
+
+	t.Run("rejects NUL byte and comments over 2000 runes", func(t *testing.T) {
+		if (domain.Input{Ratings: validRatings, Comment: strPtr(" \x00 ")}).Normalized().Valid() {
+			t.Fatal("expected NUL rune to be rejected")
+		}
+		if (domain.Input{Ratings: validRatings, Comment: strPtr(strings.Repeat("ก", 2001))}).Normalized().Valid() {
+			t.Fatal("expected >2000 runes to be rejected")
+		}
+	})
+}

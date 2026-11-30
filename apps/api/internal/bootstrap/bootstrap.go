@@ -4,6 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/email"
+	analyticsHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/analytics/adapters/inbound/http"
+	analyticsDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/analytics/adapters/outbound/postgres"
+	analytics "github.com/thg1rb/ku-spot/apps/api/internal/modules/analytics/application"
+	feedbackHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/adapters/inbound/http"
+	feedbackDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/adapters/outbound/postgres"
+	feedback "github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/application"
+	notificationDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/adapters/outbound/postgres"
+	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/application"
+	threadsHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/adapters/inbound/http"
+	threadsDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/adapters/outbound/postgres"
+	threads "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/application"
 	"log/slog"
 	"strings"
 	"time"
@@ -44,11 +56,12 @@ import (
 )
 
 type Application struct {
-	Server      *fiber.App
-	Database    *database.Connection
-	review      *review.Service
-	tickets     *tickets.Service
-	maintenance maintenance
+	Server        *fiber.App
+	Database      *database.Connection
+	review        *review.Service
+	tickets       *tickets.Service
+	maintenance   maintenance
+	notifications *notifications.Service
 }
 
 func (a *Application) Drain(ctx context.Context) error {
@@ -61,6 +74,9 @@ func (a *Application) Drain(ctx context.Context) error {
 	}
 	if a.maintenance.reports != nil {
 		err = errors.Join(err, a.maintenance.reports.WaitTriage(ctx))
+	}
+	if a.notifications != nil {
+		err = errors.Join(err, a.notifications.Wait(ctx))
 	}
 	return err
 }
@@ -106,13 +122,28 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	if settings.GeocoderEnabled {
 		reverseGeocoder = geocoder.NewNominatim(settings.GeocoderBaseURL)
 	}
+	var sender email.Sender = email.LogSender{}
+	if settings.Email.Host != "" {
+		sender = email.SMTPSender{Settings: settings.Email}
+	}
+	notificationService := notifications.New(notificationDB.Repository{DB: db}, sender, strings.TrimRight(settings.Auth.AppBaseURL, "/"))
+	hook := emailHooks{notificationService}
 	aiAdapter := reportAI{aiClient}
-	mediaService, reportService, reviewService, err := registerReports(app, db, handler, objects, masterService, auditService, aiAdapter, aiAdapter, reverseGeocoder, time.Now)
+	mediaService, reportService, reviewService, err := registerReports(app, db, handler, objects, masterService, auditService, aiAdapter, aiAdapter, reverseGeocoder, time.Now, hook)
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
-	ticketService, activityService := registerTicketOperations(app, db, handler, objects, auditService, tickets.NoopNotification{}, time.Now)
+	ticketService, activityService := registerTicketOperations(app, db, handler, objects, auditService, hook, time.Now)
+	repo := ticketDB.New(db)
+	threadService := threads.Service{Store: threadsDB.Repository{Repository: repo, Connection: db}, Audit: auditService, Notifications: notificationService, Now: time.Now}
+	feedbackService := feedback.Service{Store: feedbackDB.Repository{Repository: repo, Connection: db}, Audit: auditService}
+	ticketService.SetFeedbackReader(feedbackService)
+	api := app.Group("/api/v1")
+	threadsHTTP.Register(api, threadService, handler)
+	feedbackHTTP.Register(api, feedbackService, handler)
+	analyticsHTTP.Register(api, analytics.Service{Store: analyticsDB.Repository{DB: db}}, handler)
 	reportService.SetBaseContext(ctx)
+	notificationService.SetBaseContext(ctx)
 	if settings.SwaggerEnabled {
 		http.RegisterSwagger(app)
 	}
@@ -121,7 +152,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 		interval = time.Hour
 	}
 	return &Application{
-		Server: app, Database: db, review: reviewService, tickets: ticketService,
+		Server: app, Database: db, review: reviewService, tickets: ticketService, notifications: notificationService,
 		maintenance: maintenance{interval: interval, media: mediaService, activity: activityService, identity: identityService, reports: reportService},
 	}, nil
 }
@@ -152,6 +183,7 @@ func registerReports(
 	analyzer reports.Analyzer,
 	reverseGeocoder reports.ReverseGeocoder,
 	clock func() time.Time,
+	hooks ...review.NotificationHook,
 ) (*media.Service, *reports.Service, *review.Service, error) {
 	numbers, err := numbering.New(db, clock)
 	if err != nil {
@@ -171,8 +203,13 @@ func registerReports(
 	mediaHTTP.Register(api, service, auth)
 	reportHTTP.Register(api, reportService, auth)
 	reviewRepo := reviewDB.New(db, repo)
+	var notify review.NotificationHook = review.NoopHooks{}
+	if len(hooks) > 0 {
+		notify = hooks[0]
+	}
 	reviewService := review.New(ticketRepo, repo, reviewRepo, masterData, db, numbers, recorder,
-		review.NoopHooks{}, review.NoopHooks{}, clock)
+	reviewService := review.New(ticketRepo, repo, reviewRepo, masterData, db, numbers, recorder,
+		review.NoopHooks{}, notify, clock)
 	reviewService.SetMatcher(ticketRepo)
 	if embedder, ok := analyzer.(tickets.TicketEmbedder); ok && embedder != nil {
 		reviewService.SetTicketEmbedder(tickets.NewEmbeddingUpdater(ticketRepo, embedder, clock))
@@ -441,3 +478,8 @@ func (m reportMedia) ReadByReportID(ctx context.Context, reportID string, maxTot
 	}
 	return out, nil
 }
+
+type emailHooks struct{ *notifications.Service }
+
+func (h emailHooks) OnMajorEvent(context.Context, review.MajorEvent) { h.Wake() }
+func (h emailHooks) OnResolved(context.Context, string)              { h.Wake() }

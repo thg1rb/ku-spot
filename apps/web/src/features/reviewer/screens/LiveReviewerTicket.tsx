@@ -1,5 +1,8 @@
 "use client";
 
+import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
+import { LiveRequestInfo } from "@/features/tickets/components/TicketStatusActions";
+
 import { useCallback } from "react";
 import { CheckCircle2, ClipboardCheck, FileText, History, MapPin } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
@@ -95,6 +98,9 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
       />
 
       {ticket.isSelfReported && <SoDGuardBanner />}
+      <div>
+        <LiveRequestInfo ticket={ticket} disabled={disabled} reload={resource.reload} />
+      </div>
       {!active && (
         <Alert role="status" data-tone="success">
           <CheckCircle2 aria-hidden="true" />
@@ -114,6 +120,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
 
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
         <div className="grid min-w-0 content-start gap-5">
+          <LivePrivateThread ticketId={ticket.id} status={ticket.status} />
           <section className="campus-panel grid min-w-0 gap-4 p-4 sm:p-6">
             <h2 className="flex items-center gap-2 font-semibold">
               <FileText size={19} className="shrink-0 text-primary" aria-hidden="true" />

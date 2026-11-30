@@ -24,12 +24,17 @@ func (a *Application) RunMaintenance(ctx context.Context) {
 	defer ticker.Stop()
 	retention := time.NewTicker(24 * time.Hour)
 	defer retention.Stop()
+	emails := time.NewTicker(time.Minute)
+	defer emails.Stop()
+	a.RetryFailedEmails(ctx)
 	a.maintenance.purgeReports(ctx)
 	a.maintenance.sweepStaleAIRuns(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-emails.C:
+			a.RetryFailedEmails(ctx)
 		case <-retention.C:
 			a.maintenance.purgeReports(ctx)
 		case <-ticker.C:
@@ -93,5 +98,11 @@ func (m maintenance) purgeReports(ctx context.Context) {
 		slog.Error("purge expired reports", "deleted", counts.Total, "error", apperror.Diagnostic(err))
 	} else {
 		slog.Info("purged expired reports", "drafts", counts.Draft, "cancelled", counts.Cancelled)
+	}
+}
+
+func (a *Application) RetryFailedEmails(ctx context.Context) {
+	if ctx.Err() == nil && a.notifications != nil {
+		a.notifications.Wake()
 	}
 }

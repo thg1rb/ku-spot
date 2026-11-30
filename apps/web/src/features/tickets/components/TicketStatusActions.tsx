@@ -16,6 +16,8 @@ import {
 import { ErrorNotice } from "@/components/shared/Controls";
 import { TextField } from "@/components/shared/FormControls";
 import { usePrototype } from "@/lib/store/PrototypeStore";
+import { requestAdditionalInfo } from "@/lib/api/threads";
+import { ApiError } from "@/lib/api/client";
 import type { Ticket } from "@/types/domain";
 
 function StatusDialog({
@@ -61,7 +63,10 @@ function StatusDialog({
             disabled={action.pending}
             onClick={() => {
               void action.run(
-                () => onSave(text),
+                () =>
+                  Array.from(text.trim()).length > 5000 || !text.trim()
+                    ? Promise.resolve("กรุณากรอกข้อความตั้งแต่ 1 ถึง 5,000 ตัวอักษร")
+                    : onSave(text.trim()),
                 (message) => {
                   if (message) setError(message);
                   else setOpen(false);
@@ -132,5 +137,35 @@ export function TicketStatusActions({
       </div>
       {error && <ErrorNotice message={error} />}
     </div>
+  );
+}
+
+export function LiveRequestInfo({
+  ticket,
+  disabled,
+  reload,
+}: {
+  ticket: Pick<Ticket, "id" | "status">;
+  disabled: boolean;
+  reload: () => void;
+}) {
+  if (ticket.status !== "CONFIRMED" && ticket.status !== "IN_PROGRESS") return null;
+  return (
+    <StatusDialog
+      label="ขอข้อมูลเพิ่มเติม"
+      field="คำถามถึงผู้แจ้ง (ส่วนตัว)"
+      disabled={disabled}
+      onSave={async (body) => {
+        try {
+          await requestAdditionalInfo(ticket.id, body);
+          toast.success("ขอข้อมูลเพิ่มเติมแล้ว");
+          reload();
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 409)
+            return "สถานะเรื่องเปลี่ยนแล้ว กรุณาตรวจสอบสถานะล่าสุด";
+          return "ไม่สามารถขอข้อมูลเพิ่มเติมได้ กรุณาลองอีกครั้ง";
+        }
+      }}
+    />
   );
 }

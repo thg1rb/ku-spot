@@ -2,6 +2,8 @@ package application
 
 import (
 	"context"
+	feedback "github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/domain"
+	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	"log/slog"
 	"slices"
 	"strings"
@@ -45,21 +47,28 @@ type NoopNotification struct{}
 func (NoopNotification) OnResolved(context.Context, string) {}
 
 type Service struct {
-	readers Readers
-	store   Store
-	tx      reports.TxManager
-	audit   reports.AuditRecorder
-	media   EvidenceBinder
-	notify  NotificationHook
-	now     func() time.Time
-	slots   chan struct{}
-	pending sync.WaitGroup
+	feedback FeedbackReader
+	readers  Readers
+	store    Store
+	tx       reports.TxManager
+	audit    reports.AuditRecorder
+	media    EvidenceBinder
+	notify   NotificationHook
+	now      func() time.Time
+	slots    chan struct{}
+	pending  sync.WaitGroup
 }
 
 func New(store Store, tx reports.TxManager, recorder reports.AuditRecorder, media EvidenceBinder,
 	notify NotificationHook, now func() time.Time) *Service {
 	return &Service{readers: store, store: store, tx: tx, audit: recorder, media: media, notify: notify, now: now, slots: make(chan struct{}, 32)}
 }
+
+type FeedbackReader interface {
+	Public(context.Context, string, *identity.User) (feedback.Aggregate, bool, *feedback.Submission, error)
+}
+
+func (s *Service) SetFeedbackReader(reader FeedbackReader) { s.feedback = reader }
 
 func (s *Service) Readers() Readers { return s.readers }
 
@@ -124,6 +133,13 @@ func (s *Service) PublicDetail(ctx context.Context, viewer *identity.User, numbe
 		return PublicDetail{}, err
 	}
 	result := PublicDetail{TicketDetail: t, Category: Category{ID: t.CategoryID, Name: t.CategoryName}, Reports: linked}
+	if t.Status == domain.Resolved && s.feedback != nil {
+		aggregate, canSubmit, own, feedbackErr := s.feedback.Public(ctx, t.ID, viewer)
+		if feedbackErr != nil {
+			return PublicDetail{}, feedbackErr
+		}
+		result.FeedbackAggregate, result.ViewerCanSubmitFeedback, result.ViewerFeedback = &aggregate, canSubmit, own
+	}
 	if viewer == nil || authenticated(*viewer) != nil {
 		return result, nil
 	}
@@ -287,6 +303,15 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 		t.UpdatedAt = now
 		if err := s.store.SaveState(tx, t); err != nil {
 			return err
+		}
+		if result.AutoResolved {
+			if hook, ok := s.notify.(interface {
+				Enqueue(context.Context, notifications.Event) error
+			}); ok {
+				if err := hook.Enqueue(tx, notifications.Event{Type: notifications.Resolved, TicketID: id}); err != nil {
+					return err
+				}
+			}
 		}
 		result.Ticket, err = s.DepartmentDetail(tx, actor, t.TicketNumber)
 		for _, activity := range result.Ticket.PublicActivities {

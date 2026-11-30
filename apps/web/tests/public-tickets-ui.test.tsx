@@ -92,6 +92,8 @@ const ticket: PublicTicket = {
   viewerCanManageAsReviewer: false,
   viewerCanOperateAsDepartment: false,
   feedbackAggregate: null,
+  viewerCanSubmitFeedback: false,
+  viewerFeedback: null,
   publicActivities: [
     {
       id: "event",

@@ -1,5 +1,8 @@
 "use client";
 
+import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
+import { LiveRequestInfo } from "@/features/tickets/components/TicketStatusActions";
+
 import { useCallback, useId, useState } from "react";
 import Link from "next/link";
 import { Wrench } from "lucide-react";
@@ -262,6 +265,9 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
       </CampusHeading>
       {ticket.isSelfReported && <ErrorNotice message="คุณเป็นผู้แจ้งเรื่องนี้และไม่สามารถดำเนินงานได้" />}
       {error && <ErrorNotice message={error} />}
+      <div>
+        <LiveRequestInfo ticket={ticket} disabled={disabled} reload={reload} />
+      </div>
       {canTransition && (
         <div className="flex flex-wrap gap-2">
           <Button
@@ -308,7 +314,10 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
             departments={ticket.departments.map((item) => ({ ...item, name: item.departmentName }))}
           />
         </div>
-        <PublicActivityTimeline events={ticket.publicActivities} />
+        <div className="grid min-w-0 content-start gap-4">
+          <LivePrivateThread ticketId={ticket.id} status={ticket.status} />
+          <PublicActivityTimeline events={ticket.publicActivities} />
+        </div>
       </div>
     </PageFrame>
   );

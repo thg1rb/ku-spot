@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { LockKeyhole, MessageCircle, Send } from "lucide-react";
 import { ActionLabel, useActionFeedback } from "@/components/shared/ActionFeedback";
 import { ErrorNotice } from "@/components/shared/Controls";
@@ -14,8 +14,11 @@ import { canPostTicketThread, canViewTicketThread } from "@/lib/domain/permissio
 import { formatThaiDateTime } from "@/lib/format";
 import { usePrototype } from "@/lib/store/PrototypeStore";
 import { cn } from "@/lib/utils";
-import type { PrototypeState } from "@/data/seed";
-import type { ThreadMessage, Ticket } from "@/types/domain";
+import { ApiError } from "@/lib/api/client";
+import { getTicketThread, postThreadMessage, type PrivateMessage } from "@/lib/api/threads";
+import { useApiResource } from "@/lib/api/useApiResource";
+import { useLiveSession } from "@/features/auth/LiveSession";
+import type { Ticket, TicketStatus } from "@/types/domain";
 
 const threadTones = {
   REPORTER: "info",
@@ -23,15 +26,7 @@ const threadTones = {
   DEPARTMENT_STAFF: "teal",
 } as const;
 
-function ThreadMessages({
-  messages,
-  state,
-  userId,
-}: {
-  messages: ThreadMessage[];
-  state: PrototypeState;
-  userId: string;
-}) {
+function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; userId: string }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const previousLastId = useRef<string | undefined>(undefined);
   const lastId = messages.at(-1)?.id;
@@ -40,8 +35,8 @@ function ThreadMessages({
     const viewport = viewportRef.current;
     if (!viewport || !lastId || lastId === previousLastId.current) return;
     const smooth =
-      previousLastId.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    viewport.scrollTo({ top: viewport.scrollHeight, behavior: smooth ? "smooth" : "instant" });
+      previousLastId.current && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    viewport.scrollTo?.({ top: viewport.scrollHeight, behavior: smooth ? "smooth" : "instant" });
     previousLastId.current = lastId;
   }, [lastId]);
 
@@ -96,11 +91,9 @@ function ThreadMessages({
             const role = roleLabels[message.authorRole];
             const sender =
               message.authorRole === "DEPARTMENT_STAFF"
-                ? (state.departments.find(
-                    (department) => department.id === message.authorDepartmentId,
-                  )?.name ?? role)
+                ? (message.authorDepartmentName ?? role)
                 : message.authorRole === "REPORTER"
-                  ? state.users.find((user) => user.id === message.authorId)?.username
+                  ? message.authorUsername
                   : role;
 
             return (
@@ -149,20 +142,19 @@ function ThreadMessages({
   );
 }
 
-function ThreadComposer({ ticketId }: { ticketId: string }) {
-  const { dispatch } = usePrototype();
+function ThreadComposer({ onSend }: { onSend: SendMessage }) {
   const action = useActionFeedback();
   const inputId = useId();
   const [body, setBody] = useState("");
   const [error, setError] = useState("");
 
   function send() {
-    if (!body.trim()) return;
+    if (!body.trim() || Array.from(body.trim()).length > 5000) return;
     void action.run(
-      () => dispatch({ type: "thread", id: ticketId, body }),
+      () => onSend(body.trim()),
       (result) => {
-        if (result.ok) setBody((current) => (current === body ? "" : current));
-        setError(result.ok ? "" : result.message);
+        if (!result) setBody((current) => (current === body ? "" : current));
+        setError(result ?? "");
       },
     );
   }
@@ -198,7 +190,11 @@ function ThreadComposer({ ticketId }: { ticketId: string }) {
               if (!event.repeat) send();
             }}
           />
-          <Button type="submit" className="min-h-11" disabled={!body.trim() || action.pending}>
+          <Button
+            type="submit"
+            className="min-h-11"
+            disabled={!body.trim() || Array.from(body.trim()).length > 5000 || action.pending}
+          >
             <ActionLabel pending={action.pending}>
               <Send aria-hidden="true" /> ส่ง
             </ActionLabel>
@@ -214,14 +210,106 @@ function ThreadComposer({ ticketId }: { ticketId: string }) {
 }
 
 export function PrivateThread({ ticket }: { ticket: Ticket }) {
-  const { state, user } = usePrototype();
-  const headingId = useId();
+  const { state, user, dispatch } = usePrototype();
   if (!state || !user) return null;
 
   const messages = state.threadMessages.filter((message) => message.ticketId === ticket.id);
   if (!canViewTicketThread(user, ticket, state.reports, messages.length > 0)) return null;
-  const canPost = canPostTicketThread(user, ticket, state.reports);
+  return (
+    <ThreadPanel
+      userId={user.id}
+      messages={messages.map((message) => ({
+        ...message,
+        authorUsername:
+          state.users.find((author) => author.id === message.authorId)?.username ?? "",
+        authorDepartmentName:
+          state.departments.find((dept) => dept.id === message.authorDepartmentId)?.name ?? null,
+      }))}
+      onSend={
+        canPostTicketThread(user, ticket, state.reports)
+          ? async (body) => {
+              const result = await dispatch({ type: "thread", id: ticket.id, body });
+              return result.ok ? undefined : result.message;
+            }
+          : undefined
+      }
+    />
+  );
+}
 
+type SendMessage = (body: string) => Promise<string | undefined>;
+
+export function LivePrivateThread({
+  ticketId,
+  status,
+}: {
+  ticketId: string;
+  status: TicketStatus;
+}) {
+  const { session } = useLiveSession();
+  if (
+    session.status !== "authenticated" ||
+    (status !== "IN_PROGRESS" && status !== "WAITING_INFORMATION")
+  )
+    return null;
+  return (
+    <LiveThreadResource
+      key={`${ticketId}:${session.user.id}:${status}`}
+      ticketId={ticketId}
+      userId={session.user.id}
+    />
+  );
+}
+
+function LiveThreadResource({ ticketId, userId }: { ticketId: string; userId: string }) {
+  const load = useCallback((signal: AbortSignal) => getTicketThread(ticketId, signal), [ticketId]);
+  const { result, reload, previousValue } = useApiResource(load);
+  if (result.status === "error") {
+    const error = result.error;
+    if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return null;
+    return (
+      <div className="grid gap-2">
+        <ErrorNotice message="ไม่สามารถโหลดบทสนทนาได้" />
+        <Button variant="outline" onClick={reload}>
+          ลองอีกครั้ง
+        </Button>
+      </div>
+    );
+  }
+  const thread = result.status === "ready" ? result.value : previousValue;
+  if (!thread?.canView) return null;
+  return (
+    <ThreadPanel
+      userId={userId}
+      messages={thread.messages}
+      onSend={
+        thread.canPost
+          ? async (body) => {
+              try {
+                await postThreadMessage(ticketId, body);
+                reload();
+              } catch (error) {
+                if (error instanceof ApiError && [401, 403, 409].includes(error.status)) reload();
+                return "ส่งข้อความไม่ได้ กรุณาตรวจสอบสิทธิ์และสถานะเรื่อง แล้วลองอีกครั้ง";
+              }
+            }
+          : undefined
+      }
+    />
+  );
+}
+
+function ThreadPanel({
+  userId,
+  messages,
+  onSend,
+}: {
+  userId: string;
+  messages: PrivateMessage[];
+  onSend?: SendMessage;
+}) {
+  const headingId = useId();
+  const canPost = !!onSend;
   return (
     <section aria-labelledby={headingId} className="campus-panel grid min-w-0 overflow-hidden">
       <header data-tone="violet" className="grid gap-2 border-b p-3 sm:p-4">
@@ -244,10 +332,10 @@ export function PrivateThread({ ticket }: { ticket: Ticket }) {
         </p>
       </header>
       <div className="min-w-0 p-3 sm:p-4">
-        <ThreadMessages key={ticket.id} messages={messages} state={state} userId={user.id} />
+        <ThreadMessages messages={messages} userId={userId} />
       </div>
-      {canPost ? (
-        <ThreadComposer key={ticket.id} ticketId={ticket.id} />
+      {onSend ? (
+        <ThreadComposer onSend={onSend} />
       ) : (
         <p className="flex items-start gap-2 border-t bg-muted/60 px-4 py-3 text-sm text-muted-foreground">
           <LockKeyhole size={17} aria-hidden="true" className="mt-0.5 shrink-0" />

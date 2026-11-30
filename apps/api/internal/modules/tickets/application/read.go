@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	feedback "github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/domain"
 	"time"
 
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
@@ -124,12 +125,14 @@ type Category struct {
 
 type PublicDetail struct {
 	TicketDetail
-	Category                     Category       `json:"category"`
-	Reports                      []PublicReport `json:"reports"`
-	ViewerHasMarkedAffected      bool           `json:"viewerHasMarkedAffected"`
-	ViewerCanManageAsReviewer    bool           `json:"viewerCanManageAsReviewer"`
-	ViewerCanOperateAsDepartment bool           `json:"viewerCanOperateAsDepartment"`
-	FeedbackAggregate            *struct{}      `json:"feedbackAggregate"`
+	Category                     Category             `json:"category"`
+	Reports                      []PublicReport       `json:"reports"`
+	ViewerHasMarkedAffected      bool                 `json:"viewerHasMarkedAffected"`
+	ViewerCanManageAsReviewer    bool                 `json:"viewerCanManageAsReviewer"`
+	ViewerCanOperateAsDepartment bool                 `json:"viewerCanOperateAsDepartment"`
+	FeedbackAggregate            *feedback.Aggregate  `json:"feedbackAggregate"`
+	ViewerCanSubmitFeedback      bool                 `json:"viewerCanSubmitFeedback"`
+	ViewerFeedback               *feedback.Submission `json:"viewerFeedback"`
 }
 
 type DepartmentCard struct {
