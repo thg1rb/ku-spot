@@ -40,10 +40,13 @@ func (failingEmail) Send(context.Context, email.Message) error { return errors.N
 func TestPhase7MigrationPostgres(t *testing.T) {
 	db, dsn := testDatabaseWithURL(t)
 	for _, step := range []struct {
-		cmd     string
+		args    []string
 		present bool
-	}{{"down", false}, {"up", true}} {
-		cmd := exec.CommandContext(t.Context(), "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", step.cmd)
+	}{
+		{[]string{"down-to", "20261129110647"}, false},
+		{[]string{"up"}, true},
+	} {
+		cmd := exec.CommandContext(t.Context(), "go", append([]string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}, step.args...)...)
 		cmd.Dir = "../.."
 		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -51,7 +54,7 @@ func TestPhase7MigrationPostgres(t *testing.T) {
 		}
 		for _, table := range []string{"thread_messages", "feedback_submissions", "email_notification_logs"} {
 			if db.DB(t.Context()).Migrator().HasTable(table) != step.present {
-				t.Fatalf("%s after migration %s", table, step.cmd)
+				t.Fatalf("%s after migration %v", table, step.args)
 			}
 		}
 	}
