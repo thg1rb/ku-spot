@@ -422,7 +422,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 			t.Fatalf("%s: wrong snapshot %+v", expectation.event, snapshots[0])
 		}
 	}
-	cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "down")
+	cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "down-to", "20261130050755")
 	cmd.Dir = "../.."
 	cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "while rejection notifications exist") {
