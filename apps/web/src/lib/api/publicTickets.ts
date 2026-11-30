@@ -1,3 +1,4 @@
+import type { FeedbackAggregate, TicketFeedback } from "./feedback";
 import type {
   PublicActivityEvent,
   ReportImage,
@@ -91,7 +92,9 @@ export type PublicTicket = TicketDetail & {
   viewerHasMarkedAffected: boolean;
   viewerCanManageAsReviewer: boolean;
   viewerCanOperateAsDepartment: boolean;
-  feedbackAggregate: null;
+  feedbackAggregate: FeedbackAggregate | null;
+  viewerCanSubmitFeedback: boolean;
+  viewerFeedback: TicketFeedback | null;
 };
 
 export type PublicProfile = PageResult<ReportPreview> & {

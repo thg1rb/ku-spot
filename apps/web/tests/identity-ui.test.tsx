@@ -162,6 +162,7 @@ it("loads audit history for a live administrator", async () => {
     "fetch",
     vi.fn(async (path: string) => {
       if (path === "/api/v1/me") return Response.json(admin);
+      if (path === "/api/v1/admin/analytics?period=all") return new Response(null, { status: 503 });
       expect(path).toBe("/api/v1/admin/audit-logs?page=1&pageSize=25");
       return page([
         {
@@ -183,6 +184,8 @@ it("loads audit history for a live administrator", async () => {
       <AdminAnalyticsScreen />
     </LiveSessionProvider>,
   );
+  const auditTab = await screen.findByRole("tab", { name: "ประวัติการเปลี่ยนแปลง" });
+  fireEvent.mouseDown(auditTab, { button: 0, ctrlKey: false });
   expect(await screen.findByText("MANAGE_USER")).toBeTruthy();
 });
 

@@ -1,6 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import {
+  upsertTicketFeedback,
+  type FeedbackAggregate,
+  type FeedbackInput,
+} from "@/lib/api/feedback";
+import type { PublicTicket } from "@/lib/api/publicTickets";
+
+import { useId, useState } from "react";
 import {
   BadgeCheck,
   Building2,
@@ -184,8 +191,14 @@ export function PublicActivityTimeline({ events }: { events: PublicActivity[] })
   );
 }
 
-function FeedbackForm({ ticket, previous }: { ticket: Ticket; previous?: FeedbackSubmission }) {
-  const { dispatch } = usePrototype();
+function FeedbackForm({
+  previous,
+  onSave,
+}: {
+  previous?: FeedbackInput | null;
+  onSave: (input: FeedbackInput) => Promise<string | undefined>;
+}) {
+  const formId = useId();
   const action = useActionFeedback();
   const [preview, setPreview] = useState<{
     key: keyof FeedbackSubmission["ratings"];
@@ -203,17 +216,10 @@ function FeedbackForm({ ticket, previous }: { ticket: Ticket; previous?: Feedbac
         event.preventDefault();
         void action.run(
           () =>
-            dispatch({
-              type: "feedback",
-              id: ticket.id,
-              ratings: ratings as FeedbackSubmission["ratings"],
-              comment,
-            }),
+            onSave({ ratings: ratings as FeedbackSubmission["ratings"], comment: comment || null }),
           (result) => {
-            if (result.ok) {
-              setError("");
-              toast.success("บันทึกคะแนนประเมินแล้ว");
-            } else setError(result.message);
+            setError(result ?? "");
+            if (!result) toast.success("บันทึกคะแนนประเมินแล้ว");
           },
         );
       }}
@@ -239,10 +245,10 @@ function FeedbackForm({ ticket, previous }: { ticket: Ticket; previous?: Feedbac
                   "relative grid size-11 place-items-center rounded-lg border border-input transition-colors hover:bg-amber-50",
                   ratings[key] === score && "bg-amber-100",
                 )}
-                htmlFor={`${key}-${score}`}
+                htmlFor={`${formId}-${key}-${score}`}
               >
                 <RadioGroupItem
-                  id={`${key}-${score}`}
+                  id={`${formId}-${key}-${score}`}
                   value={String(score)}
                   className="absolute inset-0 size-full opacity-0"
                   aria-label={`${score} ดาว`}
@@ -267,51 +273,120 @@ function FeedbackForm({ ticket, previous }: { ticket: Ticket; previous?: Feedbac
           </RadioGroup>
         </fieldset>
       ))}
-      <Label htmlFor="feedback-comment">ความคิดเห็นเพิ่มเติม (ถ้ามี)</Label>
+      <Label htmlFor={formId + "-comment"}>ความคิดเห็นเพิ่มเติม (ถ้ามี)</Label>
       <Textarea
-        id="feedback-comment"
+        id={formId + "-comment"}
         value={comment}
         onChange={(event) => setComment(event.target.value)}
       />
       {error && <ErrorNotice message={error} />}
-      <Button type="submit" className="justify-self-start" disabled={action.pending}>
+      <Button
+        type="submit"
+        className="justify-self-start"
+        disabled={
+          action.pending ||
+          feedbackKeys.some((key) => !ratings[key]) ||
+          Array.from(comment).length > 2000
+        }
+      >
         <ActionLabel pending={action.pending}>บันทึกคะแนนประเมิน</ActionLabel>
       </Button>
     </form>
   );
 }
 
-export function FeedbackPanel({ ticket }: { ticket: Ticket }) {
-  const { state, user } = usePrototype();
-  if (!state || ticket.status !== "RESOLVED") return null;
-  const items = state.feedbacks.filter((item) => item.ticketId === ticket.id);
-  const summary = aggregateFeedback(items);
+export function FeedbackScores({ summary }: { summary: FeedbackAggregate }) {
   return (
-    <section className="campus-panel grid gap-3 p-4 sm:p-6">
-      <h2>ผลการประเมินการแก้ไข</h2>
+    <>
       <p aria-live="polite">
         <strong>{summary.average?.toFixed(1) ?? "—"} / 5.0</strong> จาก {summary.count} ผู้ประเมิน
       </p>
       {summary.count > 0 && (
         <dl className="grid gap-3">
-          {summary.dimensions.map(({ key, average }) => (
+          {feedbackKeys.map((key) => (
             <div key={key} className="grid gap-1">
               <dt className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
                 {feedbackDimensions[key]}{" "}
-                <span className="font-medium tabular-nums">{average?.toFixed(1)}</span>
+                <span className="font-medium tabular-nums">
+                  {summary.dimensions[key]?.toFixed(1)}
+                </span>
               </dt>
               <dd className="w-full min-w-0">
-                <ProgressMeter max={5} value={average ?? 0} label={feedbackDimensions[key]} />
+                <ProgressMeter
+                  max={5}
+                  value={summary.dimensions[key] ?? 0}
+                  label={feedbackDimensions[key]}
+                />
               </dd>
             </div>
           ))}
         </dl>
       )}
+    </>
+  );
+}
+
+export function FeedbackPanel({ ticket }: { ticket: Ticket }) {
+  const { state, user, dispatch } = usePrototype();
+  if (!state || ticket.status !== "RESOLVED") return null;
+  const items = state.feedbacks.filter((item) => item.ticketId === ticket.id);
+  const { count, average, dimensions } = aggregateFeedback(items);
+  return (
+    <section className="campus-panel grid gap-3 p-4 sm:p-6">
+      <h2>ผลการประเมินการแก้ไข</h2>
+      <FeedbackScores
+        summary={{
+          count,
+          average,
+          dimensions: Object.fromEntries(
+            dimensions.map(({ key, average }) => [key, average]),
+          ) as FeedbackAggregate["dimensions"],
+        }}
+      />
       {canSubmitOrEditFeedback(user, ticket, state.reports).allowed && (
         <FeedbackForm
           key={user?.id}
-          ticket={ticket}
           previous={items.find((item) => item.reporterId === user?.id)}
+          onSave={async ({ ratings, comment }) => {
+            const result = await dispatch({
+              type: "feedback",
+              id: ticket.id,
+              ratings,
+              comment: comment ?? "",
+            });
+            return result.ok ? undefined : result.message;
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+export function LiveFeedbackPanel({
+  ticket,
+}: {
+  ticket: Pick<
+    PublicTicket,
+    "id" | "feedbackAggregate" | "viewerCanSubmitFeedback" | "viewerFeedback"
+  >;
+}) {
+  const [saved, setSaved] = useState<Awaited<ReturnType<typeof upsertTicketFeedback>>>();
+  const summary = saved?.aggregate ?? ticket.feedbackAggregate;
+  if (!summary) return null;
+  return (
+    <section className="campus-panel grid gap-3 p-4 sm:p-6">
+      <h2>ผลการประเมินการแก้ไข</h2>
+      <FeedbackScores summary={summary} />
+      {ticket.viewerCanSubmitFeedback && (
+        <FeedbackForm
+          previous={saved?.submission ?? ticket.viewerFeedback}
+          onSave={async (input) => {
+            try {
+              setSaved(await upsertTicketFeedback(ticket.id, input));
+            } catch {
+              return "บันทึกคะแนนประเมินไม่ได้ กรุณาตรวจสอบข้อมูล แล้วลองอีกครั้ง";
+            }
+          }}
         />
       )}
     </section>
