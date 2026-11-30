@@ -13,6 +13,10 @@ services:
           path: ./apps/web
           ignore: [src/, node_modules/, .next/, .env, .env.local]
   api:
+    env_file: !override
+      - path: ./compose.mailpit.env
+      - path: ./apps/api/.env
+        required: false
     depends_on: !reset {}
     develop:
       watch:
@@ -30,3 +34,13 @@ services:
         - action: rebuild
           path: ./apps/ai
           ignore: [src/, .venv/, .env]
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    ports:
+      - "127.0.0.1:${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10

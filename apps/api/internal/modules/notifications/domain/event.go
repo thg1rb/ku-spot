@@ -1,30 +1,26 @@
 package domain
 
+import "encoding/json"
+
 type EventType string
 
 const (
 	ConfirmedNew       EventType = "CONFIRMED_NEW_TICKET"
 	ConfirmedExisting  EventType = "CONFIRMED_EXISTING_TICKET"
+	ReportRejected     EventType = "REPORT_REJECTED"
 	WaitingInformation EventType = "WAITING_INFORMATION"
 	Resolved           EventType = "RESOLVED"
 )
 
 type Event struct {
-	Type               EventType
-	TicketID, ReportID string
+	Type                                    EventType
+	TicketID, ReportID, AuthorID, MessageID string
+	IsInitialRequest                        bool
 }
 
-func (e Event) Subject() string {
-	var subject string
-	switch e.Type {
-	case ConfirmedNew:
-		subject = "ยืนยันเรื่องจากรายงานของคุณ"
-	case ConfirmedExisting:
-		subject = "เพิ่มรายงานของคุณในเรื่องที่มีอยู่"
-	case WaitingInformation:
-		subject = "ขอข้อมูลเพิ่มเติมเกี่ยวกับเรื่องของคุณ"
-	case Resolved:
-		subject = "เรื่องของคุณได้รับการแก้ไขแล้ว"
-	}
-	return "[KU Spot] " + subject
+// Delivery is a committed outbox snapshot claimed for one recipient.
+type Delivery struct {
+	ID, RecipientEmail, Subject, BodyPreview string
+	EventType                                EventType
+	Payload                                  json.RawMessage
 }

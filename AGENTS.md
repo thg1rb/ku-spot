@@ -58,7 +58,7 @@ Never violate these rules (see `docs/business-rules.md` for full IDs):
 8. **Metrics & Notifications (`BR-AI-013`, `BR-AFF-006`..`007`, `BR-NOT-001`..`005`, `BR-ANL-001`):**
    - Report count alone must **never** auto-upgrade Severity (`CRITICAL`/`HIGH`/`MEDIUM`/`LOW`).
    - Keep `Ticket Count`, `Report Count`, and `Affected User Count` strictly distinct.
-   - Send Major Event Emails **only to Reporters of the Ticket** (never to Affected-only users).
+   - Send Major Event Emails only to the eligible Report owners or Confirmed Reporters defined by `BR-NOT-004` (never to Affected-only users).
 
 ---
 

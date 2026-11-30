@@ -168,7 +168,7 @@
 
 ### `UC-REV-004` — Reject Pending Report
 * **Preconditions:** Report is `PENDING_REVIEW` at expected `version`; Reviewer is not Reporter of the Report; non-empty `rejection_reason` provided (e.g., Out of Scope, Non-actionable, Sensitive Information, Reviewer discretion).
-* **Main Flow:** Transition Report to `REJECTED` (Final State) → Do not link to any Ticket; never publish → Write Audit Log.
+* **Main Flow:** Transition Report to `REJECTED` (Final State) → Keep the Report private with no Ticket link → Write Audit Log and queue `REPORT_REJECTED` for the Report owner.
 
 ### `UC-REV-005` — Correct Confirmed Report
 * **Preconditions:** Report is `CONFIRMED`; parent Ticket is **Active** (`CONFIRMED`, `IN_PROGRESS`, or `WAITING_INFORMATION` — `409 TICKET_IS_FINAL` if `RESOLVED`); Actor is `REVIEWER` and is **neither** the Reporter of that Report **nor** a Confirmed Reporter of the parent Ticket (`BR-ROLE-004`).
@@ -198,12 +198,12 @@
 ### `UC-THR-001` — Request Additional Information
 * **Primary Actor:** Any active `REVIEWER` or Assigned `DEPARTMENT_STAFF` (must not be a Confirmed Reporter of the Ticket).
 * **Preconditions:** Ticket status MUST be **`CONFIRMED` or `IN_PROGRESS`** (`409 TRANSITION_FORBIDDEN` if already `WAITING_INFORMATION` or `RESOLVED`; follow-up questions while already `WAITING_INFORMATION` use `UC-THR-002` instead).
-* **Main Flow:** Actor posts the opening question into the private Thread → Ticket transitions to `WAITING_INFORMATION` → System writes Audit Log & ONE public `STATUS_CHANGED` Activity (without leaking thread text) → System sends ONE `WAITING_INFORMATION` Major Event Email to all Reporters of the Ticket.
+* **Main Flow:** Actor posts the opening question into the private Thread → Ticket transitions to `WAITING_INFORMATION` → System writes Audit Log & ONE public `STATUS_CHANGED` Activity (without leaking thread text) → System queues one `WAITING_INFORMATION` email per eligible Confirmed Reporter.
 
 ### `UC-THR-002` — Respond or Follow Up in Ticket Thread
 * **Primary Actor:** Authorized Thread Participant (Confirmed Reporter of the Ticket, any active `REVIEWER`, or assigned `DEPARTMENT_STAFF`; never `ADMINISTRATOR`, inactive users, or outsiders).
 * **Preconditions:** Ticket status MUST be **`WAITING_INFORMATION`** to post new messages (`409 THREAD_READ_ONLY` in any other state). In `IN_PROGRESS`, authorized participants have read-only access to prior messages when message history exists; in `CONFIRMED` and `RESOLVED`, the Thread is hidden/closed.
-* **Main Flow:** Participant reads private Thread → posts reply or additional follow-up question (if author has a Confirmed Report on the Ticket, `authorRole` is recorded as `REPORTER`) → Message saved privately + Audit Log written (no duplicate `STATUS_CHANGED` activity or duplicate `WAITING_INFORMATION` email) → Other authorized participants can read and reply while Ticket remains `WAITING_INFORMATION`. Unrelated users, `ADMINISTRATOR`, and public visitors are strictly blocked (`403 THREAD_ACCESS_DENIED`).
+* **Main Flow:** Participant reads private Thread → posts reply or additional follow-up question (if author has a Confirmed Report on the Ticket, `authorRole` is recorded as `REPORTER`) → Message saved privately + Audit Log written (queues a new `WAITING_INFORMATION` email per eligible Confirmed Reporter other than the author, with no duplicate `STATUS_CHANGED` activity) → Other authorized participants can read and reply while Ticket remains `WAITING_INFORMATION`. Unrelated users, `ADMINISTRATOR`, and public visitors are strictly blocked (`403 THREAD_ACCESS_DENIED`).
 
 ---
 
@@ -224,7 +224,7 @@
 * **`UC-AFF-001` — Mark / Unmark Affected:** Authenticated non-Admin user toggles affected status on an **Active Ticket** (unique per `(ticket_id, user_id)`). Final Tickets (`RESOLVED`) freeze historical count. Affected-only users do not receive Major Event Emails.
 * **`UC-FBK-001` — Submit Multi-dimensional Feedback:** Reporter with a `CONFIRMED` Report in a **`RESOLVED`** Ticket submits 1–5 star ratings per dimension (one Feedback Set per Reporter per Ticket) → System recalculates per-dimension averages and overall Ticket aggregate average.
 * **`UC-FBK-002` — Edit Feedback:** Reporter updates their existing Feedback Set → System saves and recalculates averages.
-* **`UC-NOT-001` — Send Major Event Email (System):** Dispatches email notifications strictly to Reporters of the Ticket for `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `WAITING_INFORMATION`, and `RESOLVED` (`BR-NOT-001`..`005`).
+* **`UC-NOT-001` — Send Major Event Email (System):** Queues a private content snapshot at commit and sends multipart email asynchronously for confirmations, rejection, each private Thread message, and auto-resolution. Recipients follow `BR-NOT-004` and `BR-NOT-005`. Delivery failures leave the triggering action committed.
 
 ---
 

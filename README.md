@@ -36,7 +36,7 @@ Readiness returns HTTP `200` when both dependencies respond successfully and `50
 | `make smoke-outage` | Temporarily stop this project's AI container and verify degraded readiness and recovery. |
 | `make down` | Stop the project stack while preserving its PostgreSQL volume. |
 
-The development override starts services independently so a Watch rebuild can replace one service without recreating its dependencies. Run `make smoke` in another terminal to wait for readiness. The smoke script discovers the running Compose project's published ports.
+The development override starts services independently so a Watch rebuild can replace one service without recreating its dependencies. Run `make smoke` in another terminal to wait for readiness. Development email goes to Mailpit at http://127.0.0.1:8025 (SMTP port 1025). Root `MAILPIT_UI_PORT` and `MAILPIT_SMTP_PORT` override the published ports. `apps/api/.env` overrides the API’s Mailpit defaults and includes documented examples in `apps/api/.env.example`. The smoke script discovers the running Compose project's published ports.
 
 Stop the base stack before starting standalone services on the same ports. Start just the database with `docker compose up -d --wait db`. Run these commands in separate terminals from the repository root after `make env`:
 
@@ -56,7 +56,7 @@ cd apps/web && bun install --frozen-lockfile && bun run dev
 
 Root `.env` supplies Compose's published ports and PostgreSQL user, password, and database. Compose passes database settings to PostgreSQL and generates the API's `DATABASE_URL` targeting `db:5432`. If credentials contain URL-reserved characters, set the root `DATABASE_URL` explicitly with URL-encoded credentials. PostgreSQL initializes its role and database on the first boot of an empty volume.
 
-Compose sets internal URLs to `http://api:8080` and `http://ai:8000`. Host port overrides affect only host access. Compose also loads `apps/ai/.env` (`required: false`) into the AI container when present; other app `.env` files are for standalone runs. Adjust the standalone API's `DATABASE_URL`, `API_PORT`, and `AI_BASE_URL`, the gateway's `AI_PORT`, and the Web server's private `API_BASE_URL` if you change ports. Quote shell metacharacters in standalone API settings. Keep private secrets in git-ignored `.env` files only.
+Compose sets internal URLs to `http://api:8080` and `http://ai:8000`. Host port overrides affect only host access. Compose loads optional `apps/api/.env` and `apps/ai/.env` into the respective containers. Adjust the standalone API's `DATABASE_URL`, `API_PORT`, and `AI_BASE_URL`, the gateway's `AI_PORT`, and the Web server's private `API_BASE_URL` if you change ports. Quote shell metacharacters in standalone API settings. Keep private secrets in git-ignored `.env` files only.
 
 Use Goose for all PostgreSQL schema changes:
 

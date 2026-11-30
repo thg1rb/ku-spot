@@ -19,12 +19,15 @@ type stubOutbox struct {
 
 func (s *stubOutbox) Enqueue(context.Context, domain.Event, string) error { return nil }
 
-func (s *stubOutbox) DeliverNext(ctx context.Context, send func(context.Context, email.Message) error) (bool, error) {
+func (s *stubOutbox) DeliverNext(ctx context.Context, send func(context.Context, domain.Delivery) error) (bool, error) {
 	if s.remaining.Add(-1) < 0 {
 		return false, nil
 	}
 	s.calls.Add(1)
-	err := send(ctx, email.Message{ID: "msg", To: "user@ku.th", Subject: "[KU Spot] Test", Body: "body"})
+	err := send(ctx, domain.Delivery{
+		ID: "msg", RecipientEmail: "user@ku.th", Subject: "[KU Spot] Test",
+		BodyPreview: "https://ku.example/tickets/1", Payload: []byte("{}"),
+	})
 	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
 		return true, ctx.Err()
 	}

@@ -9,11 +9,12 @@ import (
 
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/email"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/templates"
 )
 
 type Outbox interface {
 	Enqueue(context.Context, domain.Event, string) error
-	DeliverNext(context.Context, func(context.Context, email.Message) error) (bool, error)
+	DeliverNext(context.Context, func(context.Context, domain.Delivery) error) (bool, error)
 }
 
 type Service struct {
@@ -103,10 +104,17 @@ func (s *Service) run() {
 	}
 }
 
-func (s *Service) send(ctx context.Context, msg email.Message) error {
+func (s *Service) send(ctx context.Context, row domain.Delivery) error {
+	plain, rich, err := templates.Render(row.EventType, row.Subject, row.BodyPreview, row.Payload)
+	if err != nil {
+		return errors.New("email rendering failed")
+	}
+	msg := email.Message{
+		ID: row.ID, To: row.RecipientEmail, Subject: row.Subject, TextBody: plain, HTMLBody: rich,
+	}
 	sendCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	err := s.sender.Send(sendCtx, msg)
+	err = s.sender.Send(sendCtx, msg)
 	if err == nil {
 		return nil
 	}

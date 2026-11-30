@@ -3,29 +3,31 @@ package email
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
-	"mime"
 	"net"
 	"net/mail"
 	"net/smtp"
 	"strings"
+	"time"
 
 	"github.com/thg1rb/ku-spot/apps/api/internal/config"
 )
 
-type Message struct {
-	ID, To, Subject, Body string
+type SMTPSender struct {
+	Settings config.Email
+	rootCAs  *x509.CertPool
 }
-
-type Sender interface {
-	Send(context.Context, Message) error
-}
-
-type SMTPSender struct{ Settings config.Email }
 
 func (s SMTPSender) Send(ctx context.Context, msg Message) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	settings := s.Settings
+	message, err := encodeMessage(settings.From, settings.FromName, msg, time.Now())
+	if err != nil {
+		return err
+	}
 	recipient, err := mail.ParseAddress(msg.To)
 	if err != nil || strings.ContainsAny(msg.To, "\r\n") {
 		return errors.New("invalid recipient address")
@@ -37,7 +39,7 @@ func (s SMTPSender) Send(ctx context.Context, msg Message) error {
 	defer conn.Close()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	tlsConfig := &tls.Config{ServerName: settings.Host, MinVersion: tls.VersionTLS12}
+	tlsConfig := &tls.Config{ServerName: settings.Host, MinVersion: tls.VersionTLS12, RootCAs: s.rootCAs}
 	transport := conn
 	if settings.TLSMode == "tls" {
 		transport = tls.Client(conn, tlsConfig)
@@ -67,8 +69,7 @@ func (s SMTPSender) Send(ctx context.Context, msg Message) error {
 	if err != nil {
 		return fmt.Errorf("open SMTP message: %w", err)
 	}
-	if _, err := fmt.Fprintf(data, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n%s\r\n",
-		settings.From, recipient.Address, mime.QEncoding.Encode("UTF-8", msg.Subject), msg.Body); err != nil {
+	if _, err := data.Write(message); err != nil {
 		return fmt.Errorf("write SMTP message: %w", err)
 	}
 	if err := data.Close(); err != nil {

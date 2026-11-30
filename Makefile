@@ -20,7 +20,7 @@ ps:
 	$(COMPOSE) ps
 
 down:
-	$(COMPOSE) down
+	$(DEV) down --remove-orphans
 
 check-compose:
 	$(COMPOSE) config --quiet

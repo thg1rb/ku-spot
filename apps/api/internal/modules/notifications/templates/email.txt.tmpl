@@ -1,0 +1,58 @@
+KU Spot · ม.เกษตรศาสตร์ บางเขน
+{{if .Reference}}{{.Reference}}
+{{end}}
+{{.Heading}}{{if not .Confirmation}}{{with label .Status}} [{{.}}]{{end}}{{end}}
+{{if .Confirmation}}รายงาน {{.ReportNumber}} · {{.ReportTitle}} {{.Lead}}{{else if .Lead}}{{.Lead}}{{end}}
+{{if .Confirmation}}
+----------------------------------------
+{{.TicketNumber}} · {{.TicketTitle}}
+{{with label .Status}}สถานะ  {{.}}
+{{end}}{{with label .Severity}}{{.}}
+{{end}}{{if .Category}}หมวดหมู่  {{.Category}}
+{{end}}{{if .Location}}สถานที่  {{.Location}}
+{{end}}{{if .Departments}}หน่วยงานที่รับผิดชอบ  {{names .Departments}}
+{{end}}{{else if .Rejection}}
+----------------------------------------
+{{.ReportNumber}} · {{.ReportTitle}}
+{{if .Location}}สถานที่  {{.Location}}
+{{end}}{{with date .SubmittedAt}}ส่งรายงานเมื่อ  {{.}}
+{{end}}
+เหตุผลประกอบการพิจารณา{{with date .ReviewedAt}} · ตรวจสอบเมื่อ {{.}}{{end}}
+{{.Reason}}
+
+คุณสามารถดูรายละเอียดในรายงานของฉัน หรือส่งรายงานใหม่พร้อมข้อมูลที่ปรับปรุงแล้ว
+{{else if .Thread}}
+เรื่องที่เกี่ยวข้อง: {{.TicketNumber}} · {{.TicketTitle}}
+
+----------------------------------------
+@{{.Username}} · {{role .Role}}{{if and (eq .Role "DEPARTMENT_STAFF") .AuthorDepartment}}
+สังกัด: {{.AuthorDepartment}}{{end}}{{with date .MessageAt}}
+{{.}}{{end}}
+
+{{.Excerpt}}
+
+ข้อความนี้อยู่ในช่องทางสนทนาส่วนตัว มองเห็นได้เฉพาะผู้แจ้งปัญหา เจ้าหน้าที่หน่วยงานที่รับผิดชอบ และผู้ตรวจสอบเท่านั้น
+{{else if .Resolution}}
+----------------------------------------
+{{.TicketTitle}}
+เลขที่เรื่อง  {{.TicketNumber}}
+{{if .Location}}สถานที่  {{.Location}}
+{{end}}แก้ไขเสร็จเมื่อ  {{date .ResolvedAt}}
+
+สรุปผลการดำเนินงาน
+{{.ResolutionSummary}}
+{{if .CompletionNotes}}
+{{range .CompletionNotes}}{{.Name}}
+{{.Note}}
+{{end}}{{end}}
+ร่วมประเมินความพึงพอใจการแก้ไข
+ความรวดเร็ว · คุณภาพการแก้ไข · การสื่อสาร · ความพึงพอใจโดยรวม
+{{end}}
+{{.CTA}}
+{{.CTAURL}}{{if .SecondaryURL}}
+ดูรายละเอียดเรื่อง: {{.SecondaryURL}}{{end}}
+
+----------------------------------------
+อีเมลแจ้งเตือนอัตโนมัติจาก KU Spot · กรุณาอย่าตอบกลับอีเมลนี้
+มหาวิทยาลัยเกษตรศาสตร์ บางเขน · Kasetsart University Bangkhen Campus
+{{.BaseURL}}

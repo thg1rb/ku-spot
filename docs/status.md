@@ -35,7 +35,7 @@
 | Mark Affected (`UC-AFF-001`) | Live API | Idempotent Active Ticket engagement with a separate affected count | N/A | `ticket_affected_users` applied | PostgreSQL and Vitest tests pass |
 | Ticket-targeted Report (`UC-RPT-005`) | Live API | Validates the advisory Active Ticket hint on submission | No-op triage hook | Existing Report hint column and FK | Vitest verifies the live UUID is submitted, and PostgreSQL tests verify backend validation |
 | Multi-Dimensional Feedback (`UC-FBK-001`..`002`) | Live API | Resolved Ticket ratings, aggregate and caller-owned submission | N/A | Applied in verification | Verified with PostgreSQL, OpenAPI, and Vitest |
-| Major Event Email Notifications (`UC-NOT-001`) | N/A | Transactional outbox and local log or TLS SMTP delivery | N/A | Applied in verification | Verified with PostgreSQL delivery failure, recipient, and retry tests |
+| Major Event Email Notifications (`UC-NOT-001`) | N/A | Transactional snapshot outbox, Thai multipart email, local Mailpit, and configurable SMTP | N/A | Applied in verification | PostgreSQL coverage includes expanded recipients, snapshots, and delivery retries |
 | 30-Day Retention Purge (`BR-RET-001`..`002`) | N/A | Startup and daily maintenance with audited post-commit object deletion | N/A | Partial retention indexes applied | PostgreSQL cutoff, status preservation, FK cascade, and object cleanup tests pass |
 | System & Department Analytics (`UC-ADM-005`, `UC-DEP-004`) | Live API | Department-scoped and administrator reads with distinct metrics | N/A | Applied in verification | Verified with PostgreSQL, OpenAPI, and Vitest |
 
