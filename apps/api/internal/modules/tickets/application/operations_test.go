@@ -2,8 +2,12 @@ package application
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
+
+	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 )
 
 type panicNotification struct{}
@@ -20,5 +24,60 @@ func TestDispatchRecoversAndDrainsPanickingNotification(t *testing.T) {
 	}
 	if len(s.slots) != 0 {
 		t.Fatal("notification semaphore slot was not released")
+	}
+}
+
+type noopTx struct{}
+
+func (noopTx) WithTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+
+type affectedStore struct {
+	Store
+	status     domain.TicketStatus
+	shareCalls int
+	lockCalls  int
+	setCalls   int
+}
+
+func (s *affectedStore) Lock(context.Context, string) (domain.Ticket, error) {
+	s.lockCalls++
+	return domain.Ticket{}, errors.New("unexpected exclusive Lock on Affected")
+}
+
+func (s *affectedStore) LockStatusForShare(context.Context, string) (domain.TicketStatus, error) {
+	s.shareCalls++
+	return s.status, nil
+}
+
+func (s *affectedStore) SetAffected(_ context.Context, _, _ string, mark bool) (int64, error) {
+	s.setCalls++
+	if mark {
+		return 1, nil
+	}
+	return 0, nil
+}
+
+func TestAffectedUsesShareLock(t *testing.T) {
+	actor := identity.User{ID: "user-1", IsActive: true, Roles: []identity.Role{identity.Reporter}}
+	store := &affectedStore{status: domain.InProgress}
+	s := New(store, noopTx{}, nil, nil, nil, time.Now)
+
+	got, err := s.Affected(t.Context(), actor, "ticket-1", true)
+	if err != nil {
+		t.Fatalf("expected active ticket toggle to succeed: %v", err)
+	}
+	if got.TicketID != "ticket-1" || !got.Marked || got.AffectedCount != 1 {
+		t.Fatalf("unexpected affected result: %+v", got)
+	}
+	if store.shareCalls != 1 || store.lockCalls != 0 || store.setCalls != 1 {
+		t.Fatalf("expected FOR SHARE lock only: share=%d lock=%d set=%d", store.shareCalls, store.lockCalls, store.setCalls)
+	}
+
+	store.status = domain.Resolved
+	if _, err := s.Affected(t.Context(), actor, "ticket-1", false); !errors.Is(err, domain.ErrFinal) {
+		t.Fatalf("expected ErrFinal on resolved ticket, got %v", err)
+	}
+	if store.shareCalls != 2 || store.lockCalls != 0 || store.setCalls != 1 {
+		t.Fatalf("expected resolved toggle to fail after FOR SHARE without SetAffected: share=%d lock=%d set=%d", store.shareCalls, store.lockCalls, store.setCalls)
 	}
 }

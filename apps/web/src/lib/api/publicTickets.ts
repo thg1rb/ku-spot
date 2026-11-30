@@ -107,8 +107,14 @@ export function listPublicTickets(filters: PublicFilters = {}, signal?: AbortSig
   });
 }
 
+export type PublicMapResult = {
+  items: PublicMapMarker[];
+  totalItems: number;
+  truncated: boolean;
+};
+
 export function listPublicMapTickets(filters: PublicFilters = {}, signal?: AbortSignal) {
-  return apiFetch<{ items: PublicMapMarker[] }>("/public/tickets/map" + queryString(filters), {
+  return apiFetch<PublicMapResult>("/public/tickets/map" + queryString(filters), {
     signal,
   });
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/storage"
 	"github.com/thg1rb/ku-spot/apps/api/internal/config"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
 	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 )
 
@@ -149,6 +150,9 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		send(t, app, "GET", public+"/reports/"+num, "").want(t, 404, "NOT_FOUND")
 	}
 	execute("INSERT INTO reports(reporter_id,title) VALUES (?, 'PRIVATE_DRAFT')", ids["reporter"])
+	send(t, app, "GET", public+"/tickets?q="+url.QueryEscape("Broken lamp"), "").want(t, 200, number)
+	send(t, app, "GET", public+"/tickets/map?q="+url.QueryEscape("Broken lamp"), "").want(t, 200, number)
+	send(t, app, "GET", public+"/tickets?q=Private", "").want(t, 200, `"items":[]`)
 	for _, route := range []string{"/tickets", "/tickets/map", "/tickets/" + number, "/reports/" + rpt, "/users/" + strings.ToUpper(names["reporter"])} {
 		res := send(t, app, "GET", public+route, "")
 		res.want(t, 200, "")
@@ -186,6 +190,23 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		send(t, app, "PUT", path+"/affected", "", cookies["outsider"]).want(t, 200, `"affectedCount":1`)
 	}
+	t.Run("affected uses FOR SHARE lock", func(t *testing.T) {
+		repo := ticketDB.New(db)
+		lockCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		err := db.WithTx(lockCtx, func(tx context.Context) error {
+			if _, err := repo.LockStatusForShare(tx, ticket); err != nil {
+				return err
+			}
+			// Run PUT /affected on a separate connection while tx holds FOR SHARE.
+			send(t, app, "PUT", path+"/affected", "", cookies["reader"]).want(t, 200, `"affectedCount":2`)
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("parallel FOR SHARE lock failed: %v", err)
+		}
+		send(t, app, "DELETE", path+"/affected", "", cookies["reader"]).want(t, 200, `"affectedCount":1`)
+	})
 	send(t, app, "GET", public+"/tickets/"+number, "", cookies["outsider"]).want(t, 200, `"viewerHasMarkedAffected":true`)
 	send(t, app, "GET", public+"/tickets/"+number, "").want(t, 200, `"reportCount":1`)
 	send(t, app, "DELETE", path+"/affected", "", cookies["outsider"]).want(t, 200, `"affectedCount":0`)
@@ -250,8 +271,10 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	send(t, app, "POST", path+"/departments/complete", fmt.Sprintf(`{"note":"Fixed","evidenceImageIds":[%q]}`, completionID), cookies["one"]).want(t, 200, completionID)
 	send(t, app, "GET", images+"/"+completionID, "").want(t, 200, "")
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["one"]).want(t, 409, "ALREADY_COMPLETED")
+	send(t, app, "POST", path+"/actions", `{"summary":"Post-completion handoff note"}`, cookies["one"]).want(t, 201, "Post-completion handoff note")
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["two"]).want(t, 200, `"autoResolved":true`)
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["two"]).want(t, 409, "TICKET_IS_FINAL")
+	send(t, app, "POST", path+"/actions", `{"summary":"Too late"}`, cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "PUT", path+"/affected", "", cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "DELETE", path+"/affected", "", cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "GET", public+"/tickets/"+number, "").want(t, 200, "Fixed")
@@ -342,7 +365,8 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 			CreatedAt                 time.Time
 		}
 		q := db.DB(ctx).Table("audit_logs").Select("actor_type,actor_user_id,department_id,actor_roles AS roles,details,created_at").
-			Where("entity_type='TICKET' AND entity_id=? AND action=?", expected.id, expected.action)
+			Where("entity_type='TICKET' AND entity_id=? AND action=?", expected.id, expected.action).
+			Order("created_at, id")
 		if expected.person != "" {
 			q = q.Where("actor_user_id=?", ids[expected.person])
 		}
@@ -388,17 +412,28 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	INSERT INTO ticket_department_assignments(ticket_id,department_id,assigned_by)
 	SELECT id,?,? FROM inserted`, categories[0], ids["one"], depts[0], ids["one"])
 	for _, tc := range []struct {
-		query string
-		want  int
+		query     string
+		want      int
+		total     int64
+		truncated bool
 	}{
-		{"", 500}, {"&pageSize=25&page=21", 1},
+		{"", 500, 501, true}, {"&pageSize=25&page=21", 1, 501, false},
 	} {
 		res := send(t, app, "GET", public+"/tickets/map?q=Map+cap+fixture"+tc.query, "")
 		res.want(t, 200, "")
-		if got := len(reviewJSON[struct{ Items []json.RawMessage }](t, res).Items); got != tc.want {
-			t.Fatalf("map %q: got %d markers, want %d", tc.query, got, tc.want)
+		got := reviewJSON[struct {
+			Items      []json.RawMessage
+			TotalItems int64
+			Truncated  bool
+		}](t, res)
+		if len(got.Items) != tc.want || got.TotalItems != tc.total || got.Truncated != tc.truncated {
+			t.Fatalf("map %q: got len=%d total=%d truncated=%v, want len=%d total=%d truncated=%v",
+				tc.query, len(got.Items), got.TotalItems, got.Truncated, tc.want, tc.total, tc.truncated)
 		}
 	}
+
+	execute("UPDATE users SET is_active=false WHERE id=?", ids["reporter"])
+	send(t, app, "GET", public+"/users/renamedreporter", "").want(t, 200, rpt)
 
 	if err := service.Wait(ctx); err != nil || (hook.calls.Load() < 2 || hook.calls.Load() > 3) {
 		t.Fatalf("expected one hook per resolution: %d, %v", hook.calls.Load(), err)

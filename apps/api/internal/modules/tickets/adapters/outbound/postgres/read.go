@@ -86,8 +86,8 @@ func filterTickets(query *gorm.DB, f app.Filter, public bool) *gorm.DB {
 	}
 	if f.Search != "" {
 		fields := []string{"t.ticket_number", "t.title", "t.summary", "t.location_name", "t.location_detail_note", "c.name"}
-		predicates := make([]string, 0, len(fields)+1)
-		args := make([]any, 0, len(fields)+1)
+		predicates := make([]string, 0, len(fields)+2)
+		args := make([]any, 0, len(fields)+2)
 		for _, field := range fields {
 			predicates = append(predicates, "strpos(lower("+field+"), lower(?)) > 0")
 			args = append(args, f.Search)
@@ -96,6 +96,9 @@ func filterTickets(query *gorm.DB, f app.Filter, public bool) *gorm.DB {
 			predicates = append(predicates, `EXISTS (SELECT 1 FROM ticket_department_assignments a
 				JOIN departments d ON d.id = a.department_id
 				WHERE a.ticket_id = t.id AND strpos(lower(d.name), lower(?)) > 0)`)
+			args = append(args, f.Search)
+			predicates = append(predicates, `EXISTS (SELECT 1 FROM reports r
+				WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED' AND strpos(lower(r.description), lower(?)) > 0)`)
 			args = append(args, f.Search)
 		}
 		query = query.Where("("+strings.Join(predicates, " OR ")+")", args...)
@@ -152,9 +155,14 @@ func (r *Repository) ListPublic(ctx context.Context, f app.Filter, page paginati
 
 const maxMapMarkers = 500
 
-func (r *Repository) ListMap(ctx context.Context, f app.Filter, page *pagination.Query) ([]app.Marker, error) {
+func (r *Repository) ListMap(ctx context.Context, f app.Filter, page *pagination.Query) (app.MapResult, error) {
+	base := filterTickets(r.ticketQuery(ctx), f, true)
+	var total int64
+	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return app.MapResult{}, err
+	}
 	rows := []app.Marker{}
-	query := filterTickets(r.ticketQuery(ctx), f, true).
+	query := base.
 		Select("t.id,t.ticket_number,t.title,t.status,t.severity,t.lat,t.lng,t.location_name,t.category_id,c.name AS category_name,t.confirmed_at," + counts).
 		Order("t.confirmed_at DESC,t.id DESC")
 	if page != nil {
@@ -166,7 +174,11 @@ func (r *Repository) ListMap(ctx context.Context, f app.Filter, page *pagination
 	for i := range rows {
 		rows[i].ConfirmedAt = rows[i].ConfirmedAt.UTC()
 	}
-	return rows, err
+	return app.MapResult{
+		Items:      rows,
+		TotalItems: total,
+		Truncated:  page == nil && total > int64(len(rows)),
+	}, err
 }
 
 func (r *Repository) FindDetail(ctx context.Context, number string) (app.TicketDetail, error) {
@@ -300,6 +312,8 @@ func (r *Repository) PublicReport(ctx context.Context, number string) (app.Publi
 
 func (r *Repository) PublicProfile(ctx context.Context, username string, page pagination.Query) (app.Profile, error) {
 	var user struct{ ID, Username string }
+	// Intentionally omit is_active filtering so deactivated non-admin reporters' historical
+	// CONFIRMED reports and /u/:username attribution links remain publicly readable (BR-AUTH-008..009).
 	err := r.db.DB(ctx).Table("users u").Select("u.id,u.username").Where(`lower(u.username)=lower(?) AND
 		NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role='ADMINISTRATOR')`, username).Take(&user).Error
 	if err != nil {

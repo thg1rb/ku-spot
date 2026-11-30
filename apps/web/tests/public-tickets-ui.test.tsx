@@ -138,10 +138,11 @@ afterEach(() => {
 
 it("shows the guest Feed, carries filters to the Map, and previews a live marker", async () => {
   const fetch = fetchWith((path) =>
-    Response.json({
-      items: path.includes("/map") ? [{ ...ticket, ...location }] : [ticket],
-      pagination,
-    }),
+    Response.json(
+      path.includes("/map")
+        ? { items: [{ ...ticket, ...location }], totalItems: 1, truncated: false }
+        : { items: [ticket], pagination },
+    ),
   );
   const feed = open(<PublicFeedScreen />);
   await screen.findByRole("link", { name: ticket.title });
@@ -168,6 +169,20 @@ it("shows the guest Feed, carries filters to the Map, and previews a live marker
   )?.[0];
   expect(mapURL).toContain("q=Campus+Gate");
   expect(mapURL).not.toContain("pageSize");
+  expect(screen.queryByText(/แสดงหมุดล่าสุด/)).toBeNull();
+});
+
+it("shows a truncation notice on the map when results exceed the 500-marker cap", async () => {
+  fetchWith(() =>
+    Response.json({
+      items: [{ ...ticket, ...location }],
+      totalItems: 501,
+      truncated: true,
+    }),
+  );
+  open(<CampusMapScreen />);
+  await screen.findByText(/แสดงหมุดล่าสุด 1 จากทั้งหมด 501 เรื่อง/);
+  expect(screen.getByText("(501)")).toBeTruthy();
 });
 
 it("renders guest ticket evidence, confirmed report details, and the current public profile", async () => {
@@ -224,6 +239,7 @@ it("submits the resolved live Ticket UUID as an advisory target", async () => {
   }, true);
   open(<CreateReportScreen targetId={ticket.ticketNumber} />);
   await screen.findByText(new RegExp(ticket.ticketNumber));
+  expect(screen.getByText(/หากบันทึกฉบับร่าง/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText("หัวข้อรายงาน"), {
     target: { value: "Another broken lamp" },
   });

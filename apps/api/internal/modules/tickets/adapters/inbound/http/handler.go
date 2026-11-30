@@ -53,8 +53,8 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		if c.Request().URI().QueryArgs().Has("page") || c.Request().URI().QueryArgs().Has("pageSize") {
 			window = &page
 		}
-		items, err := read.ListMap(c.Context(), filter, window)
-		return respond(c, 200, fiber.Map{"items": items}, err)
+		result, err := read.ListMap(c.Context(), filter, window)
+		return respond(c, 200, result, err)
 	})
 	router.Get("/public/tickets/:ticketNumber", h.OptionalAuth, func(c fiber.Ctx) error {
 		number := c.Params("ticketNumber")

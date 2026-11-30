@@ -16,8 +16,9 @@ import {
 } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
 import type { Severity } from "@/types/domain";
-import { List, ListFilter, Map, Plus, Search } from "lucide-react";
+import { Info, List, ListFilter, Map, Plus, Search } from "lucide-react";
 import { CampusHeading } from "@/components/shared/CampusHeading";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -197,10 +198,14 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
   const result = map ? markers.result : feed.result;
   const reload = map ? markers.reload : feed.reload;
   const feedPage = feed.result.status === "ready" ? feed.result.value : feed.previousValue;
-  const pins =
-    (markers.result.status === "ready" ? markers.result.value : markers.previousValue)?.items ?? [];
+  const mapResult =
+    markers.result.status === "ready" ? markers.result.value : markers.previousValue;
+  const pins = mapResult?.items ?? [];
   const selected = pins.find((item) => item.ticketNumber === selectedNumber);
-  const total = map ? pins.length : (feedPage?.pagination.totalItems ?? 0);
+  const total = map
+    ? (mapResult?.totalItems ?? pins.length)
+    : (feedPage?.pagination.totalItems ?? 0);
+  const mapTruncated = map && Boolean(mapResult?.truncated);
   const count =
     [filters.severity, filters.category, filters.department, filters.location].filter(
       (item) => item !== "any",
@@ -308,6 +313,15 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
         </h2>
         <p className="text-sm text-muted-foreground">เรียงตามเวลาที่ยืนยันล่าสุด</p>
       </div>
+      {mapTruncated && (
+        <Alert>
+          <Info aria-hidden="true" />
+          <AlertDescription>
+            แสดงหมุดล่าสุด {pins.length} จากทั้งหมด {total} เรื่อง
+            ใช้ตัวกรองหรือสลับไปดูรายการปัญหาเพื่อดูเรื่องที่เก่ากว่า
+          </AlertDescription>
+        </Alert>
+      )}
       {!validRange ? (
         <EmptyState title="วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด">
           <Button variant="outline" onClick={clear}>

@@ -67,6 +67,12 @@ type Marker struct {
 	ConfirmedAt   time.Time           `json:"confirmedAt"`
 }
 
+type MapResult struct {
+	Items      []Marker `json:"items"`
+	TotalItems int64    `json:"totalItems"`
+	Truncated  bool     `json:"truncated"`
+}
+
 type ReportPreview struct {
 	ID               string    `json:"id"`
 	ReportNumber     string    `json:"reportNumber"`
@@ -155,7 +161,7 @@ type DepartmentDetail struct {
 
 type Readers interface {
 	ListPublic(context.Context, Filter, pagination.Query) (pagination.Result[TicketCard], error)
-	ListMap(context.Context, Filter, *pagination.Query) ([]Marker, error)
+	ListMap(context.Context, Filter, *pagination.Query) (MapResult, error)
 	FindDetail(context.Context, string) (TicketDetail, error)
 	PublicReports(context.Context, string) ([]PublicReport, error)
 	PublicReport(context.Context, string) (PublicReport, error)

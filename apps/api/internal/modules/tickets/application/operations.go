@@ -23,6 +23,7 @@ import (
 type Store interface {
 	Readers
 	Lock(context.Context, string) (domain.Ticket, error)
+	LockStatusForShare(context.Context, string) (domain.TicketStatus, error)
 	Assignments(context.Context, string) ([]domain.DepartmentAssignment, error)
 	SaveState(context.Context, domain.Ticket) error
 	AppendActivity(context.Context, domain.PublicActivityEvent) error
@@ -156,11 +157,11 @@ func (s *Service) Affected(ctx context.Context, actor identity.User, id string, 
 	}
 	result := Affected{TicketID: id, Marked: mark}
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
-		t, err := s.store.Lock(tx, id)
+		status, err := s.store.LockStatusForShare(tx, id)
 		if err != nil {
 			return err
 		}
-		if err := t.RequireActive(); err != nil {
+		if err := (domain.Ticket{Status: status}).RequireActive(); err != nil {
 			return err
 		}
 		result.AffectedCount, err = s.store.SetAffected(tx, id, actor.ID, mark)

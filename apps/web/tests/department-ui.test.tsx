@@ -77,15 +77,15 @@ afterEach(() => {
 });
 
 it("uses scoped tabs and shows the self-reported restriction", async () => {
-  const fetch = fetchWith((path) =>
-    Response.json({
-      items: path.includes("group=resolved")
-        ? []
-        : [{ ...ticket, isSelfReported: true, myDepartmentCompleted: false }],
+  const resolvedRequest = Promise.withResolvers<Response>();
+  const fetch = fetchWith((path) => {
+    if (path.includes("group=resolved")) return resolvedRequest.promise;
+    return Response.json({
+      items: [{ ...ticket, isSelfReported: true, myDepartmentCompleted: false }],
       summary: { departmentId: "dep", departmentName: "Repairs", activeCount: 1, resolvedCount: 2 },
       pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
-    }),
-  );
+    });
+  });
   open(<DepartmentDashboardScreen />);
   await screen.findByText("คุณเป็นผู้แจ้งเรื่องนี้");
   fireEvent.mouseDown(screen.getByRole("tab", { name: /แก้ไขเสร็จแล้ว/ }), {
@@ -97,6 +97,17 @@ it("uses scoped tabs and shows the self-reported restriction", async () => {
       true,
     ),
   );
+  expect(screen.queryByText(ticket.title)).toBeNull();
+  expect(screen.getByText("—")).toBeTruthy();
+  resolvedRequest.resolve(
+    Response.json({
+      items: [],
+      summary: { departmentId: "dep", departmentName: "Repairs", activeCount: 1, resolvedCount: 2 },
+      pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 1 },
+    }),
+  );
+  await screen.findByText("ไม่พบงานที่ตรงกับเงื่อนไข");
+  expect(screen.queryByText("—")).toBeNull();
 });
 
 it.each([

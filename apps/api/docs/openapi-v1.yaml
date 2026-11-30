@@ -46,7 +46,7 @@ paths:
       operationId: listPublicTickets
       tags: ["Public Tickets"]
       summary: "Browse Tickets"
-      description: "Returns published Tickets. Searches each Ticket field independently, including location name, location detail, category, and department names."
+      description: "Returns published Tickets. Searches each Ticket field independently, including linked confirmed Report descriptions, location name, location detail, category, and department names."
       security: [{}, {"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -71,7 +71,7 @@ paths:
       operationId: listPublicMapTickets
       tags: ["Public Tickets"]
       summary: "List campus map markers"
-      description: "Returns up to 500 matching markers in Feed order unless page or pageSize is explicitly supplied."
+      description: "Returns up to 500 matching markers in Feed order with totalItems and truncated indicators unless page or pageSize is explicitly supplied."
       security: [{}, {"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -128,7 +128,7 @@ paths:
       operationId: getPublicProfile
       tags: ["Public Users"]
       summary: "Read a reporter profile"
-      description: "Looks up the username case-insensitively and returns paginated confirmed reports. Exclusive administrators have no public profile."
+      description: "Looks up the username case-insensitively and returns paginated confirmed reports. Exclusive administrators have no public profile; deactivated non-admin accounts remain readable to preserve historical confirmed report attribution."
       security: [{}, {"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -236,7 +236,7 @@ paths:
       operationId: recordDepartmentAction
       tags: ["Department Operations"]
       summary: "Record a Department action"
-      description: "Records a public operational update with optional staged evidence."
+      description: "Records a public operational update with optional staged evidence while the Ticket is IN_PROGRESS, including follow-up updates from an already-completed department on multi-department Tickets."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -3023,9 +3023,11 @@ components:
     PublicMapResult:
       type: object
       additionalProperties: false
-      required: ["items"]
+      required: ["items", "totalItems", "truncated"]
       properties:
         items: {"type": "array", "items": {"$ref": "#/components/schemas/PublicMapMarker"}}
+        totalItems: {"type": "integer", "minimum": 0}
+        truncated: {"type": "boolean"}
     PublicReporterProfile:
       type: object
       additionalProperties: false

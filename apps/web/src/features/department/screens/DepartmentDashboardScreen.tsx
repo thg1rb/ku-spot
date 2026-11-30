@@ -43,8 +43,9 @@ function Dashboard() {
   const master = useApiResource(getPublicMasterData);
   const state = master.result.status === "ready" ? master.result.value : undefined;
   const load = useCallback(
-    (signal: AbortSignal) =>
-      listDepartmentTickets(
+    async (signal: AbortSignal) => ({
+      group,
+      value: await listDepartmentTickets(
         {
           group,
           q,
@@ -56,19 +57,17 @@ function Dashboard() {
         },
         signal,
       ),
+    }),
     [group, q, page, pageSize, severity, category, location],
   );
   const resource = useApiResource(load);
-  const data = resource.result.status === "ready" ? resource.result.value : undefined;
+  const data = resource.result.status === "ready" ? resource.result.value.value : undefined;
   const previous =
-    resource.isRefreshing &&
-    resource.previousValue?.items.every(
-      (ticket) => (ticket.status === "RESOLVED") === (group === "resolved"),
-    )
-      ? resource.previousValue
+    resource.isRefreshing && resource.previousValue?.group === group
+      ? resource.previousValue.value
       : undefined;
   const visible = data ?? previous;
-  const summary = data?.summary ?? resource.previousValue?.summary;
+  const summary = data?.summary ?? resource.previousValue?.value.summary;
 
   function clear() {
     setQuery("");
@@ -129,7 +128,7 @@ function Dashboard() {
                 { label: "แก้ไขเสร็จแล้ว", value: summary.resolvedCount },
                 {
                   label: "เรื่องตามตัวกรอง",
-                  value: (data ?? resource.previousValue)?.pagination.totalItems ?? 0,
+                  value: visible ? visible.pagination.totalItems : "—",
                 },
               ]
             : undefined
