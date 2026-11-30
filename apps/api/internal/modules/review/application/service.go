@@ -268,6 +268,17 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 	if err := authorize(actor); err != nil {
 		return ConfirmResult{}, err
 	}
+	var precomputedRun *report.AIAnalysisRun
+	if s.queries != nil {
+		if preReport, err := s.reports.Find(ctx, reportID, false); err == nil && preReport.Status == report.PendingReview {
+			if run, err := s.queries.LatestAnalysis(ctx, reportID); err == nil && run != nil {
+				precomputedRun = run
+				if outcome, ok := s.recomputeMatch(ctx, preReport, run); ok {
+					applyDomainMatchOutcome(precomputedRun, outcome)
+				}
+			}
+		}
+	}
 	var t ticket.Ticket
 	event := notifications.ConfirmedNew
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
@@ -297,14 +308,13 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 		if r.ReportNumber != nil {
 			reportNumber = *r.ReportNumber
 		}
-		var latestRun *report.AIAnalysisRun
-		if s.queries != nil {
-			latestRun, err = s.queries.LatestAnalysis(tx, r.ID)
-			if err != nil {
-				return err
-			}
-			if outcome, ok := s.recomputeMatch(tx, r, latestRun); ok {
-				applyDomainMatchOutcome(latestRun, outcome)
+		latestRun := precomputedRun
+		if (latestRun == nil || latestRun.ReportVersion != r.Version || latestRun.IsOutdated) && s.queries != nil {
+			if run, err := s.queries.LatestAnalysis(tx, r.ID); err == nil && run != nil {
+				latestRun = run
+				if outcome, ok := s.recomputeMatch(tx, r, latestRun); ok {
+					applyDomainMatchOutcome(latestRun, outcome)
+				}
 			}
 		}
 		if target == "" {

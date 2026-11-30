@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -281,9 +282,18 @@ func (c *Client) EmbedTicket(ctx context.Context, input EmbedTicketRequest) (Emb
 	if err := c.postJSON(ctx, "/v1/triage/embed-ticket", input, &out); err != nil {
 		return EmbedTicketResponse{}, err
 	}
-	if out.BlendedEmbedding.Model == "" || out.BlendedEmbedding.Dimensions <= 0 ||
-		len(out.BlendedEmbedding.Values) != out.BlendedEmbedding.Dimensions {
+	emb := out.BlendedEmbedding
+	model := strings.TrimSpace(emb.Model)
+	textVersion := strings.TrimSpace(emb.TextVersion)
+	if model == "" || textVersion == "" || emb.Dimensions <= 0 || emb.Dimensions > 32767 || len(emb.Values) != emb.Dimensions {
 		return EmbedTicketResponse{}, fmt.Errorf("%w: invalid blended embedding", ErrUnavailable)
 	}
+	for _, v := range emb.Values {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return EmbedTicketResponse{}, fmt.Errorf("%w: non-finite blended embedding value", ErrUnavailable)
+		}
+	}
+	out.BlendedEmbedding.Model = model
+	out.BlendedEmbedding.TextVersion = textVersion
 	return out, nil
 }

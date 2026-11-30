@@ -78,7 +78,7 @@ type QueueFilters = PageQuery & {
   aiStatus?: AIAnalysisStatus | "NOT_RUN";
 };
 
-type TicketFilters = (Omit<PageQuery, "pageSize"> & { pageSize?: number }) & {
+type TicketFilters = PageQuery & {
   ids?: string;
   q?: string;
   status?: TicketStatus;

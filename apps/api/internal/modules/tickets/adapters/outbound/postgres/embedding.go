@@ -44,19 +44,25 @@ func (r *Repository) EmbeddingInput(ctx context.Context, ticketID string) (app.T
 		Keywords             []byte
 	}
 	err = r.db.DB(ctx).Raw(`
-		SELECT DISTINCT ON (r.id)
-			ar.embedding_model,
-			ar.embedding_dimensions,
-			ar.embedding_text_version,
-			to_json(ar.embedding_values) AS embedding_values,
-			to_json(ar.keywords) AS keywords
-		FROM reports r
-		JOIN ai_analysis_runs ar ON ar.report_id = r.id
-		WHERE r.ticket_id = ?
-			AND r.status = 'CONFIRMED'
-			AND ar.status = 'COMPLETED'
-			AND NOT ar.is_outdated
-		ORDER BY r.id, ar.report_version DESC, ar.created_at DESC, ar.id DESC
+		SELECT sub.embedding_model, sub.embedding_dimensions, sub.embedding_text_version,
+		       sub.embedding_values, sub.keywords
+		FROM (
+			SELECT DISTINCT ON (r.id)
+				ar.embedding_model,
+				ar.embedding_dimensions,
+				ar.embedding_text_version,
+				to_json(ar.embedding_values) AS embedding_values,
+				to_json(ar.keywords) AS keywords,
+				ar.created_at
+			FROM reports r
+			JOIN ai_analysis_runs ar ON ar.report_id = r.id
+			WHERE r.ticket_id = ?
+				AND r.status = 'CONFIRMED'
+				AND ar.status = 'COMPLETED'
+				AND NOT ar.is_outdated
+			ORDER BY r.id, ar.report_version DESC, ar.created_at DESC, ar.id DESC
+		) sub
+		ORDER BY sub.created_at DESC
 	`, ticketID).Scan(&runRows).Error
 	if err != nil {
 		return app.TicketEmbeddingInput{}, false, err
@@ -144,6 +150,7 @@ func (r *Repository) UpsertEmbedding(ctx context.Context, emb app.TicketEmbeddin
 			embedding_values = EXCLUDED.embedding_values,
 			keywords = EXCLUDED.keywords,
 			updated_at = EXCLUDED.updated_at
+		WHERE ticket_embeddings.updated_at <= EXCLUDED.updated_at
 	`,
 		emb.TicketID,
 		emb.Embedding.Model,
@@ -179,6 +186,7 @@ func (r *Repository) ListActiveMatchCandidates(ctx context.Context) ([]report.Ac
 		LEFT JOIN ticket_embeddings te ON te.ticket_id = t.id
 		WHERE t.status IN ('CONFIRMED', 'IN_PROGRESS', 'WAITING_INFORMATION')
 		ORDER BY t.confirmed_at DESC, t.id DESC
+		LIMIT 500
 	`).Scan(&rows).Error
 	if err != nil {
 		return nil, err

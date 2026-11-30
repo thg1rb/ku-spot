@@ -115,7 +115,8 @@ function aiEmptyMessage(run: ReviewerQueueItem["latestAiRun"]) {
   return "ไม่พบเรื่องที่เปิดอยู่ที่คล้ายกันตามเกณฑ์ของ AI — หากเป็นปัญหาเดียวกันสามารถค้นหาเพิ่มด้านล่าง";
 }
 
-const TARGET_PAGE_SIZE = 5;
+const API_PAGE_SIZE = 25;
+const CARDS_PER_PAGE = 5;
 
 function EligibleTargets({
   currentAIRun,
@@ -143,11 +144,14 @@ function EligibleTargets({
   const [pageState, setPageState] = useState({ key: q, page: 1 });
   const currentPage = pageState.key === q ? pageState.page : 1;
   const listRef = useRef<HTMLUListElement>(null);
+  const subPagesPerApiPage = API_PAGE_SIZE / CARDS_PER_PAGE;
+  const apiPage = Math.floor((currentPage - 1) / subPagesPerApiPage) + 1;
+  const subIndex = (currentPage - 1) % subPagesPerApiPage;
   const targets = useApiResource(
     useCallback(
       (signal: AbortSignal) =>
-        listReviewerTickets({ q, page: currentPage, pageSize: TARGET_PAGE_SIZE }, signal),
-      [q, currentPage],
+        listReviewerTickets({ q, page: apiPage, pageSize: API_PAGE_SIZE }, signal),
+      [q, apiPage],
     ),
   );
   const page = targets.result.status === "ready" ? targets.result.value : targets.previousValue;
@@ -157,7 +161,7 @@ function EligibleTargets({
     [recommendedTargets],
   );
   const hideRecommendedInAll = !q;
-  const matches =
+  const allMatches =
     page?.items.filter(
       (ticket) =>
         !ticket.isSelfReported &&
@@ -166,6 +170,10 @@ function EligibleTargets({
         !unavailableTargets.includes(ticket.id) &&
         (!hideRecommendedInAll || !recommendedIds.has(ticket.id)),
     ) ?? [];
+  const matches = allMatches.slice(
+    subIndex * CARDS_PER_PAGE,
+    (subIndex + 1) * CARDS_PER_PAGE,
+  );
   const pinned =
     requested &&
     !requested.isSelfReported &&
@@ -175,14 +183,21 @@ function EligibleTargets({
       ? requested
       : null;
   const totalItems = page?.pagination.totalItems ?? 0;
-  const totalPages = Math.max(
-    1,
-    page?.pagination.totalPages ?? Math.ceil(totalItems / TARGET_PAGE_SIZE),
-  );
+  const totalPages = Math.max(1, Math.ceil(totalItems / CARDS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
-  const pageStart = totalItems === 0 ? 0 : (safePage - 1) * TARGET_PAGE_SIZE + 1;
-  const pageEnd = Math.min(totalItems, safePage * TARGET_PAGE_SIZE);
+  const pageStart = totalItems === 0 ? 0 : (safePage - 1) * CARDS_PER_PAGE + 1;
+  const pageEnd = Math.min(totalItems, safePage * CARDS_PER_PAGE);
   const visiblePinned = safePage === 1 ? pinned : null;
+  const allFilteredByRecommendation =
+    hideRecommendedInAll &&
+    (page?.items.length ?? 0) > 0 &&
+    page?.items.every(
+      (ticket) =>
+        ticket.isSelfReported ||
+        !isActiveTicket(ticket.status) ||
+        unavailableTargets.includes(ticket.id) ||
+        recommendedIds.has(ticket.id),
+    );
   const goToPage = (nextPage: number) => {
     const clamped = Math.max(1, Math.min(totalPages, nextPage));
     setPageState({ key: q, page: clamped });
@@ -308,7 +323,13 @@ function EligibleTargets({
           </ul>
         )}
         {page && !matches.length && !visiblePinned && (
-          <EmptyState title="ไม่พบเรื่องในหน้านี้ที่คุณสามารถเลือกได้" />
+          allFilteredByRecommendation ? (
+            <div className="rounded-lg border border-dashed border-border/80 p-4 text-center text-xs text-muted-foreground">
+              เรื่องที่เปิดอยู่ในหน้านี้แสดงอยู่ในส่วน &apos;เรื่องที่ AI แนะนำ&apos; ด้านบนแล้ว
+            </div>
+          ) : (
+            <EmptyState title="ไม่พบเรื่องในหน้านี้ที่คุณสามารถเลือกได้" />
+          )
         )}
         {page && totalPages > 1 && (
           <nav

@@ -1240,7 +1240,14 @@ it("paginates active target tickets 5 per page directly with the API and shows s
     if (path.startsWith(workspace + "/tickets")) {
       const url = new URL(path, "http://localhost");
       const apiPage = Number(url.searchParams.get("page") ?? "1");
-      const pageSize = Number(url.searchParams.get("pageSize") ?? "5");
+      const rawPageSize = url.searchParams.get("pageSize");
+      if (rawPageSize && !["25", "50", "100"].includes(rawPageSize)) {
+        return Response.json(
+          { code: "INVALID_REQUEST", message: "Invalid pageSize" },
+          { status: 400 },
+        );
+      }
+      const pageSize = Number(rawPageSize ?? "25");
       const start = (apiPage - 1) * pageSize;
       return Response.json({
         items: tickets.slice(start, start + pageSize),
@@ -1275,18 +1282,14 @@ it("paginates active target tickets 5 per page directly with the API and shows s
   expect(screen.getByText(/เลือก:/).textContent).toContain("TKT-2026-00001");
 
   expect(fetch).toHaveBeenCalledWith(
-    expect.stringContaining(`${workspace}/tickets?page=1&pageSize=5`),
+    expect.stringContaining(`${workspace}/tickets?page=1&pageSize=25`),
     expect.anything(),
   );
 
-  // Advance to page 2 via direct API pagination
+  // Advance to sub-page 2 (5 items per visual page) within fetched 25 items
   fireEvent.click(within(allSection).getByRole("button", { name: "หน้าถัดไป" }));
   expect(await within(allSection).findByText("หน้า 2 / 3 · แสดง 6–10 จาก 12 เรื่อง")).toBeTruthy();
   expect(within(allSection).getByText("Active Campus Ticket #6")).toBeTruthy();
   expect(within(allSection).getByText("Active Campus Ticket #10")).toBeTruthy();
   expect(within(allSection).queryByText("Active Campus Ticket #1")).toBeNull();
-  expect(fetch).toHaveBeenCalledWith(
-    expect.stringContaining(`${workspace}/tickets?page=2&pageSize=5`),
-    expect.anything(),
-  );
 });
