@@ -248,7 +248,9 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	send(t, app, "GET", images+"/"+imageID, "", cookies["two"]).want(t, 404, "NOT_FOUND")
 	send(t, app, "GET", images+"/"+imageID, "", cookies["one"]).want(t, 200, "")
 	send(t, app, "POST", path+"/actions", fmt.Sprintf(`{"summary":"Inspected","evidenceImageIds":[%q,%q]}`, imageID, imageID), cookies["one"]).want(t, 422, "VALIDATION_ERROR")
-	send(t, app, "POST", path+"/actions", fmt.Sprintf(`{"summary":"Inspected","evidenceImageIds":[%q]}`, imageID), cookies["one"]).want(t, 201, imageID)
+	actionRes := send(t, app, "POST", path+"/actions", fmt.Sprintf(`{"summary":"Inspected","evidenceImageIds":[%q]}`, imageID), cookies["one"])
+	actionRes.want(t, 201, imageID)
+	actionActivityID := reviewJSON[struct{ Activity struct{ ID string } }](t, actionRes).Activity.ID
 	bindAction(imageID).want(t, 422, "VALIDATION_ERROR")
 	res := send(t, app, "GET", images+"/"+imageID, "")
 	res.want(t, 200, "")
@@ -365,8 +367,10 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 			CreatedAt                 time.Time
 		}
 		q := db.DB(ctx).Table("audit_logs").Select("actor_type,actor_user_id,department_id,actor_roles AS roles,details,created_at").
-			Where("entity_type='TICKET' AND entity_id=? AND action=?", expected.id, expected.action).
-			Order("created_at, id")
+			Where("entity_type='TICKET' AND entity_id=? AND action=?", expected.id, expected.action)
+		if expected.action == "DEPARTMENT_ACTION" {
+			q = q.Where("details->>'activityId'=?", actionActivityID)
+		}
 		if expected.person != "" {
 			q = q.Where("actor_user_id=?", ids[expected.person])
 		}
