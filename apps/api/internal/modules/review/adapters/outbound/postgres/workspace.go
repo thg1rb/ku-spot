@@ -2,7 +2,9 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	"strings"
 	"time"
 
@@ -191,6 +193,7 @@ type assignmentRow struct {
 }
 
 type activityRow struct {
+	EvidenceImages               []byte
 	ID, ActorRole, Summary       string
 	Type                         ticket.PublicActivityType
 	DepartmentID, DepartmentName *string
@@ -288,13 +291,20 @@ func (w *Workspace) Ticket(ctx context.Context, actor, number string) (app.Ticke
 	var activityRows []activityRow
 	err = w.db.DB(ctx).Table("public_activity_events e").Select("e.*, d.name AS department_name").
 		Joins("LEFT JOIN departments d ON d.id = e.department_id").
-		Where("e.ticket_id = ?", row.ID).Order("e.created_at, e.id").Scan(&activityRows).Error
+		Where("e.ticket_id = ?", row.ID).Order("e.created_at, (e.type='AUTO_RESOLVED'), e.id").Scan(&activityRows).Error
+	if err != nil {
+		return app.TicketDetail{}, err
+	}
 	activities := make([]app.PublicActivity, 0, len(activityRows))
 	for _, event := range activityRows {
+		var images []media.PublicEvidenceImage
+		if err := json.Unmarshal(event.EvidenceImages, &images); err != nil {
+			return app.TicketDetail{}, err
+		}
 		activities = append(activities, app.PublicActivity{
 			ID: event.ID, Type: event.Type, ActorRole: event.ActorRole, Summary: event.Summary,
 			DepartmentID: event.DepartmentID, DepartmentName: event.DepartmentName, OldStatus: event.OldStatus,
-			NewStatus: event.NewStatus, CreatedAt: event.CreatedAt.UTC(),
+			NewStatus: event.NewStatus, CreatedAt: event.CreatedAt.UTC(), EvidenceImages: images,
 		})
 	}
 	return app.TicketDetail{TicketSummary: summary(row, assignments), Reports: entries, PublicActivities: activities,

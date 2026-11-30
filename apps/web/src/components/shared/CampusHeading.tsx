@@ -17,7 +17,7 @@ export function CampusHeading({
   title: string;
   context?: string;
   subtitle?: string;
-  stats?: { label: string; value: number; icon?: LucideIcon }[];
+  stats?: { label: string; value: number | string; icon?: LucideIcon }[];
   badges?: ReactNode;
   meta?: ReactNode;
   children?: ReactNode;

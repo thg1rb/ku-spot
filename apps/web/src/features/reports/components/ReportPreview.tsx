@@ -2,18 +2,18 @@ import Link from "next/link";
 import Image from "next/image";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatThaiDateTime } from "@/lib/format";
-import type { Report } from "@/types/domain";
+import type { ReportPreview as Preview } from "@/lib/api/publicTickets";
 
-export function ReportPreview({ report, username }: { report: Report; username?: string }) {
-  const image = report.images[0];
+export function ReportPreview({ report, username }: { report: Preview; username?: string }) {
+  const image = report.thumbnailUrl;
   return (
     <Card className="min-w-0 gap-0 border py-0 ring-0">
       <CardContent className="flex items-center gap-3 p-3">
         {image && (
           <Image
             unoptimized
-            src={image.url}
-            alt={image.alt}
+            src={image}
+            alt=""
             width={80}
             height={64}
             className="h-16 w-20 shrink-0 rounded-md object-cover"
@@ -28,7 +28,7 @@ export function ReportPreview({ report, username }: { report: Report; username?:
           </Link>
           <p className="text-xs text-muted-foreground">
             {username ? `@${username} · ` : ""}
-            {formatThaiDateTime(report.reviewedAt)}
+            {formatThaiDateTime(report.submittedAt)}
           </p>
         </div>
       </CardContent>

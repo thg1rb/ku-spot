@@ -35,6 +35,7 @@ import (
 	reviewHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/adapters/inbound/http"
 	reviewDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/adapters/outbound/postgres"
 	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
+	ticketHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/inbound/http"
 	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
 	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
@@ -46,6 +47,7 @@ type Application struct {
 	Server      *fiber.App
 	Database    *database.Connection
 	review      *review.Service
+	tickets     *tickets.Service
 	maintenance maintenance
 }
 
@@ -53,6 +55,9 @@ func (a *Application) Drain(ctx context.Context) error {
 	var err error
 	if a.review != nil {
 		err = errors.Join(err, a.review.Wait(ctx))
+	}
+	if a.tickets != nil {
+		err = errors.Join(err, a.tickets.Wait(ctx))
 	}
 	if a.maintenance.reports != nil {
 		err = errors.Join(err, a.maintenance.reports.WaitTriage(ctx))
@@ -94,7 +99,8 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 		aiBase = settings.AIURL
 	}
 	aiClient := ai.NewClient(aiBase, settings.AIAPIKey)
-	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout)
+	activityUploadTimeout := http.RouteTimeout{Method: fiber.MethodPost, Pattern: "/api/v1" + mediaHTTP.ActivityPath, Budget: 25 * time.Second}
+	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout, activityUploadTimeout)
 	handler, identityService, masterService, auditService := registerIdentity(app, db, settings.Auth, auth.NewGoogle(settings.Auth), time.Now)
 	var reverseGeocoder reports.ReverseGeocoder
 	if settings.GeocoderEnabled {
@@ -105,6 +111,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
+	ticketService, activityService := registerTicketOperations(app, db, handler, objects, auditService, tickets.NoopNotification{}, time.Now)
 	reportService.SetBaseContext(ctx)
 	if settings.SwaggerEnabled {
 		http.RegisterSwagger(app)
@@ -114,8 +121,8 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 		interval = time.Hour
 	}
 	return &Application{
-		Server: app, Database: db, review: reviewService,
-		maintenance: maintenance{interval: interval, media: mediaService, identity: identityService, reports: reportService},
+		Server: app, Database: db, review: reviewService, tickets: ticketService,
+		maintenance: maintenance{interval: interval, media: mediaService, activity: activityService, identity: identityService, reports: reportService},
 	}, nil
 }
 
@@ -167,6 +174,18 @@ func registerReports(
 		review.NoopHooks{}, review.NoopHooks{}, clock)
 	reviewHTTP.Register(api, reviewService, auth)
 	return service, reportService, reviewService, nil
+}
+
+func registerTicketOperations(
+	app *fiber.App, db *database.Connection, auth *identityHTTP.Handler, objects media.ObjectStore,
+	recorder reports.AuditRecorder, notify tickets.NotificationHook, clock func() time.Time,
+) (*tickets.Service, *media.ActivityService) {
+	api := app.Group("/api/v1")
+	activity := media.NewActivity(mediaDB.New(db), objects, db, clock)
+	ticketService := tickets.New(ticketDB.New(db), db, recorder, activity, notify, clock)
+	mediaHTTP.RegisterActivity(api, activity, auth)
+	ticketHTTP.Register(api, ticketService, auth)
+	return ticketService, activity
 }
 
 type reportMasterData struct {

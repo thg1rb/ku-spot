@@ -504,11 +504,13 @@ func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, i
 		}); err != nil {
 			return err
 		}
-		if change.AutoResolve {
-			old := t.Status
-			t.Resolve(now)
+		old := t.Status
+		remaining := slices.DeleteFunc(current, func(a ticket.DepartmentAssignment) bool {
+			return !slices.Contains(ids, a.DepartmentID)
+		})
+		if change.AutoResolve && t.ResolveCompleted(remaining, now) {
 			if err := s.tickets.AppendActivity(tx, ticket.PublicActivityEvent{TicketID: id, Type: ticket.AutoResolved,
-				ActorRole: "SYSTEM", OldStatus: &old, NewStatus: &t.Status, Summary: "หน่วยงานที่รับผิดชอบดำเนินการเสร็จครบแล้ว", CreatedAt: now}); err != nil {
+				ActorRole: "SYSTEM", OldStatus: &old, NewStatus: &t.Status, Summary: ticket.DefaultResolutionSummary, CreatedAt: now}); err != nil {
 				return err
 			}
 			if err := s.record(tx, identity.User{}, "TICKET", id, "AUTO_RESOLVED", map[string]any{"oldStatus": old, "newStatus": t.Status}); err != nil {

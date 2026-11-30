@@ -121,3 +121,17 @@ func originPort(u *url.URL) string {
 	}
 	return "80"
 }
+
+func RequireDepartmentStaff(c fiber.Ctx) error {
+	actor, ok := Actor(c)
+	if !ok || !actor.IsActive {
+		return apperror.Unauthenticated
+	}
+	if slices.Contains(actor.Roles, domain.Administrator) {
+		return AdminNonOperational
+	}
+	if !slices.Contains(actor.Roles, domain.Staff) || actor.DepartmentID == nil {
+		return apperror.Forbidden
+	}
+	return c.Next()
+}

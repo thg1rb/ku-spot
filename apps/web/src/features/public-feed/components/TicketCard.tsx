@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
 import { formatThaiDateTime } from "@/lib/format";
 import type { PrototypeState } from "@/data/seed";
+import type { PublicTicketCard } from "@/lib/api/publicTickets";
 import type { Ticket } from "@/types/domain";
 
 const categoryTones: Record<string, string> = {
@@ -34,27 +35,31 @@ export function CategoryBadge({ categoryId, name }: { categoryId: string; name: 
 export const ticketGrid =
   "grid grid-cols-1 gap-3 min-[600px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 lg:gap-4 xl:grid-cols-5";
 
-export function TicketCard({
-  ticket,
-  state,
-  eager = false,
-  action,
-  badges,
-  horizontal = false,
-}: {
-  ticket: Ticket;
-  state: PrototypeState;
+type CardOptions = {
   eager?: boolean;
   action?: { href: string; label: string; primary?: boolean };
   badges?: ReactNode;
   horizontal?: boolean;
-}) {
-  const reports = state.reports.filter(
-    (report) => report.ticketId === ticket.id && report.status === "CONFIRMED",
-  );
-  const thumbnail = reports[0]?.images[0];
-  const category = state.categories.find((item) => item.id === ticket.categoryId);
-  const affected = state.affected.filter((item) => item.ticketId === ticket.id).length;
+};
+
+export function TicketCard(
+  props: CardOptions &
+    ({ ticket: PublicTicketCard; state?: undefined } | { ticket: Ticket; state: PrototypeState }),
+) {
+  const { eager = false, action, badges, horizontal = false, ticket } = props;
+  const live = "reportCount" in ticket;
+  const reports =
+    props.state?.reports.filter(
+      (report) => report.ticketId === ticket.id && report.status === "CONFIRMED",
+    ) ?? [];
+  const thumbnailUrl = live ? ticket.thumbnailUrl : reports[0]?.images[0]?.url;
+  const category = live
+    ? ticket.categoryName
+    : props.state?.categories.find((item) => item.id === ticket.categoryId)?.name;
+  const affected = live
+    ? ticket.affectedCount
+    : (props.state?.affected.filter((item) => item.ticketId === ticket.id).length ?? 0);
+  const reportCount = live ? ticket.reportCount : reports.length;
   return (
     <Card
       className={cn(
@@ -68,11 +73,11 @@ export function TicketCard({
           horizontal && "sm:aspect-auto sm:min-h-44",
         )}
       >
-        {thumbnail && (
+        {thumbnailUrl && (
           <Image
             unoptimized
-            src={thumbnail.url}
-            alt={thumbnail.alt}
+            src={thumbnailUrl}
+            alt=""
             loading={eager ? "eager" : "lazy"}
             fill
             sizes="(min-width: 1280px) 20vw, (min-width: 600px) 33vw, 100vw"
@@ -110,14 +115,14 @@ export function TicketCard({
             {ticket.location.locationName}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <CategoryBadge categoryId={ticket.categoryId} name={category?.name ?? "—"} />
+            <CategoryBadge categoryId={ticket.categoryId} name={category ?? "—"} />
             <span>{ticket.departments.length} หน่วยงาน</span>
           </div>
           <p className="text-xs">{formatThaiDateTime(ticket.confirmedAt)}</p>
           <p className="flex flex-wrap gap-x-3 gap-y-1 border-t pt-2 text-xs">
             <span className="inline-flex items-center gap-1">
               <FileText size={14} aria-hidden="true" />
-              {reports.length} รายงาน
+              {reportCount} รายงาน
             </span>
             <span className="inline-flex items-center gap-1">
               <Users size={14} aria-hidden="true" />

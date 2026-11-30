@@ -1,12 +1,12 @@
-export type RouteMode =
-  "login" | "demo-login" | "live" | "prototype-public" | "prototype-only" | "other";
+export type RouteMode = "login" | "demo-login" | "live" | "prototype-only" | "other";
 
 const exact = new Map<string, RouteMode>([
-  ["/", "login"],
+  ["/", "live"],
   ["/login", "login"],
   ["/login/select-account", "demo-login"],
   ["/settings/profile", "live"],
   ["/reports/new", "live"],
+  ["/department/analytics", "prototype-only"],
   ["/admin", "live"],
   ["/admin/users", "live"],
   ["/admin/locations", "live"],
@@ -15,9 +15,19 @@ const exact = new Map<string, RouteMode>([
 ]);
 
 const subtrees: { mode: RouteMode; paths: string[] }[] = [
-  { mode: "live", paths: ["/my-reports", "/reviewer"] },
-  { mode: "prototype-only", paths: ["/department"] },
-  { mode: "prototype-public", paths: ["/feed", "/map", "/tickets", "/reports", "/u"] },
+  {
+    mode: "live",
+    paths: [
+      "/my-reports",
+      "/reviewer",
+      "/department",
+      "/feed",
+      "/map",
+      "/tickets",
+      "/reports",
+      "/u",
+    ],
+  },
 ];
 
 export function getRouteMode(path: string): RouteMode {

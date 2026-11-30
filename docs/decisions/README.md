@@ -16,6 +16,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0004-media-storage-and-exif-stripping.md](0004-media-storage-and-exif-stripping.md) | Media storage and EXIF stripping | Accepted |
 | [0007-reporter-lifecycle-access.md](0007-reporter-lifecycle-access.md) | Reporter lifecycle access | Accepted |
 | [0008-reporter-authored-report-title.md](0008-reporter-authored-report-title.md) | Reporter-authored Report Title | Accepted |
+| [0009-phase-6-map-and-evidence-access.md](0009-phase-6-map-and-evidence-access.md) | Phase 6 Map Limits and Evidence Access | Accepted |
 
 
 ## Planned ADRs (Create When Implementing)
