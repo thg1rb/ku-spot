@@ -97,14 +97,14 @@ function Reevaluation({ ticket, disabled }: { ticket: Ticket; disabled: boolean 
     <section className="grid gap-3 rounded-lg border bg-muted p-4">
       <h2>รอทบทวนผลวิเคราะห์ AI จำลอง</h2>
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="min-w-0 rounded-md border bg-card p-3 [overflow-wrap:anywhere]">
+        <div className="min-w-0 rounded-md border bg-card p-3 wrap-anywhere">
           <h3 className="font-semibold">ข้อมูลปัจจุบัน</h3>
           <p>{ticket.title}</p>
           <p className="whitespace-pre-wrap">{ticket.summary}</p>
           <SeverityBadge level={ticket.severity} />
           <p>{names(ticket.departments.map((item) => item.departmentId))}</p>
         </div>
-        <div className="min-w-0 rounded-md border bg-card p-3 [overflow-wrap:anywhere]">
+        <div className="min-w-0 rounded-md border bg-card p-3 wrap-anywhere">
           <h3 className="font-semibold">ข้อเสนอแนะใหม่</h3>
           {run.status === "FAILED" ? (
             <p>{run.rationale}</p>
@@ -201,8 +201,10 @@ function PrototypeReviewerTicket({ ticketNumber }: { ticketNumber: string }) {
   const reports = state.reports.filter(
     (item) => item.ticketId === ticket.id && item.status === "CONFIRMED",
   );
+  const categoryName =
+    state.categories.find((item) => item.id === ticket.categoryId)?.name ?? "ไม่ระบุประเภท";
   return (
-    <PageFrame>
+    <PageFrame wide>
       <BackButton
         href="/reviewer"
         label="กลับคิวตรวจสอบ"
@@ -210,17 +212,15 @@ function PrototypeReviewerTicket({ ticketNumber }: { ticketNumber: string }) {
       />
       <CampusHeading
         title={ticket.title}
-        context="พื้นที่ตรวจสอบเรื่อง"
+        context="รายละเอียดเรื่อง (ผู้ตรวจสอบ)"
         icon={ClipboardCheck}
-        subtitle={ticket.location.locationName}
         badges={
-          <>
-            <span className="text-sm font-medium" translate="no">
-              {ticket.ticketNumber}
-            </span>
-            <StatusBadge status={ticket.status} />
-            <SeverityBadge level={ticket.severity} />
-          </>
+          <span
+            className="rounded-full border border-white/25 bg-white/15 px-3 py-0.5 font-mono text-xs font-medium text-white tabular-nums"
+            translate="no"
+          >
+            {ticket.ticketNumber}
+          </span>
         }
       >
         <Button asChild variant="outline">
@@ -229,10 +229,41 @@ function PrototypeReviewerTicket({ ticketNumber }: { ticketNumber: string }) {
       </CampusHeading>
       {!guard.allowed && <SoDGuardBanner reason={guard.reason} />}
       {!active && (
-        <p className="rounded-md border bg-card p-3">
+        <p className="rounded-xl border bg-card p-3.5 text-sm">
           เรื่องนี้สิ้นสุดแล้ว รายละเอียดการดำเนินงานแสดงในหน้าสาธารณะ
         </p>
       )}
+      <section className="campus-panel grid min-w-0 gap-4 p-4 sm:p-6">
+        <h2 className="font-semibold">ข้อมูลและรายละเอียดเรื่อง</h2>
+        <dl className="grid gap-3 rounded-xl border border-border bg-muted/25 p-3.5 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid min-w-0 content-start gap-1">
+            <dt className="text-xs font-medium text-muted-foreground">สถานะปัจจุบัน</dt>
+            <dd>
+              <StatusBadge status={ticket.status} />
+            </dd>
+          </div>
+          <div className="grid min-w-0 content-start gap-1">
+            <dt className="text-xs font-medium text-muted-foreground">ระดับความรุนแรง</dt>
+            <dd>
+              <SeverityBadge level={ticket.severity} />
+            </dd>
+          </div>
+          <div className="grid min-w-0 content-start gap-1">
+            <dt className="text-xs font-medium text-muted-foreground">ประเภทปัญหา</dt>
+            <dd className="font-medium wrap-anywhere">{categoryName}</dd>
+          </div>
+          <div className="grid min-w-0 content-start gap-1">
+            <dt className="text-xs font-medium text-muted-foreground">สถานที่</dt>
+            <dd className="font-medium wrap-anywhere">{ticket.location.locationName}</dd>
+          </div>
+        </dl>
+        <div className="grid min-w-0 gap-1">
+          <h3 className="text-sm font-semibold">สรุปปัญหา</h3>
+          <p className="whitespace-pre-wrap text-sm leading-relaxed wrap-anywhere">
+            {ticket.summary}
+          </p>
+        </div>
+      </section>
       <TicketStatusActions ticket={ticket} disabled={disabled} workspace="reviewer" />
       <Reevaluation
         key={ticket.pendingReevaluation?.id ?? ticket.id}

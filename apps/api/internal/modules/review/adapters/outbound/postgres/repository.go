@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	"strings"
 	"time"
 
+	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
+	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 	app "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
@@ -15,9 +16,18 @@ import (
 	"gorm.io/gorm"
 )
 
-type Workspace struct{ db *database.Connection }
+type LatestAnalysisReader interface {
+	LatestByReportIDs(ctx context.Context, reportIDs []string, includeEmbedding bool) (map[string]report.AIAnalysisRun, error)
+}
 
-func New(db *database.Connection) *Workspace { return &Workspace{db: db} }
+type Repository struct {
+	db       *database.Connection
+	analyses LatestAnalysisReader
+}
+
+func New(db *database.Connection, analyses LatestAnalysisReader) *Repository {
+	return &Repository{db: db, analyses: analyses}
+}
 
 type PlaceColumns struct {
 	LocationID, LocationName, LocationDetailNote *string
@@ -61,14 +71,14 @@ func reportEntry(row ReportColumns, images map[string][]app.Image) app.ReportEnt
 		SubmittedAt: row.SubmittedAt.UTC(), Location: row.location(), Images: evidence}
 }
 
-func (w *Workspace) reportQuery(ctx context.Context) *gorm.DB {
-	return w.db.DB(ctx).Table("reports r").Joins("JOIN users u ON u.id = r.reporter_id")
+func (r *Repository) reportQuery(ctx context.Context) *gorm.DB {
+	return r.db.DB(ctx).Table("reports r").Joins("JOIN users u ON u.id = r.reporter_id")
 }
 
 const reportColumns = "r.id, r.report_number, r.version, r.title, r.ai_generated_title, r.description, r.location_id, r.location_name, r.location_detail_note, r.lat, r.lng, u.username AS reporter_username, r.submitted_at"
 
-func (w *Workspace) Queue(ctx context.Context, actor string, filter app.QueueFilter, page pagination.Query) ([]app.QueueItem, int64, error) {
-	q := w.reportQuery(ctx).Where("r.status = 'PENDING_REVIEW'")
+func (r *Repository) Queue(ctx context.Context, actor string, filter app.QueueFilter, page pagination.Query) ([]app.QueueItem, int64, error) {
+	q := r.reportQuery(ctx).Where("r.status = 'PENDING_REVIEW'")
 	if filter.ReportNumber != "" {
 		q = q.Where("r.report_number = ?", filter.ReportNumber)
 	}
@@ -81,8 +91,20 @@ func (w *Workspace) Queue(ctx context.Context, actor string, filter app.QueueFil
 	case "blocked":
 		q = q.Where("r.reporter_id = ?", actor)
 	}
-	if filter.AIStatus != "" && filter.AIStatus != "NOT_RUN" {
-		return nil, 0, nil
+	if filter.AIStatus != "" {
+		q = q.Joins(`LEFT JOIN LATERAL (
+			SELECT status FROM ai_analysis_runs ar
+			WHERE ar.report_id = r.id
+				AND ar.report_version = r.version
+				AND NOT ar.is_outdated
+			ORDER BY ar.report_version DESC, ar.created_at DESC, ar.id DESC
+			LIMIT 1
+		) latest_ai ON true`)
+		if filter.AIStatus == "NOT_RUN" {
+			q = q.Where("latest_ai.status IS NULL")
+		} else {
+			q = q.Where("latest_ai.status = ?", filter.AIStatus)
+		}
 	}
 	var total int64
 	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
@@ -99,14 +121,26 @@ func (w *Workspace) Queue(ctx context.Context, actor string, filter app.QueueFil
 	for _, row := range rows {
 		ids = append(ids, row.ID)
 	}
-	images, err := w.images(ctx, ids)
+	images, err := r.images(ctx, ids)
 	if err != nil {
 		return nil, 0, err
 	}
+	var aiRuns map[string]report.AIAnalysisRun
+	if r.analyses != nil && len(ids) > 0 {
+		aiRuns, err = r.analyses.LatestByReportIDs(ctx, ids, false)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
 	items := make([]app.QueueItem, 0, len(rows))
 	for _, row := range rows {
+		var latestAI *app.AIAnalysisRun
+		if run, ok := aiRuns[row.ID]; ok {
+			latestAI = app.ToAIAnalysisRun(run)
+		}
 		items = append(items, app.QueueItem{ReportEntry: reportEntry(row.ReportColumns, images), UpdatedAt: row.UpdatedAt.UTC(),
-			IsSelfReported: row.IsSelfReported, RequestedTargetTicketID: row.RequestedTargetTicketID, RequestedTargetTicketNumber: row.RequestedTargetTicketNumber})
+			IsSelfReported: row.IsSelfReported, RequestedTargetTicketID: row.RequestedTargetTicketID,
+			RequestedTargetTicketNumber: row.RequestedTargetTicketNumber, LatestAiRun: latestAI})
 	}
 	return items, total, nil
 }
@@ -120,21 +154,36 @@ func usernameSearch(q string) string {
 
 const activeStatuses = "('CONFIRMED','IN_PROGRESS','WAITING_INFORMATION')"
 
-func (w *Workspace) Counts(ctx context.Context, actor string) (app.QueueCounts, error) {
+func (r *Repository) Counts(ctx context.Context, actor string) (app.QueueCounts, error) {
 	var counts app.QueueCounts
-	err := w.db.DB(ctx).Raw(`SELECT count(*) AS pending_count, count(*) FILTER (WHERE reporter_id <> ?) AS reviewable_count,
+	err := r.db.DB(ctx).Raw(`SELECT count(*) AS pending_count, count(*) FILTER (WHERE reporter_id <> ?) AS reviewable_count,
 		(SELECT count(*) FROM tickets WHERE status IN `+activeStatuses+`) AS active_ticket_count FROM reports WHERE status='PENDING_REVIEW'`, actor).Scan(&counts).Error
 	return counts, err
 }
 
-func (w *Workspace) ConfirmedReporterIDs(ctx context.Context, id string) ([]string, error) {
+func (r *Repository) ConfirmedReporterIDs(ctx context.Context, id string) ([]string, error) {
 	var ids []string
-	err := w.db.DB(ctx).Table("reports").Where("ticket_id = ? AND status = 'CONFIRMED'", id).
+	err := r.db.DB(ctx).Table("reports").Where("ticket_id = ? AND status = 'CONFIRMED'", id).
 		Distinct().Pluck("reporter_id", &ids).Error
 	return ids, err
 }
 
-func (w *Workspace) images(ctx context.Context, ids []string) (map[string][]app.Image, error) {
+func (r *Repository) LatestAnalysis(ctx context.Context, reportID string) (*report.AIAnalysisRun, error) {
+	if r.analyses == nil || reportID == "" {
+		return nil, nil
+	}
+	runs, err := r.analyses.LatestByReportIDs(ctx, []string{reportID}, false)
+	if err != nil {
+		return nil, err
+	}
+	run, ok := runs[reportID]
+	if !ok {
+		return nil, nil
+	}
+	return &run, nil
+}
+
+func (r *Repository) images(ctx context.Context, ids []string) (map[string][]app.Image, error) {
 	out := make(map[string][]app.Image, len(ids))
 	if len(ids) == 0 {
 		return out, nil
@@ -143,12 +192,12 @@ func (w *Workspace) images(ctx context.Context, ids []string) (map[string][]app.
 		ID, ReportID, FileName, MimeType string
 		SizeBytes, SortOrder             int
 	}
-	if err := w.db.DB(ctx).Table("report_images").Where("report_id IN ?", ids).Order("sort_order, id").Scan(&rows).Error; err != nil {
+	if err := r.db.DB(ctx).Table("report_images").Where("report_id IN ?", ids).Order("sort_order, id").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	for _, r := range rows {
-		out[r.ReportID] = append(out[r.ReportID], app.Image{ID: r.ID, FileName: r.FileName, MimeType: r.MimeType,
-			SizeBytes: r.SizeBytes, SortOrder: r.SortOrder, PreviewURL: "/api/v1/media/report-images/" + r.ID})
+	for _, row := range rows {
+		out[row.ReportID] = append(out[row.ReportID], app.Image{ID: row.ID, FileName: row.FileName, MimeType: row.MimeType,
+			SizeBytes: row.SizeBytes, SortOrder: row.SortOrder, PreviewURL: "/api/v1/media/report-images/" + row.ID})
 	}
 	return out, nil
 }
@@ -174,14 +223,14 @@ const ticketColumns = `t.*, c.name AS category_name,
 	 JOIN report_images i ON i.report_id = r.id WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED'
 	 ORDER BY r.submitted_at, r.id, i.sort_order, i.id LIMIT 1) AS thumbnail_url`
 
-func summary(r ticketRow, assignments map[string][]app.TicketDepartment) app.TicketSummary {
-	departments := assignments[r.ID]
+func summary(row ticketRow, assignments map[string][]app.TicketDepartment) app.TicketSummary {
+	departments := assignments[row.ID]
 	if departments == nil {
 		departments = []app.TicketDepartment{}
 	}
-	return app.TicketSummary{ID: r.ID, TicketNumber: r.TicketNumber, Title: r.Title, Summary: r.Summary,
-		Status: r.Status, Severity: r.Severity, CategoryID: r.CategoryID, CategoryName: r.CategoryName, Location: r.location(), Departments: departments,
-		ConfirmedReportCount: r.ConfirmedReportCount, IsSelfReported: r.IsSelfReported, ThumbnailURL: r.ThumbnailURL, ConfirmedAt: r.ConfirmedAt.UTC()}
+	return app.TicketSummary{ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
+		Status: row.Status, Severity: row.Severity, CategoryID: row.CategoryID, CategoryName: row.CategoryName, Location: row.location(), Departments: departments,
+		ConfirmedReportCount: row.ConfirmedReportCount, IsSelfReported: row.IsSelfReported, ThumbnailURL: row.ThumbnailURL, ConfirmedAt: row.ConfirmedAt.UTC()}
 }
 
 type assignmentRow struct {
@@ -201,13 +250,13 @@ type activityRow struct {
 	CreatedAt                    time.Time
 }
 
-func (w *Workspace) assignments(ctx context.Context, ids []string) (map[string][]app.TicketDepartment, error) {
+func (r *Repository) assignments(ctx context.Context, ids []string) (map[string][]app.TicketDepartment, error) {
 	out := make(map[string][]app.TicketDepartment, len(ids))
 	if len(ids) == 0 {
 		return out, nil
 	}
 	var rows []assignmentRow
-	err := w.db.DB(ctx).Table("ticket_department_assignments a").Select("a.*, d.name").
+	err := r.db.DB(ctx).Table("ticket_department_assignments a").Select("a.*, d.name").
 		Joins("JOIN departments d ON d.id = a.department_id").Where("a.ticket_id IN ?", ids).
 		Order("LOWER(d.name), a.department_id").Scan(&rows).Error
 	for _, row := range rows {
@@ -219,8 +268,8 @@ func (w *Workspace) assignments(ctx context.Context, ids []string) (map[string][
 	return out, err
 }
 
-func (w *Workspace) Tickets(ctx context.Context, actor string, filter app.TicketFilter, page pagination.Query) ([]app.TicketSummary, int64, error) {
-	q := w.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id")
+func (r *Repository) Tickets(ctx context.Context, actor string, filter app.TicketFilter, page pagination.Query) ([]app.TicketSummary, int64, error) {
+	q := r.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id")
 	if filter.Status == "" {
 		q = q.Where("t.status IN " + activeStatuses)
 	} else {
@@ -246,7 +295,7 @@ func (w *Workspace) Tickets(ctx context.Context, actor string, filter app.Ticket
 	for _, row := range rows {
 		ids = append(ids, row.ID)
 	}
-	assignments, err := w.assignments(ctx, ids)
+	assignments, err := r.assignments(ctx, ids)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -257,39 +306,39 @@ func (w *Workspace) Tickets(ctx context.Context, actor string, filter app.Ticket
 	return items, total, nil
 }
 
-func (w *Workspace) Ticket(ctx context.Context, actor, number string) (app.TicketDetail, error) {
+func (r *Repository) Ticket(ctx context.Context, actor, number string) (app.TicketDetail, error) {
 	var row ticketRow
-	err := w.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id").Select(ticketColumns, actor).Where("t.ticket_number = ?", number).Take(&row).Error
+	err := r.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id").Select(ticketColumns, actor).Where("t.ticket_number = ?", number).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return app.TicketDetail{}, ticket.ErrNotFound
 	}
 	if err != nil {
 		return app.TicketDetail{}, err
 	}
-	assignments, err := w.assignments(ctx, []string{row.ID})
+	assignments, err := r.assignments(ctx, []string{row.ID})
 	if err != nil {
 		return app.TicketDetail{}, err
 	}
 	var reports []ReportColumns
-	err = w.reportQuery(ctx).Select(reportColumns).Where("r.ticket_id = ? AND r.status = 'CONFIRMED'", row.ID).
+	err = r.reportQuery(ctx).Select(reportColumns).Where("r.ticket_id = ? AND r.status = 'CONFIRMED'", row.ID).
 		Order("r.submitted_at, r.id").Scan(&reports).Error
 	if err != nil {
 		return app.TicketDetail{}, err
 	}
 	ids := make([]string, 0, len(reports))
-	for _, r := range reports {
-		ids = append(ids, r.ID)
+	for _, rep := range reports {
+		ids = append(ids, rep.ID)
 	}
-	images, err := w.images(ctx, ids)
+	images, err := r.images(ctx, ids)
 	if err != nil {
 		return app.TicketDetail{}, err
 	}
 	entries := make([]app.ReportEntry, 0, len(reports))
-	for _, r := range reports {
-		entries = append(entries, reportEntry(r, images))
+	for _, rep := range reports {
+		entries = append(entries, reportEntry(rep, images))
 	}
 	var activityRows []activityRow
-	err = w.db.DB(ctx).Table("public_activity_events e").Select("e.*, d.name AS department_name").
+	err = r.db.DB(ctx).Table("public_activity_events e").Select("e.*, d.name AS department_name").
 		Joins("LEFT JOIN departments d ON d.id = e.department_id").
 		Where("e.ticket_id = ?", row.ID).Order("e.created_at, (e.type='AUTO_RESOLVED'), e.id").Scan(&activityRows).Error
 	if err != nil {

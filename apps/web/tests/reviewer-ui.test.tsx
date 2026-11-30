@@ -5,11 +5,12 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import type { Option } from "@/components/shared/Controls";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
+import { AIRecommendationStrip } from "@/features/reviewer/components/AIRecommendationStrip";
 import ReviewerQueueScreen from "@/features/reviewer/screens/ReviewerQueueScreen";
 import ReviewerReportScreen from "@/features/reviewer/screens/ReviewerReportScreen";
 import ReviewerTicketScreen from "@/features/reviewer/screens/ReviewerTicketScreen";
 import type { ReviewerQueueItem, ReviewerTicketDetail } from "@/lib/api/reviewer";
-import type { Role } from "@/types/domain";
+import type { AIAnalysisRun, Role } from "@/types/domain";
 
 const { push, prototype } = vi.hoisted(() => ({
   push: vi.fn(),
@@ -707,3 +708,319 @@ it.each(["departments", "correction"] as const)(
     expect(fetch.mock.calls.filter(([path]) => path === ticketURL)).toHaveLength(2);
   },
 );
+
+it("copies selected ticket classification defaults with one click when attaching to an existing ticket", async () => {
+  const write = vi.fn();
+  installFetch((path, options) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue();
+    if (path.startsWith(workspace + "/tickets")) return respondPage([ticket]);
+    if (path === reportURL + "/confirm-existing") {
+      write(JSON.parse(String(options.body)));
+      return Response.json({ ticketNumber: ticket.ticketNumber });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  await screen.findByRole("tab", { name: "เพิ่มในเรื่องเดิม" });
+  activate("เพิ่มในเรื่องเดิม");
+  fireEvent.click(await screen.findByRole("button", { name: /เลือกเรื่องนี้/ }));
+  fireEvent.click(screen.getByRole("button", { name: "ใช้ค่าตามเรื่องที่เลือก" }));
+  fireEvent.click(screen.getByRole("button", { name: "ยืนยันเข้าเรื่องเดิม" }));
+  await waitFor(() =>
+    expect(write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetTicketId: ticket.id,
+        categoryId: ticket.categoryId,
+        severity: ticket.severity,
+        departmentIds: [department.id, secondDepartment.id],
+      }),
+    ),
+  );
+});
+
+it("applies a quick rejection preset chip and hides ticket classification fields in reject mode", async () => {
+  const write = vi.fn();
+  installFetch((path, options) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue();
+    if (path === reportURL + "/reject") {
+      write(JSON.parse(String(options.body)));
+      return Response.json({ reportId: report.id, status: "REJECTED", version: 1 });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  await screen.findByRole("tab", { name: "ปฏิเสธ" });
+  activate("ปฏิเสธ");
+  expect(screen.queryByLabelText("ประเภทปัญหา")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "อยู่นอกขอบเขตระบบ" }));
+  expect((screen.getByLabelText("เหตุผลที่ปฏิเสธ") as HTMLTextAreaElement).value).toBe(
+    "อยู่นอกขอบเขตระบบ",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "ปฏิเสธรายงาน" }));
+  await waitFor(() => expect(push).toHaveBeenCalledWith("/reviewer"));
+  expect(write).toHaveBeenCalledWith({ expectedVersion: 1, reason: "อยู่นอกขอบเขตระบบ" });
+});
+
+it("renders the separated AI recommendation strip with one-click fill actions and fallback states", () => {
+  const onApplyNewTicket = vi.fn();
+  const onSelectMatchedTicket = vi.fn();
+  const run: AIAnalysisRun = {
+    id: "ai-run-1",
+    reportId: report.id,
+    reportVersion: 1,
+    status: "COMPLETED",
+    isOutdated: false,
+    suggestedCategoryId: "category",
+    categoryConfidence: 91,
+    alternativeCategoryId: null,
+    suggestedSeverity: "HIGH",
+    severityRationale: "ทางเดินชำรุดเสี่ยงสะดุดล้ม",
+    recommendedDepartmentIds: [department.id],
+    matchDecision: "MATCHED",
+    candidateTicketId: ticket.id,
+    candidateSimilarity: 88,
+    ticketCandidateDraft: null,
+    errorMessage: null,
+    createdAt: stamp,
+  };
+  render(
+    <AIRecommendationStrip
+      run={run}
+      candidateTicketNumber={ticket.ticketNumber}
+      categories={master.categories}
+      departments={master.departments}
+      disabled={false}
+      onApplyNewTicket={onApplyNewTicket}
+      onSelectMatchedTicket={onSelectMatchedTicket}
+    />,
+  );
+  expect(screen.getByText("TKT-2026-00001")).toBeTruthy();
+  expect(screen.queryByText(/ทางเดินชำรุดเสี่ยงสะดุดล้ม/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /ดูเหตุผล AI/ }));
+  expect(screen.getByText(/ทางเดินชำรุดเสี่ยงสะดุดล้ม/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /เลือกผูกกับ TKT-2026-00001/ }));
+  fireEvent.click(screen.getByRole("button", { name: /นำค่าไปกรอกเปิดเรื่องใหม่/ }));
+  expect(onSelectMatchedTicket).toHaveBeenCalledTimes(1);
+  expect(onApplyNewTicket).toHaveBeenCalledTimes(1);
+
+  cleanup();
+  render(
+    <AIRecommendationStrip
+      run={{ ...run, status: "FAILED", errorMessage: "timeout" }}
+      categories={master.categories}
+      departments={master.departments}
+      disabled={false}
+    />,
+  );
+  expect(screen.getByText(/AI วิเคราะห์ไม่สำเร็จ/)).toBeTruthy();
+});
+
+it("auto-fills live reviewer report fields from latestAiRun and renders detailed AI rationale", async () => {
+  const write = vi.fn();
+  const reportWithAI: ReviewerQueueItem = {
+    ...report,
+    latestAiRun: {
+      id: "ai-live-1",
+      reportId: report.id,
+      reportVersion: 1,
+      status: "COMPLETED",
+      isOutdated: false,
+      suggestedCategoryId: "category",
+      categoryConfidence: 93,
+      categoryReason: "พื้นทางเดินแตกร้าวชัดเจน",
+      alternativeCategoryId: null,
+      suggestedSeverity: "HIGH",
+      severityRationale: "เสี่ยงสะดุดล้มในจุดที่มีคนเดินหนาแน่น",
+      severityDetails: {
+        riskScore: 2.3,
+        factors: { safetyRisk: 3, operationalImpact: 2, affectedScope: 2, urgency: 2 },
+        safetyOverrideTriggered: true,
+        confidence: 0.9,
+      },
+      recommendedDepartmentIds: [department.id],
+      recommendedDepartments: [
+        { departmentId: department.id, confidence: 0.91, reason: "รับผิดชอบซ่อมพื้นทางเดิน" },
+      ],
+      keywords: ["ทางเดิน", "พื้นแตก"],
+      matchDecision: "NO_MATCH",
+      candidateTicketId: null,
+      candidateSimilarity: null,
+      similarCandidates: [],
+      modelVersion: "gemini-2.5-flash",
+      errorMessage: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  };
+  installFetch((path, options) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue(reportWithAI);
+    if (path === reportURL + "/confirm-new") {
+      write(JSON.parse(String(options.body)));
+      return Response.json(
+        { reportId: report.id, ticketId: ticket.id, ticketNumber: ticket.ticketNumber },
+        { status: 201 },
+      );
+    }
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  expect(await screen.findByText("เติมค่าจาก AI แล้ว")).toBeTruthy();
+  expect((screen.getByLabelText("ประเภทปัญหา") as HTMLSelectElement).value).toBe("category");
+  expect((screen.getByLabelText("ความรุนแรง") as HTMLSelectElement).value).toBe("HIGH");
+  fireEvent.click(screen.getByRole("button", { name: /ดูเหตุผล AI/ }));
+  expect(screen.getByText(/พื้นทางเดินแตกร้าวชัดเจน/)).toBeTruthy();
+  expect(screen.getByText(/รับผิดชอบซ่อมพื้นทางเดิน/)).toBeTruthy();
+  expect(screen.getByText("ยกระดับด้านความปลอดภัย")).toBeTruthy();
+  expect(screen.getByText("ทางเดิน")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "ยืนยันเปิดเรื่องใหม่" }));
+  await waitFor(() =>
+    expect(write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        expectedVersion: 1,
+        categoryId: "category",
+        severity: "HIGH",
+        departmentIds: [department.id],
+      }),
+    ),
+  );
+});
+
+it("preserves reviewer-edited reportTitle when resetting AI recommendations", async () => {
+  const reportWithAI: ReviewerQueueItem = {
+    ...report,
+    latestAiRun: {
+      id: "ai-live-reset",
+      reportId: report.id,
+      reportVersion: 1,
+      status: "COMPLETED",
+      isOutdated: false,
+      suggestedCategoryId: "category",
+      categoryConfidence: 90,
+      categoryReason: null,
+      alternativeCategoryId: null,
+      suggestedSeverity: "HIGH",
+      severityRationale: null,
+      severityDetails: null,
+      recommendedDepartmentIds: [department.id],
+      recommendedDepartments: [],
+      keywords: [],
+      matchDecision: "NO_MATCH",
+      candidateTicketId: null,
+      candidateSimilarity: null,
+      similarCandidates: [],
+      modelVersion: "gemini-2.5-flash",
+      errorMessage: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  };
+  installFetch((path) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue(reportWithAI);
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  await screen.findByText("เติมค่าจาก AI แล้ว");
+  fireEvent.change(screen.getByLabelText("ชื่อรายงานที่ยืนยัน"), {
+    target: { value: "ชื่อรายงานที่ผู้ตรวจสอบปรับแก้เอง" },
+  });
+  fireEvent.change(screen.getByLabelText("ความรุนแรง"), { target: { value: "LOW" } });
+  fireEvent.click(await screen.findByRole("button", { name: /คืนค่าตามที่ AI แนะนำ/ }));
+  expect((screen.getByLabelText("ความรุนแรง") as HTMLSelectElement).value).toBe("HIGH");
+  expect((screen.getByLabelText("ชื่อรายงานที่ยืนยัน") as HTMLInputElement).value).toBe(
+    "ชื่อรายงานที่ผู้ตรวจสอบปรับแก้เอง",
+  );
+});
+
+it("preserves in-progress reviewer edits when refreshing a pending AI run", async () => {
+  let queueCalls = 0;
+  const pendingRun = {
+    id: "ai-pending-1",
+    reportId: report.id,
+    reportVersion: 1,
+    status: "PENDING" as const,
+    isOutdated: false,
+    suggestedCategoryId: null,
+    categoryConfidence: null,
+    categoryReason: null,
+    alternativeCategoryId: null,
+    suggestedSeverity: null,
+    severityRationale: null,
+    severityDetails: null,
+    recommendedDepartmentIds: [],
+    recommendedDepartments: [],
+    keywords: [],
+    matchDecision: null,
+    candidateTicketId: null,
+    candidateSimilarity: null,
+    similarCandidates: [],
+    modelVersion: null,
+    errorMessage: null,
+    createdAt: stamp,
+    updatedAt: stamp,
+  };
+  const completedRun = {
+    ...pendingRun,
+    status: "COMPLETED" as const,
+    suggestedCategoryId: "category",
+    suggestedSeverity: "HIGH" as const,
+    recommendedDepartmentIds: [department.id],
+  };
+  installFetch((path) => {
+    if (path.startsWith(workspace + "/queue")) {
+      queueCalls++;
+      return respondQueue({ ...report, latestAiRun: queueCalls === 1 ? pendingRun : completedRun });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  await screen.findByRole("button", { name: "รีเฟรชผล AI" });
+  fireEvent.change(screen.getByLabelText("ชื่อเรื่องใหม่"), {
+    target: { value: "หัวข้อที่ผู้ตรวจสอบพิมพ์ค้างไว้" },
+  });
+  fireEvent.change(screen.getByLabelText("ความรุนแรง"), { target: { value: "CRITICAL" } });
+  fireEvent.click(screen.getByRole("button", { name: "รีเฟรชผล AI" }));
+  await screen.findByRole("button", { name: /นำค่าไปกรอกเปิดเรื่องใหม่/ });
+  expect((screen.getByLabelText("ชื่อเรื่องใหม่") as HTMLInputElement).value).toBe(
+    "หัวข้อที่ผู้ตรวจสอบพิมพ์ค้างไว้",
+  );
+  expect((screen.getByLabelText("ความรุนแรง") as HTMLSelectElement).value).toBe("CRITICAL");
+});
+
+it("does not show prefilled AI badge when a completed run has no usable active suggestions", async () => {
+  const emptyAI: ReviewerQueueItem = {
+    ...report,
+    latestAiRun: {
+      id: "ai-empty-1",
+      reportId: report.id,
+      reportVersion: 1,
+      status: "COMPLETED",
+      isOutdated: false,
+      suggestedCategoryId: "inactive-category",
+      categoryConfidence: 70,
+      categoryReason: null,
+      alternativeCategoryId: null,
+      suggestedSeverity: null,
+      severityRationale: null,
+      severityDetails: null,
+      recommendedDepartmentIds: ["inactive-dept"],
+      recommendedDepartments: [],
+      keywords: [],
+      matchDecision: "NO_MATCH",
+      candidateTicketId: null,
+      candidateSimilarity: null,
+      similarCandidates: [],
+      modelVersion: "gemini-2.5-flash",
+      errorMessage: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  };
+  installFetch((path) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue(emptyAI);
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  await screen.findByLabelText("ชื่อเรื่องใหม่");
+  expect(screen.queryByText("เติมค่าจาก AI แล้ว")).toBeNull();
+  expect(screen.queryByRole("button", { name: /นำค่าไปกรอกเปิดเรื่องใหม่/ })).toBeNull();
+});

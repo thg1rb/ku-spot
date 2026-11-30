@@ -170,7 +170,8 @@ func registerReports(
 	api := app.Group("/api/v1")
 	mediaHTTP.Register(api, service, auth)
 	reportHTTP.Register(api, reportService, auth)
-	reviewService := review.New(ticketRepo, repo, reviewDB.New(db), masterData, db, numbers, recorder,
+	reviewRepo := reviewDB.New(db, repo)
+	reviewService := review.New(ticketRepo, repo, reviewRepo, masterData, db, numbers, recorder,
 		review.NoopHooks{}, review.NoopHooks{}, clock)
 	reviewHTTP.Register(api, reviewService, auth)
 	return service, reportService, reviewService, nil

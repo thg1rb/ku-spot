@@ -19,10 +19,11 @@ import (
 )
 
 type reviewPorts struct {
-	Workspace
+	QueryStore
 	TicketStore
 	report                     report.Report
 	ticket                     ticket.Ticket
+	latestAI                   *report.AIAnalysisRun
 	assignments                []ticket.DepartmentAssignment
 	reporterIDs                []string
 	inactive                   string
@@ -51,6 +52,9 @@ func (p *reviewPorts) Find(context.Context, string, bool) (report.Report, error)
 func (p *reviewPorts) Lock(context.Context, string) (ticket.Ticket, error) { return p.ticket, nil }
 func (p *reviewPorts) ConfirmedReporterIDs(context.Context, string) ([]string, error) {
 	return p.reporterIDs, nil
+}
+func (p *reviewPorts) LatestAnalysis(context.Context, string) (*report.AIAnalysisRun, error) {
+	return p.latestAI, nil
 }
 func (p *reviewPorts) SaveReview(_ context.Context, value report.Report) error {
 	p.reportWrites++

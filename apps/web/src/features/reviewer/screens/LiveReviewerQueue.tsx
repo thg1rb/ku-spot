@@ -262,6 +262,26 @@ export function LiveReviewerQueue() {
                   submitted
                   badges={
                     <>
+                      {report.latestAiRun &&
+                        !report.latestAiRun.isOutdated &&
+                        report.latestAiRun.reportVersion === report.version && (
+                          <Badge
+                            variant="outline"
+                            data-tone={
+                              report.latestAiRun.status === "COMPLETED"
+                                ? "indigo"
+                                : report.latestAiRun.status === "FAILED"
+                                  ? "warning"
+                                  : "info"
+                            }
+                          >
+                            {report.latestAiRun.status === "COMPLETED"
+                              ? "AI วิเคราะห์แล้ว"
+                              : report.latestAiRun.status === "FAILED"
+                                ? "AI วิเคราะห์ไม่สำเร็จ"
+                                : "AI กำลังวิเคราะห์"}
+                          </Badge>
+                        )}
                       {report.isSelfReported && (
                         <Badge variant="outline">
                           <LockKeyhole aria-hidden="true" /> รายงานของคุณ
