@@ -170,10 +170,7 @@ function EligibleTargets({
         !unavailableTargets.includes(ticket.id) &&
         (!hideRecommendedInAll || !recommendedIds.has(ticket.id)),
     ) ?? [];
-  const matches = allMatches.slice(
-    subIndex * CARDS_PER_PAGE,
-    (subIndex + 1) * CARDS_PER_PAGE,
-  );
+  const matches = allMatches.slice(subIndex * CARDS_PER_PAGE, (subIndex + 1) * CARDS_PER_PAGE);
   const pinned =
     requested &&
     !requested.isSelfReported &&
@@ -322,15 +319,16 @@ function EligibleTargets({
             {matches.map((ticket) => card(ticket))}
           </ul>
         )}
-        {page && !matches.length && !visiblePinned && (
-          allFilteredByRecommendation ? (
+        {page &&
+          !matches.length &&
+          !visiblePinned &&
+          (allFilteredByRecommendation ? (
             <div className="rounded-lg border border-dashed border-border/80 p-4 text-center text-xs text-muted-foreground">
               เรื่องที่เปิดอยู่ในหน้านี้แสดงอยู่ในส่วน &apos;เรื่องที่ AI แนะนำ&apos; ด้านบนแล้ว
             </div>
           ) : (
             <EmptyState title="ไม่พบเรื่องในหน้านี้ที่คุณสามารถเลือกได้" />
-          )
-        )}
+          ))}
         {page && totalPages > 1 && (
           <nav
             aria-label="หน้ารายการ"
