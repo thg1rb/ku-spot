@@ -428,6 +428,12 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "while rejection notifications exist") {
 		t.Fatalf("expected rollback guard: %v %s", err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
 	}
+	upCmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "up")
+	upCmd.Dir = "../.."
+	upCmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
+	if out, err := upCmd.CombinedOutput(); err != nil {
+		t.Fatalf("restore migrations after rollback guard: %v %s", err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
+	}
 	var autoCount int64
 	err := db.DB(ctx).Table("public_activity_events").Where("ticket_id=? AND type='AUTO_RESOLVED' AND actor_role='SYSTEM' AND actor_id IS NULL", target.TicketID).Count(&autoCount).Error
 	if err != nil || autoCount != 1 {
@@ -1020,5 +1026,154 @@ func TestReviewerQueueAIHydrationAndFilterPostgres(t *testing.T) {
 		!auditDetails.Overrides["categoryId"] || !auditDetails.Overrides["severity"] ||
 		auditDetails.Overrides["departmentIds"] || auditDetails.Overrides["reportTitle"] {
 		t.Fatalf("unexpected BR-AUD-005 AI override audit: %s", auditDetailsRaw)
+	}
+}
+
+type stubReevalAnalyzer struct {
+	analyze   func(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error)
+	embed     func(ctx context.Context, input tickets.TicketEmbeddingInput, summaryWeight, reportsWeight float64) (reportDomain.Embedding, error)
+	summarize func(ctx context.Context, input review.ReevaluationInput) (review.ReevaluationOutput, error)
+}
+
+func (s stubReevalAnalyzer) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+	return s.analyze(ctx, input)
+}
+
+func (s stubReevalAnalyzer) EmbedTicket(ctx context.Context, input tickets.TicketEmbeddingInput, summaryWeight, reportsWeight float64) (reportDomain.Embedding, error) {
+	return s.embed(ctx, input, summaryWeight, reportsWeight)
+}
+
+func (s stubReevalAnalyzer) SummarizeTicket(ctx context.Context, input review.ReevaluationInput) (review.ReevaluationOutput, error) {
+	return s.summarize(ctx, input)
+}
+
+func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
+	db := testDatabase(t)
+	ctx := t.Context()
+	clock := func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) }
+	app := platform.NewServer(nil, nil)
+	const origin = "http://localhost:3000"
+	settings := config.Auth{AppBaseURL: origin, BootstrapAdminEmails: []string{"admin@ku.th"}}
+	auth, _, master, audit := registerIdentity(app, db, settings, provider{accounts: map[string]identity.ExternalIdentity{
+		"owner": account("owner@ku.th", "owner"), "reviewer": account("reviewer@ku.th", "reviewer"),
+	}}, clock)
+
+	var categories, departments []string
+	if err := db.DB(ctx).Table("categories").Order("id").Pluck("id", &categories).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB(ctx).Table("departments").Order("id").Pluck("id", &departments).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	summarizeCalls := 0
+	analyzer := stubReevalAnalyzer{
+		analyze: func(_ context.Context, _ reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+			return reports.AnalyzeOutput{
+				RequestID: "req-1", Provider: "mock", Model: "gemini-2.5-flash",
+				Keywords: []string{"light"},
+			}, nil
+		},
+		embed: func(_ context.Context, _ tickets.TicketEmbeddingInput, _, _ float64) (reportDomain.Embedding, error) {
+			return reportDomain.Embedding{Model: "gemini-embedding-001", Dimensions: 2, TextVersion: "v1", Values: []float64{1, 0}}, nil
+		},
+		summarize: func(_ context.Context, in review.ReevaluationInput) (review.ReevaluationOutput, error) {
+			summarizeCalls++
+			if summarizeCalls == 1 {
+				return review.ReevaluationOutput{}, fmt.Errorf("upstream 503")
+			}
+			rationale := "พบสายไฟเปลือยเพิ่มเติม"
+			model := "gemini-2.5-flash"
+			return review.ReevaluationOutput{
+				SuggestedTitle:           "Updated: Broken light & exposed wire",
+				SuggestedSummary:         fmt.Sprintf("Synthesized from %d reports", len(in.Reports)),
+				SuggestedSeverity:        "CRITICAL",
+				RecommendedDepartmentIDs: []string{departments[0]},
+				Rationale:                &rationale,
+				ModelVersion:             &model,
+			}, nil
+		},
+	}
+
+	_, reportSvc, reviewSvc, err := registerReports(app, db, auth, storage.NewMemory(), master, audit, nil, analyzer, nil, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, owner := login(t, app, "owner", "/")
+	_, reviewer := login(t, app, "reviewer", "/")
+	reviewerID, _ := me(t, app, reviewer)
+	if err := db.DB(ctx).Exec("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER')", reviewerID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	_ = png.Encode(&buf, img)
+	upload := func() string {
+		res := mediaUpload(t, app, owner, origin, buf.Bytes())
+		res.want(t, 201, "imageId")
+		return reviewJSON[struct{ ImageID string }](t, res).ImageID
+	}
+	createReport := func(title, desc string) string {
+		body := fmt.Sprintf(`{"title":%q,"description":%q,"locationName":"Gate","lat":13.85,"lng":100.56,"imageIds":[%q]}`,
+			title, desc, upload())
+		res := send(t, app, "POST", "/api/v1/reports", body, owner)
+		res.want(t, 201, "PENDING_REVIEW")
+		return reviewJSON[struct{ ID string }](t, res).ID
+	}
+
+	r1 := createReport("Broken light", "Lamp off")
+	r2 := createReport("Exposed wire", "Sparks visible")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	confirmNew := fmt.Sprintf(`{"expectedVersion":1,"title":"Broken light","summary":"Lamp off","reportTitle":"Broken light","categoryId":%q,"severity":"HIGH","departmentIds":[%q,%q]}`,
+		categories[0], departments[0], departments[1])
+	t1 := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r1+"/confirm-new", confirmNew, reviewer))
+
+	// Attaching r2 triggers UC-AI-003 (1st call fails gracefully, leaving FAILED pendingReevaluation).
+	confirmExisting := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"Exposed wire","categoryId":%q,"severity":"CRITICAL","departmentIds":[%q]}`,
+		t1.TicketID, categories[0], departments[0])
+	send(t, app, "POST", "/api/v1/reviewer/reports/"+r2+"/confirm-existing", confirmExisting, reviewer).want(t, 200, t1.TicketNumber)
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	detail1 := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
+	if detail1.PendingReevaluation == nil || detail1.PendingReevaluation.Status != reportDomain.AIFailed || detail1.ReevaluationRevision != 1 {
+		t.Fatalf("expected FAILED pendingReevaluation at rev 1, got %+v (rev %d)", detail1.PendingReevaluation, detail1.ReevaluationRevision)
+	}
+	failedID := detail1.PendingReevaluation.ID
+
+	// Manual retry creates revision 2 (marks rev 1 outdated) and completes.
+	send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluate", "", reviewer).want(t, 202, `"ticketRevision":2`)
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	detail2 := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
+	if detail2.PendingReevaluation == nil || detail2.PendingReevaluation.Status != reportDomain.AICompleted || detail2.ReevaluationRevision != 2 {
+		t.Fatalf("expected COMPLETED pendingReevaluation at rev 2, got %+v (rev %d)", detail2.PendingReevaluation, detail2.ReevaluationRevision)
+	}
+	if detail2.PendingReevaluation.SuggestedSummary == nil || *detail2.PendingReevaluation.SuggestedSummary != "Synthesized from 2 reports" {
+		t.Fatalf("unexpected synthesized summary: %+v", detail2.PendingReevaluation.SuggestedSummary)
+	}
+
+	// Applying outdated rev 1 fails with 409 STALE_REEVALUATION.
+	send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluations/"+failedID+"/apply", `{"action":"dismiss"}`, reviewer).want(t, 409, "STALE_REEVALUATION")
+
+	// Mark departments[0] completed so applying rev 2 (which recommends only departments[0]) preserves completion and Auto-RESOLVED!
+	if err := db.DB(ctx).Exec("UPDATE ticket_department_assignments SET is_completed = true, completed_by = ?, completed_at = now() WHERE ticket_id = ? AND department_id = ?",
+		reviewerID, t1.TicketID, departments[0]).Error; err != nil {
+		t.Fatal(err)
+	}
+	applyRes := send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluations/"+detail2.PendingReevaluation.ID+"/apply", `{"action":"apply"}`, reviewer)
+	applyRes.want(t, 200, "RESOLVED")
+
+	detailFinal := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
+	if detailFinal.PendingReevaluation != nil || detailFinal.Title != "Updated: Broken light & exposed wire" || detailFinal.Severity != "CRITICAL" {
+		t.Fatalf("unexpected final ticket after apply: %+v", detailFinal)
 	}
 }

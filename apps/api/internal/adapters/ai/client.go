@@ -162,6 +162,45 @@ type AnalyzeResponse struct {
 	Embedding              *EmbeddingResult           `json:"embedding"`
 }
 
+type TicketReportSource struct {
+	ReportID         *string `json:"report_id,omitempty"`
+	Title            string  `json:"title"`
+	Description      string  `json:"description"`
+	LocationName     *string `json:"location_name,omitempty"`
+	ObservedSeverity *string `json:"observed_severity,omitempty"`
+}
+
+type CurrentTicketInput struct {
+	Title           string   `json:"title"`
+	Description     string   `json:"description"`
+	Severity        *string  `json:"severity,omitempty"`
+	DepartmentCodes []string `json:"department_codes,omitempty"`
+}
+
+type SummarizeTicketRequest struct {
+	Domain           string               `json:"domain"`
+	Language         string               `json:"language"`
+	LocationName     *string              `json:"location_name,omitempty"`
+	CategoryName     *string              `json:"category_name,omitempty"`
+	CurrentTicket    *CurrentTicketInput  `json:"current_ticket,omitempty"`
+	Reports          []TicketReportSource `json:"reports"`
+	Departments      []DepartmentOption   `json:"departments,omitempty"`
+	IncludeEmbedding bool                 `json:"include_embedding"`
+}
+
+type SummarizeTicketResponse struct {
+	RequestID              string                     `json:"request_id"`
+	Provider               string                     `json:"provider"`
+	Model                  string                     `json:"model"`
+	LatencyMS              int                        `json:"latency_ms"`
+	TicketTitle            string                     `json:"ticket_title"`
+	TicketDescription      string                     `json:"ticket_description"`
+	Classification         *ClassificationResult      `json:"classification"`
+	Severity               SeverityResult             `json:"severity"`
+	RecommendedDepartments []DepartmentRecommendation `json:"recommended_departments"`
+	Keywords               []string                   `json:"keywords"`
+}
+
 type Client struct {
 	healthHTTP     *http.Client
 	triageHTTP     *http.Client
@@ -295,5 +334,24 @@ func (c *Client) EmbedTicket(ctx context.Context, input EmbedTicketRequest) (Emb
 	}
 	out.BlendedEmbedding.Model = model
 	out.BlendedEmbedding.TextVersion = textVersion
+	return out, nil
+}
+
+func (c *Client) SummarizeTicket(ctx context.Context, input SummarizeTicketRequest) (SummarizeTicketResponse, error) {
+	if input.Domain == "" {
+		input.Domain = "campus_facilities"
+	}
+	if input.Language == "" {
+		input.Language = "th"
+	}
+	var out SummarizeTicketResponse
+	if err := c.postJSON(ctx, "/v1/triage/summarize-ticket", input, &out); err != nil {
+		return SummarizeTicketResponse{}, err
+	}
+	out.TicketTitle = strings.TrimSpace(out.TicketTitle)
+	out.TicketDescription = strings.TrimSpace(out.TicketDescription)
+	if out.TicketTitle == "" || out.TicketDescription == "" {
+		return SummarizeTicketResponse{}, fmt.Errorf("%w: empty summarize-ticket output", ErrUnavailable)
+	}
 	return out, nil
 }

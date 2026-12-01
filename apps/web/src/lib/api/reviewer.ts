@@ -3,6 +3,7 @@ import type {
   AIAnalysisStatus,
   ReportStatus,
   Severity,
+  TicketAIReevaluation,
   TicketDepartmentAssignment,
   TicketStatus,
 } from "@/types/domain";
@@ -60,7 +61,7 @@ export type ReviewerTicketSummary = {
   isSelfReported: boolean;
   thumbnailUrl: string | null;
   confirmedAt: string;
-  pendingReevaluation: null;
+  pendingReevaluation: TicketAIReevaluation | null;
 };
 
 export type ReviewerTicketDetail = ReviewerTicketSummary & {
@@ -156,4 +157,35 @@ export function updateTicketDepartments(id: string, departmentIds: string[]) {
   return mutate<DepartmentResult>("tickets/" + encodeURIComponent(id) + "/departments", "PUT", {
     departmentIds,
   });
+}
+
+export type ApplyTicketReevaluationInput = {
+  action: "apply" | "dismiss";
+  title?: string;
+  summary?: string;
+  severity?: Severity;
+  departmentIds?: string[];
+};
+
+export function triggerTicketReevaluation(ticketId: string) {
+  return apiFetch<TicketAIReevaluation>(
+    "/reviewer/tickets/" + encodeURIComponent(ticketId) + "/reevaluate",
+    { method: "POST" },
+  );
+}
+
+export function applyTicketReevaluation(
+  ticketId: string,
+  reevalId: string,
+  input: ApplyTicketReevaluationInput,
+) {
+  return mutate<DepartmentResult>(
+    "tickets/" +
+      encodeURIComponent(ticketId) +
+      "/reevaluations/" +
+      encodeURIComponent(reevalId) +
+      "/apply",
+    "POST",
+    input,
+  );
 }

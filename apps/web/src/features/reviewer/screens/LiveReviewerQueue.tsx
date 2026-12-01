@@ -73,6 +73,11 @@ function TicketRow({ ticket }: { ticket: ReviewerTicketSummary }) {
               <LockKeyhole aria-hidden="true" /> เรื่องที่คุณแจ้ง
             </Badge>
           )}
+          {ticket.pendingReevaluation?.status === "COMPLETED" && (
+            <Badge variant="outline" data-tone="indigo">
+              รอทบทวน AI
+            </Badge>
+          )}
         </div>
         <h2 className="font-semibold">{ticket.title}</h2>
         <p className="line-clamp-2 text-sm">{ticket.summary}</p>

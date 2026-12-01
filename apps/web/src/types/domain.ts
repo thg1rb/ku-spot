@@ -151,12 +151,16 @@ export interface TicketAIReevaluation {
   id: string;
   ticketId: string;
   triggeredByReportId: string;
+  ticketRevision?: number;
   status: AIAnalysisStatus;
+  isOutdated?: boolean;
   suggestedTitle: string | null;
   suggestedSummary: string | null;
   suggestedSeverity: Severity | null;
   recommendedDepartmentIds: string[];
   rationale: string | null;
+  modelVersion?: string | null;
+  errorMessage?: string | null;
   isReviewed: boolean; // Reviewer must approve before changing Final Ticket Data (BR-AI-015)
   createdAt: string;
 }

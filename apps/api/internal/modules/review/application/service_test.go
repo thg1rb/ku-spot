@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -94,6 +95,20 @@ func (p *reviewPorts) IsActiveDepartment(_ context.Context, id string) (bool, er
 }
 func (p *reviewPorts) Assignments(context.Context, string) ([]ticket.DepartmentAssignment, error) {
 	return p.assignments, nil
+}
+func (p *reviewPorts) AddAssignment(_ context.Context, a ticket.DepartmentAssignment) error {
+	p.assignments = append(p.assignments, a)
+	return nil
+}
+func (p *reviewPorts) RemoveAssignments(_ context.Context, _ string, ids []string) error {
+	filtered := p.assignments[:0]
+	for _, a := range p.assignments {
+		if !slices.Contains(ids, a.DepartmentID) {
+			filtered = append(filtered, a)
+		}
+	}
+	p.assignments = filtered
+	return nil
 }
 func (p *reviewPorts) Record(_ context.Context, entry audit.Entry) error {
 	p.entries = append(p.entries, entry)

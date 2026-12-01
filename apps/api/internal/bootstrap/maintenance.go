@@ -8,6 +8,7 @@ import (
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/application"
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	reports "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
+	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 )
 
@@ -17,6 +18,7 @@ type maintenance struct {
 	activity *media.ActivityService
 	identity *identity.Service
 	reports  *reports.Service
+	review   *review.Service
 }
 
 func (a *Application) RunMaintenance(ctx context.Context) {
@@ -77,16 +79,25 @@ func (m maintenance) run(ctx context.Context) {
 }
 
 func (m maintenance) sweepStaleAIRuns(ctx context.Context) {
-	if m.reports == nil {
-		return
+	if m.reports != nil {
+		sweepCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		failed, err := m.reports.FailStaleAIRuns(sweepCtx)
+		cancel()
+		if err != nil {
+			slog.Error("sweep stale pending AI analysis runs", "failed", failed, "error", apperror.Diagnostic(err))
+		} else if failed > 0 {
+			slog.Warn("marked stale pending AI analysis runs failed", "failed", failed)
+		}
 	}
-	sweepCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	failed, err := m.reports.FailStaleAIRuns(sweepCtx)
-	if err != nil {
-		slog.Error("sweep stale pending AI analysis runs", "failed", failed, "error", apperror.Diagnostic(err))
-	} else if failed > 0 {
-		slog.Warn("marked stale pending AI analysis runs failed", "failed", failed)
+	if m.review != nil {
+		sweepCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		failed, err := m.review.FailStaleReevaluations(sweepCtx)
+		cancel()
+		if err != nil {
+			slog.Error("sweep stale pending ticket re-evaluations", "failed", failed, "error", apperror.Diagnostic(err))
+		} else if failed > 0 {
+			slog.Warn("marked stale pending ticket re-evaluations failed", "failed", failed)
+		}
 	}
 }
 

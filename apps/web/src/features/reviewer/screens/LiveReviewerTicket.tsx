@@ -30,6 +30,7 @@ import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { formatThaiDateTime } from "@/lib/format";
 import { CorrectReport, DepartmentManager } from "../components/TicketReviewControls";
+import { TicketReevaluationPanel } from "../components/TicketReevaluationPanel";
 import {
   ReviewerError,
   ReviewerNotFound,
@@ -116,6 +117,15 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
       )}
       {active && !ticket.isSelfReported && master.result.status === "loading" && (
         <Skeleton role="status" aria-label="กำลังโหลดข้อมูลอ้างอิง" className="h-24" />
+      )}
+      {active && (data || disabled) && (
+        <TicketReevaluationPanel
+          key={`${ticket.pendingReevaluation?.id ?? ticket.id}:${ticket.pendingReevaluation?.status ?? "none"}:${ticket.reevaluationRevision}`}
+          ticket={ticket}
+          departments={data?.departments ?? []}
+          disabled={disabled}
+          reload={resource.reload}
+        />
       )}
 
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
