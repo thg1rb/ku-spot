@@ -2,7 +2,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   confirmExistingTicket,
   confirmNewTicket,
-  correctConfirmedReport,
   getReviewerTicket,
   listReviewerQueue,
   listReviewerTickets,
@@ -50,15 +49,9 @@ it("sends the precise HTTP method and fields for each Reviewer write", async () 
   const created = { ...fields, title: "New light issue", summary: "Light is broken" };
   const linked = { ...fields, targetTicketId: "ticket" };
   const rejected = { expectedVersion: 2, reason: "Duplicate evidence" };
-  const corrected = {
-    reportTitle: "Updated light",
-    description: "New detail",
-    location: { locationId: null, locationName: "Gate", detailNote: null, lat: 13.85, lng: 100.56 },
-  };
   await confirmNewTicket("r", created);
   await confirmExistingTicket("r", linked);
   await rejectReport("r", rejected);
-  await correctConfirmedReport("r", corrected);
   await updateTicketDepartments("t", ["dept"]);
   expect(
     fetch.mock.calls.map(([path, options]) => [
@@ -70,7 +63,6 @@ it("sends the precise HTTP method and fields for each Reviewer write", async () 
     ["/api/v1/reviewer/reports/r/confirm-new", "POST", created],
     ["/api/v1/reviewer/reports/r/confirm-existing", "POST", linked],
     ["/api/v1/reviewer/reports/r/reject", "POST", rejected],
-    ["/api/v1/reviewer/reports/r/correction", "PATCH", corrected],
     ["/api/v1/reviewer/tickets/t/departments", "PUT", { departmentIds: ["dept"] }],
   ]);
   for (const [, options] of fetch.mock.calls)

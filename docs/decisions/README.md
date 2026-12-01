@@ -20,6 +20,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0009-phase-6-map-and-evidence-access.md](0009-phase-6-map-and-evidence-access.md) | Phase 6 Map Limits and Evidence Access | Accepted |
 | [0010-phase-7-feedback-and-email-outbox.md](0010-phase-7-feedback-and-email-outbox.md) | Phase 7 Feedback and Email Outbox | Accepted |
 | [0011-email-templates-mailpit-and-expanded-notifications.md](0011-email-templates-mailpit-and-expanded-notifications.md) | Multipart email, Mailpit, and expanded events | Accepted |
+| [0012-retire-confirmed-report-correction.md](0012-retire-confirmed-report-correction.md) | Retire Confirmed Report correction | Accepted |
 | [0013-email-thread-initial-only-progress-updates-and-inline-evidence-images.md](0013-email-thread-initial-only-progress-updates-and-inline-evidence-images.md) | Opening-only thread emails, department progress, and inline evidence | Accepted |
 
 ## Planned ADRs (Create When Implementing)

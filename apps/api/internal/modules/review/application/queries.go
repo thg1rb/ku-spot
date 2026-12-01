@@ -21,10 +21,6 @@ type Location struct {
 	Lng          *float64 `json:"lng"`
 }
 
-func ToLocation(l report.Location) Location {
-	return Location{l.ID, l.Name, l.DetailNote, l.Lat, l.Lng}
-}
-
 type Image struct {
 	ID         string `json:"id"`
 	FileName   string `json:"fileName"`
