@@ -438,9 +438,13 @@ it.each(["CONFIRMED", "RESOLVED"] as const)(
 
     open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
     const card = within((await screen.findByText(linked.reportNumber)).closest("article")!);
-    expect(card.getByRole("heading", { name: linked.title })).toBeTruthy();
+    const heading = card.getByRole("heading", { level: 3, name: linked.title });
+    const location = card.getByText("East walkway · Next to the ramp", { selector: "p" });
+    expect(heading).toBeTruthy();
     expect(card.getByText(linked.description)).toBeTruthy();
-    expect(card.getByText("East walkway · Next to the ramp")).toBeTruthy();
+    expect(location).toBeTruthy();
+    expect(location.parentElement).toBe(heading.parentElement);
+    expect(heading.nextElementSibling).toBe(location);
     expect(screen.queryByRole("button", { name: "แก้ไข " + linked.reportNumber })).toBeNull();
     expect(screen.queryByRole("button", { name: "บันทึกรายงานที่แก้ไข" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();

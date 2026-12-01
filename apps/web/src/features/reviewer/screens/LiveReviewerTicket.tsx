@@ -209,12 +209,16 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
               </Badge>
             </div>
             <div className="grid min-w-0 gap-3">
-              {ticket.reports.map((report) => (
-                <article
-                  key={report.id}
-                  className="grid min-w-0 gap-3 rounded-xl border border-border bg-muted/20 p-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
+              {ticket.reports.map((report) => {
+                const reportLocation = [report.location.locationName, report.location.detailNote]
+                  .map((part) => part?.trim())
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <article
+                    key={report.id}
+                    className="grid min-w-0 gap-3 rounded-xl border border-border bg-muted/20 p-4"
+                  >
                     <div className="grid min-w-0 gap-1">
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         <span className="font-mono font-medium text-foreground tabular-nums">
@@ -230,19 +234,19 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
                       <h3 className="text-base font-semibold text-foreground wrap-anywhere">
                         {report.aiGeneratedTitle ?? report.title}
                       </h3>
+                      {reportLocation && (
+                        <p className="text-sm text-muted-foreground wrap-anywhere">
+                          {reportLocation}
+                        </p>
+                      )}
                     </div>
-                    <p className="text-sm text-muted-foreground wrap-anywhere">
-                      {[report.location.locationName, report.location.detailNote]
-                        .filter(Boolean)
-                        .join(" · ")}
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground wrap-anywhere">
+                      {report.description}
                     </p>
-                  </div>
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground wrap-anywhere">
-                    {report.description}
-                  </p>
-                  <EvidenceGallery images={reviewerImages(report.images)} />
-                </article>
-              ))}
+                    <EvidenceGallery images={reviewerImages(report.images)} />
+                  </article>
+                );
+              })}
             </div>
           </section>
         </div>
