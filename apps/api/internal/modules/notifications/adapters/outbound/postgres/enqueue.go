@@ -56,7 +56,7 @@ WITH snapshot AS (
           'ticketNumber', t.ticket_number, 'ticketTitle', t.title, 'username', author.username,
           'role', m.author_role, 'authorDepartment', d.name, 'messageAt', m.created_at,
           'excerpt', CASE WHEN char_length(m.body) > 1000 THEN left(m.body, 1000) || '…' ELSE m.body END,
-          'initialRequest', ?::boolean
+          'initialRequest', true
         ) AS data
  FROM tickets t JOIN thread_messages m ON m.ticket_id = t.id
  JOIN users author ON author.id = m.author_id
@@ -66,6 +66,34 @@ WITH snapshot AS (
    AND EXISTS (
      SELECT 1 FROM reports p WHERE p.ticket_id = t.id AND p.reporter_id = u.id AND p.status = 'CONFIRMED'
    )
+)`
+
+// Image metadata uses the same generated names and URLs as the public activity projection.
+const evidenceMetadata = `jsonb_build_object(
+    'id', img.id, 'fileName', img.id::text || CASE img.mime_type WHEN 'image/png' THEN '.png' ELSE '.jpg' END,
+    'mimeType', img.mime_type, 'previewUrl', '/api/v1/media/activity-images/' || img.id::text,
+    'departmentName', d.name
+)`
+
+const departmentActionSnapshot = `
+WITH snapshot AS (
+ SELECT t.id AS ticket_id, NULL::uuid AS report_id, u.id AS recipient_id, u.email,
+        t.ticket_number AS number, ? || '/tickets/' || t.ticket_number AS preview,
+        jsonb_build_object(
+          'ticketNumber', t.ticket_number, 'ticketTitle', t.title, 'status', t.status,
+          'location', t.location_name, 'departmentName', d.name,
+          'activitySummary', e.summary, 'activityAt', e.created_at,
+          'evidenceImages', coalesce((
+            SELECT jsonb_agg(` + evidenceMetadata + ` ORDER BY img.sort_order, img.id)
+            FROM activity_evidence_images img WHERE img.activity_event_id = e.id
+          ), '[]'::jsonb)
+        ) AS data
+ FROM public_activity_events e JOIN tickets t ON t.id = e.ticket_id
+ JOIN departments d ON d.id = e.department_id
+ JOIN users u ON u.is_active AND EXISTS (
+   SELECT 1 FROM reports p WHERE p.ticket_id = t.id AND p.reporter_id = u.id AND p.status = 'CONFIRMED'
+ )
+ WHERE e.id = ? AND t.id = ? AND e.type = 'DEPARTMENT_ACTION'
 )`
 
 const resolutionSnapshot = `
@@ -79,9 +107,21 @@ WITH snapshot AS (
             SELECT jsonb_agg(jsonb_build_object('name', d.name, 'note', a.completion_note) ORDER BY lower(d.name), d.id)
             FROM ticket_department_assignments a JOIN departments d ON d.id = a.department_id
             WHERE a.ticket_id = t.id AND a.is_completed AND nullif(btrim(a.completion_note), '') IS NOT NULL
+          ), '[]'::jsonb),
+          'evidenceImages', coalesce((
+            SELECT jsonb_agg(` + evidenceMetadata + ` ORDER BY lower(d.name), d.id, img.sort_order, img.id)
+            FROM ticket_department_assignments a JOIN departments d ON d.id = a.department_id
+            JOIN LATERAL (
+              SELECT e.id FROM public_activity_events e
+              WHERE e.ticket_id = a.ticket_id AND e.department_id = a.department_id
+                AND e.type = 'DEPARTMENT_COMPLETED'
+              ORDER BY e.created_at DESC, e.id DESC LIMIT 1
+            ) completion ON true
+            JOIN activity_evidence_images img ON img.activity_event_id = completion.id
+            WHERE a.ticket_id = t.id AND a.is_completed
           ), '[]'::jsonb)
         ) AS data
- FROM tickets t JOIN users u ON EXISTS (
+ FROM tickets t JOIN users u ON u.is_active AND EXISTS (
    SELECT 1 FROM reports p WHERE p.ticket_id = t.id AND p.reporter_id = u.id AND p.status = 'CONFIRMED'
  )
  WHERE t.id = ? AND t.status = 'RESOLVED'
@@ -101,11 +141,11 @@ func (r Repository) Enqueue(ctx context.Context, event domain.Event, base string
 		query, prefix, suffix = rejectionSnapshot, "รายงานของคุณไม่ได้รับการยืนยัน (", ")"
 		args = append(args, event.ReportID)
 	case domain.WaitingInformation:
-		query, prefix, suffix, fragment = threadSnapshot, "มีข้อความใหม่ในช่องทางขอข้อมูลเพิ่มเติม (", ")", "#thread"
-		if event.IsInitialRequest {
-			prefix, suffix = "ขอข้อมูลเพิ่มเติมสำหรับเรื่อง ", ""
-		}
-		args = append(args, event.IsInitialRequest, event.TicketID, event.MessageID, event.AuthorID)
+		query, prefix, fragment = threadSnapshot, "ขอข้อมูลเพิ่มเติมสำหรับเรื่อง ", "#thread"
+		args = append(args, event.TicketID, event.MessageID, event.AuthorID)
+	case domain.DepartmentAction:
+		query, prefix, suffix = departmentActionSnapshot, "อัปเดตความคืบหน้าการดำเนินงาน (", ")"
+		args = append(args, event.ActivityID, event.TicketID)
 	case domain.Resolved:
 		query, prefix, suffix, fragment = resolutionSnapshot, "เรื่องของคุณได้รับการแก้ไขเรียบร้อยแล้ว (", ")", "#feedback"
 		args = append(args, event.TicketID)

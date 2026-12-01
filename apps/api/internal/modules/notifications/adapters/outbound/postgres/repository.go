@@ -39,7 +39,8 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
 		return found, err
 	}
 
-	if row.EventType == domain.WaitingInformation {
+	switch row.EventType {
+	case domain.WaitingInformation, domain.DepartmentAction, domain.Resolved:
 		var eligible bool
 		err := r.DB.DB(ctx).Raw(`
  SELECT EXISTS (
