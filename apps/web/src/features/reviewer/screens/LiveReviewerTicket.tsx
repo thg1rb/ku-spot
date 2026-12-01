@@ -33,6 +33,7 @@ import { CorrectReport, DepartmentManager } from "../components/TicketReviewCont
 import {
   ReviewerError,
   ReviewerNotFound,
+  ReviewerSelfReportedAccessDenied,
   validReviewerNumber,
   reviewerErrorIs,
   reviewerErrorMessage,
@@ -58,6 +59,9 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
   }
   if (resource.result.status === "loading") return <ReportLoading />;
   if (resource.result.status === "error") {
+    if (reviewerErrorIs(resource.result.error, "SEPARATION_OF_DUTIES_VIOLATION")) {
+      return <ReviewerSelfReportedAccessDenied ticketNumber={ticketNumber} />;
+    }
     return (
       <PageFrame>
         <BackButton href="/reviewer" label="กลับคิวตรวจสอบ" />

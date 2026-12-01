@@ -305,15 +305,64 @@ it("retains the Reviewer prototype for development guests", async () => {
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it("blocks self-reported decisions and hides the prototype simulation control", async () => {
-  const fetch = installFetch(() => respondQueue({ ...report, isSelfReported: true }));
+it("denies a live self-reported pending report without loading workspace data", async () => {
+  const fetch = installFetch(() => fail(403, "SEPARATION_OF_DUTIES_VIOLATION"));
   open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
-  expect(await screen.findByText("จำกัดสิทธิ์ดำเนินการ")).toBeTruthy();
-  expect(
-    ((await screen.findByRole("button", { name: "ยืนยันเปิดเรื่องใหม่" })) as HTMLButtonElement).disabled,
-  ).toBe(true);
-  expect(screen.queryByText("จำลองผู้แจ้งแก้ไขรายงานตอนนี้")).toBeNull();
-  expect(fetch.mock.calls.every(([, options]) => !options.method)).toBe(true);
+  await screen.findByText("คุณไม่สามารถเข้าดูหรือตรวจสอบรายงานที่คุณเป็นผู้แจ้งได้");
+  expect(screen.queryByText(report.description)).toBeNull();
+  expect(screen.queryByRole("button", { name: "ยืนยันเปิดเรื่องใหม่" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "ลองอีกครั้ง" })).toBeNull();
+  expect(screen.getByRole("link", { name: "กลับคิวตรวจสอบ" }).getAttribute("href")).toBe("/reviewer");
+  expect(screen.getByRole("link", { name: "ไปที่รายงานของฉัน" }).getAttribute("href")).toBe(
+    "/my-reports",
+  );
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+    "/api/v1/me",
+    workspace + "/queue?reportNumber=" + report.reportNumber,
+  ]);
+});
+
+it("denies a live self-reported ticket and links to its public detail", async () => {
+  const fetch = installFetch(() => fail(403, "SEPARATION_OF_DUTIES_VIOLATION"));
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+  await screen.findByText("คุณไม่สามารถเข้าดูหรือจัดการเรื่องที่คุณเป็นผู้แจ้งในหน้าผู้ตรวจสอบได้");
+  expect(screen.queryByText(ticket.title)).toBeNull();
+  expect(screen.queryByRole("button", { name: "ลองอีกครั้ง" })).toBeNull();
+  expect(screen.getByRole("link", { name: "กลับคิวตรวจสอบ" }).getAttribute("href")).toBe("/reviewer");
+  expect(screen.getByRole("link", { name: "เปิดรายละเอียดสาธารณะ" }).getAttribute("href")).toBe(
+    "/tickets/" + ticket.ticketNumber,
+  );
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/v1/me", ticketURL]);
+});
+
+it("denies self-reported workspace details in prototype mode", async () => {
+  const state = createSeed();
+  const reviewerId = "usr-multi-rev";
+  const ownPending = state.reports.find(
+    (item) => item.reporterId === reviewerId && item.status === "PENDING_REVIEW",
+  )!;
+  const ownReport = state.reports.find(
+    (item) => item.reporterId === reviewerId && item.status === "CONFIRMED",
+  )!;
+  const ownTicket = state.tickets.find((item) => item.id === ownReport.ticketId)!;
+  prototype.state = state;
+  prototype.user = state.users.find((item) => item.id === reviewerId)!;
+  prototype.demoAvailable = true;
+  installFetch(() => fail(404, "NOT_FOUND"), null);
+
+  open(<ReviewerReportScreen reportNumber={ownPending.reportNumber!} />);
+  await screen.findByText("คุณไม่สามารถเข้าดูหรือตรวจสอบรายงานที่คุณเป็นผู้แจ้งได้");
+  expect(screen.queryByText(ownPending.description)).toBeNull();
+  expect(screen.getByRole("link", { name: "ไปที่รายงานของฉัน" }).getAttribute("href")).toBe(
+    "/my-reports",
+  );
+  cleanup();
+  open(<ReviewerTicketScreen ticketNumber={ownTicket.ticketNumber} />);
+  await screen.findByText("คุณไม่สามารถเข้าดูหรือจัดการเรื่องที่คุณเป็นผู้แจ้งในหน้าผู้ตรวจสอบได้");
+  expect(screen.queryByText(ownTicket.title)).toBeNull();
+  expect(screen.getByRole("link", { name: "เปิดรายละเอียดสาธารณะ" }).getAttribute("href")).toBe(
+    "/tickets/" + ownTicket.ticketNumber,
+  );
 });
 
 it("reloads stale report evidence and submits a new decision with the refreshed version", async () => {
@@ -536,6 +585,31 @@ it.each([
   expect(await screen.findByText(explanation)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /เลือก.*00001/ })).toBeNull();
   expect(await screen.findByRole("button", { name: /เลือก.*00002/ })).toBeTruthy();
+});
+
+it("treats an advisory target denial as informational and submits a different target", async () => {
+  const write = vi.fn();
+  installFetch((path, options) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue(hintedReport);
+    if (path === ticketURL) return fail(403, "SEPARATION_OF_DUTIES_VIOLATION");
+    if (path.startsWith(workspace + "/tickets?")) return respondPage([alternative]);
+    if (path === reportURL + "/confirm-existing") {
+      write(JSON.parse(String(options.body)));
+      return Response.json({ ticketNumber: alternative.ticketNumber });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  await screen.findByText(/จึงไม่สามารถผูกเข้าเรื่องเดิมได้ตามหลัก Separation of Duties/);
+  expect(screen.queryByText(/โหลดเรื่องที่ผู้แจ้งระบุไม่สำเร็จ/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "ลองอีกครั้ง" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /เลือก.*00001/ })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: /เลือกเรื่องนี้.*00002/ }));
+  await fillVerifiedFields();
+  fireEvent.click(screen.getByRole("button", { name: "ยืนยันเข้าเรื่องเดิม" }));
+  await waitFor(() =>
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ targetTicketId: alternative.id })),
+  );
 });
 
 it("shows a retryable Reporter hint load error", async () => {

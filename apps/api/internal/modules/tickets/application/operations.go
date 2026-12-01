@@ -113,14 +113,20 @@ func (s *Service) DepartmentDetail(ctx context.Context, actor identity.User, num
 	}
 	mine := t.Departments[myIndex]
 	self, err := s.readers.IsConfirmedReporter(ctx, t.ID, actor.ID)
+	if err != nil {
+		return DepartmentDetail{}, err
+	}
+	if self {
+		return DepartmentDetail{}, domain.ErrSeparationOfDuties
+	}
 	last := !mine.IsCompleted
 	for i, d := range t.Departments {
 		if i != myIndex && !d.IsCompleted {
 			last = false
 		}
 	}
-	return DepartmentDetail{TicketDetail: t, MyAssignment: mine, IsSelfReported: self,
-		IsLastIncompleteDepartment: last, ConfirmedReportCount: t.ReportCount}, err
+	return DepartmentDetail{TicketDetail: t, MyAssignment: mine,
+		IsLastIncompleteDepartment: last, ConfirmedReportCount: t.ReportCount}, nil
 }
 
 func (s *Service) PublicDetail(ctx context.Context, viewer *identity.User, number string) (PublicDetail, error) {

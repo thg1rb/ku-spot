@@ -8,6 +8,7 @@ import (
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
@@ -209,8 +210,13 @@ func (s *Service) ListQueue(ctx context.Context, actor identity.User, filter Que
 	if err != nil {
 		return QueueResult{}, err
 	}
-	if filter.ReportNumber != "" && s.matcher != nil && len(rows) == 1 {
-		s.refreshLiveMatch(ctx, &rows[0])
+	if filter.ReportNumber != "" && len(rows) == 1 {
+		if rows[0].IsSelfReported {
+			return QueueResult{}, domain.ErrSoD
+		}
+		if s.matcher != nil {
+			s.refreshLiveMatch(ctx, &rows[0])
+		}
 	}
 	counts, err := s.queries.Counts(ctx, actor.ID)
 	return QueueResult{pagination.New(page, rows, total), counts}, err
@@ -296,5 +302,12 @@ func (s *Service) GetTicket(ctx context.Context, actor identity.User, number str
 	if err := authorize(actor); err != nil {
 		return TicketDetail{}, err
 	}
-	return s.queries.Ticket(ctx, actor.ID, number)
+	detail, err := s.queries.Ticket(ctx, actor.ID, number)
+	if err != nil {
+		return TicketDetail{}, err
+	}
+	if detail.IsSelfReported {
+		return TicketDetail{}, domain.ErrSoD
+	}
+	return detail, nil
 }

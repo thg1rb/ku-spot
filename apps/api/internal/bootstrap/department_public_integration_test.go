@@ -211,8 +211,18 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		t.Fatalf("department analytics lost self-reported ticket: %s", departmentAnalytics.body)
 	}
 	send(t, app, "GET", workspace, "", cookies["one"]).want(t, 200, number)
-	send(t, app, "GET", workspace+"/"+number, "", cookies["reporter"]).want(t, 200, `"isSelfReported":true`)
+	deniedDetail := send(t, app, "GET", workspace+"/"+number, "", cookies["reporter"])
+	deniedDetail.want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	if bytes.Contains(deniedDetail.body, []byte("Gate needs light")) || bytes.Contains(deniedDetail.body, []byte(`"myAssignment"`)) {
+		t.Fatalf("denied department workspace leaked data: %s", deniedDetail.body)
+	}
+	send(t, app, "GET", workspace+"/"+number, "", cookies["one"]).want(t, 200, `"isSelfReported":false`)
+	send(t, app, "GET", workspace+"/TKT-2026-99999", "", cookies["reporter"]).want(t, 404, "NOT_FOUND")
+	send(t, app, "GET", public+"/tickets/"+number, "", cookies["reporter"]).want(t, 200, "Gate needs light")
 	send(t, app, "GET", workspace+"/"+number, "", cookies["outsider"]).want(t, 403, "FORBIDDEN")
+	execute("UPDATE users SET department_id=? WHERE id=?", depts[2], ids["reporter"])
+	send(t, app, "GET", workspace+"/"+number, "", cookies["reporter"]).want(t, 403, `"code":"FORBIDDEN"`)
+	execute("UPDATE users SET department_id=? WHERE id=?", depts[0], ids["reporter"])
 	send(t, app, "POST", path+"/start", "", cookies["outsider"]).want(t, 403, "FORBIDDEN")
 	send(t, app, "POST", path+"/start", "", cookies["reporter"]).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	send(t, app, "POST", path+"/start", "", cookies["admin"]).want(t, 403, "ADMIN_NON_OPERATIONAL")
@@ -310,7 +320,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		checkWorkspace(query, "reporter", 0, 0, 0)
 		checkWorkspace(query, "one", 0, 1, 1)
 	}
-	send(t, app, "GET", workspace+"/"+number, "", cookies["reporter"]).want(t, 200, `"isSelfReported":true`)
+	send(t, app, "GET", workspace+"/"+number, "", cookies["reporter"]).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["two"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "POST", path+"/actions", `{"summary":"Too late"}`, cookies["one"]).want(t, 409, "TICKET_IS_FINAL")

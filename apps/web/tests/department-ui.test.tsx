@@ -50,7 +50,6 @@ const command = "/api/v1/tickets/" + ticket.id;
 function fetchWith(
   handler: (path: string, options: RequestInit) => Response | Promise<Response>,
   auth: boolean | (() => boolean) = true,
-  canViewThread = false,
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
@@ -64,7 +63,7 @@ function fetchWith(
         : new Response(null, { status: 401 });
     if (path === "/api/v1/public/master-data")
       return Response.json({ categories: [], departments: [], locations: [] });
-    if (path === command + "/thread" && !canViewThread)
+    if (path === command + "/thread")
       return Response.json({
         ticketStatus: "IN_PROGRESS",
         canView: false,
@@ -126,30 +125,26 @@ it("uses caller-eligible items and summary counts in both tabs", async () => {
   expect(screen.queryByText("—")).toBeNull();
 });
 
-it("guards self-reported ticket operations on direct reads and preserves reporter thread access", async () => {
-  const fetch = fetchWith(
-    (path) => {
-      if (path === detail)
-        return Response.json({ ...ticket, status: "IN_PROGRESS", isSelfReported: true });
-      if (path === command + "/thread")
-        return Response.json({
-          ticketStatus: "IN_PROGRESS",
-          canView: true,
-          canPost: false,
-          messages: [],
-        });
-      return new Response(null, { status: 404 });
-    },
-    true,
-    true,
+it("denies a self-reported workspace ticket and links to its public detail", async () => {
+  const fetch = fetchWith(() =>
+    Response.json(
+      { error: { code: "SEPARATION_OF_DUTIES_VIOLATION", requestId: "test" } },
+      { status: 403 },
+    ),
   );
   open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
-  await screen.findByText("คุณเป็นผู้แจ้งเรื่องนี้และไม่สามารถดำเนินงานได้");
-  const action = screen.getByRole<HTMLButtonElement>("button", { name: "บันทึกการดำเนินงาน" });
-  expect(action.disabled).toBe(true);
-  fireEvent.click(action);
-  expect(await screen.findByRole("log")).toBeTruthy();
-  expect(fetch.mock.calls.every(([, options]) => !options.method)).toBe(true);
+  await screen.findByText("คุณไม่สามารถเข้าดูหรือดำเนินงานในเรื่องที่คุณเป็นผู้แจ้งได้");
+  expect(screen.queryByText(ticket.title)).toBeNull();
+  expect(screen.queryByRole("button", { name: "เริ่มดำเนินการ" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "บันทึกการดำเนินงาน" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "ลองอีกครั้ง" })).toBeNull();
+  expect(screen.getByRole("link", { name: "กลับรายการงานของหน่วยงาน" }).getAttribute("href")).toBe(
+    "/department",
+  );
+  expect(screen.getByRole("link", { name: "เปิดรายละเอียดสาธารณะ" }).getAttribute("href")).toBe(
+    "/tickets/" + ticket.ticketNumber,
+  );
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/v1/me", detail]);
 });
 
 it.each([

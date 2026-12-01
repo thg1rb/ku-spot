@@ -52,6 +52,8 @@ import {
 import { SimilarTicketCard } from "../components/SimilarTicketCard";
 import {
   ReviewerError,
+  ReviewerSelfReportedAccessDenied,
+  reviewerErrorIs,
   ReviewerNotFound,
   exceedsLength,
   validReviewerNumber,
@@ -155,6 +157,9 @@ function EligibleTargets({
     ),
   );
   const page = targets.result.status === "ready" ? targets.result.value : targets.previousValue;
+  const hintSelfReported =
+    hint.result.status === "error" &&
+    reviewerErrorIs(hint.result.error, "SEPARATION_OF_DUTIES_VIOLATION");
   const requested = hint.result.status === "ready" ? hint.result.value : null;
   const recommendedIds = useMemo(
     () => new Set(recommendedTargets.map((item) => item.ticket.id)),
@@ -288,7 +293,7 @@ function EligibleTargets({
           )}
         </div>
         <TextField label="ค้นหาเรื่องที่เปิดอยู่" value={search} onChange={setSearch} disabled={disabled} />
-        {hint.result.status === "error" && (
+        {hint.result.status === "error" && !hintSelfReported && (
           <ReviewerError
             message={`โหลดเรื่องที่ผู้แจ้งระบุไม่สำเร็จ · ${reviewerErrorMessage(hint.result.error)}`}
             retry={hint.reload}
@@ -297,7 +302,7 @@ function EligibleTargets({
         {requested?.status === "RESOLVED" && (
           <p className="text-sm text-muted-foreground">เรื่องที่ผู้แจ้งระบุแก้ไขเสร็จแล้ว ไม่สามารถผูกเพิ่มได้</p>
         )}
-        {requested?.isSelfReported && (
+        {(hintSelfReported || requested?.isSelfReported) && (
           <p className="text-sm text-muted-foreground">
             คุณเป็นผู้แจ้งในเรื่องนี้ จึงไม่สามารถผูกเข้าเรื่องเดิมได้ตามหลัก Separation of Duties
           </p>
@@ -895,13 +900,19 @@ function ReviewerReportResource({ reportNumber }: { reportNumber: string }) {
       [reportNumber],
     ),
   );
-  const master = useApiResource(getPublicMasterData);
   const report =
     resource.result.status === "ready"
       ? resource.result.value
       : resource.isRefreshing
         ? resource.previousValue
         : undefined;
+  const master = useApiResource(getPublicMasterData, !!report);
+  if (
+    resource.result.status === "error" &&
+    reviewerErrorIs(resource.result.error, "SEPARATION_OF_DUTIES_VIOLATION")
+  ) {
+    return <ReviewerSelfReportedAccessDenied />;
+  }
   if (resource.result.status === "loading" && !resource.isRefreshing) return <ReportLoading />;
   return (
     <PageFrame>

@@ -10,6 +10,7 @@ import (
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 	app "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
@@ -81,6 +82,15 @@ func (r *Repository) Queue(ctx context.Context, actor string, filter app.QueueFi
 	q := r.reportQuery(ctx).Where("r.status = 'PENDING_REVIEW'")
 	if filter.ReportNumber != "" {
 		q = q.Where("r.report_number = ?", filter.ReportNumber)
+		// Check the exact pending Report before list filters or pagination can hide it.
+		var selfReported bool
+		err := q.Session(&gorm.Session{}).Select("r.reporter_id = ?", actor).Scan(&selfReported).Error
+		if err != nil {
+			return nil, 0, err
+		}
+		if selfReported {
+			return nil, 0, domain.ErrSoD
+		}
 	} else {
 		q = q.Where("r.reporter_id <> ?", actor)
 	}

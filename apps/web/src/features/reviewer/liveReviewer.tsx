@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { BackButton } from "@/components/shared/BackButton";
 import { EmptyState } from "@/components/shared/EmptyState";
 import type { ReactNode } from "react";
@@ -92,6 +93,27 @@ export function ReviewerNotFound({ record }: { record: "report" | "ticket" }) {
     <PageFrame>
       <BackButton href="/reviewer" label="กลับคิวตรวจสอบ" />
       <EmptyState title={record === "report" ? "ไม่พบรายงานรอตรวจสอบ" : "ไม่พบเรื่องที่ระบุ"} />
+    </PageFrame>
+  );
+}
+
+export function ReviewerSelfReportedAccessDenied({ ticketNumber }: { ticketNumber?: string }) {
+  return (
+    <PageFrame>
+      <BackButton href="/reviewer" label="กลับคิวตรวจสอบ" />
+      <EmptyState
+        title={
+          ticketNumber
+            ? "คุณไม่สามารถเข้าดูหรือจัดการเรื่องที่คุณเป็นผู้แจ้งในหน้าผู้ตรวจสอบได้"
+            : "คุณไม่สามารถเข้าดูหรือตรวจสอบรายงานที่คุณเป็นผู้แจ้งได้"
+        }
+      >
+        <Button asChild variant="outline">
+          <Link href={ticketNumber ? `/tickets/${ticketNumber}` : "/my-reports"}>
+            {ticketNumber ? "เปิดรายละเอียดสาธารณะ" : "ไปที่รายงานของฉัน"}
+          </Link>
+        </Button>
+      </EmptyState>
     </PageFrame>
   );
 }

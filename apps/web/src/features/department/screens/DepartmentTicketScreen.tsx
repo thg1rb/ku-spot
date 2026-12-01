@@ -198,10 +198,19 @@ function Workspace({ ticketNumber }: { ticketNumber: string }) {
   if (result.status === "error") {
     const error = result.error;
     if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+      const selfReported = error.status === 403 && error.code === "SEPARATION_OF_DUTIES_VIOLATION";
       return (
         <PageFrame>
           <BackButton href="/department" label="กลับรายการงานของหน่วยงาน" />
-          <EmptyState title={error.status === 404 ? "ไม่พบเรื่องที่ระบุ" : departmentError(error)} />
+          {selfReported ? (
+            <EmptyState title="คุณไม่สามารถเข้าดูหรือดำเนินงานในเรื่องที่คุณเป็นผู้แจ้งได้">
+              <Button asChild variant="outline">
+                <Link href={`/tickets/${ticketNumber}`}>เปิดรายละเอียดสาธารณะ</Link>
+              </Button>
+            </EmptyState>
+          ) : (
+            <EmptyState title={error.status === 404 ? "ไม่พบเรื่องที่ระบุ" : departmentError(error)} />
+          )}
         </PageFrame>
       );
     }
