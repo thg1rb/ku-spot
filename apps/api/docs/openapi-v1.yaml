@@ -151,7 +151,7 @@ paths:
       operationId: listDepartmentTickets
       tags: ["Department Operations"]
       summary: "List assigned Tickets"
-      description: "Lists Tickets assigned to the staff member’s department and unfiltered department counts."
+      description: "Lists Tickets assigned to the staff member’s department. Items and active and resolved summary counts exclude Tickets where the caller is a Confirmed Reporter. Summary counts are independent of request filters and pagination. Such Tickets remain available for read-only inspection by exact Ticket number. Department analytics cover the entire department."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -1816,7 +1816,7 @@ paths:
       operationId: listReviewerQueue
       tags: [Reviewer]
       summary: "List pending Reviewer reports"
-      description: "Orders by submission time and ID descending. Counts are unfiltered. Only NOT_RUN matches in Phase 5."
+      description: "Orders pending Reports by submission time and ID descending. Lists exclude Reports submitted by the caller. Exact reportNumber lookup can return the caller’s own pending Report with isSelfReported true for read-only inspection. Counts are caller-scoped and independent of request filters and pagination."
       security:
       - cookieAuth: []
       parameters:
@@ -1825,7 +1825,6 @@ paths:
       - {"$ref": "#/components/parameters/PageSize"}
       - {"name": "q", "in": "query", "description": "Case-insensitive literal search across record fields and reporter usernames.", "schema": {"type": "string"}}
       - {"name": "reportNumber", "in": "query", "description": "Exact report number.", "schema": {"type": "string", "pattern": "^RPT-[0-9]{4}-[0-9]{5}$"}}
-      - {"name": "reviewability", "in": "query", "description": "Filter by report-level Separation of Duties.", "schema": {"type": "string", "enum": ["allowed", "blocked"]}}
       - {"name": "aiStatus", "in": "query", "description": "Filter by analysis state.", "schema": {"type": "string", "enum": ["NOT_RUN", "PENDING", "COMPLETED", "FAILED"]}}
       responses:
         '200':
@@ -1844,7 +1843,7 @@ paths:
       operationId: listReviewerTickets
       tags: [Reviewer]
       summary: "List Reviewer tickets"
-      description: "Defaults to Active Tickets and sorts by confirmation time and ID descending."
+      description: "Defaults to Active Tickets and sorts by confirmation time and ID descending. All lists, including ID hydration, exclude Tickets where the caller is a Confirmed Reporter. Such Tickets remain available for read-only inspection by exact Ticket number."
       security:
       - cookieAuth: []
       parameters:

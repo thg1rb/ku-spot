@@ -16,15 +16,12 @@ it("uses authenticated same-origin requests and encodes Reviewer filters and rec
   const fetch = vi.fn(async () => Response.json({}));
   vi.stubGlobal("fetch", fetch);
   const signal = new AbortController().signal;
-  await listReviewerQueue(
-    { q: "@student", reviewability: "blocked", aiStatus: "NOT_RUN", page: 2, pageSize: 50 },
-    signal,
-  );
+  await listReviewerQueue({ q: "@student", aiStatus: "NOT_RUN", page: 2, pageSize: 50 }, signal);
   await listReviewerTickets({ status: "IN_PROGRESS", severity: "HIGH", q: "gate & walk" }, signal);
   await getReviewerTicket("TKT-2026-00001", signal);
   expect(fetch.mock.calls).toEqual([
     [
-      "/api/v1/reviewer/queue?q=%40student&reviewability=blocked&aiStatus=NOT_RUN&page=2&pageSize=50",
+      "/api/v1/reviewer/queue?q=%40student&aiStatus=NOT_RUN&page=2&pageSize=50",
       expect.objectContaining({ signal, credentials: "include", cache: "no-store" }),
     ],
     [

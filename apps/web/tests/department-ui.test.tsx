@@ -50,6 +50,7 @@ const command = "/api/v1/tickets/" + ticket.id;
 function fetchWith(
   handler: (path: string, options: RequestInit) => Response | Promise<Response>,
   auth: boolean | (() => boolean) = true,
+  canViewThread = false,
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
@@ -63,7 +64,7 @@ function fetchWith(
         : new Response(null, { status: 401 });
     if (path === "/api/v1/public/master-data")
       return Response.json({ categories: [], departments: [], locations: [] });
-    if (path === command + "/thread")
+    if (path === command + "/thread" && !canViewThread)
       return Response.json({
         ticketStatus: "IN_PROGRESS",
         canView: false,
@@ -83,18 +84,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("uses scoped tabs and shows the self-reported restriction", async () => {
+it("uses caller-eligible items and summary counts in both tabs", async () => {
   const resolvedRequest = Promise.withResolvers<Response>();
   const fetch = fetchWith((path) => {
     if (path.includes("group=resolved")) return resolvedRequest.promise;
     return Response.json({
-      items: [{ ...ticket, isSelfReported: true, myDepartmentCompleted: false }],
+      items: [{ ...ticket, myDepartmentCompleted: false }],
       summary: { departmentId: "dep", departmentName: "Repairs", activeCount: 1, resolvedCount: 2 },
       pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
     });
   });
   open(<DepartmentDashboardScreen />);
-  await screen.findByText("คุณเป็นผู้แจ้งเรื่องนี้");
+  await screen.findByText(ticket.title);
+  const dashboard = within(screen.getByRole("banner"));
+  expect(dashboard.getAllByRole("definition").map((value) => value.textContent)).toEqual([
+    "1",
+    "2",
+    "1",
+  ]);
+  expect(screen.getByRole("tab", { name: /เรื่องที่เปิดอยู่.*1/ })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: /แก้ไขเสร็จแล้ว.*2/ })).toBeTruthy();
   fireEvent.mouseDown(screen.getByRole("tab", { name: /แก้ไขเสร็จแล้ว/ }), {
     button: 0,
     ctrlKey: false,
@@ -115,6 +124,32 @@ it("uses scoped tabs and shows the self-reported restriction", async () => {
   );
   await screen.findByText("ไม่พบงานที่ตรงกับเงื่อนไข");
   expect(screen.queryByText("—")).toBeNull();
+});
+
+it("guards self-reported ticket operations on direct reads and preserves reporter thread access", async () => {
+  const fetch = fetchWith(
+    (path) => {
+      if (path === detail)
+        return Response.json({ ...ticket, status: "IN_PROGRESS", isSelfReported: true });
+      if (path === command + "/thread")
+        return Response.json({
+          ticketStatus: "IN_PROGRESS",
+          canView: true,
+          canPost: false,
+          messages: [],
+        });
+      return new Response(null, { status: 404 });
+    },
+    true,
+    true,
+  );
+  open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
+  await screen.findByText("คุณเป็นผู้แจ้งเรื่องนี้และไม่สามารถดำเนินงานได้");
+  const action = screen.getByRole<HTMLButtonElement>("button", { name: "บันทึกการดำเนินงาน" });
+  expect(action.disabled).toBe(true);
+  fireEvent.click(action);
+  expect(await screen.findByRole("log")).toBeTruthy();
+  expect(fetch.mock.calls.every(([, options]) => !options.method)).toBe(true);
 });
 
 it.each([

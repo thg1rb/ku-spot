@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useState } from "react";
-import { ClipboardCheck, LockKeyhole } from "lucide-react";
+import { ClipboardCheck } from "lucide-react";
 import { CampusHeading } from "@/components/shared/CampusHeading";
 import { Choice, labelOptions, PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -68,11 +68,6 @@ function TicketRow({ ticket }: { ticket: ReviewerTicketSummary }) {
           </span>
           <StatusBadge status={ticket.status} />
           <SeverityBadge level={ticket.severity} />
-          {ticket.isSelfReported && (
-            <Badge variant="outline">
-              <LockKeyhole aria-hidden="true" /> เรื่องที่คุณแจ้ง
-            </Badge>
-          )}
         </div>
         <h2 className="font-semibold">{ticket.title}</h2>
         <p className="line-clamp-2 text-sm">{ticket.summary}</p>
@@ -107,7 +102,6 @@ export function LiveReviewerQueue() {
   const [queueQuery, setQueueQuery] = useState("");
   const [ticketQuery, setTicketQuery] = useState("");
   const [ai, setAi] = useState("all");
-  const [reviewability, setReviewability] = useState("all");
   const [status, setStatus] = useState("all");
   const [severity, setSeverity] = useState("all");
   const reportSearch = useDebouncedValue(queueQuery.trim());
@@ -116,7 +110,7 @@ export function LiveReviewerQueue() {
     requestedPage: queuePage,
     size: queueSize,
     controls: queueControls,
-  } = usePagination(JSON.stringify([reportSearch, ai, reviewability]));
+  } = usePagination(JSON.stringify([reportSearch, ai]));
   const {
     requestedPage: ticketPage,
     size: ticketSize,
@@ -131,13 +125,11 @@ export function LiveReviewerQueue() {
             q: reportSearch,
             page: queuePage,
             pageSize: queueSize,
-            reviewability:
-              reviewability === "all" ? undefined : (reviewability as "allowed" | "blocked"),
             aiStatus: ai === "all" ? undefined : (ai as AIAnalysisStatus | "NOT_RUN"),
           },
           signal,
         ),
-      [reportSearch, queuePage, queueSize, ai, reviewability],
+      [reportSearch, queuePage, queueSize, ai],
     ),
   );
   const tickets = useApiResource(
@@ -171,7 +163,6 @@ export function LiveReviewerQueue() {
           counts && [
             { label: "รอตรวจสอบ", value: counts.pendingCount },
             { label: "เรื่องที่เปิดอยู่", value: counts.activeTicketCount },
-            { label: "รายงานที่ตรวจสอบได้", value: counts.reviewableCount },
           ]
         }
       />
@@ -190,7 +181,6 @@ export function LiveReviewerQueue() {
           } else {
             setQueueQuery("");
             setAi("all");
-            setReviewability("all");
           }
         }}
       >
@@ -210,19 +200,7 @@ export function LiveReviewerQueue() {
             />
           </>
         ) : (
-          <>
-            <Choice label="สถานะ AI" value={ai} options={aiOptions} onChange={setAi} />
-            <Choice
-              label="สิทธิ์ตรวจสอบ"
-              value={reviewability}
-              options={[
-                allResults,
-                { value: "allowed", label: "ตรวจสอบได้" },
-                { value: "blocked", label: "รายงานของคุณ" },
-              ]}
-              onChange={setReviewability}
-            />
-          </>
+          <Choice label="สถานะ AI" value={ai} options={aiOptions} onChange={setAi} />
         )}
       </ResultFilters>
       <Tabs value={tab} onValueChange={setTab}>
@@ -282,11 +260,6 @@ export function LiveReviewerQueue() {
                                 : "AI กำลังวิเคราะห์"}
                           </Badge>
                         )}
-                      {report.isSelfReported && (
-                        <Badge variant="outline">
-                          <LockKeyhole aria-hidden="true" /> รายงานของคุณ
-                        </Badge>
-                      )}
                       {report.requestedTargetTicketNumber && (
                         <Badge variant="outline">
                           ผู้แจ้งระบุ{" "}

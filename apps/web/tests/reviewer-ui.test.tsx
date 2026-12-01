@@ -4,12 +4,14 @@ import type { ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Option } from "@/components/shared/Controls";
+import { createSeed } from "@/data/seed";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import { AIRecommendationStrip } from "@/features/reviewer/components/AIRecommendationStrip";
 import ReviewerQueueScreen from "@/features/reviewer/screens/ReviewerQueueScreen";
 import ReviewerReportScreen from "@/features/reviewer/screens/ReviewerReportScreen";
 import ReviewerTicketScreen from "@/features/reviewer/screens/ReviewerTicketScreen";
 import type { ReviewerQueueItem, ReviewerTicketDetail } from "@/lib/api/reviewer";
+import { isActiveTicket } from "@/lib/domain/permissions";
 import type { AIAnalysisRun, Role } from "@/types/domain";
 
 const { push, prototype } = vi.hoisted(() => ({
@@ -152,7 +154,7 @@ function respondPage<T>(items: T[], counts?: object) {
 
 const respondQueue = (item = report) =>
   respondPage([item], {
-    pendingCount: 1,
+    pendingCount: Number(!item.isSelfReported),
     reviewableCount: Number(!item.isSelfReported),
     activeTicketCount: 2,
   });
@@ -202,23 +204,27 @@ afterEach(() => {
   prototype.dispatch.mockClear();
 });
 
-it("uses the live queue, debounced search, and ticket tab with SoD indicators", async () => {
+it("uses the live queue, debounced search, and ticket tab with caller-eligible counts", async () => {
   const fetch = installFetch((path) => {
     if (path.startsWith(workspace + "/queue"))
       return respondQueue({
         ...report,
-        isSelfReported: true,
         requestedTargetTicketNumber: ticket.ticketNumber,
       });
-    if (path.startsWith(workspace + "/tickets"))
-      return respondPage([{ ...ticket, isSelfReported: true }]);
+    if (path.startsWith(workspace + "/tickets")) return respondPage([ticket]);
     return fail(404, "NOT_FOUND");
   });
   open(<ReviewerQueueScreen />);
   expect((await screen.findByRole("link", { name: /เปิดรายงาน/ })).getAttribute("href")).toBe(
     "/reviewer/reports/" + report.reportNumber,
   );
-  expect(within(screen.getByRole("tabpanel")).getByText("รายงานของคุณ")).toBeTruthy();
+  const stats = within(screen.getByRole("banner"));
+  expect(stats.getAllByRole("term").map((term) => term.textContent)).toEqual([
+    "รอตรวจสอบ",
+    "เรื่องที่เปิดอยู่",
+  ]);
+  expect(stats.getAllByRole("definition").map((value) => value.textContent)).toEqual(["1", "2"]);
+  expect(screen.queryByLabelText("สิทธิ์ตรวจสอบ")).toBeNull();
   expect(screen.getByText(/ผู้แจ้งระบุ/).textContent).toContain(ticket.ticketNumber);
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "student" } });
   await waitFor(() =>
@@ -232,7 +238,6 @@ it("uses the live queue, debounced search, and ticket tab with SoD indicators", 
   expect((await screen.findByRole("link", { name: /เปิดเรื่อง/ })).getAttribute("href")).toBe(
     "/reviewer/tickets/" + ticket.ticketNumber,
   );
-  expect(screen.getByText("เรื่องที่คุณแจ้ง")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("สถานะเรื่อง"), { target: { value: "RESOLVED" } });
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "gate" } });
   await waitFor(() => {
@@ -248,6 +253,36 @@ it("uses the live queue, debounced search, and ticket tab with SoD indicators", 
   activate(/^รอตรวจสอบ/);
   expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("student");
   expect(prototype.dispatch).not.toHaveBeenCalled();
+});
+
+it("filters self-reported items and counts in the prototype queue", async () => {
+  const state = createSeed();
+  const reviewerId = "usr-multi-rev";
+  const pending = state.reports.filter((item) => item.status === "PENDING_REVIEW");
+  const ownPending = pending.find((item) => item.reporterId === reviewerId)!;
+  const active = state.tickets.filter((item) => isActiveTicket(item.status));
+  const ownTicketId = state.reports.find(
+    (item) => item.reporterId === reviewerId && item.status === "CONFIRMED",
+  )!.ticketId;
+  const ownTicket = active.find((item) => item.id === ownTicketId)!;
+  const eligiblePending = pending.find((item) => item.reporterId !== reviewerId)!;
+  const eligibleTicket = active.find((item) => item.id !== ownTicketId)!;
+  prototype.state = state;
+  prototype.user = state.users.find((item) => item.id === reviewerId)!;
+  prototype.demoAvailable = true;
+  installFetch(() => fail(404, "NOT_FOUND"), null);
+  open(<ReviewerQueueScreen />);
+
+  await screen.findByRole("link", { name: new RegExp(eligiblePending.reportNumber!) });
+  expect(screen.queryByRole("link", { name: new RegExp(ownPending.reportNumber!) })).toBeNull();
+  const stats = within(screen.getByRole("banner"));
+  expect(stats.getAllByRole("definition").map((value) => value.textContent)).toEqual([
+    String(pending.length - 1),
+    String(active.length - 1),
+  ]);
+  activate(/^เรื่อง/);
+  expect(screen.getByRole("link", { name: new RegExp(eligibleTicket.ticketNumber) })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: new RegExp(ownTicket.ticketNumber) })).toBeNull();
 });
 
 it.each(["REPORTER", "ADMINISTRATOR"] as const)(

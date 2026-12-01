@@ -43,13 +43,8 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 			return err
 		}
 		filter := app.QueueFilter{Search: strings.TrimSpace(c.Query("q")), ReportNumber: c.Query("reportNumber"),
-			Reviewability: c.Query("reviewability"), AIStatus: c.Query("aiStatus")}
+			AIStatus: c.Query("aiStatus")}
 		if strings.ContainsRune(filter.Search, 0) || filter.ReportNumber != "" && !reportNumber.MatchString(filter.ReportNumber) {
-			return apperror.Invalid
-		}
-		switch filter.Reviewability {
-		case "", "allowed", "blocked":
-		default:
 			return apperror.Invalid
 		}
 		switch filter.AIStatus {

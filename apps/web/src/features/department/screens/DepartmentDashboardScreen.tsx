@@ -2,7 +2,6 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { LockKeyhole } from "lucide-react";
 import { CampusHeading } from "@/components/shared/CampusHeading";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -86,11 +85,6 @@ function Dashboard() {
               {ticket.ticketNumber}
               <StatusBadge status={ticket.status} />
               <SeverityBadge level={ticket.severity} />
-              {ticket.isSelfReported && (
-                <Badge variant="secondary">
-                  <LockKeyhole aria-hidden="true" /> คุณเป็นผู้แจ้งเรื่องนี้
-                </Badge>
-              )}
             </div>
             <h2>{ticket.title}</h2>
             {ticket.myDepartmentCompleted && (

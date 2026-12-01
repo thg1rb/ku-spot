@@ -20,6 +20,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0009-phase-6-map-and-evidence-access.md](0009-phase-6-map-and-evidence-access.md) | Phase 6 Map Limits and Evidence Access | Accepted |
 | [0010-phase-7-feedback-and-email-outbox.md](0010-phase-7-feedback-and-email-outbox.md) | Phase 7 Feedback and Email Outbox | Accepted |
 | [0011-email-templates-mailpit-and-expanded-notifications.md](0011-email-templates-mailpit-and-expanded-notifications.md) | Multipart email, Mailpit, and expanded events | Accepted |
+| [0014-hide-self-reported-items-in-operational-queues.md](0014-hide-self-reported-items-in-operational-queues.md) | Hide self-reported items in operational queues | Accepted |
 
 ## Planned ADRs (Create When Implementing)
 

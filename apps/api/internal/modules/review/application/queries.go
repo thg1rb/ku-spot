@@ -184,7 +184,7 @@ type TicketDetail struct {
 	ResolutionSummary    *string          `json:"resolutionSummary"`
 }
 
-type QueueFilter struct{ Search, ReportNumber, Reviewability, AIStatus string }
+type QueueFilter struct{ Search, ReportNumber, AIStatus string }
 type TicketFilter struct {
 	IDs      []string
 	Search   string

@@ -74,7 +74,6 @@ export type ReviewerTicketDetail = ReviewerTicketSummary & {
 type QueueFilters = PageQuery & {
   q?: string;
   reportNumber?: string;
-  reviewability?: "allowed" | "blocked";
   aiStatus?: AIAnalysisStatus | "NOT_RUN";
 };
 

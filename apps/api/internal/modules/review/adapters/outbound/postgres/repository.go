@@ -81,15 +81,11 @@ func (r *Repository) Queue(ctx context.Context, actor string, filter app.QueueFi
 	q := r.reportQuery(ctx).Where("r.status = 'PENDING_REVIEW'")
 	if filter.ReportNumber != "" {
 		q = q.Where("r.report_number = ?", filter.ReportNumber)
+	} else {
+		q = q.Where("r.reporter_id <> ?", actor)
 	}
 	if filter.Search != "" {
 		q = q.Where("strpos(lower(concat_ws(' ', r.report_number, r.title, r.ai_generated_title, r.description, r.location_name)), lower(?)) > 0 OR strpos(lower(u.username), lower(?)) > 0", filter.Search, usernameSearch(filter.Search))
-	}
-	switch filter.Reviewability {
-	case "allowed":
-		q = q.Where("r.reporter_id <> ?", actor)
-	case "blocked":
-		q = q.Where("r.reporter_id = ?", actor)
 	}
 	if filter.AIStatus != "" {
 		q = q.Joins(`LEFT JOIN LATERAL (
@@ -154,10 +150,13 @@ func usernameSearch(q string) string {
 
 const activeStatuses = "('CONFIRMED','IN_PROGRESS','WAITING_INFORMATION')"
 
+const confirmedReporter = `EXISTS (SELECT 1 FROM reports r WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED' AND r.reporter_id = ?)`
+
 func (r *Repository) Counts(ctx context.Context, actor string) (app.QueueCounts, error) {
 	var counts app.QueueCounts
-	err := r.db.DB(ctx).Raw(`SELECT count(*) AS pending_count, count(*) FILTER (WHERE reporter_id <> ?) AS reviewable_count,
-		(SELECT count(*) FROM tickets WHERE status IN `+activeStatuses+`) AS active_ticket_count FROM reports WHERE status='PENDING_REVIEW'`, actor).Scan(&counts).Error
+	err := r.db.DB(ctx).Raw(`SELECT count(*) AS pending_count, count(*) AS reviewable_count,
+		(SELECT count(*) FROM tickets t WHERE t.status IN `+activeStatuses+` AND NOT `+confirmedReporter+`) AS active_ticket_count
+		FROM reports WHERE status='PENDING_REVIEW' AND reporter_id <> ?`, actor, actor).Scan(&counts).Error
 	return counts, err
 }
 
@@ -218,7 +217,7 @@ type ticketRow struct {
 
 const ticketColumns = `t.*, c.name AS category_name,
 	(SELECT count(*) FROM reports r WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED') AS confirmed_report_count,
-	EXISTS (SELECT 1 FROM reports r WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED' AND r.reporter_id = ?) AS is_self_reported,
+	` + confirmedReporter + ` AS is_self_reported,
 	(SELECT '/api/v1/media/report-images/' || i.id::text FROM reports r
 	 JOIN report_images i ON i.report_id = r.id WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED'
 	 ORDER BY r.submitted_at, r.id, i.sort_order, i.id LIMIT 1) AS thumbnail_url`
@@ -269,7 +268,8 @@ func (r *Repository) assignments(ctx context.Context, ids []string) (map[string]
 }
 
 func (r *Repository) Tickets(ctx context.Context, actor string, filter app.TicketFilter, page pagination.Query) ([]app.TicketSummary, int64, error) {
-	q := r.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id")
+	q := r.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id").
+		Where("NOT "+confirmedReporter, actor)
 	if len(filter.IDs) > 0 {
 		q = q.Where("t.id IN ?", filter.IDs)
 	}
@@ -282,9 +282,9 @@ func (r *Repository) Tickets(ctx context.Context, actor string, filter app.Ticke
 		q = q.Where("t.severity = ?", filter.Severity)
 	}
 	if filter.Search != "" {
-		q = q.Where(`strpos(lower(concat_ws(' ',t.ticket_number,t.title,t.summary,t.location_name)), lower(?)) > 0
+		q = q.Where(`(strpos(lower(concat_ws(' ',t.ticket_number,t.title,t.summary,t.location_name)), lower(?)) > 0
 			OR EXISTS (SELECT 1 FROM reports r JOIN users u ON u.id = r.reporter_id WHERE r.ticket_id=t.id
-				AND r.status='CONFIRMED' AND strpos(lower(u.username), lower(?)) > 0)`, filter.Search, usernameSearch(filter.Search))
+				AND r.status='CONFIRMED' AND strpos(lower(u.username), lower(?)) > 0))`, filter.Search, usernameSearch(filter.Search))
 	}
 	var total int64
 	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {

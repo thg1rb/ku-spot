@@ -34,9 +34,9 @@ BR-<DOMAIN>-<NUMBER>
 | `BR-ROLE-001` | Every user account must hold at least one role. A non-admin account may hold multiple roles simultaneously. |
 | `BR-ROLE-002` | `ADMINISTRATOR` is an **exclusive role** and cannot be combined with any other role on the same account. |
 | `BR-ROLE-003` | A user may belong to **at most one** Department (applicable to `DEPARTMENT_STAFF` only). |
-| `BR-ROLE-004` | A user who is a Reporter of a Report or Ticket must **never** use the `REVIEWER` role to act on that Report or Ticket. |
-| `BR-ROLE-005` | A user who is a Reporter of a Report or Ticket must **never** use the `DEPARTMENT_STAFF` role to perform operational actions on that Ticket. |
-| `BR-ROLE-006` | Operational actions on a Reporter's own Report/Ticket must be executed by a different user with the required role. |
+| `BR-ROLE-004` | A user who is a Reporter of a Report or Ticket must **never** use the `REVIEWER` role to act on that Report or Ticket. The Reviewer Queue excludes the caller’s own pending Reports and Tickets where the caller is a Confirmed Reporter, including their contributions to list and summary counts. |
+| `BR-ROLE-005` | A user who is a Reporter of a Report or Ticket must **never** use the `DEPARTMENT_STAFF` role to perform operational actions on that Ticket. The Department Work Dashboard excludes Tickets where the caller is a Confirmed Reporter from its lists and summary counts. |
+| `BR-ROLE-006` | Operational actions on a Reporter's own Report/Ticket must be executed by a different user with the required role. Direct workspace detail reads remain available with guarded operational controls. Requests violating Separation of Duties return `403 SEPARATION_OF_DUTIES_VIOLATION`. |
 | `BR-ROLE-007` | `ADMINISTRATOR` does not perform operational actions on Tickets or Reports. |
 
 ---
@@ -122,7 +122,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-REV-006` | Reviewers may reject a `PENDING_REVIEW` Report. |
 | `BR-REV-007` | Rejecting a Report requires a non-empty `rejection_reason`. |
 | `BR-REV-008` | Sensitive information (e.g., PII, personal attack, policy violation) is a valid reason to reject a Report. |
-| `BR-REV-009` | Reviewers must never review, confirm, or reject a Report they submitted themselves. |
+| `BR-REV-009` | Reviewers must never review, confirm, or reject a Report they submitted themselves. Exact pending Report lookup supports read-only inspection of the caller’s own Report. |
 | `BR-REV-010` | AI failure must never prevent Reviewers from reviewing, categorizing, matching, confirming, or rejecting Reports manually. |
 
 ---
@@ -206,7 +206,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | `BR-DEP-005` | When Departments are edited, any already-completed Department that remains assigned preserves its completed state. |
 | `BR-DEP-006` | Adding a new Department before the Ticket is Final requires that new Department to complete before auto-resolution. |
 | `BR-DEP-007` | Removing an incomplete Department so that all remaining assigned Departments are complete immediately triggers Auto-`RESOLVED`. |
-| `BR-DEP-009` | Department Staff who are a Reporter of the Ticket must never perform operational actions on that Ticket. |
+| `BR-DEP-009` | Department Staff who are a Reporter of the Ticket must never perform operational actions on that Ticket. Direct inspection of such an assigned Ticket remains available with guarded operational controls. |
 
 > **Concurrency Serialization Note:** Under PostgreSQL `READ COMMITTED`, concurrent Department completions (`BR-DEP-003`) or concurrent Department completion + removal (`BR-DEP-007`) MUST serialize on the parent Ticket row (`SELECT ... FROM tickets WHERE id = $1 FOR UPDATE`) before evaluating Auto-`RESOLVED` so Tickets never stall in `IN_PROGRESS` and emit `AUTO_RESOLVED` at most once.
 

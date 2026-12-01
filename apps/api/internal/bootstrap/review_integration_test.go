@@ -28,6 +28,7 @@ import (
 	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
 	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
 	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
 )
 
 type reviewAuditGate struct {
@@ -160,12 +161,31 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	}
 	imageID := upload(dual)
 	first := readReport(t, submit(dual, imageID, nil), 201, "PENDING_REVIEW")
-	blocked := send(t, app, "GET", queue+"?reviewability=blocked&aiStatus=NOT_RUN&q=walkway", "", dual)
-	blocked.want(t, 200, `"isSelfReported":true`)
-	q := reviewJSON[review.QueueResult](t, blocked)
-	if q.Counts.PendingCount != 1 || q.Counts.ReviewableCount != 0 || len(q.Items) != 1 || len(q.Items[0].Images) != 1 || q.Items[0].Title != "Dark walkway" || strings.Contains(string(blocked.body), "@ku.th") {
-		t.Fatalf("unexpected queue projection: %s", blocked.body)
+	for _, query := range []string{"", "?q=walkway", "?aiStatus=NOT_RUN&q=walkway"} {
+		res := send(t, app, "GET", queue+query, "", dual)
+		res.want(t, 200, `"items":[]`)
+		q := reviewJSON[review.QueueResult](t, res)
+		if q.Counts.PendingCount != 0 || q.Counts.ReviewableCount != 0 || q.Pagination.TotalItems != 0 || q.Pagination.TotalPages != 0 {
+			t.Fatalf("self report inflated queue: %s", res.body)
+		}
 	}
+	for _, viewer := range []struct {
+		cookie *http.Cookie
+		query  string
+		count  int64
+		self   bool
+	}{{dual, "?reportNumber=" + *first.ReportNumber, 0, true}, {reviewer, "?q=walkway&aiStatus=NOT_RUN", 1, false}} {
+		res := send(t, app, "GET", queue+viewer.query, "", viewer.cookie)
+		res.want(t, 200, "")
+		q := reviewJSON[review.QueueResult](t, res)
+		if q.Counts.PendingCount != viewer.count || q.Counts.ReviewableCount != viewer.count ||
+			q.Pagination.TotalItems != 1 || q.Pagination.TotalPages != 1 || len(q.Items) != 1 ||
+			q.Items[0].IsSelfReported != viewer.self || len(q.Items[0].Images) != 1 ||
+			q.Items[0].Title != "Dark walkway" || strings.Contains(string(res.body), "@ku.th") {
+			t.Fatalf("unexpected queue projection: %s", res.body)
+		}
+	}
+	confirm(first.ID, "reject", `{"expectedVersion":1,"reason":"outside scope"}`, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	send(t, app, "GET", queue+"?aiStatus=PENDING", "", reviewer).want(t, 200, `"items":[]`)
 	confirm(first.ID, "confirm-new", newPayload(1, departments[0]), dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	send(t, app, "PATCH", reports+"/"+first.ID, "{"+fields+"}", dual).want(t, 200, `"version":2`)
@@ -232,13 +252,37 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	send(t, app, "GET", api+"/media/report-images/"+imageID, "").want(t, 200, "PNG")
 	send(t, app, "GET", reports+"/"+first.ID, "", dual).want(t, 200, `"ticketNumber":"TKT-2026-00001"`)
 	send(t, app, "GET", api+"/my-reports", "", dual).want(t, 200, `"ticketNumber":"TKT-2026-00001"`)
-	send(t, app, "GET", workspace+"/tickets?q=Verified&status=CONFIRMED&severity=HIGH", "", dual).want(t, 200, `"isSelfReported":true`)
+	for _, query := range []string{"", "?status=CONFIRMED&severity=HIGH", "?q=Verified", "?q=@dual", "?ids=" + target.TicketID} {
+		res := send(t, app, "GET", workspace+"/tickets"+query, "", dual)
+		res.want(t, 200, `"items":[]`)
+		list := reviewJSON[pagination.Result[review.TicketSummary]](t, res)
+		if list.Pagination.TotalItems != 0 || list.Pagination.TotalPages != 0 {
+			t.Fatalf("self ticket inflated list: %s", res.body)
+		}
+	}
+	send(t, app, "GET", ticketPath, "", dual).want(t, 200, `"isSelfReported":true`)
+	send(t, app, "GET", queue, "", dual).want(t, 200, `"activeTicketCount":0`)
+	execute("INSERT INTO ticket_affected_users(ticket_id,user_id) VALUES (?,?)", target.TicketID, reviewerID)
+	res := send(t, app, "GET", workspace+"/tickets?ids="+target.TicketID, "", reviewer)
+	res.want(t, 200, target.TicketNumber)
+	list := reviewJSON[pagination.Result[review.TicketSummary]](t, res)
+	if list.Pagination.TotalItems != 1 || list.Pagination.TotalPages != 1 || len(list.Items) != 1 || list.Items[0].IsSelfReported {
+		t.Fatalf("affected-only ticket lost eligibility: %s", res.body)
+	}
+	send(t, app, "GET", queue, "", reviewer).want(t, 200, `"activeTicketCount":1`)
+	execute("DELETE FROM ticket_affected_users WHERE ticket_id=? AND user_id=?", target.TicketID, reviewerID)
 
 	nextImage := upload(owner)
 	missing := uuid.NewString()
 	submit(owner, nextImage, &missing).want(t, 404, "NOT_FOUND")
 	second := readReport(t, submit(owner, nextImage, &target.TicketID), 201, "PENDING_REVIEW")
-	send(t, app, "GET", queue, "", reviewer).want(t, 200, `"requestedTargetTicketNumber":"TKT-2026-00001"`)
+	hinted := send(t, app, "GET", queue, "", dual)
+	hinted.want(t, 200, `"requestedTargetTicketNumber":"TKT-2026-00001"`)
+	hintQueue := reviewJSON[review.QueueResult](t, hinted)
+	if len(hintQueue.Items) != 1 || hintQueue.Items[0].ID != second.ID || hintQueue.Items[0].IsSelfReported ||
+		hintQueue.Counts.PendingCount != 1 || hintQueue.Counts.ReviewableCount != 1 {
+		t.Fatalf("advisory target changed report eligibility: %s", hinted.body)
+	}
 	attach := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"categoryId":%q,"severity":"LOW","departmentIds":[%q]}`,
 		target.TicketID, categories[1], departments[2])
 	confirm(second.ID, "confirm-existing", attach, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
