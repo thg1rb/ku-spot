@@ -2,7 +2,9 @@ package application
 
 import (
 	"context"
+
 	"errors"
+	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	"testing"
 	"time"
 
@@ -12,13 +14,15 @@ import (
 
 type panicNotification struct{}
 
-func (panicNotification) OnResolved(context.Context, string) {
+func (panicNotification) Enqueue(context.Context, notifications.Event) error { return nil }
+
+func (panicNotification) OnMajorEvent(context.Context, notifications.Event) {
 	panic("test notification failure")
 }
 
 func TestDispatchRecoversAndDrainsPanickingNotification(t *testing.T) {
 	s := New(nil, nil, nil, nil, panicNotification{}, time.Now)
-	s.dispatch(t.Context(), "ticket")
+	s.dispatch(t.Context(), notifications.Event{Type: notifications.Resolved, TicketID: "ticket"})
 	if err := s.Wait(t.Context()); err != nil {
 		t.Fatal(err)
 	}

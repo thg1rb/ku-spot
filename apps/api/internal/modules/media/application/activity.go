@@ -73,6 +73,18 @@ func (s *ActivityService) GetActivityImage(ctx context.Context, viewer *identity
 	return s.media.readImage(ctx, image.ReportImage, image.ActivityEventID != nil)
 }
 
+// ReadBoundActivityImage opens publicly bound evidence for internal consumers.
+func (s *ActivityService) ReadBoundActivityImage(ctx context.Context, id string) (ImageContent, error) {
+	image, err := s.repo.ActivityByID(ctx, id)
+	if err != nil {
+		return ImageContent{}, err
+	}
+	if image.ActivityEventID == nil {
+		return ImageContent{}, domain.ErrNotFound
+	}
+	return s.media.readImage(ctx, image.ReportImage, true)
+}
+
 // BindToActivity participates in the caller's transaction.
 func (s *ActivityService) BindToActivity(ctx context.Context, actorID, activityID string, ids []string) ([]PublicEvidenceImage, error) {
 	result := make([]PublicEvidenceImage, 0, len(ids))

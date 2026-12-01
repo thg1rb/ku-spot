@@ -22,6 +22,7 @@ func TestEventLayouts(t *testing.T) {
 		{name: "reporter reply", event: domain.WaitingInformation, fragment: "#thread", role: "REPORTER", statusLabel: "รอข้อมูลเพิ่มเติม", expected: "ผู้แจ้งปัญหา", accent: "#92400E"},
 		{name: "reviewer request", event: domain.WaitingInformation, fragment: "#thread", role: "REVIEWER", statusLabel: "รอข้อมูลเพิ่มเติม", expected: "ผู้ตรวจสอบ", accent: "#1D4ED8", initial: true},
 		{name: "staff reply", event: domain.WaitingInformation, fragment: "#thread", role: "DEPARTMENT_STAFF", statusLabel: "รอข้อมูลเพิ่มเติม", expected: "สังกัด: Maintenance", accent: "#006B54"},
+		{name: "progress", event: domain.DepartmentAction, statusLabel: "กำลังดำเนินการ", expected: "รายละเอียดการดำเนินงาน", accent: "#006B54"},
 		{name: "resolution", event: domain.Resolved, fragment: "#feedback", statusLabel: "แก้ไขเสร็จแล้ว", expected: "ความพึงพอใจโดยรวม", accent: "#006B54"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -42,6 +43,7 @@ func TestEventLayouts(t *testing.T) {
 				"status": "IN_PROGRESS", "severity": "HIGH", "category": "Electrical", "location": "Gate",
 				"departments": []string{"Maintenance", "Campus Operations"}, "role": tc.role, "username": "public_name",
 				"excerpt": malicious, "reason": malicious, "resolutionSummary": malicious,
+				"departmentName": "Maintenance", "activityAt": date, "activitySummary": malicious,
 				"completionNotes": []map[string]string{{"name": "Maintenance", "note": malicious}},
 				"submittedAt":     date, "reviewedAt": date, "messageAt": date, "resolvedAt": date, "initialRequest": tc.initial,
 				"realName": "PRIVATE_NAME", "email": "PRIVATE_EMAIL", "studentId": "PRIVATE_ID",
@@ -56,7 +58,7 @@ func TestEventLayouts(t *testing.T) {
 					t.Errorf("missing %q in one or both formats", item)
 				}
 			}
-			for _, forbidden := range []string{"PRIVATE_", "private.example", "ZgotmplZ", "WAITING_INFORMATION", "IN_PROGRESS", "REPORT_REJECTED", ">HIGH<", ">RESOLVED<", ">REJECTED<"} {
+			for _, forbidden := range []string{"PRIVATE_", "private.example", "ZgotmplZ", "DEPARTMENT_ACTION", "WAITING_INFORMATION", "IN_PROGRESS", "REPORT_REJECTED", ">HIGH<", ">RESOLVED<", ">REJECTED<"} {
 				if strings.Contains(plain+rich, forbidden) {
 					t.Errorf("unexpected literal %q", forbidden)
 				}
@@ -178,4 +180,50 @@ func renderFixture(t *testing.T, event domain.EventType, preview string, fields 
 		t.Fatal(err)
 	}
 	return plain, rich
+}
+
+func TestResolutionGalleryMixesInlineImagesAndPreviewLinks(t *testing.T) {
+	const base = "https://ku.example"
+	const ticket = "TKT-2026-00001"
+	const first = "4e3b0000-0000-0000-0000-000000000001"
+	const second = "4e3b0000-0000-0000-0000-000000000002"
+	const route = "/api/v1/media/activity-images/"
+	const cid = "evidence-" + first + "@ku-spot.local"
+	link := base + "/tickets/" + ticket
+	images := []domain.EvidenceImage{
+		{ID: first, PreviewURL: route + first, DepartmentName: "Electrical"},
+		{ID: second, PreviewURL: route + second, DepartmentName: "Facilities"},
+	}
+	fields := map[string]any{
+		"baseURL": base, "ctaURL": link + "#feedback", "ticketNumber": ticket,
+		"resolvedAt": "2026-12-01T12:00:00Z", "evidenceImages": images,
+	}
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, rich, err := RenderWithImages(domain.Resolved, "Resolution", link, raw, map[string]string{
+		first: cid, second: "javascript:invalid",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rich, `src="cid:`+cid+`"`) || !strings.Contains(rich, "เปิดดูรูปภาพประกอบ #2") ||
+		strings.Contains(rich, "javascript:") || strings.Contains(rich, "ZgotmplZ") ||
+		!strings.Contains(plain, "Electrical · "+base+route+first) || !strings.Contains(plain, "Facilities · "+base+route+second) ||
+		!strings.Contains(plain, "รูปภาพประกอบการแก้ไข (2 รูป)") {
+		t.Fatal("incorrect resolution gallery")
+	}
+	heading := strings.Index(rich, "รูปภาพประกอบการแก้ไข")
+	if heading < strings.Index(rich, "สรุปผลการดำเนินงาน") || heading > strings.Index(rich, "ร่วมประเมินความพึงพอใจการแก้ไข") {
+		t.Fatal("gallery should sit between the resolution summary and feedback")
+	}
+	images[1].PreviewURL = "//external.example/image.png"
+	raw, err = json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Render(domain.Resolved, "Resolution", link, raw); err == nil {
+		t.Fatal("accepted an unsafe reference from the snapshot")
+	}
 }

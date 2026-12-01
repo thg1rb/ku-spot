@@ -142,12 +142,15 @@ func (s Service) Write(ctx context.Context, id string, actor identity.User, body
 		if err := s.Audit.Record(tx, entry); err != nil {
 			return err
 		}
+		if !request {
+			return nil
+		}
 		return s.Notifications.Enqueue(tx, notifications.Event{
 			Type: notifications.WaitingInformation, TicketID: id, AuthorID: actor.ID,
-			MessageID: result.Message.ID, IsInitialRequest: request,
+			MessageID: result.Message.ID,
 		})
 	})
-	if err == nil {
+	if err == nil && request {
 		s.Notifications.Wake()
 	}
 	return result, err
