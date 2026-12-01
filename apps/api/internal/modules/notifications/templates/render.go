@@ -115,7 +115,7 @@ type snapshot struct {
 	InitialRequest                                                       bool
 	DepartmentName, ActivitySummary                                      string
 	ActivityAt                                                           time.Time
-	EvidenceImages                                                       []domain.EvidenceImage
+	EvidenceImages                                                       []domain.EvidenceImage `json:"evidenceImages"`
 }
 
 type view struct {

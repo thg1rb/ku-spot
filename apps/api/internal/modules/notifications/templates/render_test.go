@@ -113,6 +113,9 @@ func TestEventLayouts(t *testing.T) {
 			if strings.Contains(rich, "ดูรายละเอียดเรื่อง →") != (tc.event == domain.Resolved) {
 				t.Error("unexpected secondary Ticket action")
 			}
+			if tc.event == domain.Resolved && strings.Count(rich, "สรุปผลการดำเนินงาน") != 1 {
+				t.Error("expected a single HTML resolution summary without evidence")
+			}
 		})
 	}
 }
@@ -214,8 +217,13 @@ func TestResolutionGalleryMixesInlineImagesAndPreviewLinks(t *testing.T) {
 		!strings.Contains(plain, "รูปภาพประกอบการแก้ไข (2 รูป)") {
 		t.Fatal("incorrect resolution gallery")
 	}
+	const summaryHeading = "สรุปผลการดำเนินงาน"
+	if strings.Count(rich, summaryHeading) != 1 || strings.Count(plain, summaryHeading) != 1 {
+		t.Fatal("expected a single resolution summary in each format")
+	}
 	heading := strings.Index(rich, "รูปภาพประกอบการแก้ไข")
-	if heading < strings.Index(rich, "สรุปผลการดำเนินงาน") || heading > strings.Index(rich, "ร่วมประเมินความพึงพอใจการแก้ไข") {
+	if heading <= strings.Index(rich, summaryHeading) ||
+		heading >= strings.Index(rich, "ร่วมประเมินความพึงพอใจการแก้ไข") {
 		t.Fatal("gallery should sit between the resolution summary and feedback")
 	}
 	images[1].PreviewURL = "//external.example/image.png"

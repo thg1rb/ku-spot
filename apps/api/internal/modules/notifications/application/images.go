@@ -3,6 +3,7 @@ package application
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"image"
@@ -16,7 +17,10 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 )
 
-const inlineByteBudget = 8 << 20
+const (
+	inlineByteBudget       = 8 << 20 // MIME-encoded bytes, leaving room for the message bodies.
+	mimePartHeaderOverhead = 512
+)
 
 type EvidenceImageReader interface {
 	ReadBoundActivityImage(ctx context.Context, imageID string) (data []byte, mimeType string, err error)
@@ -29,7 +33,9 @@ func (s *Service) prepareImages(ctx context.Context, row domain.Delivery, budget
 	if s.evidence == nil || (row.EventType != domain.Resolved && row.EventType != domain.DepartmentAction) {
 		return nil, nil
 	}
-	var snapshot struct{ EvidenceImages []domain.EvidenceImage }
+	var snapshot struct {
+		EvidenceImages []domain.EvidenceImage `json:"evidenceImages"`
+	}
 	if json.Unmarshal(row.Payload, &snapshot) != nil {
 		return nil, nil // Rendering handles malformed snapshots.
 	}
@@ -54,7 +60,8 @@ func (s *Service) prepareImages(ctx context.Context, row domain.Delivery, budget
 			continue
 		}
 		data, extension, processedType, err := optimizeImage(imageCtx, raw, mimeType)
-		if err != nil || len(data) > budget {
+		encodedSize := encodedInlineSize(len(data))
+		if err != nil || encodedSize > budget {
 			slog.WarnContext(ctx, "email evidence uses preview link",
 				"notification_id", row.ID, "image_id", img.ID, "reason", "image processing or size budget")
 			continue
@@ -64,9 +71,20 @@ func (s *Service) prepareImages(ctx context.Context, row domain.Delivery, budget
 			ContentID: cid, FileName: img.ID + extension, MIMEType: processedType, Data: data,
 		})
 		cids[img.ID] = cid
-		budget -= len(data)
+		budget -= encodedSize
 	}
 	return images, cids
+}
+
+func encodedInlineSize(rawBytes int) int {
+	const lineLength = 76
+	encoded := base64.StdEncoding.EncodedLen(rawBytes)
+	crlfBytes := 0
+	// The MIME writer adds CRLF between lines.
+	if encoded > lineLength {
+		crlfBytes = ((encoded - 1) / lineLength) * 2
+	}
+	return encoded + crlfBytes + mimePartHeaderOverhead
 }
 
 type imageInput struct {

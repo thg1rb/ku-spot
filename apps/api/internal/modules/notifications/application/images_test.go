@@ -12,6 +12,7 @@ import (
 
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/email"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/templates"
 )
 
 func TestOptimizeEvidenceDimensions(t *testing.T) {
@@ -100,6 +101,38 @@ func TestEvidenceFallbackStillSends(t *testing.T) {
 		images, cids := svc.prepareImages(t.Context(), row, 1)
 		if len(images) != 0 || len(cids) != 0 {
 			t.Fatal("attachment exceeded the byte budget")
+		}
+
+		optimized, _, _, err := optimizeImage(t.Context(), raw.Bytes(), "image/png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		encodedSize := encodedInlineSize(len(optimized))
+		if len(optimized) >= encodedSize {
+			t.Fatalf("optimized image size %d must be below MIME size %d", len(optimized), encodedSize)
+		}
+		images, cids = svc.prepareImages(t.Context(), row, encodedSize-1)
+		if len(images) != 0 || len(cids) != 0 {
+			t.Fatal("embedded an image whose raw bytes fit but MIME bytes exceed the budget")
+		}
+		_, rich, err := templates.RenderWithImages(row.EventType, "Progress", url, row.Payload, cids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(rich, `href="https://ku.example`+preview+`"`) {
+			t.Fatal("expected a preview link for the skipped image")
+		}
+
+		images, cids = svc.prepareImages(t.Context(), row, encodedSize)
+		if len(images) != 1 || cids[id] == "" || images[0].ContentID != cids[id] {
+			t.Fatal("expected inline evidence at the exact MIME budget")
+		}
+		_, rich, err = templates.RenderWithImages(row.EventType, "Progress", url, row.Payload, cids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(rich, `src="cid:`+cids[id]+`"`) {
+			t.Fatal("expected the image to render inline at the exact MIME budget")
 		}
 	})
 }

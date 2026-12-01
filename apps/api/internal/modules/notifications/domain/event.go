@@ -20,11 +20,11 @@ type Event struct {
 
 // EvidenceImage identifies publicly bound activity evidence in an outbox snapshot.
 type EvidenceImage struct {
-	ID             string
-	FileName       string
-	MIMEType       string
-	PreviewURL     string
-	DepartmentName string
+	ID             string `json:"id"`
+	FileName       string `json:"fileName"`
+	MIMEType       string `json:"mimeType"`
+	PreviewURL     string `json:"previewUrl"`
+	DepartmentName string `json:"departmentName"`
 }
 
 // Delivery is a committed outbox snapshot claimed for one recipient.
