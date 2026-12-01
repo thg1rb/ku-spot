@@ -79,17 +79,21 @@ export function TicketReevaluationPanel({
     );
   }
 
-  async function runReanalyze() {
+  async function runMutation(work: () => Promise<void>) {
     if (disabled || writing.current) return;
     writing.current = true;
     setBusy(true);
     setError("");
     try {
-      await triggerTicketReevaluation(ticket.id);
-      toast.success("ส่งคำขอให้ AI วิเคราะห์เรื่องใหม่แล้ว");
-      reload();
+      await work();
     } catch (cause) {
-      if (reviewerErrorIs(cause, "TICKET_IS_FINAL")) reload();
+      if (
+        reviewerErrorIs(cause, "STALE_REEVALUATION") ||
+        reviewerErrorIs(cause, "TICKET_IS_FINAL")
+      ) {
+        toast.error(reviewerErrorMessage(cause));
+        reload();
+      }
       setError(reviewerErrorMessage(cause));
     } finally {
       writing.current = false;
@@ -97,7 +101,15 @@ export function TicketReevaluationPanel({
     }
   }
 
-  async function submitDecision(input: ApplyTicketReevaluationInput, confirmed = false) {
+  function runReanalyze() {
+    return runMutation(async () => {
+      await triggerTicketReevaluation(ticket.id);
+      toast.success("ส่งคำขอให้ AI วิเคราะห์เรื่องใหม่แล้ว");
+      reload();
+    });
+  }
+
+  function submitDecision(input: ApplyTicketReevaluationInput, confirmed = false) {
     if (!run || disabled || writing.current) return;
     setError("");
     if (input.action === "apply") {
@@ -122,9 +134,7 @@ export function TicketReevaluationPanel({
       }
     }
 
-    writing.current = true;
-    setBusy(true);
-    try {
+    return runMutation(async () => {
       const result = await applyTicketReevaluation(ticket.id, run.id, input);
       if (input.action === "dismiss") {
         toast.success("คงข้อมูลเรื่องเดิมไว้แล้ว");
@@ -136,19 +146,7 @@ export function TicketReevaluationPanel({
         );
       }
       reload();
-    } catch (cause) {
-      if (
-        reviewerErrorIs(cause, "STALE_REEVALUATION") ||
-        reviewerErrorIs(cause, "TICKET_IS_FINAL")
-      ) {
-        toast.error(reviewerErrorMessage(cause));
-        reload();
-      }
-      setError(reviewerErrorMessage(cause));
-    } finally {
-      writing.current = false;
-      setBusy(false);
-    }
+    });
   }
 
   if (!run) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
@@ -182,6 +183,9 @@ func (r *Repository) CompleteReevaluation(ctx context.Context, reevalID string, 
 }
 
 func (r *Repository) FailReevaluation(ctx context.Context, reevalID, errMsg string) error {
+	if strings.TrimSpace(errMsg) == "" {
+		errMsg = "AI ticket re-evaluation failed."
+	}
 	return r.db.DB(ctx).Exec(`
 		UPDATE ticket_ai_reevaluations
 		SET status = 'FAILED', error_message = ?
