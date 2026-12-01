@@ -37,7 +37,7 @@ Read root `AGENTS.md`, `docs/architecture.md`, `docs/data-model.md`, `docs/busin
 
 ## Non-Negotiable Backend Enforcement Checklist
 
-* Enforce **Separation of Duties** (`BR-ROLE-004`, `BR-ROLE-005`) server-side on every review, department assignment, thread request, re-evaluation apply, and department operational action — including **two-level SoD** (both pending Report and target/parent Ticket) on `confirm-existing` and `correctReport` — never trust client-side guards alone.
+* Enforce **Separation of Duties** (`BR-ROLE-004`, `BR-ROLE-005`) server-side on every review, department assignment, thread request, re-evaluation apply, and department operational action — including **two-level SoD** (both pending Report and target Ticket) on `confirm-existing` — never trust client-side guards alone.
 * Enforce **Exclusive Administrator** (`BR-ROLE-002`, `BR-ROLE-007`) and **max 1 Department per Staff** (`BR-ROLE-003`).
 * Enforce **Optimistic Locking** on Reviewer Confirm/Reject (`report.version == expected_version`, returning `409 STALE_REPORT_VERSION`) and **Revision Freshness** on AI Re-evaluation Apply (`is_outdated == false && ticket_revision == ticket.reevaluation_revision`, returning `409 STALE_REEVALUATION`).
 * Enforce **Pluggable Auth Boundary** (`BR-AUTH-004`) starting with **Google OAuth 2.0 (`@ku.th`)** (`BR-AUTH-001`), and ensure `RESOLVED` is the sole Final Ticket status (auto-triggered when all Responsible Departments complete).

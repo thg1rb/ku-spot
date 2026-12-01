@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -263,24 +264,28 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		len(ticket.Reports) != 2 || ticket.ConfirmedReportCount != 2 || len(ticket.PublicActivities) != 2 || ticket.ThumbnailURL == nil {
 		t.Fatalf("unexpected ticket after attaching report: %s", got.body)
 	}
-	var locations []string
-	if err := db.DB(ctx).Table("campus_locations").Order("id").Limit(2).Pluck("id", &locations).Error; err != nil {
-		t.Fatal(err)
+	linkedReport := func(detail review.TicketDetail) review.ReportEntry {
+		t.Helper()
+		for _, entry := range detail.Reports {
+			if entry.ID == second.ID {
+				return entry
+			}
+		}
+		t.Fatal("attached report missing from reviewer ticket")
+		return review.ReportEntry{}
 	}
-	execute("UPDATE reports SET location_id=? WHERE id=?", locations[0], second.ID)
-	execute("UPDATE campus_locations SET is_active=false WHERE id IN ?", locations)
-	correctAt := func(locationID string) string {
-		return fmt.Sprintf(`{"reportTitle":"Updated title","description":"Updated detail","location":{"locationId":%q,"locationName":"Gate","lat":13.85,"lng":100.56}}`, locationID)
-	}
-	correction := correctAt(locations[0])
+	before := linkedReport(ticket)
 	correctionPath := workspace + "/reports/" + second.ID + "/correction"
-	send(t, app, "PATCH", correctionPath, correction, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
-	send(t, app, "PATCH", workspace+"/reports/"+first.ID+"/correction", correction, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
-	send(t, app, "PATCH", workspace+"/reports/"+selfPending.ID+"/correction", correction, dual).want(t, 409, "TRANSITION_FORBIDDEN")
-	send(t, app, "PATCH", correctionPath, correctAt(locations[1]), reviewer).want(t, 422, "LOCATION_UNAVAILABLE")
-	send(t, app, "PATCH", correctionPath, correction, reviewer).want(t, 200, `"version":2`)
-	send(t, app, "PATCH", correctionPath, correction, reviewer).want(t, 200, `"version":2`)
-	send(t, app, "GET", ticketPath, "", reviewer).want(t, 200, `"reevaluationRevision":2`)
+	changedContent := `{"title":"Changed title","reportTitle":"Changed display title","description":"Changed detail","location":{"locationName":"Elsewhere","detailNote":"Different entrance","lat":13.84,"lng":100.57}}`
+	send(t, app, "PATCH", correctionPath, changedContent, reviewer).want(t, 404, "NOT_FOUND")
+	afterResponse := send(t, app, "GET", ticketPath, "", reviewer)
+	afterResponse.want(t, 200, `"reevaluationRevision":1`)
+	after := linkedReport(reviewJSON[review.TicketDetail](t, afterResponse))
+	if before.Title != after.Title || !reflect.DeepEqual(before.AIGeneratedTitle, after.AIGeneratedTitle) ||
+		before.Description != after.Description || !reflect.DeepEqual(before.Location, after.Location) ||
+		before.Version != after.Version {
+		t.Fatalf("retired route changed the Confirmed Report: before %+v, after %+v", before, after)
+	}
 
 	reject := readReport(t, submit(dual, upload(dual), nil), 201, "PENDING_REVIEW")
 	confirm(reject.ID, "reject", `{"expectedVersion":1,"reason":" "}`, reviewer).want(t, 422, "REJECTION_REASON_REQUIRED")
@@ -443,7 +448,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	}
 	for _, expectation := range []struct{ id, action string }{
 		{first.ID, "CONFIRM_NEW"}, {target.TicketID, "CREATE"}, {second.ID, "CONFIRM_EXISTING"}, {reject.ID, "REJECT"},
-		{second.ID, "CORRECT_CONFIRMED"}, {target.TicketID, "AUTO_RESOLVED"},
+		{target.TicketID, "AUTO_RESOLVED"},
 	} {
 		var count int64
 		err := db.DB(ctx).Table("audit_logs").Where("entity_id=? AND action=?", expectation.id, expectation.action).Count(&count).Error
@@ -451,7 +456,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 			t.Fatalf("%s audit count = %d: %v", expectation.action, count, err)
 		}
 	}
-	send(t, app, "PATCH", correctionPath, correction, reviewer).want(t, 409, "TICKET_IS_FINAL")
+	send(t, app, "PATCH", correctionPath, changedContent, reviewer).want(t, 404, "NOT_FOUND")
 	lateImage := upload(owner)
 	submit(owner, lateImage, &target.TicketID).want(t, 409, "TICKET_IS_FINAL")
 	draft := readReport(t, send(t, app, "POST", reports+"/drafts", fmt.Sprintf(`{%s,"imageIds":[%q]}`, fields, lateImage), owner), 201, "DRAFT")
@@ -658,7 +663,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 				t.Fatalf("unexpected embed weights: %v / %v", summaryWeight, reportsWeight)
 			}
 			vec := []float64{0.96, 0.28, 0}
-			if strings.Contains(input.Summary, "updated-correction") {
+			if len(input.ReportEmbeddings) == 2 {
 				vec = []float64{0.98, 0.20, 0}
 			}
 			return reportDomain.Embedding{
@@ -718,21 +723,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 		t.Fatalf("unexpected ticket_embeddings metadata: %+v", embRow)
 	}
 
-	// 2. Correct confirmed report -> async ticket embedding refreshed
-	if err := db.DB(ctx).Exec("UPDATE tickets SET summary = 'updated-correction' WHERE id = ?", t1.TicketID).Error; err != nil {
-		t.Fatal(err)
-	}
-	send(t, app, "PATCH", "/api/v1/reviewer/reports/"+r1.ID+"/correction",
-		`{"reportTitle":"สายไฟเปลือย ศร.1 (อัปเดต)","description":"สายไฟเปลือยจุดเดิมอัปเดต","location":{"locationId":null,"locationName":"ศร.1","detailNote":null,"lat":13.85,"lng":100.56}}`,
-		reviewer).want(t, 200, `"version":2`)
-	if err := reviewSvc.Wait(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(embedCalls) != 2 {
-		t.Fatalf("expected second embed call after correction, got %d", len(embedCalls))
-	}
-
-	// 3. Create a RESOLVED ticket with identical vector/title -> must NEVER be matched
+	// 2. Create a RESOLVED ticket with identical vector/title -> must NEVER be matched
 	r2Img := upload()
 	r2 := readReport(t, send(t, app, "POST", "/api/v1/reports",
 		fmt.Sprintf(`{"title":"สายไฟเปลือย ศร.1 เดิม","description":"แก้ไขแล้ว","locationName":"ศร.1","lat":13.85,"lng":100.56,"imageIds":[%q]}`, r2Img), owner), 201, "PENDING_REVIEW")
@@ -748,7 +739,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 4. Submit matching report -> matches Active t1 ONLY (excludes RESOLVED t2)
+	// 3. Submit matching report -> matches Active t1 ONLY (excludes RESOLVED t2)
 	r3Img := upload()
 	r3 := readReport(t, send(t, app, "POST", "/api/v1/reports",
 		fmt.Sprintf(`{"title":"สายไฟเปลือยข้าง ศร.1","description":"พบสายไฟเปลือย","locationName":"ศร.1","lat":13.85,"lng":100.56,"imageIds":[%q]}`, r3Img), owner), 201, "PENDING_REVIEW")
@@ -767,7 +758,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 		t.Fatalf("unexpected active-only match result: %+v", matchedRun)
 	}
 
-	// 5. Submit unrelated report -> NO_MATCH
+	// 4. Submit unrelated report -> NO_MATCH
 	r4Img := upload()
 	r4 := readReport(t, send(t, app, "POST", "/api/v1/reports",
 		fmt.Sprintf(`{"title":"ม้านั่งหัก","description":"ม้านั่งไม้หักที่ลานกีฬา","locationName":"ลานกีฬา","lat":13.84,"lng":100.57,"imageIds":[%q]}`, r4Img), owner), 201, "PENDING_REVIEW")
@@ -781,7 +772,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 		t.Fatalf("expected NO_MATCH for unrelated report: %+v", noMatchRun)
 	}
 
-	// 5b. Create a new Active Ticket matching r4 AFTER r4 was analyzed -> opening r4 dynamically recalculates to MATCHED
+	// 4b. Create a new Active Ticket matching r4 AFTER r4 was analyzed -> opening r4 dynamically recalculates to MATCHED
 	r5Img := upload()
 	r5 := readReport(t, send(t, app, "POST", "/api/v1/reports",
 		fmt.Sprintf(`{"title":"ม้านั่งหัก ลานกีฬา","description":"ม้านั่งไม้หักที่ลานกีฬา","locationName":"ลานกีฬา","lat":13.84,"lng":100.57,"imageIds":[%q]}`, r5Img), owner), 201, "PENDING_REVIEW")
@@ -804,17 +795,24 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 		t.Fatalf("expected live recalculation of r4 to MATCH t3, got: %+v", recalcRun)
 	}
 
-	// 6. Confirm existing report into t1 -> async ticket embedding refreshed with 2 report embeddings
+	// 5. Confirm existing report into t1 -> async ticket embedding refreshed with 2 report embeddings
 	confirmExistingBody := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"สายไฟเปลือยข้าง ศร.1 (เพิ่มเติม)","categoryId":%q,"severity":"HIGH","departmentIds":[%q]}`, t1.TicketID, categories[0], departments[0])
 	send(t, app, "POST", "/api/v1/reviewer/reports/"+r3.ID+"/confirm-existing", confirmExistingBody, reviewer).want(t, 200, t1.TicketNumber)
 	if err := reviewSvc.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(embedCalls) != 5 || len(embedCalls[4].ReportEmbeddings) != 2 {
-		t.Fatalf("expected 5th embed call with 2 report embeddings after confirm-existing, got %+v", embedCalls)
+	if len(embedCalls) != 4 || embedCalls[3].TicketID != t1.TicketID || len(embedCalls[3].ReportEmbeddings) != 2 {
+		t.Fatalf("expected refreshed embedding input with both reports after confirm-existing, got %+v", embedCalls)
 	}
 
-	// 7. GET /api/v1/reviewer/tickets?ids= hydration & validation
+	var refreshed bool
+	if err := db.DB(ctx).Table("ticket_embeddings").
+		Select("embedding_values = ARRAY[0.98, 0.20, 0]::double precision[]").
+		Where("ticket_id = ?", t1.TicketID).Scan(&refreshed).Error; err != nil || !refreshed {
+		t.Fatalf("expected persisted embedding refresh after confirm-existing: %v", err)
+	}
+
+	// 6. GET /api/v1/reviewer/tickets?ids= hydration & validation
 	idsRes := send(t, app, "GET", "/api/v1/reviewer/tickets?ids="+t1.TicketID+","+t1.TicketID+","+t2.TicketID, "", reviewer)
 	idsRes.want(t, 200, t1.TicketNumber)
 	var idsPage struct {
@@ -1141,7 +1139,7 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 	t1 := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r1+"/confirm-new", confirmNew, reviewer))
 
 	// Attaching r2 triggers UC-AI-003 (1st call fails gracefully, leaving sanitized FAILED pendingReevaluation).
-	confirmExisting := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"Exposed wire","categoryId":%q,"severity":"CRITICAL","departmentIds":[%q]}`,
+	confirmExisting := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"Reviewed r2 title","categoryId":%q,"severity":"CRITICAL","departmentIds":[%q]}`,
 		t1.TicketID, categories[0], departments[0])
 	send(t, app, "POST", "/api/v1/reviewer/reports/"+r2+"/confirm-existing", confirmExisting, reviewer).want(t, 200, t1.TicketNumber)
 	if err := reviewSvc.Wait(ctx); err != nil {
@@ -1154,17 +1152,6 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 		t.Fatalf("expected sanitized FAILED pendingReevaluation at rev 1, got %+v (rev %d)", detail1.PendingReevaluation, detail1.ReevaluationRevision)
 	}
 	failedID := detail1.PendingReevaluation.ID
-
-	// Correct r2's confirmed title before manual retry -> LoadReevaluationInput must forward ai_generated_title.
-	send(t, app, "PATCH", "/api/v1/reviewer/reports/"+r2+"/correction",
-		`{"reportTitle":"Corrected r2 title","description":"Sparks visible","location":{"locationName":"Gate","lat":13.85,"lng":100.56}}`,
-		reviewer).want(t, 200, `"version":2`)
-	if err := reviewSvc.Wait(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(capturedTitles) != 2 || capturedTitles[0] != "Reviewed r1 title" || capturedTitles[1] != "Corrected r2 title" {
-		t.Fatalf("expected ai_generated_title forwarded to SummarizeTicket, got %+v", capturedTitles)
-	}
 
 	// Dismissing a PENDING run prevents async Complete/Fail from overwriting it.
 	rDismissed := uuid.NewString()
@@ -1181,15 +1168,18 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 		t.Fatalf("expected CompleteReevaluation not to overwrite reviewed row, updated=%v err=%v", updated, err)
 	}
 
-	// Manual retry creates revision 3 (marks prior runs outdated) and completes.
-	send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluate", "", reviewer).want(t, 202, `"ticketRevision":3`)
+	// Manual retry creates revision 2 (marks rev 1 outdated), forwards ai_generated_title, and completes.
+	send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluate", "", reviewer).want(t, 202, `"ticketRevision":2`)
 	if err := reviewSvc.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if len(capturedTitles) != 2 || capturedTitles[0] != "Reviewed r1 title" || capturedTitles[1] != "Reviewed r2 title" {
+		t.Fatalf("expected ai_generated_title forwarded to SummarizeTicket, got %+v", capturedTitles)
+	}
 
 	detail2 := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
-	if detail2.PendingReevaluation == nil || detail2.PendingReevaluation.Status != reportDomain.AICompleted || detail2.ReevaluationRevision != 3 {
-		t.Fatalf("expected COMPLETED pendingReevaluation at rev 3, got %+v (rev %d)", detail2.PendingReevaluation, detail2.ReevaluationRevision)
+	if detail2.PendingReevaluation == nil || detail2.PendingReevaluation.Status != reportDomain.AICompleted || detail2.ReevaluationRevision != 2 {
+		t.Fatalf("expected COMPLETED pendingReevaluation at rev 2, got %+v (rev %d)", detail2.PendingReevaluation, detail2.ReevaluationRevision)
 	}
 	if detail2.PendingReevaluation.SuggestedSummary == nil || *detail2.PendingReevaluation.SuggestedSummary != "Synthesized from 2 reports" {
 		t.Fatalf("unexpected synthesized summary: %+v", detail2.PendingReevaluation.SuggestedSummary)

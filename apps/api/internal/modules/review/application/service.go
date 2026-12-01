@@ -4,7 +4,6 @@ import (
 	"context"
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	"log/slog"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -37,7 +36,6 @@ type ReportStore interface {
 }
 
 type References interface {
-	IsActiveLocation(context.Context, string) (bool, error)
 	IsActiveDepartment(context.Context, string) (bool, error)
 	IsActiveCategory(context.Context, string) (bool, error)
 }
@@ -448,111 +446,6 @@ func (s *Service) Reject(ctx context.Context, actor identity.User, id string, ex
 	return result, err
 }
 
-type Correction struct {
-	ReportTitle *string
-	Description string
-	Location    report.Location
-}
-
-func reportSnapshot(r report.Report) map[string]any {
-	return map[string]any{"version": r.Version, "reportTitle": r.AIGeneratedTitle, "description": r.Description,
-		"location": ToLocation(r.Location)}
-}
-
-func (s *Service) Correct(ctx context.Context, actor identity.User, id string, in Correction) (ReportResult, error) {
-	if err := authorize(actor); err != nil {
-		return ReportResult{}, err
-	}
-	var (
-		result   ReportResult
-		t        ticket.Ticket
-		reevalID string
-	)
-	changed := false
-	err := s.tx.WithTx(ctx, func(tx context.Context) error {
-		r, err := s.reports.Find(tx, id, false)
-		if err != nil {
-			return err
-		}
-		if r.Status != report.Confirmed || r.TicketID == nil {
-			return report.ErrTransition
-		}
-		t, err = s.tickets.Lock(tx, *r.TicketID)
-		if err != nil {
-			return err
-		}
-		if err := t.RequireActive(); err != nil {
-			return err
-		}
-		r, err = s.reports.Find(tx, id, true)
-		if err != nil {
-			return err
-		}
-		if r.Status != report.Confirmed || r.TicketID == nil || *r.TicketID != t.ID {
-			return report.ErrTransition
-		}
-		if err := domain.CheckReportSoD(actor.ID, r.ReporterID); err != nil {
-			return err
-		}
-		if err := s.checkTicketSoD(tx, t.ID, actor.ID); err != nil {
-			return err
-		}
-		previous := r
-		previousLocationID := r.Location.ID
-		r.Description, r.Location = in.Description, in.Location
-		if in.ReportTitle != nil {
-			title, err := domain.RequiredText(*in.ReportTitle, 200)
-			if err != nil {
-				return err
-			}
-			r.AIGeneratedTitle = &title
-		}
-		if err := r.ValidateContent(false); err != nil {
-			return err
-		}
-		result = ReportResult{id, r.Status, r.Version}
-		if reflect.DeepEqual(previous.AIGeneratedTitle, r.AIGeneratedTitle) &&
-			previous.Description == r.Description && reflect.DeepEqual(previous.Location, r.Location) {
-			return nil
-		}
-		if r.Location.ID != nil && (previousLocationID == nil || *previousLocationID != *r.Location.ID) {
-			active, err := s.refs.IsActiveLocation(tx, *r.Location.ID)
-			if err != nil {
-				return err
-			}
-			if !active {
-				return report.ErrLocationUnavailable
-			}
-		}
-		now := s.now().UTC()
-		changed = true
-		r.Version++
-		r.UpdatedAt = now
-		t.ReevaluationRevision++
-		t.UpdatedAt = now
-		if err := s.reports.SaveReview(tx, r); err != nil {
-			return err
-		}
-		if err := s.tickets.SaveState(tx, t); err != nil {
-			return err
-		}
-		run, err := s.createPendingReevaluation(tx, t.ID, id, t.ReevaluationRevision, now)
-		if err != nil {
-			return err
-		}
-		reevalID = run.ID
-		result = ReportResult{id, r.Status, r.Version}
-		return s.record(tx, actor, "REPORT", id, "CORRECT_CONFIRMED", map[string]any{
-			"reporterId": r.ReporterID, "ticketId": t.ID, "before": reportSnapshot(previous), "after": reportSnapshot(r),
-		})
-	})
-	if err == nil && changed {
-		s.dispatchReevaluation(ctx, reevalID, t.ID, id, t.ReevaluationRevision)
-		s.dispatchTicketEmbed(ctx, t.ID, id)
-	}
-	return result, err
-}
-
 func (s *Service) applyDepartmentReplacement(ctx context.Context, actor identity.User, t *ticket.Ticket, desired []string, now time.Time) (bool, error) {
 	ids, err := ticket.DistinctDepartments(desired)
 	if err != nil {
@@ -616,7 +509,6 @@ func (s *Service) applyDepartmentReplacement(ctx context.Context, actor identity
 	}
 	return true, nil
 }
-
 func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, id string, desired []string) (DepartmentResult, error) {
 	if err := authorize(actor); err != nil {
 		return DepartmentResult{}, err

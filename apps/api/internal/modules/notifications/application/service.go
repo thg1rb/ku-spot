@@ -18,14 +18,15 @@ type Outbox interface {
 }
 
 type Service struct {
-	store   Outbox
-	sender  email.Sender
-	baseURL string
-	mu      sync.Mutex
-	baseCtx context.Context
-	running bool
-	wake    bool
-	done    chan struct{}
+	store    Outbox
+	sender   email.Sender
+	evidence EvidenceImageReader
+	baseURL  string
+	mu       sync.Mutex
+	baseCtx  context.Context
+	running  bool
+	wake     bool
+	done     chan struct{}
 }
 
 func New(store Outbox, sender email.Sender, baseURL string) *Service {
@@ -88,7 +89,7 @@ func (s *Service) run() {
 			if base.Err() != nil {
 				break
 			}
-			ctx, cancel := context.WithTimeout(base, 7*time.Second)
+			ctx, cancel := context.WithTimeout(base, 20*time.Second)
 			delivered, err := s.store.DeliverNext(ctx, s.send)
 			cancel()
 			if err != nil {
@@ -105,14 +106,15 @@ func (s *Service) run() {
 }
 
 func (s *Service) send(ctx context.Context, row domain.Delivery) error {
-	plain, rich, err := templates.Render(row.EventType, row.Subject, row.BodyPreview, row.Payload)
+	images, cids := s.prepareImages(ctx, row, inlineByteBudget)
+	plain, rich, err := templates.RenderWithImages(row.EventType, row.Subject, row.BodyPreview, row.Payload, cids)
 	if err != nil {
 		return errors.New("email rendering failed")
 	}
 	msg := email.Message{
-		ID: row.ID, To: row.RecipientEmail, Subject: row.Subject, TextBody: plain, HTMLBody: rich,
+		ID: row.ID, To: row.RecipientEmail, Subject: row.Subject, TextBody: plain, HTMLBody: rich, InlineImages: images,
 	}
-	sendCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	sendCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	err = s.sender.Send(sendCtx, msg)
 	if err == nil {

@@ -132,6 +132,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 		return nil, errors.Join(err, db.Close())
 	}
 	ticketService, activityService := registerTicketOperations(app, db, handler, objects, auditService, hook, time.Now)
+	notificationService.SetEvidenceReader(activityEvidenceReader{activityService})
 	repo := ticketDB.New(db)
 	threadService := threads.Service{Store: threadsDB.Repository{Repository: repo, Connection: db}, Audit: auditService, Notifications: notificationService, Now: time.Now}
 	feedbackService := feedback.Service{Store: feedbackDB.Repository{Repository: repo, Connection: db}, Audit: auditService}
@@ -551,4 +552,10 @@ func (m reportMedia) ReadByReportID(ctx context.Context, reportID string, maxTot
 type emailHooks struct{ *notifications.Service }
 
 func (h emailHooks) OnMajorEvent(context.Context, review.MajorEvent) { h.Wake() }
-func (h emailHooks) OnResolved(context.Context, string)              { h.Wake() }
+
+type activityEvidenceReader struct{ *media.ActivityService }
+
+func (r activityEvidenceReader) ReadBoundActivityImage(ctx context.Context, id string) ([]byte, string, error) {
+	content, err := r.ActivityService.ReadBoundActivityImage(ctx, id)
+	return content.Data, content.MIMEType, err
+}

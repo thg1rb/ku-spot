@@ -413,34 +413,61 @@ it("submits department replacement only after confirming auto-resolution, then r
   expect(screen.queryByRole("button", { name: "บันทึกหน่วยงานที่รับผิดชอบ" })).toBeNull();
 });
 
-it("submits confirmed-report corrections and refreshes the updated ticket", async () => {
-  let latest = ticket;
-  const write = vi.fn();
-  installFetch((path, options) => {
-    if (path === ticketURL) return Response.json(latest);
-    if (path === reportURL + "/correction") {
-      write(JSON.parse(String(options.body)));
-      latest = {
-        ...ticket,
-        reports: [{ ...report, version: 2, description: "Updated concrete location" }],
-      };
-      return Response.json({ reportId: report.id, status: "CONFIRMED", version: 2 });
+it.each(["CONFIRMED", "RESOLVED"] as const)(
+  "renders linked Confirmed Reports read-only on %s tickets",
+  async (status) => {
+    const linked = {
+      ...report,
+      location: {
+        ...report.location,
+        locationName: "East walkway",
+        detailNote: "Next to the ramp",
+      },
+    };
+    let latest: ReviewerTicketDetail = { ...ticket, status, reports: [linked] };
+    const requestInfo = vi.fn();
+    installFetch((path, options) => {
+      if (path === ticketURL) return Response.json(latest);
+      if (path === "/api/v1/tickets/" + ticket.id + "/thread/request-info") {
+        requestInfo(options.method, JSON.parse(String(options.body)));
+        latest = { ...latest, status: "WAITING_INFORMATION" };
+        return Response.json({ ticketStatus: latest.status }, { status: 201 });
+      }
+      return fail(404, "NOT_FOUND");
+    });
+
+    open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+    const card = within((await screen.findByText(linked.reportNumber)).closest("article")!);
+    const heading = card.getByRole("heading", { level: 3, name: linked.title });
+    const location = card.getByText("East walkway · Next to the ramp", { selector: "p" });
+    expect(heading).toBeTruthy();
+    expect(card.getByText(linked.description)).toBeTruthy();
+    expect(location).toBeTruthy();
+    expect(location.parentElement).toBe(heading.parentElement);
+    expect(heading.nextElementSibling).toBe(location);
+    expect(screen.queryByRole("button", { name: "แก้ไข " + linked.reportNumber })).toBeNull();
+    expect(screen.queryByRole("button", { name: "บันทึกรายงานที่แก้ไข" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    if (status === "RESOLVED") {
+      expect(screen.getByText("การจัดการหน่วยงานที่รับผิดชอบถูกล็อกแล้ว")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "ขอข้อมูลเพิ่มเติม" })).toBeNull();
+      return;
     }
-    return fail(404, "NOT_FOUND");
-  });
-  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
-  fireEvent.click(await screen.findByRole("button", { name: "แก้ไข " + report.reportNumber }));
-  const dialog = await screen.findByRole("dialog");
-  fireEvent.change(within(dialog).getByLabelText("รายละเอียดปัญหา"), {
-    target: { value: "Updated concrete location" },
-  });
-  fireEvent.click(within(dialog).getByRole("button", { name: "บันทึกรายงานที่แก้ไข" }));
-  await screen.findByText("Updated concrete location");
-  expect(write).toHaveBeenCalledWith({
-    description: "Updated concrete location",
-    location: report.location,
-  });
-});
+
+    expect(await screen.findByRole("checkbox", { name: secondDepartment.name })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "ขอข้อมูลเพิ่มเติม" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("คำถามถึงผู้แจ้ง (ส่วนตัว)"), {
+      target: { value: "Please clarify" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "ยืนยัน" }));
+    await waitFor(() => {
+      expect(requestInfo).toHaveBeenCalledWith("POST", { body: "Please clarify" });
+      expect(screen.queryByRole("button", { name: "ขอข้อมูลเพิ่มเติม" })).toBeNull();
+    });
+  },
+);
 
 const hintedReport = {
   ...report,
@@ -635,10 +662,7 @@ it("renders historical category, mapped location text and enriched activities wi
   expect(
     (screen.getByRole("button", { name: "บันทึกหน่วยงานที่รับผิดชอบ" }) as HTMLButtonElement).disabled,
   ).toBe(true);
-  expect(
-    (screen.getByRole("button", { name: "แก้ไข " + report.reportNumber }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true);
+  expect(screen.queryByRole("button", { name: "แก้ไข " + report.reportNumber })).toBeNull();
   expect(fetch.mock.calls.some(([path]) => path.includes("master-data"))).toBe(false);
 });
 
@@ -653,64 +677,29 @@ it("shows an explicit final lock and skips master data for resolved tickets", as
   expect(fetch.mock.calls.some(([path]) => path.includes("master-data"))).toBe(false);
 });
 
-it("resets unsaved correction edits and errors when reopened", async () => {
-  installFetch((path) =>
-    path === ticketURL ? Response.json(ticket) : fail(422, "LOCATION_UNAVAILABLE"),
-  );
-  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
-  const edit = await screen.findByRole("button", { name: "แก้ไข " + report.reportNumber });
-  fireEvent.click(edit);
-  const dialog = within(await screen.findByRole("dialog"));
-  fireEvent.change(dialog.getByLabelText("ชื่อรายงาน"), { target: { value: "Uncommitted title" } });
-  fireEvent.change(dialog.getByLabelText("รายละเอียดปัญหา"), {
-    target: { value: "Uncommitted detail" },
+it("reloads after a final Ticket conflict from department replacement", async () => {
+  let status = ticket.status;
+  const fetch = installFetch((path) => {
+    if (path === ticketURL) return Response.json({ ...ticket, status });
+    status = "RESOLVED";
+    return fail(409, "TICKET_IS_FINAL");
   });
-  fireEvent.click(dialog.getByRole("button", { name: "บันทึกรายงานที่แก้ไข" }));
-  expect(await dialog.findByText(/สถานที่ที่เลือกไม่พร้อมใช้งาน/)).toBeTruthy();
-  fireEvent.click(dialog.getByRole("button", { name: "ปิด" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  fireEvent.click(edit);
-  const reopened = within(await screen.findByRole("dialog"));
-  expect((reopened.getByLabelText("ชื่อรายงาน") as HTMLInputElement).value).toBe(report.title);
-  expect((reopened.getByLabelText("รายละเอียดปัญหา") as HTMLTextAreaElement).value).toBe(
-    report.description,
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+  const save = (await screen.findByRole("button", {
+    name: "บันทึกหน่วยงานที่รับผิดชอบ",
+  })) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.click(screen.getByRole("checkbox", { name: secondDepartment.name }));
+  expect(save.disabled).toBe(false);
+  fireEvent.click(save);
+  fireEvent.click(
+    within(await screen.findByRole("alertdialog")).getByRole("button", {
+      name: "ยืนยันการเปลี่ยนหน่วยงาน",
+    }),
   );
-  expect(reopened.queryByRole("alert")).toBeNull();
+  await screen.findByText("เรื่องนี้อยู่ในสถานะสิ้นสุดแล้ว");
+  expect(fetch.mock.calls.filter(([path]) => path === ticketURL)).toHaveLength(2);
 });
-
-it.each(["departments", "correction"] as const)(
-  "reloads after a final Ticket conflict from %s",
-  async (action) => {
-    let status = ticket.status;
-    const fetch = installFetch((path) => {
-      if (path === ticketURL) return Response.json({ ...ticket, status });
-      status = "RESOLVED";
-      return fail(409, "TICKET_IS_FINAL");
-    });
-    open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
-    const save = (await screen.findByRole("button", {
-      name: "บันทึกหน่วยงานที่รับผิดชอบ",
-    })) as HTMLButtonElement;
-    expect(save.disabled).toBe(true);
-    if (action === "departments") {
-      fireEvent.click(screen.getByRole("checkbox", { name: secondDepartment.name }));
-      expect(save.disabled).toBe(false);
-      fireEvent.click(save);
-      fireEvent.click(
-        within(await screen.findByRole("alertdialog")).getByRole("button", {
-          name: "ยืนยันการเปลี่ยนหน่วยงาน",
-        }),
-      );
-    } else {
-      fireEvent.click(screen.getByRole("button", { name: "แก้ไข " + report.reportNumber }));
-      fireEvent.click(
-        within(await screen.findByRole("dialog")).getByRole("button", { name: "บันทึกรายงานที่แก้ไข" }),
-      );
-    }
-    await screen.findByText("เรื่องนี้อยู่ในสถานะสิ้นสุดแล้ว");
-    expect(fetch.mock.calls.filter(([path]) => path === ticketURL)).toHaveLength(2);
-  },
-);
 
 it("copies selected ticket classification defaults with one click when attaching to an existing ticket", async () => {
   const write = vi.fn();

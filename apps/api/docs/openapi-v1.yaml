@@ -240,7 +240,7 @@ paths:
       operationId: recordDepartmentAction
       tags: ["Department Operations"]
       summary: "Record a Department action"
-      description: "Records a public operational update with optional staged evidence while the Ticket is IN_PROGRESS, including follow-up updates from an already-completed department on multi-department Tickets."
+      description: "Records a public operational update with optional staged evidence while the Ticket is IN_PROGRESS, including follow-up updates from an already-completed department on multi-department Tickets. Queues a DEPARTMENT_ACTION email with the progress description and bound evidence per distinct active Confirmed Reporter."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -266,7 +266,7 @@ paths:
       operationId: completeDepartmentWork
       tags: ["Department Operations"]
       summary: "Complete Department work"
-      description: "Records the assignment completion and resolves the Ticket when every department has completed. Final department completion queues a resolution email per distinct Confirmed Reporter."
+      description: "Records the assignment completion and resolves the Ticket when every department has completed. Final department completion queues a resolution email with completion notes and bound evidence from currently assigned completed departments per distinct active Confirmed Reporter."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -1999,48 +1999,12 @@ paths:
         '422': {"$ref": "#/components/responses/ReviewerRejectionFields"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
-  /api/v1/reviewer/reports/{id}/correction:
-    patch:
-      operationId: correctConfirmedReport
-      tags: [Reviewer]
-      summary: "Correct a confirmed report"
-      description: "Requires an Active parent Ticket and both Separation of Duties checks."
-      security:
-      - cookieAuth: []
-      parameters:
-      - {"$ref": "#/components/parameters/RequestId"}
-      - {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
-      - {"$ref": "#/components/parameters/Origin"}
-      - {"$ref": "#/components/parameters/Referer"}
-      - {"$ref": "#/components/parameters/SecFetchSite"}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {"$ref": "#/components/schemas/CorrectConfirmedReportRequest"}
-      responses:
-        '200':
-          description: Successful Reviewer operation.
-          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
-          content:
-            application/json:
-              schema: {"$ref": "#/components/schemas/ReviewerReportMutationResponse"}
-        '400': {"$ref": "#/components/responses/InvalidRequest"}
-        '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
-        '404': {"$ref": "#/components/responses/NotFound"}
-        '409': {"$ref": "#/components/responses/ReviewerCorrectionConflict"}
-        '413': {"$ref": "#/components/responses/BodyTooLarge"}
-        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
-        '422': {"$ref": "#/components/responses/ReviewerCorrectionFields"}
-        '500': {"$ref": "#/components/responses/InternalError"}
-        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/reviewer/tickets/{ticketId}/departments:
     put:
       operationId: updateTicketDepartments
       tags: [Reviewer]
       summary: "Replace responsible departments"
-      description: "Preserves completion on retained departments. Resolves immediately if all remaining departments are complete. Auto-resolution queues a resolution email per distinct Confirmed Reporter."
+      description: "Preserves completion on retained departments. Resolves immediately if all remaining departments are complete. Auto-resolution queues a resolution email with completion notes and bound evidence from currently assigned completed departments per distinct active Confirmed Reporter."
       security:
       - cookieAuth: []
       parameters:
@@ -2158,7 +2122,7 @@ paths:
       operationId: "requestTicketInfo"
       tags: ["Private Thread"]
       summary: "Request information on a CONFIRMED or IN_PROGRESS Ticket and notify Confirmed Reporters."
-      description: "Request information on a CONFIRMED or IN_PROGRESS Ticket. Queues a private thread email per active Confirmed Reporter other than the author."
+      description: "Opens the private thread by transitioning a CONFIRMED or IN_PROGRESS Ticket to WAITING_INFORMATION. Each opening queues one email per distinct active Confirmed Reporter other than the author."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadBody"}}}}
@@ -2179,7 +2143,7 @@ paths:
       operationId: "postTicketThreadMessage"
       tags: ["Private Thread"]
       summary: "Post a private message while waiting for information."
-      description: "Post a private message while waiting for information. Queues a private thread email per active Confirmed Reporter other than the author."
+      description: "Post a private follow-up message while waiting for information. Does not queue email."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadBody"}}}}
@@ -2447,15 +2411,6 @@ components:
             STALE_REPORT_VERSION: {"value": {"error": {"code": "STALE_REPORT_VERSION", "message": "Reload the report before making a decision.", "details": {"expectedVersion": 1, "currentVersion": 2}, "requestId": "ku-request-2026"}}}
             TRANSITION_FORBIDDEN: {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "The report status does not allow this action.", "details": {}, "requestId": "ku-request-2026"}}}
             TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "ku-request-2026"}}}
-    ReviewerCorrectionConflict:
-      description: "The operation conflicts with the current Report or Ticket state."
-      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
-      content:
-        application/json:
-          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
-          examples:
-            TRANSITION_FORBIDDEN: {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "The report status does not allow this action.", "details": {}, "requestId": "ku-request-2026"}}}
-            TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "ku-request-2026"}}}
     ReviewerReevaluationConflict:
       description: "The re-evaluation is stale, already reviewed, not completed, or the ticket is resolved."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
@@ -2486,15 +2441,6 @@ components:
           examples:
             VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Check the reviewer decision fields.", "details": {}, "requestId": "ku-request-2026"}}}
             REJECTION_REASON_REQUIRED: {"value": {"error": {"code": "REJECTION_REASON_REQUIRED", "message": "Provide a rejection reason.", "details": {}, "requestId": "ku-request-2026"}}}
-    ReviewerCorrectionFields:
-      description: "The supplied fields did not pass reviewer validation."
-      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
-      content:
-        application/json:
-          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
-          examples:
-            VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Check the reviewer decision fields.", "details": {}, "requestId": "ku-request-2026"}}}
-            LOCATION_UNAVAILABLE: {"value": {"error": {"code": "LOCATION_UNAVAILABLE", "message": "Select an active campus location.", "details": {}, "requestId": "ku-request-2026"}}}
     ReviewerDepartmentFields:
       description: "Select one or more departments. Newly assigned departments must be active."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
@@ -3538,14 +3484,6 @@ components:
       properties:
         expectedVersion: {"type": "integer", "minimum": 1}
         reason: {"type": "string", "minLength": 1, "maxLength": 1000}
-    CorrectConfirmedReportRequest:
-      type: object
-      additionalProperties: false
-      required: ["description", "location"]
-      properties:
-        reportTitle: {"type": "string", "minLength": 1, "maxLength": 200}
-        description: {"type": "string", "minLength": 1, "maxLength": 5000}
-        location: {"type": "object", "additionalProperties": false, "required": ["locationName", "lat", "lng"], "properties": {"locationId": {"type": "string", "format": "uuid", "nullable": true}, "locationName": {"type": "string", "minLength": 1, "maxLength": 200}, "detailNote": {"type": "string", "maxLength": 255, "nullable": true}, "lat": {"type": "number", "minimum": 13.839, "maximum": 13.858}, "lng": {"type": "number", "minimum": 100.557, "maximum": 100.58}}}
     UpdateTicketDepartmentsRequest:
       type: object
       additionalProperties: false
