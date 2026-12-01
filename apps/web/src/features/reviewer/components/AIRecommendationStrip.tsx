@@ -298,12 +298,12 @@ export function AIRecommendationStrip({
             </p>
           )}
           {detailed?.severityDetails && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-medium text-foreground">คะแนนความเสี่ยง:</span>
-              <span className="font-mono tabular-nums">
+              <span className="tabular-nums">
                 {detailed.severityDetails.riskScore.toFixed(1)}/3.0
               </span>
-              <span className="font-mono tabular-nums">
+              <span className="tabular-nums">
                 ความปลอดภัย {detailed.severityDetails.factors.safetyRisk}/3 · ผลกระทบ{" "}
                 {detailed.severityDetails.factors.operationalImpact}/3 · ขอบเขต{" "}
                 {detailed.severityDetails.factors.affectedScope}/3 · ความเร่งด่วน{" "}

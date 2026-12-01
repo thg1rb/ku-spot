@@ -454,7 +454,7 @@ const alternative = {
   title: "Another ticket",
 };
 
-it("pins and auto-selects an eligible hint once, ahead of other targets", async () => {
+it("pins an eligible hint once ahead of other targets without auto-selecting it", async () => {
   const write = vi.fn();
   installFetch((path, options) => {
     if (path.startsWith(workspace + "/queue")) return respondQueue(hintedReport);
@@ -471,6 +471,9 @@ it("pins and auto-selects an eligible hint once, ahead of other targets", async 
   const card = badge.closest("li");
   expect(card).toBe(card?.parentElement?.firstElementChild);
   await screen.findByRole("button", { name: /เลือกเรื่องนี้.*00002/ });
+  const hintButton = screen.getByRole("button", { name: /เลือกเรื่องนี้.*00001/ });
+  expect(hintButton.getAttribute("aria-pressed")).toBe("false");
+  fireEvent.click(hintButton);
   expect(screen.getAllByRole("button", { name: /เลือกแล้ว.*00001/ })).toHaveLength(1);
   expect(screen.getByText(/บันทึกในประวัติการตรวจสอบรายงาน/)).toBeTruthy();
   await fillVerifiedFields();
@@ -529,7 +532,7 @@ it.each([
     return fail(404, "NOT_FOUND");
   });
   open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
-  await screen.findByRole("button", { name: /เลือกแล้ว.*00001/ });
+  fireEvent.click(await screen.findByRole("button", { name: /เลือกเรื่องนี้.*00001/ }));
   await fillVerifiedFields();
   fireEvent.click(screen.getByRole("button", { name: "ยืนยันเข้าเรื่องเดิม" }));
   expect(await screen.findByText(message)).toBeTruthy();
@@ -1415,7 +1418,109 @@ it("handles failed ticket AI reevaluation retry and dismiss", async () => {
   fireEvent.click(screen.getByRole("button", { name: "ปิดแจ้งเตือน" }));
   await waitFor(() => expect(apply).toHaveBeenCalledWith({ action: "dismiss" }));
 
-  fireEvent.click(screen.getByRole("button", { name: "วิเคราะห์ใหม่" }));
+  fireEvent.click(await screen.findByRole("button", { name: "วิเคราะห์ใหม่" }));
   await waitFor(() => expect(reevaluate).toHaveBeenCalledTimes(1));
   expect(await screen.findByText("AI กำลังประเมินข้อมูลเรื่องใหม่")).toBeTruthy();
+});
+
+it("toggles ticket selection, skips pinning during search, and clears selection on leave or reload", async () => {
+  const matchedHintReport: ReviewerQueueItem = {
+    ...hintedReport,
+    latestAiRun: {
+      id: "ai-match-highlight",
+      reportId: report.id,
+      reportVersion: 1,
+      status: "COMPLETED",
+      isOutdated: false,
+      suggestedCategoryId: "category",
+      categoryConfidence: 90,
+      categoryReason: null,
+      alternativeCategoryId: null,
+      suggestedSeverity: "HIGH",
+      severityRationale: null,
+      severityDetails: null,
+      recommendedDepartmentIds: [department.id],
+      recommendedDepartments: [],
+      keywords: [],
+      matchDecision: "MATCHED",
+      candidateTicketId: ticket.id,
+      candidateSimilarity: 88,
+      similarCandidates: [{ ticketId: ticket.id, similarity: 88 }],
+      modelVersion: "gemini-2.5-flash",
+      errorMessage: null,
+      createdAt: stamp,
+      updatedAt: stamp,
+    },
+  };
+  installFetch((path) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue(matchedHintReport);
+    if (path === ticketURL) return Response.json(ticket);
+    if (path.startsWith(workspace + "/tickets?")) {
+      const params = new URLSearchParams(path.split("?")[1] ?? "");
+      if (params.get("ids")) return respondPage([ticket]);
+      if (params.get("q") === "Another") return respondPage([alternative]);
+      return respondPage([ticket, alternative]);
+    }
+    return fail(404, "NOT_FOUND");
+  });
+
+  const view = open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+
+  const aiSection = (await screen.findByRole("heading", { name: "เรื่องที่ AI แนะนำ" })).closest(
+    "section",
+  )!;
+  const allSection = screen.getByRole("heading", { name: "เรื่องที่เปิดอยู่ทั้งหมด" }).closest("section")!;
+
+  // Initial load / refresh has no pre-selected highlight
+  const aiButton = await within(aiSection).findByRole("button", {
+    name: /เลือกเรื่องนี้\s*TKT-2026-00001/,
+  });
+  expect(aiButton.getAttribute("aria-pressed")).toBe("false");
+
+  // Selecting a ticket highlights it; clicking again clears the selection
+  fireEvent.click(aiButton);
+  const selectedAiButton = within(aiSection).getByRole("button", {
+    name: /เลือกแล้ว\s*TKT-2026-00001/,
+  });
+  expect(selectedAiButton.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(selectedAiButton);
+  expect(
+    within(aiSection)
+      .getByRole("button", { name: /เลือกเรื่องนี้\s*TKT-2026-00001/ })
+      .getAttribute("aria-pressed"),
+  ).toBe("false");
+
+  // Re-select and search in bottom section: selected/hinted ticket must NOT be pinned when searching
+  fireEvent.click(within(aiSection).getByRole("button", { name: /เลือกเรื่องนี้\s*TKT-2026-00001/ }));
+  fireEvent.change(within(allSection).getByLabelText("ค้นหาเรื่องที่เปิดอยู่"), {
+    target: { value: "Another" },
+  });
+  expect(await within(allSection).findByText(alternative.title)).toBeTruthy();
+  expect(within(allSection).queryByText(ticket.title)).toBeNull();
+
+  // Leaving the page (pagehide / unmount) clears selection
+  fireEvent(window, new Event("pagehide"));
+  expect(
+    within(aiSection)
+      .getByRole("button", { name: /เลือกเรื่องนี้\s*TKT-2026-00001/ })
+      .getAttribute("aria-pressed"),
+  ).toBe("false");
+
+  fireEvent.click(within(aiSection).getByRole("button", { name: /เลือกเรื่องนี้\s*TKT-2026-00001/ }));
+  expect(
+    within(aiSection)
+      .getByRole("button", { name: /เลือกแล้ว\s*TKT-2026-00001/ })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+
+  view.unmount();
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  const reopenedAiSection = (
+    await screen.findByRole("heading", { name: "เรื่องที่ AI แนะนำ" })
+  ).closest("section")!;
+  expect(
+    (
+      await within(reopenedAiSection).findByRole("button", { name: /เลือกเรื่องนี้\s*TKT-2026-00001/ })
+    ).getAttribute("aria-pressed"),
+  ).toBe("false");
 });
