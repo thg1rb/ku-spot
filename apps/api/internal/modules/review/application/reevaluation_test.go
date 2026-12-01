@@ -15,7 +15,6 @@ import (
 type memoryReevalStore struct {
 	runs        map[string]TicketAIReevaluation
 	order       []string
-	assignments []ticket.DepartmentAssignment
 	reports     []ReevaluationReportInput
 	activeDepts []ReevaluationDepartment
 }
