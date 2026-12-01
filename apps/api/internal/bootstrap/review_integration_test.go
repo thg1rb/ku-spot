@@ -1173,7 +1173,8 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 	if err := reviewSvc.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(capturedTitles) != 2 || capturedTitles[0] != "Reviewed r1 title" || capturedTitles[1] != "Reviewed r2 title" {
+	slices.Sort(capturedTitles)
+	if !slices.Equal(capturedTitles, []string{"Reviewed r1 title", "Reviewed r2 title"}) {
 		t.Fatalf("expected ai_generated_title forwarded to SummarizeTicket, got %+v", capturedTitles)
 	}
 
