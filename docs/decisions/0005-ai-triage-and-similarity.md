@@ -11,7 +11,7 @@ Earlier design notes listed recency alongside semantic, keyword, and geospatial 
 
 ## Decision
 
-- **Dedicated `ticket_embeddings` projection:** Store one weighted-blend vector (`0.6 * summary_vector + 0.4 * centroid(report_embeddings)`) and aggregated `keywords` per Ticket in `ticket_embeddings` (`ticket_id` PK with `ON DELETE CASCADE` to `tickets`), populated asynchronously after commit via `POST /v1/triage/embed-ticket` whenever a Reviewer confirms a new Ticket, attaches a Report to an existing Ticket, or corrects a Confirmed Report (`review.Service` post-commit `TicketEmbedHook`, non-blocking on errors).
+- **Dedicated `ticket_embeddings` projection:** Store one weighted-blend vector (`0.6 * summary_vector + 0.4 * centroid(report_embeddings)`) and aggregated `keywords` per Ticket in `ticket_embeddings` (`ticket_id` PK with `ON DELETE CASCADE` to `tickets`), populated asynchronously after commit via `POST /v1/triage/embed-ticket` whenever a Reviewer confirms a new Ticket or attaches a Report to an Existing Active Ticket (`review.Service` post-commit `TicketEmbedHook`, non-blocking on errors). See [ADR 0012](0012-retire-confirmed-report-correction.md) for the retired trigger.
 - **3-signal deterministic backend matcher (no recency factor):** `apps/api` (`reports/domain/matching.go`) scores every Active Ticket (`status IN ('CONFIRMED', 'IN_PROGRESS', 'WAITING_INFORMATION')`, excluding `RESOLVED`) on a `0–100%` scale using:
   `score = (0.45 * RescaleCosineRelevance(CosineSimilarity) + 0.40 * KeywordScore + 0.15 * LocationScore) * 100`
   - `CosineSimilarity` is clamped to `[0, 1]` and requires matching `(embedding_model, embedding_dimensions, embedding_text_version)`.

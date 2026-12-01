@@ -170,7 +170,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `severity` TEXT NOT NULL (`Severity`)
   * `location_id` UUID NULL REFERENCES `campus_locations(id)`, `location_name` TEXT NOT NULL, `location_detail_note` TEXT NULL, `lat` DOUBLE PRECISION NOT NULL, `lng` DOUBLE PRECISION NOT NULL
   * `confirmed_by` UUID NOT NULL REFERENCES `users(id)`, `confirmed_at` TIMESTAMPTZ NOT NULL
-  * `reevaluation_revision` INTEGER NOT NULL DEFAULT 0 *(monotonically incremented whenever a Confirmed Report is attached via `UC-REV-002` or corrected via `UC-REV-005`, preventing out-of-order/stale AI re-evaluation applies)*
+  * `reevaluation_revision` INTEGER NOT NULL DEFAULT 0 *(monotonically incremented whenever a Confirmed Report is attached via `UC-REV-002`, preventing out-of-order/stale AI re-evaluation applies)*
   * `resolved_at` TIMESTAMPTZ NULL, `resolution_summary` TEXT NULL
   * `created_at` TIMESTAMPTZ NOT NULL, `updated_at` TIMESTAMPTZ NOT NULL
   * *Indexes:* `(status, confirmed_at DESC)` for Public Feed; `(category_id)`, `(severity)`, `(confirmed_at DESC)`.

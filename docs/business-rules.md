@@ -88,7 +88,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-RPT-005` | Only `.png`, `.jpg`, and `.jpeg` image formats are accepted (and EXIF metadata must be stripped prior to storage/serving). |
 | `BR-RPT-006` | Reporters do not specify Category, Severity, or Department when creating a Report. |
 | `BR-RPT-007` | Reporters provide a concise `title` on submission; AI may optionally suggest a rephrased `ai_generated_title` (and Reviewers may override it during verification; see [ADR 0008](decisions/0008-reporter-authored-report-title.md)). |
-| `BR-RPT-008` | Reporters may edit a `PENDING_REVIEW` Report until a Reviewer confirms or rejects it. |
+| `BR-RPT-008` | Only the owning Reporter may edit a Report’s `title`, `description`, and location while it is `DRAFT` or `PENDING_REVIEW`. Confirmed Report content and its display title are read-only for every role. |
 | `BR-RPT-009` | Every saved edit to a `PENDING_REVIEW` Report must trigger a fresh AI analysis run. |
 | `BR-RPT-010` | Previous AI analysis results must be marked `outdated` whenever a `PENDING_REVIEW` Report is edited. |
 | `BR-RPT-011` | Reviewers may confirm or reject **only against the latest Report version**. |
@@ -167,7 +167,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-AI-011` | AI may optionally propose a rephrased Report Title (`ai_generated_title`) while preserving the Reporter's authored `title` (see [ADR 0008](decisions/0008-reporter-authored-report-title.md)). |
 | `BR-AI-012` | AI must generate a Ticket Title and Ticket Summary. |
 | `BR-AI-013` | Increasing Report count must **never** automatically increase Ticket Severity. |
-| `BR-AI-014` | Adding or correcting a Confirmed Report on a Ticket triggers AI Ticket Re-evaluation (`UC-AI-003`). |
+| `BR-AI-014` | Adding a Confirmed Report to an Existing Active Ticket via `UC-REV-002` triggers AI Ticket Re-evaluation (`UC-AI-003`). |
 | `BR-AI-015` | Ticket Re-evaluation output is strictly a recommendation; Reviewers must approve any change to final Ticket data. |
 | `BR-AI-016` | AI must never confirm or reject a Report. |
 | `BR-AI-017` | AI must never create a final operational Ticket autonomously. |
@@ -296,7 +296,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | --- | --- |
 | `BR-AUD-001` | Every Ticket maintains a Public Activity Timeline. |
 | `BR-AUD-002` | Additional Information Thread must remain strictly separate from Public Activity Timeline. |
-| `BR-AUD-003` | Audit every Report save, submit, edit, cancel, confirm, reject, and correction. |
+| `BR-AUD-003` | Audit every Report save, submit, edit, cancel, confirm, and reject. `CORRECT_CONFIRMED` is retained for historical entries. |
 | `BR-AUD-004` | Audit every AI recommendation run (including version and outdated/failure status). |
 | `BR-AUD-005` | Audit every Reviewer final decision and override. |
 | `BR-AUD-006` | Audit every Ticket status transition and Responsible Department change. |
@@ -331,7 +331,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Set / Change own Username | No | Yes | Yes | Yes | Yes | Unique check (`BR-AUTH-006`) |
 | Save/Edit/Submit/Cancel own Draft or Pending Report | No | Yes | — | — | No | Owner only; before Confirm/Reject |
 | Review / Confirm / Reject Pending Report | No | No | Yes | No | No | **Not Reporter of Report** (`BR-ROLE-004`) + latest `version`; for `confirm-existing`, also **Not Reporter of Target Ticket** |
-| Correct Confirmed Report / Review Ticket AI Re-evaluation | No | No | Yes | No | No | **Active Parent Ticket** + **Not Reporter of Report OR Parent Ticket** |
+| Review Ticket AI Re-evaluation | No | No | Yes | No | No | **Active Ticket** + **Not a Confirmed Reporter of the Ticket** |
 | Add / Remove Responsible Departments on Active Ticket | No | No | Yes | No | No | Active Ticket + **Not Reporter of Ticket** |
 | Start Work / Resume Work / Record Action / Confirm Dept Completion | No | No | No | Yes | No | Assigned Dept + **Not Reporter of Ticket** (`BR-ROLE-005`) |
 | Request Additional Info (`WAITING_INFORMATION`) | No | No | Yes | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept (if Staff) + **Not Reporter of Ticket** (follow-up questions while already `WAITING_INFORMATION` use Thread messages with one email per eligible recipient and no additional status event) |

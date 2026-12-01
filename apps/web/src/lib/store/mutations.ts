@@ -82,12 +82,6 @@ export type StoreAction =
   | { type: "cancelReport"; id: string }
   | { type: "simulateEdit"; id: string }
   | { type: "review"; id: string; version: number; decision: Decision }
-  | {
-      type: "correctReport";
-      id: string;
-      title: string;
-      fields: Pick<ReportFields, "description" | "location">;
-    }
   | { type: "departments"; id: string; ids: string[] }
   | {
       type: "reevaluate";
@@ -492,8 +486,7 @@ export function applyAction(
   if (
     action.type === "cancelReport" ||
     action.type === "simulateEdit" ||
-    action.type === "review" ||
-    action.type === "correctReport"
+    action.type === "review"
   ) {
     const report = fetchById(state.reports, action.id);
     if (action.type === "cancelReport") {
@@ -521,28 +514,6 @@ export function applyAction(
         { simulated: true, version: updated.version },
         fetchById(state.users, report.reporterId),
       );
-      return done(report.id);
-    }
-    if (action.type === "correctReport") {
-      requireRule(
-        report.status === "CONFIRMED" && report.ticketId,
-        "FORBIDDEN",
-        "แก้ไขได้เฉพาะรายงานที่ยืนยันแล้ว",
-      );
-      const ticket = fetchById(state.tickets, report.ticketId);
-      allow(canReviewOrManageTicket(actor, ticket, state.reports));
-      assertActive(ticket);
-      const updated = {
-        ...report,
-        ...action.fields,
-        aiGeneratedTitle: requiredText(action.title, "กรุณากรอกชื่อรายงาน"),
-        version: report.version + 1,
-        updatedAt: now,
-      };
-      validateReport(updated);
-      put(state.reports, updated);
-      put(state.tickets, reevaluation(ticket, updated));
-      audit("REPORT", report.id, "CORRECT_CONFIRMED", { version: updated.version });
       return done(report.id);
     }
     const decision = action.decision;

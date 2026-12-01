@@ -20,16 +20,12 @@ import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
 import { ReportLoading } from "@/features/reports/components/ReporterAccess";
 import { DepartmentAssignmentProgress } from "@/features/tickets/components/TicketPanels";
 import { getPublicMasterData } from "@/lib/api/masterdata";
-import {
-  correctConfirmedReport,
-  getReviewerTicket,
-  updateTicketDepartments,
-} from "@/lib/api/reviewer";
+import { getReviewerTicket, updateTicketDepartments } from "@/lib/api/reviewer";
 import { asReportImage } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { formatThaiDateTime } from "@/lib/format";
-import { CorrectReport, DepartmentManager } from "../components/TicketReviewControls";
+import { DepartmentManager } from "../components/TicketReviewControls";
 import {
   ReviewerError,
   ReviewerNotFound,
@@ -106,7 +102,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
           <CheckCircle2 aria-hidden="true" />
           <AlertTitle>เรื่องนี้อยู่ในสถานะสิ้นสุดแล้ว</AlertTitle>
           <AlertDescription>
-            การแก้ไขรายงานและหน่วยงานที่รับผิดชอบถูกล็อกแล้ว
+            การจัดการหน่วยงานที่รับผิดชอบถูกล็อกแล้ว
             {ticket.resolvedAt ? ` · แก้ไขเสร็จเมื่อ ${formatThaiDateTime(ticket.resolvedAt)}` : ""}
           </AlertDescription>
         </Alert>
@@ -235,28 +231,11 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
                         {report.aiGeneratedTitle ?? report.title}
                       </h3>
                     </div>
-                    {(data || disabled) && (
-                      <CorrectReport
-                        key={report.version}
-                        report={{ ...report, location: reviewerLocation(report.location) }}
-                        locations={data?.locations ?? []}
-                        onFinal={resource.reload}
-                        disabled={disabled}
-                        save={async (reportTitle, { description, location }) => {
-                          if (!location) return "กรุณาระบุสถานที่";
-                          await correctConfirmedReport(report.id, {
-                            reportTitle:
-                              reportTitle.trim() === (report.aiGeneratedTitle ?? report.title)
-                                ? undefined
-                                : reportTitle,
-                            description,
-                            location: { ...location, detailNote: location.detailNote ?? null },
-                          });
-                          resource.reload();
-                          return undefined;
-                        }}
-                      />
-                    )}
+                    <p className="text-sm text-muted-foreground wrap-anywhere">
+                      {[report.location.locationName, report.location.detailNote]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
                   </div>
                   <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground wrap-anywhere">
                     {report.description}

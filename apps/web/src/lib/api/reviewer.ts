@@ -93,12 +93,6 @@ type Confirmation = {
   departmentIds: string[];
 };
 
-export type CorrectConfirmedReportInput = {
-  reportTitle?: string;
-  description: string;
-  location: ReviewerLocation;
-};
-
 type ConfirmResult = { reportId: string; ticketId: string; ticketNumber: string };
 type ReportResult = { reportId: string; status: ReportStatus; version: number };
 type DepartmentResult = { ticketId: string; status: TicketStatus; resolvedAt: string | null };
@@ -122,7 +116,7 @@ export function getReviewerTicket(ticketNumber: string, signal?: AbortSignal) {
   });
 }
 
-function mutate<T>(path: string, method: "POST" | "PATCH" | "PUT", input: object) {
+function mutate<T>(path: string, method: "POST" | "PUT", input: object) {
   return apiFetch<T>("/reviewer/" + path, { method, body: JSON.stringify(input) });
 }
 
@@ -146,10 +140,6 @@ export function confirmExistingTicket(
 
 export function rejectReport(id: string, input: { expectedVersion: number; reason: string }) {
   return mutate<ReportResult>(reportPath(id, "reject"), "POST", input);
-}
-
-export function correctConfirmedReport(id: string, input: CorrectConfirmedReportInput) {
-  return mutate<ReportResult>(reportPath(id, "correction"), "PATCH", input);
 }
 
 export function updateTicketDepartments(id: string, departmentIds: string[]) {

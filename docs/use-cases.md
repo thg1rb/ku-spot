@@ -1,6 +1,6 @@
 # KU Spot — Use Case Specification (Requirement Freeze 1)
 
-> **Source of Truth:** Derived from **Requirement Freeze 1 (V4)** and linked to [docs/business-rules.md](business-rules.md) (`BR-*`). All 41 active Use Cases below define the expected end-to-end behavior across Web, Go API, and Python AI Gateway (`UC-TKT-005` was retired with the removal of `CANNOT_RESOLVE`).
+> **Source of Truth:** Derived from **Requirement Freeze 1 (V4)** and linked to [docs/business-rules.md](business-rules.md) (`BR-*`). All 40 active Use Cases below define the expected end-to-end behavior across Web, Go API, and Python AI Gateway (`UC-TKT-005` was retired with the removal of `CANNOT_RESOLVE`).
 
 ---
 
@@ -8,7 +8,7 @@
 
 * **Public Visitor** — Unauthenticated reader browsing Public Feed, Ticket Detail, Public Report Detail, Campus Map, Public Activity Timeline, and Public Reporter Profiles.
 * **Reporter** — Authenticated campus user who creates/edits/cancels Reports, participates in private Threads for their confirmed Tickets, toggles Mark Affected, and submits/edits Feedback.
-* **Reviewer** — Central triage officer who verifies Reports, overrides AI recommendations, controls Ticket matching and Responsible Department assignments, corrects Confirmed Reports, and requests additional information.
+* **Reviewer** — Central triage officer who verifies Reports, overrides AI recommendations, controls Ticket matching and Responsible Department assignments, views linked Confirmed Reports, and requests additional information.
 * **Department Staff** — Staff belonging to at most one Department who operates on assigned Active Tickets, records actions/evidence, confirms department completion, and views Department Analytics.
 * **Administrator** — Exclusive system administration role managing Users, Roles, Permissions, Categories, Departments, Locations, and System-wide Analytics (never operates on Tickets).
 * **AI Service** — Stateless multimodal Decision Support service (`apps/ai`) analyzing Images + Description + Location.
@@ -31,12 +31,12 @@
 | `UC-RPT-005` | Add Report from Existing Active Ticket | Reporter | `BR-RPT-014`..`015`, `BR-REV-003`..`005` |
 | `UC-AI-001` | Analyze and Match Report | AI Service | `BR-AI-001`..`013` |
 | `UC-AI-002` | Re-analyze Edited Pending Report | AI Service | `BR-RPT-009`..`012`, `BR-AI-020` |
-| `UC-AI-003` | Re-evaluate Ticket after Confirmed Report Change | AI Service / Reviewer | `BR-AI-014`, `BR-AI-015` |
+| `UC-AI-003` | Re-evaluate Ticket after attaching a Confirmed Report | AI Service / Reviewer | `BR-AI-014`, `BR-AI-015` |
 | `UC-REV-001` | Review Pending Report | Reviewer | `BR-ROLE-004`, `BR-REV-001`..`010` |
 | `UC-REV-002` | Confirm Report into Existing Ticket | Reviewer | `BR-GEN-005`, `BR-TKT-001`, `BR-NOT-004` |
 | `UC-REV-003` | Confirm New Ticket | Reviewer | `BR-TKT-008`..`013` |
 | `UC-REV-004` | Reject Pending Report | Reviewer | `BR-REV-006`..`009` |
-| `UC-REV-005` | Correct Confirmed Report | Reviewer | `BR-AI-014`..`015`, `BR-AUD-003`..`005` |
+| `UC-REV-005` | Correct Confirmed Report (Retired) | — | [ADR 0012](decisions/0012-retire-confirmed-report-correction.md) |
 | `UC-REV-006` | Change Responsible Departments | Reviewer | `BR-TKT-004`, `BR-DEP-004`..`007`, `BR-ROLE-004` |
 | `UC-PUB-001` | Browse Public Feed | Public Visitor | `BR-PUB-001`..`003` |
 | `UC-PUB-002` | Search / Filter / Paginate Tickets | Public Visitor | `BR-PUB-004`..`007` |
@@ -141,8 +141,8 @@
 * **Main Flow:** Mark previous `AIAnalysisRun` records `is_outdated = true` → Execute fresh analysis against latest Report version → Persist new run → Reviewer views latest run as current recommendation.
 * **Exception:** AI failure records `FAILED` without blocking manual review.
 
-### `UC-AI-003` — Re-evaluate Ticket after Confirmed Report Change
-* **Trigger:** A new Confirmed Report is attached to an existing Ticket (`UC-REV-002`) OR a Reviewer corrects a Confirmed Report (`UC-REV-005`).
+### `UC-AI-003` — Re-evaluate Ticket after attaching a Confirmed Report
+* **Trigger:** A new Confirmed Report is attached to an Existing Active Ticket (`UC-REV-002`).
 * **Main Flow:**
   1. Inside the triggering transaction (while holding `FOR UPDATE` on the Ticket row), increment `tickets.reevaluation_revision`, mark prior unreviewed `ticket_ai_reevaluations` rows `is_outdated = true`, and create a new `ticket_ai_reevaluations(status = 'PENDING', ticket_revision = <new_revision>)` row.
   2. After commit, invoke AI Gateway with all Confirmed Reports for that revision snapshot → Re-evaluate suggested Ticket Severity (without auto-escalating purely on count, `BR-AI-013`), Ticket Title/Summary, and Responsible Department recommendations → Update that specific `reevalId` row to `COMPLETED` (or `FAILED` with `error_message` on outage, preserving the confirmed Report and Ticket intact).
@@ -170,9 +170,9 @@
 * **Preconditions:** Report is `PENDING_REVIEW` at expected `version`; Reviewer is not Reporter of the Report; non-empty `rejection_reason` provided (e.g., Out of Scope, Non-actionable, Sensitive Information, Reviewer discretion).
 * **Main Flow:** Transition Report to `REJECTED` (Final State) → Keep the Report private with no Ticket link → Write Audit Log and queue `REPORT_REJECTED` for the Report owner.
 
-### `UC-REV-005` — Correct Confirmed Report
-* **Preconditions:** Report is `CONFIRMED`; parent Ticket is **Active** (`CONFIRMED`, `IN_PROGRESS`, or `WAITING_INFORMATION` — `409 TICKET_IS_FINAL` if `RESOLVED`); Actor is `REVIEWER` and is **neither** the Reporter of that Report **nor** a Confirmed Reporter of the parent Ticket (`BR-ROLE-004`).
-* **Main Flow:** Reviewer updates erroneous Report fields/title → Increment `report.version` → Write `CORRECT_CONFIRMED` Audit Log → Trigger `UC-AI-003` Ticket Re-evaluation (isolated from commit; AI failure records `ticket_ai_reevaluations(status='FAILED')`) → Reviewer inspects any new Ticket recommendations.
+### `UC-REV-005` — Correct Confirmed Report (Retired)
+
+Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Confirmed Report content and display title are read-only.
 
 ### `UC-REV-006` — Change Responsible Departments
 * **Preconditions:** Ticket is **Active**; Actor is `REVIEWER` and not a Reporter of the Ticket; resulting department list has `≥ 1` department.

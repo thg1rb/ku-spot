@@ -2,7 +2,7 @@
 
 import { ReviewerAccess } from "../liveReviewer";
 import { LiveReviewerTicket } from "./LiveReviewerTicket";
-import { CorrectReport, DepartmentManager } from "../components/TicketReviewControls";
+import { DepartmentManager } from "../components/TicketReviewControls";
 
 import Link from "next/link";
 import { BackButton } from "@/components/shared/BackButton";
@@ -291,26 +291,18 @@ function PrototypeReviewerTicket({ ticketNumber }: { ticketNumber: string }) {
             <h2>รายงานที่ยืนยันแล้ว</h2>
             {reports.map((report) => (
               <div key={report.id} className="grid gap-2 border-b pb-2 last:border-0">
-                <p>{report.aiGeneratedTitle}</p>
-                <div>
-                  <CorrectReport
-                    key={`${report.id}:${report.version}`}
-                    report={report}
-                    locations={state.locations}
-                    disabled={disabled}
-                    description="ระบบจะวิเคราะห์ข้อมูลของเรื่องอีกครั้งหลังบันทึก"
-                    successMessage="บันทึกรายงานและวิเคราะห์เรื่องใหม่แล้ว"
-                    save={async (title, fields) => {
-                      const result = await dispatch({
-                        type: "correctReport",
-                        id: report.id,
-                        title,
-                        fields,
-                      });
-                      return result.ok ? undefined : result.message;
-                    }}
-                  />
-                </div>
+                <p className="font-mono text-xs text-muted-foreground tabular-nums">
+                  {report.reportNumber}
+                </p>
+                <h3>{report.aiGeneratedTitle ?? report.title}</h3>
+                {report.location && (
+                  <p className="text-sm text-muted-foreground wrap-anywhere">
+                    {[report.location.locationName, report.location.detailNote]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                )}
+                <p className="whitespace-pre-wrap text-sm wrap-anywhere">{report.description}</p>
               </div>
             ))}
           </section>
