@@ -195,8 +195,8 @@ AI operates strictly as a **Decision Support System**:
 ### 6.5 Major Event Email Notifications (`BR-NOT-001`..`006`)
 
 * Confirmation of a new or existing Ticket and rejection of a Report email the affected Report’s owner.
-* Opening an additional-information request and each authorized follow-up email the other active Confirmed Reporters on the Ticket. The email identifies the sender by public username and Ticket role, includes a bounded excerpt, and links to the private Thread.
-* Auto-resolution emails the distinct Confirmed Reporters with the resolution summary and a Feedback link. Each email includes Thai plain text and HTML. Affected-only users are excluded.
+* Each additional-information opening request emails the other active Confirmed Reporters on the Ticket. Follow-up posts remain in the private thread. The email identifies the sender by public username and Ticket role, includes a bounded excerpt, and links to the private Thread.
+* Department progress updates email distinct active Confirmed Reporters the progress note and attached evidence. Auto-resolution emails them the resolution summary, completion notes and evidence from currently assigned completed departments, and a Feedback link. Each email includes Thai plain text and HTML. Affected-only users are excluded.
 
 ---
 

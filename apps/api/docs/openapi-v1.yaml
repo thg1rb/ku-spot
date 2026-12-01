@@ -240,7 +240,7 @@ paths:
       operationId: recordDepartmentAction
       tags: ["Department Operations"]
       summary: "Record a Department action"
-      description: "Records a public operational update with optional staged evidence while the Ticket is IN_PROGRESS, including follow-up updates from an already-completed department on multi-department Tickets."
+      description: "Records a public operational update with optional staged evidence while the Ticket is IN_PROGRESS, including follow-up updates from an already-completed department on multi-department Tickets. Queues a DEPARTMENT_ACTION email with the progress description and bound evidence per distinct active Confirmed Reporter."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -266,7 +266,7 @@ paths:
       operationId: completeDepartmentWork
       tags: ["Department Operations"]
       summary: "Complete Department work"
-      description: "Records the assignment completion and resolves the Ticket when every department has completed. Final department completion queues a resolution email per distinct Confirmed Reporter."
+      description: "Records the assignment completion and resolves the Ticket when every department has completed. Final department completion queues a resolution email with completion notes and bound evidence from currently assigned completed departments per distinct active Confirmed Reporter."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -2004,7 +2004,7 @@ paths:
       operationId: updateTicketDepartments
       tags: [Reviewer]
       summary: "Replace responsible departments"
-      description: "Preserves completion on retained departments. Resolves immediately if all remaining departments are complete. Auto-resolution queues a resolution email per distinct Confirmed Reporter."
+      description: "Preserves completion on retained departments. Resolves immediately if all remaining departments are complete. Auto-resolution queues a resolution email with completion notes and bound evidence from currently assigned completed departments per distinct active Confirmed Reporter."
       security:
       - cookieAuth: []
       parameters:
@@ -2056,7 +2056,7 @@ paths:
       operationId: "requestTicketInfo"
       tags: ["Private Thread"]
       summary: "Request information on a CONFIRMED or IN_PROGRESS Ticket and notify Confirmed Reporters."
-      description: "Request information on a CONFIRMED or IN_PROGRESS Ticket. Queues a private thread email per active Confirmed Reporter other than the author."
+      description: "Opens the private thread by transitioning a CONFIRMED or IN_PROGRESS Ticket to WAITING_INFORMATION. Each opening queues one email per distinct active Confirmed Reporter other than the author."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadBody"}}}}
@@ -2077,7 +2077,7 @@ paths:
       operationId: "postTicketThreadMessage"
       tags: ["Private Thread"]
       summary: "Post a private message while waiting for information."
-      description: "Post a private message while waiting for information. Queues a private thread email per active Confirmed Reporter other than the author."
+      description: "Post a private follow-up message while waiting for information. Does not queue email."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadBody"}}}}
