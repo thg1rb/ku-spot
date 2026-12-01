@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight, ClipboardCheck, Copy, RotateCcw } from "lucide-react";
@@ -166,17 +166,18 @@ function EligibleTargets({
       (ticket) =>
         !ticket.isSelfReported &&
         isActiveTicket(ticket.status) &&
-        ticket.id !== requested?.id &&
+        (!hideRecommendedInAll || ticket.id !== requested?.id) &&
         !unavailableTargets.includes(ticket.id) &&
         (!hideRecommendedInAll || !recommendedIds.has(ticket.id)),
     ) ?? [];
   const matches = allMatches.slice(subIndex * CARDS_PER_PAGE, (subIndex + 1) * CARDS_PER_PAGE);
   const pinned =
+    hideRecommendedInAll &&
     requested &&
     !requested.isSelfReported &&
     isActiveTicket(requested.status) &&
     !unavailableTargets.includes(requested.id) &&
-    (!hideRecommendedInAll || !recommendedIds.has(requested.id))
+    !recommendedIds.has(requested.id)
       ? requested
       : null;
   const totalItems = page?.pagination.totalItems ?? 0;
@@ -316,7 +317,7 @@ function EligibleTargets({
             className="grid max-h-96 gap-2 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]"
           >
             {visiblePinned && card(visiblePinned, { hinted: true })}
-            {matches.map((ticket) => card(ticket))}
+            {matches.map((ticket) => card(ticket, { hinted: ticket.id === requested?.id }))}
           </ul>
         )}
         {page &&
@@ -438,6 +439,17 @@ function LiveReviewWorkspace({
   const [reason, setReason] = useState("");
   const [manualTarget, setManualTarget] = useState<ReviewerTicketSummary>();
   const [unavailableTargets, setUnavailableTargets] = useState<string[]>([]);
+
+  useEffect(() => {
+    const clearSelection = () => {
+      setManualTarget(undefined);
+    };
+    window.addEventListener("pagehide", clearSelection);
+    return () => {
+      window.removeEventListener("pagehide", clearSelection);
+      clearSelection();
+    };
+  }, []);
   const aiCandidates = useApiResource(
     useCallback(
       (signal: AbortSignal) =>
@@ -483,13 +495,8 @@ function LiveReviewWorkspace({
     ),
     mode === "existing" && !!hintNumber && !report.isSelfReported,
   );
-  const requested = hint.result.status === "ready" ? hint.result.value : null;
-  const selection =
-    manualTarget ??
-    (requested && !requested.isSelfReported && isActiveTicket(requested.status)
-      ? requested
-      : undefined);
-  const selected = selection && !unavailableTargets.includes(selection.id) ? selection : undefined;
+  const selected =
+    manualTarget && !unavailableTargets.includes(manualTarget.id) ? manualTarget : undefined;
   const [targetRefresh, setTargetRefresh] = useState(0);
   const [error, setError] = useState("");
   const [stale, setStale] = useState<{ expected: number; current?: number }>();
@@ -525,6 +532,10 @@ function LiveReviewWorkspace({
     setManualTarget(topMatchedTicket);
     setMode("existing");
     setError("");
+  }
+
+  function toggleTarget(ticket: ReviewerTicketSummary) {
+    setManualTarget((current) => (current?.id === ticket.id ? undefined : ticket));
   }
 
   function applySelectedTicketDefaults(ticket: ReviewerTicketSummary) {
@@ -753,7 +764,7 @@ function LiveReviewWorkspace({
                     hint={hint}
                     unavailableTargets={unavailableTargets}
                     selected={selected}
-                    onSelect={setManualTarget}
+                    onSelect={toggleTarget}
                     disabled={disabled}
                   />
                 )}

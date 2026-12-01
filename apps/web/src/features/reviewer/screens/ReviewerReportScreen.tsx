@@ -650,7 +650,9 @@ export default function ReviewerReportScreen({ reportNumber }: { reportNumber: s
   return (
     <ReviewerAccess
       path={`/reviewer/reports/${reportNumber}`}
-      live={(userId) => <LiveReviewerReport reportNumber={reportNumber} key={userId} />}
+      live={(userId) => (
+        <LiveReviewerReport reportNumber={reportNumber} key={`${userId}:${reportNumber}`} />
+      )}
       prototype={<PrototypeReviewerReport reportNumber={reportNumber} />}
     />
   );
