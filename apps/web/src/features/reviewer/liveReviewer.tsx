@@ -52,6 +52,7 @@ export function ReviewerError({ message, retry }: { message: string; retry: () =
 
 const messages: Record<string, string> = {
   SEPARATION_OF_DUTIES_VIOLATION: "คุณไม่สามารถตรวจสอบรายงานหรือเรื่องที่คุณเป็นผู้แจ้งได้",
+  STALE_REEVALUATION: "ข้อมูลเรื่องเปลี่ยนแปลงระหว่างรอผล AI กรุณาโหลดข้อมูลล่าสุดแล้วลองอีกครั้ง",
   TICKET_IS_FINAL: "เรื่องนี้แก้ไขเสร็จแล้ว กรุณาตรวจสอบสถานะล่าสุด",
   TRANSITION_FORBIDDEN: "สถานะรายงานเปลี่ยนแล้ว กรุณากลับไปตรวจสอบคิวล่าสุด",
   REJECTION_REASON_REQUIRED: "กรุณาระบุเหตุผลที่ปฏิเสธรายงาน",

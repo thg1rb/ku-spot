@@ -153,22 +153,40 @@ type PublicActivity struct {
 	EvidenceImages []media.PublicEvidenceImage `json:"evidenceImages"`
 }
 
+type TicketAIReevaluation struct {
+	ID                       string                  `json:"id"`
+	TicketID                 string                  `json:"ticketId"`
+	TriggeredByReportID      string                  `json:"triggeredByReportId"`
+	TicketRevision           int                     `json:"ticketRevision"`
+	Status                   report.AIAnalysisStatus `json:"status"`
+	IsOutdated               bool                    `json:"isOutdated"`
+	SuggestedTitle           *string                 `json:"suggestedTitle"`
+	SuggestedSummary         *string                 `json:"suggestedSummary"`
+	SuggestedSeverity        *ticket.Severity        `json:"suggestedSeverity"`
+	RecommendedDepartmentIDs []string                `json:"recommendedDepartmentIds"`
+	Rationale                *string                 `json:"rationale"`
+	ModelVersion             *string                 `json:"modelVersion"`
+	ErrorMessage             *string                 `json:"errorMessage"`
+	IsReviewed               bool                    `json:"isReviewed"`
+	CreatedAt                time.Time               `json:"createdAt"`
+}
+
 type TicketSummary struct {
-	ID                   string              `json:"id"`
-	TicketNumber         string              `json:"ticketNumber"`
-	Title                string              `json:"title"`
-	Summary              string              `json:"summary"`
-	Status               ticket.TicketStatus `json:"status"`
-	Severity             ticket.Severity     `json:"severity"`
-	CategoryID           string              `json:"categoryId"`
-	CategoryName         string              `json:"categoryName"`
-	Location             Location            `json:"location"`
-	Departments          []TicketDepartment  `json:"departments"`
-	ConfirmedReportCount int64               `json:"confirmedReportCount"`
-	IsSelfReported       bool                `json:"isSelfReported"`
-	ThumbnailURL         *string             `json:"thumbnailUrl"`
-	ConfirmedAt          time.Time           `json:"confirmedAt"`
-	PendingReevaluation  *struct{}           `json:"pendingReevaluation"`
+	ID                   string                `json:"id"`
+	TicketNumber         string                `json:"ticketNumber"`
+	Title                string                `json:"title"`
+	Summary              string                `json:"summary"`
+	Status               ticket.TicketStatus   `json:"status"`
+	Severity             ticket.Severity       `json:"severity"`
+	CategoryID           string                `json:"categoryId"`
+	CategoryName         string                `json:"categoryName"`
+	Location             Location              `json:"location"`
+	Departments          []TicketDepartment    `json:"departments"`
+	ConfirmedReportCount int64                 `json:"confirmedReportCount"`
+	IsSelfReported       bool                  `json:"isSelfReported"`
+	ThumbnailURL         *string               `json:"thumbnailUrl"`
+	ConfirmedAt          time.Time             `json:"confirmedAt"`
+	PendingReevaluation  *TicketAIReevaluation `json:"pendingReevaluation"`
 }
 
 type TicketDetail struct {

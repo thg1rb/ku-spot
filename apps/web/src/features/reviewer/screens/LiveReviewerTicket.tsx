@@ -26,6 +26,7 @@ import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { formatThaiDateTime } from "@/lib/format";
 import { DepartmentManager } from "../components/TicketReviewControls";
+import { TicketReevaluationPanel } from "../components/TicketReevaluationPanel";
 import {
   ReviewerError,
   ReviewerNotFound,
@@ -48,7 +49,8 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
   const ticket = resource.result.status === "ready" ? resource.result.value : undefined;
   const active = !!ticket && isActiveTicket(ticket.status);
   const editable = active && !ticket?.isSelfReported;
-  const master = useApiResource(getPublicMasterData, editable);
+  const needsMasterData = editable || (active && !!ticket?.pendingReevaluation);
+  const master = useApiResource(getPublicMasterData, needsMasterData);
   if (resource.result.status === "error" && reviewerErrorIs(resource.result.error, "NOT_FOUND")) {
     return <ReviewerNotFound record="ticket" />;
   }
@@ -107,11 +109,20 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
           </AlertDescription>
         </Alert>
       )}
-      {active && !ticket.isSelfReported && master.result.status === "error" && (
+      {active && needsMasterData && master.result.status === "error" && (
         <ReviewerError message={reviewerErrorMessage(master.result.error)} retry={master.reload} />
       )}
-      {active && !ticket.isSelfReported && master.result.status === "loading" && (
+      {active && needsMasterData && master.result.status === "loading" && (
         <Skeleton role="status" aria-label="กำลังโหลดข้อมูลอ้างอิง" className="h-24" />
+      )}
+      {active && (data || (disabled && !ticket.pendingReevaluation)) && (
+        <TicketReevaluationPanel
+          key={`${ticket.pendingReevaluation?.id ?? ticket.id}:${ticket.pendingReevaluation?.status ?? "none"}:${ticket.reevaluationRevision}`}
+          ticket={ticket}
+          departments={data?.departments ?? []}
+          disabled={disabled}
+          reload={resource.reload}
+        />
       )}
 
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">

@@ -1286,6 +1286,182 @@ it("paginates active target tickets 5 per page directly with the API and shows s
   expect(within(allSection).queryByText("Active Campus Ticket #1")).toBeNull();
 });
 
+it("renders pending ticket AI reevaluation, confirms auto-resolution on apply, and supports retry/dismiss", async () => {
+  const apply = vi.fn();
+  const reevaluate = vi.fn();
+  const pendingTicket: ReviewerTicketDetail = {
+    ...ticket,
+    reevaluationRevision: 2,
+    pendingReevaluation: {
+      id: "reeval-1",
+      ticketId: ticket.id,
+      triggeredByReportId: report.id,
+      ticketRevision: 2,
+      status: "COMPLETED",
+      isOutdated: false,
+      suggestedTitle: "Urgent exposed wiring at North gate",
+      suggestedSummary: "Synthesized summary across 2 reports",
+      suggestedSeverity: "CRITICAL",
+      recommendedDepartmentIds: [department.id],
+      rationale: "พบสายไฟเปลือยเพิ่มเติม",
+      modelVersion: "gemini-2.5-flash",
+      errorMessage: null,
+      isReviewed: false,
+      createdAt: stamp,
+    },
+  };
+  let current: ReviewerTicketDetail = pendingTicket;
+  installFetch((path, options) => {
+    if (path === ticketURL) return Response.json(current);
+    if (path === workspace + "/tickets/" + ticket.id + "/reevaluations/reeval-1/apply") {
+      apply(JSON.parse(String(options.body)));
+      current = {
+        ...ticket,
+        title: "Urgent exposed wiring at North gate",
+        summary: "Synthesized summary across 2 reports",
+        severity: "CRITICAL",
+        status: "RESOLVED",
+        resolvedAt: stamp,
+        pendingReevaluation: null,
+      };
+      return Response.json({ ticketId: ticket.id, status: "RESOLVED", resolvedAt: stamp });
+    }
+    if (path === workspace + "/tickets/" + ticket.id + "/reevaluate") {
+      reevaluate();
+      return Response.json(
+        { ...pendingTicket.pendingReevaluation, status: "PENDING" },
+        { status: 202 },
+      );
+    }
+    return fail(404, "NOT_FOUND");
+  });
+
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+
+  expect(await screen.findByText("ข้อเสนอแนะอัปเดตเรื่องจาก AI")).toBeTruthy();
+  expect(screen.getByText("Urgent exposed wiring at North gate")).toBeTruthy();
+  expect(screen.getByText(/พบสายไฟเปลือยเพิ่มเติม/)).toBeTruthy();
+
+  // Apply recommends only completed department -> opens auto-resolve confirmation dialog
+  fireEvent.click(screen.getByRole("button", { name: "นำข้อเสนอแนะไปใช้" }));
+  expect(apply).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole("button", { name: "ยืนยันบันทึกและปิดเรื่อง" }));
+  await waitFor(() => expect(apply).toHaveBeenCalledWith({ action: "apply" }));
+  expect(await screen.findByText("เรื่องนี้อยู่ในสถานะสิ้นสุดแล้ว")).toBeTruthy();
+});
+
+it("handles failed ticket AI reevaluation retry and dismiss", async () => {
+  const apply = vi.fn();
+  const reevaluate = vi.fn();
+  const failedTicket: ReviewerTicketDetail = {
+    ...ticket,
+    reevaluationRevision: 1,
+    pendingReevaluation: {
+      id: "reeval-failed",
+      ticketId: ticket.id,
+      triggeredByReportId: report.id,
+      ticketRevision: 1,
+      status: "FAILED",
+      isOutdated: false,
+      suggestedTitle: null,
+      suggestedSummary: null,
+      suggestedSeverity: null,
+      recommendedDepartmentIds: [],
+      rationale: null,
+      modelVersion: null,
+      errorMessage: "upstream 503",
+      isReviewed: false,
+      createdAt: stamp,
+    },
+  };
+  let current: ReviewerTicketDetail = failedTicket;
+  installFetch((path, options) => {
+    if (path === ticketURL) return Response.json(current);
+    if (path === workspace + "/tickets/" + ticket.id + "/reevaluate") {
+      reevaluate();
+      current = {
+        ...failedTicket,
+        reevaluationRevision: 2,
+        pendingReevaluation: {
+          ...failedTicket.pendingReevaluation!,
+          id: "reeval-pending",
+          ticketRevision: 2,
+          status: "PENDING",
+          errorMessage: null,
+        },
+      };
+      return Response.json(current.pendingReevaluation, { status: 202 });
+    }
+    if (path === workspace + "/tickets/" + ticket.id + "/reevaluations/reeval-failed/apply") {
+      apply(JSON.parse(String(options.body)));
+      return Response.json({ ticketId: ticket.id, status: ticket.status, resolvedAt: null });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+
+  expect(await screen.findByText("AI ประเมินข้อมูลเรื่องใหม่ไม่สำเร็จ")).toBeTruthy();
+  expect(screen.getByText("upstream 503")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "ปิดแจ้งเตือน" }));
+  await waitFor(() => expect(apply).toHaveBeenCalledWith({ action: "dismiss" }));
+
+  fireEvent.click(await screen.findByRole("button", { name: "วิเคราะห์ใหม่" }));
+  await waitFor(() => expect(reevaluate).toHaveBeenCalledTimes(1));
+  expect(await screen.findByText("AI กำลังประเมินข้อมูลเรื่องใหม่")).toBeTruthy();
+});
+
+it("loads department names for read-only AI reevaluation suggestions on self-reported tickets", async () => {
+  const selfTicket: ReviewerTicketDetail = {
+    ...ticket,
+    isSelfReported: true,
+    reevaluationRevision: 1,
+    pendingReevaluation: {
+      id: "reeval-sod",
+      ticketId: ticket.id,
+      triggeredByReportId: report.id,
+      ticketRevision: 1,
+      status: "COMPLETED",
+      isOutdated: false,
+      suggestedTitle: "Updated title",
+      suggestedSummary: "Updated summary",
+      suggestedSeverity: "HIGH",
+      recommendedDepartmentIds: [department.id, secondDepartment.id],
+      rationale: "ต้องประสานงานเพิ่ม",
+      modelVersion: "gemini-2.5-flash",
+      errorMessage: null,
+      isReviewed: false,
+      createdAt: stamp,
+    },
+  };
+  const fetch = installFetch((path) => {
+    if (path === ticketURL) return Response.json(selfTicket);
+    return fail(404, "NOT_FOUND");
+  });
+
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+
+  expect(await screen.findByText("ข้อเสนอแนะอัปเดตเรื่องจาก AI")).toBeTruthy();
+  expect(
+    screen.getByText(`หน่วยงานที่แนะนำ: ${department.name} · ${secondDepartment.name}`),
+  ).toBeTruthy();
+  expect(screen.queryByText(secondDepartment.id)).toBeNull();
+  expect(fetch.mock.calls.some(([path]) => path.includes("master-data"))).toBe(true);
+  expect(
+    (screen.getByRole("button", { name: "นำข้อเสนอแนะไปใช้" }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  expect((screen.getByRole("button", { name: "แก้ไขก่อนบันทึก" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  expect((screen.getByRole("button", { name: "วิเคราะห์ใหม่" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  expect((screen.getByRole("button", { name: "คงข้อมูลเดิมไว้" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+});
+
 it("toggles ticket selection, skips pinning during search, and clears selection on leave or reload", async () => {
   const matchedHintReport: ReviewerQueueItem = {
     ...hintedReport,

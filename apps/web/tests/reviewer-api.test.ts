@@ -1,11 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  applyTicketReevaluation,
   confirmExistingTicket,
   confirmNewTicket,
   getReviewerTicket,
   listReviewerQueue,
   listReviewerTickets,
   rejectReport,
+  triggerTicketReevaluation,
   updateTicketDepartments,
 } from "@/lib/api/reviewer";
 
@@ -53,20 +55,30 @@ it("sends the precise HTTP method and fields for each Reviewer write", async () 
   await confirmExistingTicket("r", linked);
   await rejectReport("r", rejected);
   await updateTicketDepartments("t", ["dept"]);
+  await triggerTicketReevaluation("t");
+  await applyTicketReevaluation("t", "reeval-1", { action: "apply", severity: "CRITICAL" });
   expect(
     fetch.mock.calls.map(([path, options]) => [
       path,
       options.method,
-      JSON.parse(String(options.body)),
+      options.body ? JSON.parse(String(options.body)) : undefined,
     ]),
   ).toEqual([
     ["/api/v1/reviewer/reports/r/confirm-new", "POST", created],
     ["/api/v1/reviewer/reports/r/confirm-existing", "POST", linked],
     ["/api/v1/reviewer/reports/r/reject", "POST", rejected],
     ["/api/v1/reviewer/tickets/t/departments", "PUT", { departmentIds: ["dept"] }],
+    ["/api/v1/reviewer/tickets/t/reevaluate", "POST", undefined],
+    [
+      "/api/v1/reviewer/tickets/t/reevaluations/reeval-1/apply",
+      "POST",
+      { action: "apply", severity: "CRITICAL" },
+    ],
   ]);
-  for (const [, options] of fetch.mock.calls)
-    expect(new Headers(options.headers).get("Content-Type")).toBe("application/json");
+  for (const [, options] of fetch.mock.calls) {
+    if (options.body)
+      expect(new Headers(options.headers).get("Content-Type")).toBe("application/json");
+  }
 });
 
 it("preserves HTTP conflict details for explicit stale-version recovery", async () => {

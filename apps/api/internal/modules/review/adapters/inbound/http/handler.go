@@ -115,6 +115,40 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 			}
 			return s.ReplaceDepartments(ctx, actor, id, in.DepartmentIDs)
 		}))
+	write(fiber.MethodPost, "/tickets/:ticketId/reevaluate", func(c fiber.Ctx) error {
+		id := c.Params("ticketId")
+		if err := normalizeID(&id); err != nil {
+			return err
+		}
+		actor, _ := auth.Actor(c)
+		value, err := s.TriggerReevaluation(c.Context(), actor, id)
+		return respond(c, 202, value, err)
+	})
+	write(fiber.MethodPost, "/tickets/:ticketId/reevaluations/:reevalId/apply", func(c fiber.Ctx) error {
+		ticketID := c.Params("ticketId")
+		reevalID := c.Params("reevalId")
+		if err := normalizeID(&ticketID); err != nil {
+			return err
+		}
+		if err := normalizeID(&reevalID); err != nil {
+			return err
+		}
+		var input *app.ApplyReevaluationInput
+		if err := platform.DecodeJSON(c, &input); err != nil {
+			return err
+		}
+		if input == nil {
+			return apperror.Invalid
+		}
+		if input.DepartmentIDs != nil {
+			if err := normalizeIDs(input.DepartmentIDs); err != nil {
+				return err
+			}
+		}
+		actor, _ := auth.Actor(c)
+		value, err := s.ApplyReevaluation(c.Context(), actor, ticketID, reevalID, *input)
+		return respond(c, 200, value, err)
+	})
 }
 
 type rejectRequest struct {
@@ -221,6 +255,8 @@ func mapError(err error) error {
 		return apperror.New(403, "SEPARATION_OF_DUTIES_VIOLATION", "A reporter cannot act as reviewer on their own report or ticket.")
 	case errors.Is(err, report.ErrNotFound), errors.Is(err, ticket.ErrNotFound):
 		return apperror.NotFound
+	case errors.Is(err, domain.ErrStaleReevaluation):
+		return apperror.New(409, "STALE_REEVALUATION", "The ticket re-evaluation is outdated or already reviewed.")
 	case errors.Is(err, ticket.ErrFinal):
 		return apperror.New(409, "TICKET_IS_FINAL", "The ticket is resolved.")
 	case errors.Is(err, report.ErrTransition):
