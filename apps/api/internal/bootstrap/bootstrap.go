@@ -461,17 +461,21 @@ func (a reportAI) SummarizeTicket(ctx context.Context, input review.Reevaluation
 			ResponsibilityScope: dept.ResponsibilityScope,
 		})
 	}
-	res, err := a.client.SummarizeTicket(ctx, ai.SummarizeTicketRequest{
-		Domain:       "campus_facilities",
-		Language:     "th",
-		LocationName: input.LocationName,
-		CategoryName: input.CategoryName,
-		CurrentTicket: &ai.CurrentTicketInput{
+	var currentTicket *ai.CurrentTicketInput
+	if input.TicketTitle != "" && input.TicketSummary != "" {
+		currentTicket = &ai.CurrentTicketInput{
 			Title:           input.TicketTitle,
 			Description:     input.TicketSummary,
 			Severity:        &sev,
 			DepartmentCodes: input.AssignedDepartmentIDs,
-		},
+		}
+	}
+	res, err := a.client.SummarizeTicket(ctx, ai.SummarizeTicketRequest{
+		Domain:           "campus_facilities",
+		Language:         "th",
+		LocationName:     input.LocationName,
+		CategoryName:     input.CategoryName,
+		CurrentTicket:    currentTicket,
 		Reports:          reportsIn,
 		Departments:      deptsIn,
 		IncludeEmbedding: false,

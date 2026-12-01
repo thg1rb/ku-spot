@@ -22,8 +22,10 @@ import (
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	notificationDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/adapters/outbound/postgres"
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/application"
+	reportDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/adapters/outbound/postgres"
 	reports "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
 	reportDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	reviewDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/adapters/outbound/postgres"
 	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
 	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
 	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
@@ -1067,6 +1069,7 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 	}
 
 	summarizeCalls := 0
+	var capturedTitles []string
 	analyzer := stubReevalAnalyzer{
 		analyze: func(_ context.Context, _ reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
 			return reports.AnalyzeOutput{
@@ -1081,6 +1084,10 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 			summarizeCalls++
 			if summarizeCalls == 1 {
 				return review.ReevaluationOutput{}, fmt.Errorf("upstream 503")
+			}
+			capturedTitles = make([]string, 0, len(in.Reports))
+			for _, rep := range in.Reports {
+				capturedTitles = append(capturedTitles, rep.Title)
 			}
 			rationale := "พบสายไฟเปลือยเพิ่มเติม"
 			model := "gemini-2.5-flash"
@@ -1129,11 +1136,11 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	confirmNew := fmt.Sprintf(`{"expectedVersion":1,"title":"Broken light","summary":"Lamp off","reportTitle":"Broken light","categoryId":%q,"severity":"HIGH","departmentIds":[%q,%q]}`,
+	confirmNew := fmt.Sprintf(`{"expectedVersion":1,"title":"Broken light","summary":"Lamp off","reportTitle":"Reviewed r1 title","categoryId":%q,"severity":"HIGH","departmentIds":[%q,%q]}`,
 		categories[0], departments[0], departments[1])
 	t1 := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r1+"/confirm-new", confirmNew, reviewer))
 
-	// Attaching r2 triggers UC-AI-003 (1st call fails gracefully, leaving FAILED pendingReevaluation).
+	// Attaching r2 triggers UC-AI-003 (1st call fails gracefully, leaving sanitized FAILED pendingReevaluation).
 	confirmExisting := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"Exposed wire","categoryId":%q,"severity":"CRITICAL","departmentIds":[%q]}`,
 		t1.TicketID, categories[0], departments[0])
 	send(t, app, "POST", "/api/v1/reviewer/reports/"+r2+"/confirm-existing", confirmExisting, reviewer).want(t, 200, t1.TicketNumber)
@@ -1142,23 +1149,63 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 	}
 
 	detail1 := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
-	if detail1.PendingReevaluation == nil || detail1.PendingReevaluation.Status != reportDomain.AIFailed || detail1.ReevaluationRevision != 1 {
-		t.Fatalf("expected FAILED pendingReevaluation at rev 1, got %+v (rev %d)", detail1.PendingReevaluation, detail1.ReevaluationRevision)
+	if detail1.PendingReevaluation == nil || detail1.PendingReevaluation.Status != reportDomain.AIFailed || detail1.ReevaluationRevision != 1 ||
+		detail1.PendingReevaluation.ErrorMessage == nil || strings.Contains(*detail1.PendingReevaluation.ErrorMessage, "upstream 503") {
+		t.Fatalf("expected sanitized FAILED pendingReevaluation at rev 1, got %+v (rev %d)", detail1.PendingReevaluation, detail1.ReevaluationRevision)
 	}
 	failedID := detail1.PendingReevaluation.ID
 
-	// Manual retry creates revision 2 (marks rev 1 outdated) and completes.
-	send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluate", "", reviewer).want(t, 202, `"ticketRevision":2`)
+	// Correct r2's confirmed title before manual retry -> LoadReevaluationInput must forward ai_generated_title.
+	send(t, app, "PATCH", "/api/v1/reviewer/reports/"+r2+"/correction",
+		`{"reportTitle":"Corrected r2 title","description":"Sparks visible","location":{"locationName":"Gate","lat":13.85,"lng":100.56}}`,
+		reviewer).want(t, 200, `"version":2`)
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(capturedTitles) != 2 || capturedTitles[0] != "Reviewed r1 title" || capturedTitles[1] != "Corrected r2 title" {
+		t.Fatalf("expected ai_generated_title forwarded to SummarizeTicket, got %+v", capturedTitles)
+	}
+
+	// Dismissing a PENDING run prevents async Complete/Fail from overwriting it.
+	rDismissed := uuid.NewString()
+	if err := db.DB(ctx).Exec(`
+		INSERT INTO ticket_ai_reevaluations (id, ticket_id, triggered_by_report_id, ticket_revision, status, is_outdated, is_reviewed, created_at)
+		VALUES (?, ?, ?, 99, 'PENDING', false, true, now())
+	`, rDismissed, t1.TicketID, r2).Error; err != nil {
+		t.Fatal(err)
+	}
+	pgReviewRepo := reviewDB.New(db, reportDB.New(db))
+	if updated, err := pgReviewRepo.CompleteReevaluation(ctx, rDismissed, review.ReevaluationOutput{
+		SuggestedTitle: "Should not overwrite", SuggestedSummary: "Summary", SuggestedSeverity: "LOW",
+	}); err != nil || updated {
+		t.Fatalf("expected CompleteReevaluation not to overwrite reviewed row, updated=%v err=%v", updated, err)
+	}
+
+	// Manual retry creates revision 3 (marks prior runs outdated) and completes.
+	send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluate", "", reviewer).want(t, 202, `"ticketRevision":3`)
 	if err := reviewSvc.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
 
 	detail2 := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
-	if detail2.PendingReevaluation == nil || detail2.PendingReevaluation.Status != reportDomain.AICompleted || detail2.ReevaluationRevision != 2 {
-		t.Fatalf("expected COMPLETED pendingReevaluation at rev 2, got %+v (rev %d)", detail2.PendingReevaluation, detail2.ReevaluationRevision)
+	if detail2.PendingReevaluation == nil || detail2.PendingReevaluation.Status != reportDomain.AICompleted || detail2.ReevaluationRevision != 3 {
+		t.Fatalf("expected COMPLETED pendingReevaluation at rev 3, got %+v (rev %d)", detail2.PendingReevaluation, detail2.ReevaluationRevision)
 	}
 	if detail2.PendingReevaluation.SuggestedSummary == nil || *detail2.PendingReevaluation.SuggestedSummary != "Synthesized from 2 reports" {
 		t.Fatalf("unexpected synthesized summary: %+v", detail2.PendingReevaluation.SuggestedSummary)
+	}
+
+	for _, expectation := range []struct{ id, entityType, action string }{
+		{t1.TicketID, "TICKET", "TRIGGER_REEVALUATION"},
+		{failedID, "AI_RUN", "REEVALUATE_FAILED"},
+		{detail2.PendingReevaluation.ID, "AI_RUN", "REEVALUATE_COMPLETED"},
+	} {
+		var auditCount int64
+		if err := db.DB(ctx).Table("audit_logs").
+			Where("entity_id = ? AND entity_type = ? AND action = ?", expectation.id, expectation.entityType, expectation.action).
+			Count(&auditCount).Error; err != nil || auditCount != 1 {
+			t.Fatalf("expected 1 audit log for %+v, got %d (err=%v)", expectation, auditCount, err)
+		}
 	}
 
 	// Applying outdated rev 1 fails with 409 STALE_REEVALUATION.

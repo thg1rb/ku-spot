@@ -53,7 +53,8 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
   const ticket = resource.result.status === "ready" ? resource.result.value : undefined;
   const active = !!ticket && isActiveTicket(ticket.status);
   const editable = active && !ticket?.isSelfReported;
-  const master = useApiResource(getPublicMasterData, editable);
+  const needsMasterData = editable || (active && !!ticket?.pendingReevaluation);
+  const master = useApiResource(getPublicMasterData, needsMasterData);
   if (resource.result.status === "error" && reviewerErrorIs(resource.result.error, "NOT_FOUND")) {
     return <ReviewerNotFound record="ticket" />;
   }
@@ -112,13 +113,13 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
           </AlertDescription>
         </Alert>
       )}
-      {active && !ticket.isSelfReported && master.result.status === "error" && (
+      {active && needsMasterData && master.result.status === "error" && (
         <ReviewerError message={reviewerErrorMessage(master.result.error)} retry={master.reload} />
       )}
-      {active && !ticket.isSelfReported && master.result.status === "loading" && (
+      {active && needsMasterData && master.result.status === "loading" && (
         <Skeleton role="status" aria-label="กำลังโหลดข้อมูลอ้างอิง" className="h-24" />
       )}
-      {active && (data || disabled) && (
+      {active && (data || (disabled && !ticket.pendingReevaluation)) && (
         <TicketReevaluationPanel
           key={`${ticket.pendingReevaluation?.id ?? ticket.id}:${ticket.pendingReevaluation?.status ?? "none"}:${ticket.reevaluationRevision}`}
           ticket={ticket}

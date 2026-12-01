@@ -3,20 +3,27 @@ package application
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 )
 
 type memoryReevalStore struct {
-	runs        map[string]TicketAIReevaluation
-	order       []string
-	reports     []ReevaluationReportInput
-	activeDepts []ReevaluationDepartment
+	runs           map[string]TicketAIReevaluation
+	order          []string
+	reports        []ReevaluationReportInput
+	activeDepts    []ReevaluationDepartment
+	inputHook      func(ReevaluationInput) ReevaluationInput
+	completeErr    error
+	lastSaveCtxErr error
+	hasSavedCtx    bool
 }
 
 func newMemoryReevalStore() *memoryReevalStore {
@@ -41,20 +48,29 @@ func (m *memoryReevalStore) CreatePendingReevaluation(_ context.Context, run Tic
 }
 
 func (m *memoryReevalStore) LoadReevaluationInput(_ context.Context, ticketID string, revision int) (ReevaluationInput, bool, error) {
-	return ReevaluationInput{
+	in := ReevaluationInput{
 		TicketID:          ticketID,
 		TicketTitle:       "Light issue",
 		TicketSummary:     "Old summary",
 		TicketSeverity:    "MEDIUM",
 		Reports:           m.reports,
 		ActiveDepartments: m.activeDepts,
-	}, true, nil
+	}
+	if m.inputHook != nil {
+		in = m.inputHook(in)
+	}
+	return in, true, nil
 }
 
-func (m *memoryReevalStore) CompleteReevaluation(_ context.Context, reevalID string, out ReevaluationOutput) error {
+func (m *memoryReevalStore) CompleteReevaluation(ctx context.Context, reevalID string, out ReevaluationOutput) (bool, error) {
+	m.hasSavedCtx = true
+	m.lastSaveCtxErr = ctx.Err()
+	if m.completeErr != nil {
+		return false, m.completeErr
+	}
 	r, ok := m.runs[reevalID]
-	if !ok || r.Status != report.AIPending || r.IsOutdated {
-		return nil
+	if !ok || r.Status != report.AIPending || r.IsOutdated || r.IsReviewed {
+		return false, nil
 	}
 	r.Status = report.AICompleted
 	r.SuggestedTitle = &out.SuggestedTitle
@@ -64,25 +80,27 @@ func (m *memoryReevalStore) CompleteReevaluation(_ context.Context, reevalID str
 	r.Rationale = out.Rationale
 	r.ModelVersion = out.ModelVersion
 	m.runs[reevalID] = r
-	return nil
+	return true, nil
 }
 
-func (m *memoryReevalStore) FailReevaluation(_ context.Context, reevalID, errMsg string) error {
+func (m *memoryReevalStore) FailReevaluation(ctx context.Context, reevalID, errMsg string) (bool, error) {
+	m.hasSavedCtx = true
+	m.lastSaveCtxErr = ctx.Err()
 	r, ok := m.runs[reevalID]
-	if !ok || r.Status != report.AIPending {
-		return nil
+	if !ok || r.Status != report.AIPending || r.IsOutdated || r.IsReviewed {
+		return false, nil
 	}
 	r.Status = report.AIFailed
 	r.ErrorMessage = &errMsg
 	m.runs[reevalID] = r
-	return nil
+	return true, nil
 }
 
 func (m *memoryReevalStore) FailStaleReevaluations(_ context.Context, cutoff time.Time, errMsg string) (int64, error) {
 	var count int64
 	for _, id := range m.order {
 		r := m.runs[id]
-		if r.Status == report.AIPending && r.CreatedAt.Before(cutoff) {
+		if r.Status == report.AIPending && !r.IsOutdated && !r.IsReviewed && r.CreatedAt.Before(cutoff) {
 			r.Status = report.AIFailed
 			r.ErrorMessage = &errMsg
 			m.runs[id] = r
@@ -153,8 +171,9 @@ func TestConfirmExistingAndRetryReevaluationLifecycle(t *testing.T) {
 		t.Fatalf("expected 1 reevaluation run, got %d", len(store.order))
 	}
 	first := store.runs[store.order[0]]
-	if first.Status != report.AIFailed || first.ErrorMessage == nil || first.TicketRevision != 4 {
-		t.Fatalf("expected isolated FAILED run on revision 4, got %+v", first)
+	if first.Status != report.AIFailed || first.ErrorMessage == nil || first.TicketRevision != 4 ||
+		strings.Contains(*first.ErrorMessage, "upstream timeout") {
+		t.Fatalf("expected isolated sanitized FAILED run on revision 4, got %+v", first)
 	}
 
 	// Retry via TriggerReevaluation marks the prior failed run outdated and completes revision 5.
@@ -171,6 +190,21 @@ func TestConfirmExistingAndRetryReevaluationLifecycle(t *testing.T) {
 	second := store.runs[retried.ID]
 	if second.Status != report.AICompleted || len(second.RecommendedDepartmentIDs) != 1 || second.RecommendedDepartmentIDs[0] != "department" {
 		t.Fatalf("unexpected completed reevaluation: %+v", second)
+	}
+
+	var hasTriggerAudit, hasFailAudit, hasCompleteAudit bool
+	for _, entry := range p.entries {
+		switch entry.Action {
+		case "TRIGGER_REEVALUATION":
+			hasTriggerAudit = entry.EntityType == "TICKET"
+		case "REEVALUATE_FAILED":
+			hasFailAudit = entry.EntityType == "AI_RUN" && entry.ActorType == "AI_SERVICE" && entry.EntityID == first.ID
+		case "REEVALUATE_COMPLETED":
+			hasCompleteAudit = entry.EntityType == "AI_RUN" && entry.ActorType == "AI_SERVICE" && entry.EntityID == second.ID
+		}
+	}
+	if !hasTriggerAudit || !hasFailAudit || !hasCompleteAudit {
+		t.Fatalf("missing expected audit entries (trigger=%v fail=%v complete=%v): %+v", hasTriggerAudit, hasFailAudit, hasCompleteAudit, p.entries)
 	}
 
 	// Applying the outdated run fails with STALE_REEVALUATION.
@@ -232,9 +266,103 @@ func TestApplyReevaluationGuardsAndDismiss(t *testing.T) {
 		t.Fatalf("unexpected dismiss behavior: res=%+v ticket=%+v run=%+v", res, p.ticket, store.runs["reeval-1"])
 	}
 
-	// Non-reviewer cannot apply.
+	// Non-reviewer cannot trigger.
 	nonReviewer := identity.User{ID: "user", IsActive: true, Roles: []identity.Role{identity.Reporter}}
 	if _, err := s.TriggerReevaluation(t.Context(), nonReviewer, "ticket"); err == nil {
 		t.Fatal("expected forbidden error for non-reviewer")
+	}
+	// Missing summarizer skips orphaned pending runs and returns 503 on manual trigger.
+	if _, err := s.TriggerReevaluation(t.Context(), actor, "ticket"); !errors.Is(err, apperror.Unavailable) {
+		t.Fatalf("expected ErrUnavailable when summarizer is nil, got %v", err)
+	}
+}
+
+func TestRunReevaluationNormalizesInputsAndUsesDetachedSaveContext(t *testing.T) {
+	s, p, _ := reviewerFixture()
+	store := newMemoryReevalStore()
+	long5k := strings.Repeat("ก", 5000)
+	longDeptName := strings.Repeat("ข", 150)
+	longScope := strings.Repeat("ค", 700)
+	cat := strings.Repeat("ง", 150)
+	loc := strings.Repeat("จ", 250)
+	var assigned []string
+	for i := range 25 {
+		assigned = append(assigned, "dept-"+string(rune('a'+i)))
+	}
+	store.inputHook = func(in ReevaluationInput) ReevaluationInput {
+		in.TicketTitle = strings.Repeat("ท", 240)
+		in.TicketSummary = long5k
+		in.LocationName = &loc
+		in.CategoryName = &cat
+		in.AssignedDepartmentIDs = assigned
+		in.Reports = []ReevaluationReportInput{{
+			ReportID:     "rep-1",
+			Title:        "   ",
+			Description:  long5k,
+			LocationName: &loc,
+		}}
+		in.ActiveDepartments = []ReevaluationDepartment{
+			{ID: "d-blank", Name: longDeptName, ResponsibilityScope: "   "},
+			{ID: "d-long", Name: "Dept 2", ResponsibilityScope: longScope},
+		}
+		return in
+	}
+
+	var captured ReevaluationInput
+	ctx, cancel := context.WithCancel(t.Context())
+	s.SetReevaluation(store, stubSummarizer{fn: func(_ context.Context, in ReevaluationInput) (ReevaluationOutput, error) {
+		captured = in
+		cancel() // Simulate request/hook context expiration right as AI fails.
+		return ReevaluationOutput{}, errors.New(`Post "http://ai:8000": context deadline exceeded`)
+	}})
+	_ = store.CreatePendingReevaluation(t.Context(), TicketAIReevaluation{
+		ID: "reeval-norm", TicketID: "ticket", TriggeredByReportID: "rep-1", TicketRevision: 1, Status: report.AIPending,
+	})
+
+	s.runReevaluation(ctx, "reeval-norm", "ticket", 1)
+
+	if utf8.RuneCountInString(captured.TicketTitle) != 200 ||
+		utf8.RuneCountInString(captured.TicketSummary) != 4000 ||
+		utf8.RuneCountInString(*captured.LocationName) != 200 ||
+		utf8.RuneCountInString(*captured.CategoryName) != 120 ||
+		len(captured.AssignedDepartmentIDs) != 20 ||
+		utf8.RuneCountInString(captured.Reports[0].Title) != 200 ||
+		utf8.RuneCountInString(captured.Reports[0].Description) != 4000 ||
+		utf8.RuneCountInString(captured.ActiveDepartments[0].Name) != 120 ||
+		captured.ActiveDepartments[0].ResponsibilityScope != captured.ActiveDepartments[0].Name ||
+		utf8.RuneCountInString(captured.ActiveDepartments[1].ResponsibilityScope) != 600 {
+		t.Fatalf("captured input not normalized to AI bounds: %+v", captured)
+	}
+	if !store.hasSavedCtx || store.lastSaveCtxErr != nil {
+		t.Fatalf("expected detached non-canceled save context during save, saved=%v err=%v", store.hasSavedCtx, store.lastSaveCtxErr)
+	}
+	run := store.runs["reeval-norm"]
+	if run.Status != report.AIFailed || run.ErrorMessage == nil || strings.Contains(*run.ErrorMessage, "ai:8000") {
+		t.Fatalf("expected sanitized FAILED run, got %+v", run)
+	}
+
+	// CompleteReevaluation persistence failure falls back to FailReevaluation.
+	store.completeErr = errors.New("db write error")
+	s.SetReevaluation(store, stubSummarizer{fn: func(context.Context, ReevaluationInput) (ReevaluationOutput, error) {
+		return ReevaluationOutput{SuggestedTitle: "Title", SuggestedSummary: "Summary", SuggestedSeverity: "HIGH"}, nil
+	}})
+	_ = store.CreatePendingReevaluation(t.Context(), TicketAIReevaluation{
+		ID: "reeval-persist-err", TicketID: "ticket", TriggeredByReportID: "rep-1", TicketRevision: 2, Status: report.AIPending,
+	})
+	s.runReevaluation(t.Context(), "reeval-persist-err", "ticket", 2)
+	if store.runs["reeval-persist-err"].Status != report.AIFailed {
+		t.Fatalf("expected persistence failure fallback to FAILED, got %+v", store.runs["reeval-persist-err"])
+	}
+
+	// Dismissing a PENDING run prevents async CompleteReevaluation from overwriting it.
+	store.completeErr = nil
+	_ = store.CreatePendingReevaluation(t.Context(), TicketAIReevaluation{
+		ID: "reeval-dismissed", TicketID: "ticket", TriggeredByReportID: "rep-1", TicketRevision: 3, Status: report.AIPending,
+	})
+	_ = store.MarkReevaluationReviewed(t.Context(), "reeval-dismissed", "reviewer", time.Now())
+	prevAudits := len(p.entries)
+	s.runReevaluation(t.Context(), "reeval-dismissed", "ticket", 3)
+	if store.runs["reeval-dismissed"].Status != report.AIPending || len(p.entries) != prevAudits {
+		t.Fatalf("dismissed PENDING run should not be overwritten or audited: %+v", store.runs["reeval-dismissed"])
 	}
 }

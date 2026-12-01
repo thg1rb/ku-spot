@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	audit "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
@@ -18,10 +19,15 @@ import (
 )
 
 const (
-	maxReevalReports     = 50
-	maxReevalDepartments = 50
-	maxReevalTitleRunes  = 200
-	maxReevalSummaryRune = 4000
+	maxReevalReports        = 50
+	maxReevalDepartments    = 50
+	maxReevalAssignedDepts  = 20
+	maxReevalTitleRunes     = 200
+	maxReevalSummaryRune    = 4000
+	maxReevalCategoryRunes  = 120
+	maxReevalDeptNameRunes  = 120
+	maxReevalDeptScopeRunes = 600
+	reevalSaveTimeout       = 3 * time.Second
 )
 
 type ReevaluationReportInput struct {
@@ -65,8 +71,8 @@ type TicketSummarizer interface {
 type ReevaluationStore interface {
 	CreatePendingReevaluation(ctx context.Context, run TicketAIReevaluation) error
 	LoadReevaluationInput(ctx context.Context, ticketID string, revision int) (ReevaluationInput, bool, error)
-	CompleteReevaluation(ctx context.Context, reevalID string, out ReevaluationOutput) error
-	FailReevaluation(ctx context.Context, reevalID, errMsg string) error
+	CompleteReevaluation(ctx context.Context, reevalID string, out ReevaluationOutput) (bool, error)
+	FailReevaluation(ctx context.Context, reevalID, errMsg string) (bool, error)
 	FailStaleReevaluations(ctx context.Context, cutoff time.Time, errMsg string) (int64, error)
 	LockReevaluation(ctx context.Context, ticketID, reevalID string) (TicketAIReevaluation, error)
 	MarkReevaluationReviewed(ctx context.Context, reevalID, actorID string, reviewedAt time.Time) error
@@ -87,6 +93,9 @@ func (s *Service) SetReevaluation(store ReevaluationStore, summarizer TicketSumm
 }
 
 func (s *Service) createPendingReevaluation(ctx context.Context, ticketID, reportID string, revision int, now time.Time) (TicketAIReevaluation, error) {
+	if s.reevalStore == nil || s.summarizer == nil {
+		return TicketAIReevaluation{}, nil
+	}
 	run := TicketAIReevaluation{
 		ID:                       uuid.NewString(),
 		TicketID:                 ticketID,
@@ -95,9 +104,6 @@ func (s *Service) createPendingReevaluation(ctx context.Context, ticketID, repor
 		Status:                   report.AIPending,
 		RecommendedDepartmentIDs: []string{},
 		CreatedAt:                now,
-	}
-	if s.reevalStore == nil {
-		return run, nil
 	}
 	if err := s.reevalStore.CreatePendingReevaluation(ctx, run); err != nil {
 		return TicketAIReevaluation{}, err
@@ -110,7 +116,7 @@ func (s *Service) TriggerReevaluation(ctx context.Context, actor identity.User, 
 	if err := authorize(actor); err != nil {
 		return TicketAIReevaluation{}, err
 	}
-	if s.reevalStore == nil {
+	if s.reevalStore == nil || s.summarizer == nil {
 		return TicketAIReevaluation{}, apperror.Unavailable
 	}
 	var run TicketAIReevaluation
@@ -130,7 +136,13 @@ func (s *Service) TriggerReevaluation(ctx context.Context, actor identity.User, 
 			return err
 		}
 		run, err = s.createPendingReevaluation(tx, t.ID, reportID, t.ReevaluationRevision, now)
-		return err
+		if err != nil {
+			return err
+		}
+		return s.record(tx, actor, "TICKET", t.ID, "TRIGGER_REEVALUATION", map[string]any{
+			"reevaluationId": run.ID,
+			"ticketRevision": run.TicketRevision,
+		})
 	})
 	if err != nil {
 		return TicketAIReevaluation{}, err
@@ -304,33 +316,28 @@ func (s *Service) runReevaluation(ctx context.Context, reevalID, ticketID string
 	input, eligible, err := s.reevalStore.LoadReevaluationInput(ctx, ticketID, revision)
 	if err != nil {
 		slog.Warn("load ticket re-evaluation input failed", "ticket_id", ticketID, "reeval_id", reevalID, "error", apperror.Diagnostic(err))
-		_ = s.reevalStore.FailReevaluation(ctx, reevalID, "Unable to load ticket context for AI re-evaluation.")
+		s.failReevaluationRun(ctx, reevalID, ticketID, revision, "Unable to load ticket context for AI re-evaluation.")
 		return
 	}
-	if !eligible || len(input.Reports) == 0 {
-		_ = s.reevalStore.FailReevaluation(ctx, reevalID, "Ticket is no longer active or superseded by a newer revision.")
+	if !eligible {
+		s.failReevaluationRun(ctx, reevalID, ticketID, revision, "Ticket is no longer active or superseded by a newer revision.")
 		return
 	}
-	if len(input.Reports) > maxReevalReports {
-		input.Reports = input.Reports[:maxReevalReports]
-	}
-	if len(input.ActiveDepartments) > maxReevalDepartments {
-		input.ActiveDepartments = input.ActiveDepartments[:maxReevalDepartments]
+	input = normalizeReevaluationInput(input)
+	if len(input.Reports) == 0 {
+		s.failReevaluationRun(ctx, reevalID, ticketID, revision, "Ticket has no valid reports for AI re-evaluation.")
+		return
 	}
 	out, err := s.summarizer.SummarizeTicket(ctx, input)
 	if err != nil {
 		slog.Warn("ticket re-evaluation AI failed", "ticket_id", ticketID, "reeval_id", reevalID, "error", apperror.Diagnostic(err))
-		msg := strings.TrimSpace(err.Error())
-		if msg == "" {
-			msg = "AI gateway unavailable during ticket re-evaluation."
-		}
-		_ = s.reevalStore.FailReevaluation(ctx, reevalID, truncateRunes(msg, 400))
+		s.failReevaluationRun(ctx, reevalID, ticketID, revision, "AI ticket re-evaluation service unavailable or timed out.")
 		return
 	}
-	out.SuggestedTitle = truncateRunes(strings.TrimSpace(out.SuggestedTitle), maxReevalTitleRunes)
-	out.SuggestedSummary = truncateRunes(strings.TrimSpace(out.SuggestedSummary), maxReevalSummaryRune)
+	out.SuggestedTitle = truncateRunes(out.SuggestedTitle, maxReevalTitleRunes)
+	out.SuggestedSummary = truncateRunes(out.SuggestedSummary, maxReevalSummaryRune)
 	if out.SuggestedTitle == "" || out.SuggestedSummary == "" || !out.SuggestedSeverity.Valid() {
-		_ = s.reevalStore.FailReevaluation(ctx, reevalID, "AI returned incomplete ticket re-evaluation fields.")
+		s.failReevaluationRun(ctx, reevalID, ticketID, revision, "AI returned incomplete ticket re-evaluation fields.")
 		return
 	}
 	activeDeptSet := make(map[string]struct{}, len(input.ActiveDepartments))
@@ -344,14 +351,135 @@ func (s *Service) runReevaluation(ctx context.Context, reevalID, ticketID string
 		}
 	}
 	out.RecommendedDepartmentIDs = validDepts
-	if err := s.reevalStore.CompleteReevaluation(ctx, reevalID, out); err != nil {
-		slog.Warn("complete ticket re-evaluation failed", "ticket_id", ticketID, "reeval_id", reevalID, "error", apperror.Diagnostic(err))
+
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reevalSaveTimeout)
+	defer cancel()
+	updated, err := s.reevalStore.CompleteReevaluation(saveCtx, reevalID, out)
+	if err != nil {
+		slog.Error("persist completed ticket re-evaluation", "ticket_id", ticketID, "reeval_id", reevalID, "error", apperror.Diagnostic(err))
+		s.failReevaluationRun(ctx, reevalID, ticketID, revision, "Failed to persist ticket AI re-evaluation results.")
+		return
+	}
+	if !updated {
+		return
+	}
+	s.recordAIRunAudit(saveCtx, reevalID, "REEVALUATE_COMPLETED", map[string]any{
+		"ticketId":       ticketID,
+		"ticketRevision": revision,
+		"modelVersion":   out.ModelVersion,
+		"severity":       out.SuggestedSeverity,
+	})
+}
+
+func (s *Service) failReevaluationRun(ctx context.Context, reevalID, ticketID string, revision int, message string) {
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reevalSaveTimeout)
+	defer cancel()
+	updated, err := s.reevalStore.FailReevaluation(saveCtx, reevalID, message)
+	if err != nil {
+		slog.Error("persist failed ticket re-evaluation", "ticket_id", ticketID, "reeval_id", reevalID, "error", apperror.Diagnostic(err))
+		return
+	}
+	if !updated {
+		return
+	}
+	s.recordAIRunAudit(saveCtx, reevalID, "REEVALUATE_FAILED", map[string]any{
+		"ticketId":       ticketID,
+		"ticketRevision": revision,
+		"errorMessage":   message,
+	})
+}
+
+func (s *Service) recordAIRunAudit(ctx context.Context, reevalID, action string, details map[string]any) {
+	if s.audit == nil {
+		return
+	}
+	if err := s.audit.Record(ctx, audit.Entry{
+		EntityType: "AI_RUN",
+		EntityID:   reevalID,
+		Action:     action,
+		ActorType:  "AI_SERVICE",
+		Details:    details,
+	}); err != nil {
+		slog.Warn("record ticket re-evaluation audit log", "reeval_id", reevalID, "action", action, "error", apperror.Diagnostic(err))
 	}
 }
 
-func truncateRunes(value string, maxRunes int) string {
-	if maxRunes <= 0 || utf8.RuneCountInString(value) <= maxRunes {
-		return value
+func normalizeReevaluationInput(input ReevaluationInput) ReevaluationInput {
+	input.TicketTitle = truncateRunes(input.TicketTitle, maxReevalTitleRunes)
+	input.TicketSummary = truncateRunes(input.TicketSummary, maxReevalSummaryRune)
+	input.LocationName = truncateOptionalRunes(input.LocationName, maxReevalTitleRunes)
+	input.CategoryName = truncateOptionalRunes(input.CategoryName, maxReevalCategoryRunes)
+
+	assigned := make([]string, 0, min(len(input.AssignedDepartmentIDs), maxReevalAssignedDepts))
+	for _, rawID := range input.AssignedDepartmentIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" || utf8.RuneCountInString(id) > 64 || slices.Contains(assigned, id) {
+			continue
+		}
+		assigned = append(assigned, id)
+		if len(assigned) == maxReevalAssignedDepts {
+			break
+		}
 	}
-	return string([]rune(value)[:maxRunes])
+	input.AssignedDepartmentIDs = assigned
+
+	reportLimit := min(len(input.Reports), maxReevalReports)
+	reportsIn := make([]ReevaluationReportInput, 0, reportLimit)
+	for _, rep := range input.Reports[:reportLimit] {
+		desc := truncateRunes(rep.Description, maxReevalSummaryRune)
+		title := truncateRunes(rep.Title, maxReevalTitleRunes)
+		if title == "" {
+			title = truncateRunes(desc, maxReevalTitleRunes)
+		}
+		if title == "" || desc == "" {
+			continue
+		}
+		reportsIn = append(reportsIn, ReevaluationReportInput{
+			ReportID:     truncateRunes(rep.ReportID, 128),
+			Title:        title,
+			Description:  desc,
+			LocationName: truncateOptionalRunes(rep.LocationName, maxReevalTitleRunes),
+		})
+	}
+	input.Reports = reportsIn
+
+	deptLimit := min(len(input.ActiveDepartments), maxReevalDepartments)
+	deptsIn := make([]ReevaluationDepartment, 0, deptLimit)
+	for _, dept := range input.ActiveDepartments[:deptLimit] {
+		id := strings.TrimSpace(dept.ID)
+		name := truncateRunes(dept.Name, maxReevalDeptNameRunes)
+		if id == "" || utf8.RuneCountInString(id) > 64 || name == "" {
+			continue
+		}
+		scope := truncateRunes(dept.ResponsibilityScope, maxReevalDeptScopeRunes)
+		if scope == "" {
+			scope = name
+		}
+		deptsIn = append(deptsIn, ReevaluationDepartment{
+			ID:                  id,
+			Name:                name,
+			ResponsibilityScope: scope,
+		})
+	}
+	input.ActiveDepartments = deptsIn
+	return input
+}
+
+func truncateOptionalRunes(value *string, maxRunes int) *string {
+	if value == nil {
+		return nil
+	}
+	clean := truncateRunes(*value, maxRunes)
+	if clean == "" {
+		return nil
+	}
+	return &clean
+}
+
+func truncateRunes(value string, maxRunes int) string {
+	clean := strings.TrimSpace(value)
+	if maxRunes <= 0 || utf8.RuneCountInString(clean) <= maxRunes {
+		return clean
+	}
+	return strings.TrimSpace(string([]rune(clean)[:maxRunes]))
 }

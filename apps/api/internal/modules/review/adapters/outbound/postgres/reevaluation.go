@@ -123,7 +123,7 @@ func (r *Repository) LoadReevaluationInput(ctx context.Context, ticketID string,
 
 	var reports []app.ReevaluationReportInput
 	if err := r.db.DB(ctx).Table("reports").
-		Select("id AS report_id, title, description, location_name").
+		Select("id AS report_id, COALESCE(NULLIF(btrim(ai_generated_title), ''), title) AS title, description, location_name").
 		Where("ticket_id = ? AND status = 'CONFIRMED'", ticketID).
 		Order("submitted_at ASC, id ASC").
 		Limit(50).
@@ -155,12 +155,12 @@ func (r *Repository) LoadReevaluationInput(ctx context.Context, ticketID string,
 	}, true, nil
 }
 
-func (r *Repository) CompleteReevaluation(ctx context.Context, reevalID string, out app.ReevaluationOutput) error {
+func (r *Repository) CompleteReevaluation(ctx context.Context, reevalID string, out app.ReevaluationOutput) (bool, error) {
 	deptJSON, err := json.Marshal(out.RecommendedDepartmentIDs)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return r.db.DB(ctx).Exec(`
+	tx := r.db.DB(ctx).Exec(`
 		UPDATE ticket_ai_reevaluations
 		SET status = 'COMPLETED',
 			suggested_title = ?,
@@ -170,7 +170,7 @@ func (r *Repository) CompleteReevaluation(ctx context.Context, reevalID string, 
 			rationale = ?,
 			model_version = ?,
 			error_message = NULL
-		WHERE id = ? AND status = 'PENDING' AND NOT is_outdated
+		WHERE id = ? AND status = 'PENDING' AND NOT is_outdated AND NOT is_reviewed
 	`,
 		out.SuggestedTitle,
 		out.SuggestedSummary,
@@ -179,25 +179,27 @@ func (r *Repository) CompleteReevaluation(ctx context.Context, reevalID string, 
 		out.Rationale,
 		out.ModelVersion,
 		reevalID,
-	).Error
+	)
+	return tx.RowsAffected > 0, tx.Error
 }
 
-func (r *Repository) FailReevaluation(ctx context.Context, reevalID, errMsg string) error {
+func (r *Repository) FailReevaluation(ctx context.Context, reevalID, errMsg string) (bool, error) {
 	if strings.TrimSpace(errMsg) == "" {
 		errMsg = "AI ticket re-evaluation failed."
 	}
-	return r.db.DB(ctx).Exec(`
+	tx := r.db.DB(ctx).Exec(`
 		UPDATE ticket_ai_reevaluations
 		SET status = 'FAILED', error_message = ?
-		WHERE id = ? AND status = 'PENDING'
-	`, errMsg, reevalID).Error
+		WHERE id = ? AND status = 'PENDING' AND NOT is_outdated AND NOT is_reviewed
+	`, errMsg, reevalID)
+	return tx.RowsAffected > 0, tx.Error
 }
 
 func (r *Repository) FailStaleReevaluations(ctx context.Context, cutoff time.Time, errMsg string) (int64, error) {
 	tx := r.db.DB(ctx).Exec(`
 		UPDATE ticket_ai_reevaluations
 		SET status = 'FAILED', error_message = ?
-		WHERE status = 'PENDING' AND created_at < ?
+		WHERE status = 'PENDING' AND NOT is_outdated AND NOT is_reviewed AND created_at < ?
 	`, errMsg, cutoff)
 	return tx.RowsAffected, tx.Error
 }

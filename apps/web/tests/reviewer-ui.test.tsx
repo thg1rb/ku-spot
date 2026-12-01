@@ -1423,6 +1423,56 @@ it("handles failed ticket AI reevaluation retry and dismiss", async () => {
   expect(await screen.findByText("AI กำลังประเมินข้อมูลเรื่องใหม่")).toBeTruthy();
 });
 
+it("loads department names for read-only AI reevaluation suggestions on self-reported tickets", async () => {
+  const selfTicket: ReviewerTicketDetail = {
+    ...ticket,
+    isSelfReported: true,
+    reevaluationRevision: 1,
+    pendingReevaluation: {
+      id: "reeval-sod",
+      ticketId: ticket.id,
+      triggeredByReportId: report.id,
+      ticketRevision: 1,
+      status: "COMPLETED",
+      isOutdated: false,
+      suggestedTitle: "Updated title",
+      suggestedSummary: "Updated summary",
+      suggestedSeverity: "HIGH",
+      recommendedDepartmentIds: [department.id, secondDepartment.id],
+      rationale: "ต้องประสานงานเพิ่ม",
+      modelVersion: "gemini-2.5-flash",
+      errorMessage: null,
+      isReviewed: false,
+      createdAt: stamp,
+    },
+  };
+  const fetch = installFetch((path) => {
+    if (path === ticketURL) return Response.json(selfTicket);
+    return fail(404, "NOT_FOUND");
+  });
+
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+
+  expect(await screen.findByText("ข้อเสนอแนะอัปเดตเรื่องจาก AI")).toBeTruthy();
+  expect(
+    screen.getByText(`หน่วยงานที่แนะนำ: ${department.name} · ${secondDepartment.name}`),
+  ).toBeTruthy();
+  expect(screen.queryByText(secondDepartment.id)).toBeNull();
+  expect(fetch.mock.calls.some(([path]) => path.includes("master-data"))).toBe(true);
+  expect(
+    (screen.getByRole("button", { name: "นำข้อเสนอแนะไปใช้" }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+  expect((screen.getByRole("button", { name: "แก้ไขก่อนบันทึก" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  expect((screen.getByRole("button", { name: "วิเคราะห์ใหม่" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  expect((screen.getByRole("button", { name: "คงข้อมูลเดิมไว้" }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+});
+
 it("toggles ticket selection, skips pinning during search, and clears selection on leave or reload", async () => {
   const matchedHintReport: ReviewerQueueItem = {
     ...hintedReport,

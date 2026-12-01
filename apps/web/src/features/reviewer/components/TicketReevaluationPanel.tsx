@@ -58,7 +58,7 @@ export function TicketReevaluationPanel({
   const deptName = (id: string) =>
     departments.find((item) => item.id === id)?.name ??
     ticket.departments.find((item) => item.departmentId === id)?.name ??
-    id;
+    "หน่วยงานอื่น (ไม่พร้อมใช้งาน)";
 
   const availableDepts = departments.filter(
     (item) => item.isActive || selectedDepts.includes(item.id),
