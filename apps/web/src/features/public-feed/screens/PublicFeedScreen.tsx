@@ -101,18 +101,24 @@ function FilterFields({
         />
         <Choice
           label="ประเภทปัญหา"
+          searchable
+          searchPlaceholder="ค้นหาประเภทปัญหา…"
           options={[anyOption, ...namedOptions(state.categories)]}
           value={value.category}
           onChange={(category) => onChange({ ...value, category })}
         />
         <Choice
           label="หน่วยงาน"
+          searchable
+          searchPlaceholder="ค้นหาหน่วยงาน…"
           options={[anyOption, ...namedOptions(state.departments)]}
           value={value.department}
           onChange={(department) => onChange({ ...value, department })}
         />
         <Choice
           label="สถานที่"
+          searchable
+          searchPlaceholder="ค้นหาสถานที่…"
           options={[anyOption, ...namedOptions(state.locations)]}
           value={value.location}
           onChange={(location) => onChange({ ...value, location })}

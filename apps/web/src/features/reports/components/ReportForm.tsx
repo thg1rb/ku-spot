@@ -67,9 +67,12 @@ export function ReportForm({
     title: existing?.title ?? "",
     description: existing?.description ?? "",
     images: existing?.images ?? [],
-    location:
-      existing?.location ??
-      (target ? { ...target.location, detailNote: target.location.detailNote ?? undefined } : null),
+    location: (() => {
+      const location = existing?.location ?? target?.location;
+      if (!location) return null;
+      const { locationId, locationName, lat, lng } = location;
+      return { locationId, locationName, lat, lng };
+    })(),
   });
   const reportId = existing?.id;
   const [pending, setPending] = useState<"draft" | "submit" | null>(null);
@@ -115,7 +118,7 @@ export function ReportForm({
           title: source.title,
           description: source.description,
           locationName: location?.locationName || null,
-          locationDetailNote: location?.detailNote || null,
+          locationDetailNote: null,
           lat: point?.lat ?? null,
           lng: point?.lng ?? null,
         },
@@ -156,7 +159,7 @@ export function ReportForm({
         description: fields.description,
         locationId: location?.locationId ?? null,
         locationName: location?.locationName || null,
-        locationDetailNote: location?.detailNote || null,
+        locationDetailNote: null,
         lat: point?.lat ?? null,
         lng: point?.lng ?? null,
         imageIds: fields.images.map((image) => image.id),
@@ -247,7 +250,7 @@ export function ReportForm({
               number={1}
               icon={FileText}
               title="อธิบายปัญหาที่พบ"
-              hint="ระบุหัวข้อสั้นๆ พร้อมสิ่งที่พบและช่วงเวลาที่เกิดปัญหา เพื่อให้ตรวจสอบได้ง่ายขึ้น"
+              hint="ระบุหัวข้อสั้นๆ พร้อมสิ่งที่พบ จุดสังเกต ห้องหรือชั้น และช่วงเวลาที่เกิดปัญหา เพื่อให้ตรวจสอบได้ง่ายขึ้น"
             >
               <Field data-invalid={!!errors.title}>
                 <FieldLabel htmlFor="report-title">หัวข้อรายงาน</FieldLabel>
@@ -312,18 +315,16 @@ export function ReportForm({
               title="แนบรูปภาพประกอบ (1–5 ภาพ)"
               hint="เลือกภาพที่เห็นปัญหาชัดเจน หรือเพิ่มภาพมุมกว้างเพื่อช่วยระบุจุดที่เกิดเหตุ"
             >
-              <div className="min-w-0 rounded-md border border-dashed border-border bg-muted/40 p-3 sm:p-4">
-                <ImageUploader
-                  images={fields.images}
-                  disabled={busy}
-                  onBusyChange={setUploading}
-                  error={errors.images}
-                  onChange={(images) => {
-                    setFields((current) => ({ ...current, images }));
-                    setErrors((current) => ({ ...current, images: undefined }));
-                  }}
-                />
-              </div>
+              <ImageUploader
+                images={fields.images}
+                disabled={busy}
+                onBusyChange={setUploading}
+                error={errors.images}
+                onChange={(images) => {
+                  setFields((current) => ({ ...current, images }));
+                  setErrors((current) => ({ ...current, images: undefined }));
+                }}
+              />
             </ReportStep>
             <ReportStep
               number={3}

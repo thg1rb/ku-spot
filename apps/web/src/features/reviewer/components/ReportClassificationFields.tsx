@@ -112,6 +112,8 @@ export function ReportClassificationFields({
         <div className="grid min-w-0 content-start gap-1.5">
           <Choice
             label="ประเภทปัญหา"
+            searchable
+            searchPlaceholder="ค้นหาประเภทปัญหา…"
             value={fields.categoryId}
             options={namedOptions(activeCategories)}
             disabled={disabled}

@@ -40,7 +40,7 @@ const timestamp = "2026-11-28T00:00:00Z";
 const location = {
   locationId: "location-id",
   locationName: "Campus Gate",
-  detailNote: null,
+  detailNote: "หน้าลิฟต์",
   lat: 13.85,
   lng: 100.56,
 };
@@ -150,6 +150,7 @@ it("stages an original image in development and saves its returned ID on a new d
     expect(JSON.parse(options.body as string)).toMatchObject({
       imageIds: ["image-id"],
       locationId: "location-id",
+      locationDetailNote: null,
       title: "Draft title",
       description: "Draft notes",
     });
@@ -186,6 +187,7 @@ it("loads, updates, and submits a saved live draft with server attachment IDs", 
       imageIds: ["image-id"],
       title: "Broken walkway",
       locationName: "Campus Gate",
+      locationDetailNote: null,
     });
     return Response.json(path.endsWith("/draft") ? draft : pending);
   });
@@ -269,6 +271,35 @@ it("renders the create report loading skeleton for target ticket and flat header
   ).toBeTruthy();
 });
 
+it("submits a new ticket-targeted report without inheriting a location note", async () => {
+  installFetch((path, options) => {
+    if (path.startsWith("/api/v1/public/tickets/")) {
+      return Response.json({ id: "ticket-id", status: "IN_PROGRESS", location });
+    }
+    if (path === "/api/v1/media/report-images") {
+      return Response.json({ ...image, imageId: image.id, expiresAt: timestamp }, { status: 201 });
+    }
+    expect(path).toBe("/api/v1/reports");
+    expect(JSON.parse(options.body as string)).toMatchObject({
+      requestedTargetTicketId: "ticket-id",
+      locationName: "Campus Gate",
+      locationDetailNote: null,
+      imageIds: [image.id],
+    });
+    return Response.json(pending, { status: 201 });
+  });
+  open(<CreateReportScreen targetId="TKT-2026-00001" />);
+  await screen.findByRole("button", { name: "Campus Gate" });
+  fireEvent.change(screen.getByLabelText("หัวข้อรายงาน"), { target: { value: "Ticket report" } });
+  fireEvent.change(screen.getByLabelText("รายละเอียดปัญหา"), { target: { value: "Ticket details" } });
+  fireEvent.change(screen.getByLabelText("รูปภาพประกอบ"), {
+    target: { files: [new File(["original"], "original.png", { type: "image/png" })] },
+  });
+  await screen.findByText("แนบแล้ว 1 / 5 ภาพ");
+  fireEvent.click(screen.getByRole("button", { name: "ส่งรายงาน" }));
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/my-reports"));
+});
+
 it("looks up a pending edit by report number, reports transition errors, and saves an incremented version", async () => {
   let attempts = 0;
   installFetch((path, options) => {
@@ -278,6 +309,7 @@ it("looks up a pending edit by report number, reports transition errors, and sav
     expect(JSON.parse(options.body as string)).toMatchObject({
       title: "Updated title",
       description: "Updated",
+      locationDetailNote: null,
       imageIds: [image.id],
     });
     if (++attempts === 1)
@@ -407,6 +439,7 @@ it("shows loading state during AI rephrase, re-sends original raw text on retry,
       title: "ไฟดับ",
       description: "ทางเดินมืดมาก",
       locationName: "Campus Gate",
+      locationDetailNote: null,
       lat: 13.85,
       lng: 100.56,
     });

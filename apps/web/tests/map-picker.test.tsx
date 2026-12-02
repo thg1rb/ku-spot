@@ -48,7 +48,6 @@ it("preserves/snaps the nearest active campus location when pinning within 35m",
   expect(onChange).toHaveBeenCalledWith({
     locationId: "loc-1",
     locationName: "อาคารศูนย์เรียนรวม 3 (ศร.3)",
-    detailNote: "หน้าลิฟต์",
     lat: 13.8477,
     lng: 100.5696,
   });
@@ -63,8 +62,36 @@ it("clears the selected dropdown location when pinning more than 35m away", () =
   expect(onChange).toHaveBeenCalledWith({
     locationId: null,
     locationName: "จุดที่ปักหมุดในวิทยาเขตบางเขน",
-    detailNote: "หน้าลิฟต์",
     lat: 13.8484,
+    lng: 100.5696,
+  });
+});
+
+it("keeps coordinates and the archived selection while searching Thai and English labels", () => {
+  const onChange = vi.fn();
+  const archived = { ...current, locationId: "retired", locationName: "อาคารเดิม" };
+  render(
+    <CampusMapPicker
+      locations={[...locations, { ...locations[0], id: "gate", name: "Campus Gate", lat: 13.85 }]}
+      value={archived}
+      onChange={onChange}
+    />,
+  );
+  expect(screen.queryByLabelText("จุดสังเกต ห้อง หรือชั้น (ถ้ามี)")).toBeNull();
+  expect(document.querySelector("#place-note, #campus-search")).toBeNull();
+  expect(screen.getByText("พิกัด 13.84760, 100.56960")).toBeTruthy();
+  const trigger = screen.getByRole("combobox", { name: "สถานที่เกิดเหตุ" });
+  expect(trigger.textContent).toBe("อาคารเดิม");
+  fireEvent.click(trigger);
+  const search = screen.getByPlaceholderText("ค้นหาชื่ออาคารหรือสถานที่ในวิทยาเขต…");
+  fireEvent.change(search, { target: { value: "ศร.3" } });
+  expect(screen.getByRole("option").textContent).toContain("ศร.3");
+  fireEvent.change(search, { target: { value: " CAMPUS " } });
+  fireEvent.click(screen.getByRole("option", { name: "Campus Gate" }));
+  expect(onChange).toHaveBeenCalledWith({
+    locationId: "gate",
+    locationName: "Campus Gate",
+    lat: 13.85,
     lng: 100.5696,
   });
 });
