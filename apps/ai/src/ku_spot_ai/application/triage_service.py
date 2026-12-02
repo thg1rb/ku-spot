@@ -18,6 +18,8 @@ from ku_spot_ai.api.schemas import (
     EmbeddingResult,
     EmbedTicketRequest,
     EmbedTicketResponse,
+    MergeTicketsRequest,
+    MergeTicketsResponse,
     ProviderAnalyzeOutput,
     ProviderClassification,
     ProviderDepartmentRecommendation,
@@ -38,6 +40,7 @@ from ku_spot_ai.api.schemas import (
 from ku_spot_ai.prompts.triage import (
     EMBEDDING_TEXT_VERSION,
     build_analyze_prompts,
+    build_merge_tickets_prompts,
     build_rephrase_prompts,
     build_report_embedding_text,
     build_summarize_ticket_prompts,
@@ -375,6 +378,60 @@ class TriageService:
             embed_result=embed_result,
         )
 
+    def _build_synthesized_ticket_fields(
+        self,
+        raw: ProviderSummarizeTicketOutput,
+        *,
+        categories: list[CategoryOption],
+        departments: list[DepartmentOption],
+        department_min_confidence: float,
+        max_recommended_departments: int,
+        severity_weights: SeverityWeightsInput,
+        severity_thresholds: SeverityThresholdsInput,
+        safety_override: bool,
+        incomplete_message: str,
+    ) -> tuple[
+        str,
+        str,
+        ClassificationResult | None,
+        SeverityResult,
+        list[DepartmentRecommendation],
+        list[str],
+    ]:
+        ticket_title = raw.ticket_title.strip()
+        ticket_description = raw.ticket_description.strip()
+        if not ticket_title or not ticket_description:
+            raise ProviderUpstreamError(incomplete_message)
+        classification: ClassificationResult | None = None
+        if categories:
+            classification = _build_classification_result(
+                raw.classification,
+                categories,
+            )
+        severity = _build_severity_result(
+            raw.severity,
+            weights_input=severity_weights,
+            thresholds_input=severity_thresholds,
+            safety_override=safety_override,
+        )
+        recommended_departments: list[DepartmentRecommendation] = []
+        if departments:
+            recommended_departments = _build_department_recommendations(
+                raw.recommended_departments,
+                departments,
+                min_confidence=department_min_confidence,
+                max_departments=max_recommended_departments,
+            )
+        keywords = _clean_keywords(raw.keywords)
+        return (
+            ticket_title,
+            ticket_description,
+            classification,
+            severity,
+            recommended_departments,
+            keywords,
+        )
+
     async def summarize_ticket(
         self,
         request: SummarizeTicketRequest,
@@ -393,31 +450,24 @@ class TriageService:
             user_text=built.user_text,
             response_schema=ProviderSummarizeTicketOutput,
         )
-        ticket_title = llm_result.output.ticket_title.strip()
-        ticket_description = llm_result.output.ticket_description.strip()
-        if not ticket_title or not ticket_description:
-            raise ProviderUpstreamError("AI provider returned an incomplete ticket summary")
-        classification: ClassificationResult | None = None
-        if request.categories:
-            classification = _build_classification_result(
-                llm_result.output.classification,
-                request.categories,
-            )
-        severity = _build_severity_result(
-            llm_result.output.severity,
-            weights_input=request.severity_weights,
-            thresholds_input=request.severity_thresholds,
+        (
+            ticket_title,
+            ticket_description,
+            classification,
+            severity,
+            recommended_departments,
+            keywords,
+        ) = self._build_synthesized_ticket_fields(
+            llm_result.output,
+            categories=request.categories,
+            departments=request.departments,
+            department_min_confidence=request.department_min_confidence,
+            max_recommended_departments=request.max_recommended_departments,
+            severity_weights=request.severity_weights,
+            severity_thresholds=request.severity_thresholds,
             safety_override=request.safety_override,
+            incomplete_message="AI provider returned an incomplete ticket summary",
         )
-        recommended_departments: list[DepartmentRecommendation] = []
-        if request.departments:
-            recommended_departments = _build_department_recommendations(
-                llm_result.output.recommended_departments,
-                request.departments,
-                min_confidence=request.department_min_confidence,
-                max_departments=request.max_recommended_departments,
-            )
-        keywords = _clean_keywords(llm_result.output.keywords)
 
         blended_embedding: EmbeddingResult | None = None
 
@@ -452,6 +502,52 @@ class TriageService:
             recommended_departments=recommended_departments,
             keywords=keywords,
             blended_embedding=blended_embedding,
+        )
+
+    async def merge_tickets(
+        self,
+        request: MergeTicketsRequest,
+    ) -> MergeTicketsResponse:
+        request_id = f"merge_{uuid.uuid4().hex[:12]}"
+        built = build_merge_tickets_prompts(request)
+
+        started = time.perf_counter()
+        llm_result = await self._provider.generate_structured(
+            system_instruction=built.system_instruction,
+            user_text=built.user_text,
+            response_schema=ProviderSummarizeTicketOutput,
+        )
+        (
+            ticket_title,
+            ticket_description,
+            classification,
+            severity,
+            recommended_departments,
+            keywords,
+        ) = self._build_synthesized_ticket_fields(
+            llm_result.output,
+            categories=request.categories,
+            departments=request.departments,
+            department_min_confidence=request.department_min_confidence,
+            max_recommended_departments=request.max_recommended_departments,
+            severity_weights=request.severity_weights,
+            severity_thresholds=request.severity_thresholds,
+            safety_override=request.safety_override,
+            incomplete_message="AI provider returned an incomplete merged ticket summary",
+        )
+        latency_ms = int((time.perf_counter() - started) * 1000)
+
+        return MergeTicketsResponse(
+            request_id=request_id,
+            provider=llm_result.provider,
+            model=llm_result.model,
+            latency_ms=latency_ms,
+            ticket_title=ticket_title,
+            ticket_description=ticket_description,
+            classification=classification,
+            severity=severity,
+            recommended_departments=recommended_departments,
+            keywords=keywords,
         )
 
     async def embed_ticket(self, request: EmbedTicketRequest) -> EmbedTicketResponse:

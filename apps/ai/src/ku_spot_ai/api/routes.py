@@ -14,6 +14,8 @@ from ku_spot_ai.api.schemas import (
     ErrorDetail,
     ErrorResponse,
     FieldError,
+    MergeTicketsRequest,
+    MergeTicketsResponse,
     RephraseRequest,
     RephraseResponse,
     SummarizeTicketRequest,
@@ -170,6 +172,20 @@ async def summarize_ticket(
 ) -> SummarizeTicketResponse:
     service: TriageService = request.app.state.triage_service
     return await service.summarize_ticket(payload)
+
+
+@router.post(
+    "/merge-tickets",
+    response_model=MergeTicketsResponse,
+    responses=COMMON_ERROR_RESPONSES,
+    dependencies=[Depends(_verify_client_api_key)],
+)
+async def merge_tickets(
+    payload: MergeTicketsRequest,
+    request: Request,
+) -> MergeTicketsResponse:
+    service: TriageService = request.app.state.triage_service
+    return await service.merge_tickets(payload)
 
 
 @router.post(
