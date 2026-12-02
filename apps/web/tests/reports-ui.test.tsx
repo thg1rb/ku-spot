@@ -220,6 +220,65 @@ it("loads, updates, and submits a saved live draft with server attachment IDs", 
   );
 });
 
+it("renders the pending report edit loading skeleton and cohesive header", async () => {
+  const pendingLookup = Promise.withResolvers<Response>();
+  installFetch((path) => {
+    if (path === "/api/v1/my-reports?reportNumber=" + number) return pendingLookup.promise;
+    return Response.json(pending);
+  });
+  open(<EditPendingReportScreen reportNumber={number} />);
+  expect(await screen.findByText("กำลังโหลดข้อมูลรายงาน…")).toBeTruthy();
+  pendingLookup.resolve(list([pending]));
+  expect(await screen.findByRole("heading", { name: "แก้ไขรายงานที่รอตรวจสอบ" })).toBeTruthy();
+  expect(screen.getByText(number + " · เวอร์ชัน 1")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "กลับรายงานของฉัน" }).getAttribute("href")).toBe(
+    "/my-reports",
+  );
+});
+
+it("renders the create report loading skeleton for target ticket and flat header", async () => {
+  const pendingTicket = Promise.withResolvers<Response>();
+  installFetch((path) => {
+    if (path.startsWith("/api/v1/public/tickets/")) return pendingTicket.promise;
+    return Response.json(pending);
+  });
+  open(<CreateReportScreen targetId="TKT-2026-00001" />);
+  expect(await screen.findByText("กำลังโหลดแบบฟอร์มแจ้งปัญหา…")).toBeTruthy();
+  pendingTicket.resolve(
+    Response.json({
+      id: "ticket-1",
+      ticketNumber: "TKT-2026-00001",
+      title: "Broken walkway",
+      summary: "Broken walkway",
+      status: "IN_PROGRESS",
+      severity: "HIGH",
+      categoryId: "cat",
+      categoryName: "Infrastructure",
+      location,
+      departments: [],
+      reportCount: 1,
+      affectedCount: 0,
+      thumbnailUrl: null,
+      confirmedAt: timestamp,
+      resolvedAt: null,
+      resolutionSummary: null,
+      category: { id: "cat", name: "Infrastructure" },
+      reports: [],
+      viewerHasMarkedAffected: false,
+      viewerCanManageAsReviewer: false,
+      viewerCanOperateAsDepartment: false,
+      feedbackAggregate: null,
+      viewerCanSubmitFeedback: false,
+      viewerFeedback: null,
+      publicActivities: [],
+    }),
+  );
+  expect(await screen.findByRole("heading", { name: "แจ้งปัญหาใหม่" })).toBeTruthy();
+  expect(
+    screen.getByText("ทีมผู้ตรวจสอบส่วนกลางจะตรวจสอบรายงานและส่งเรื่องให้หน่วยงานที่รับผิดชอบ"),
+  ).toBeTruthy();
+});
+
 it("looks up a pending edit by report number, reports transition errors, and saves an incremented version", async () => {
   let attempts = 0;
   installFetch((path, options) => {
@@ -463,6 +522,20 @@ it("links confirmed live reports to their server-provided ticket number", async 
   open(<MyReportsScreen />);
   const link = await screen.findByRole("link", { name: `ดูเรื่อง ${ticketNumber}` });
   expect(link.getAttribute("href")).toBe(`/tickets/${ticketNumber}`);
+});
+
+it("renders the my-reports loading skeleton, flat header, and status counts", async () => {
+  const pendingList = Promise.withResolvers<Response>();
+  installFetch(() => pendingList.promise);
+  open(<MyReportsScreen />);
+  expect(await screen.findByText("กำลังโหลดรายงานของฉัน…")).toBeTruthy();
+  pendingList.resolve(list([pending]));
+  expect(await screen.findByRole("heading", { name: "รายงานของฉัน" })).toBeTruthy();
+  expect(screen.getByText("มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /แจ้งปัญหา/ }).getAttribute("href")).toBe("/reports/new");
+  expect(screen.getByText("รอตรวจสอบ")).toBeTruthy();
+  expect(screen.getByText("42")).toBeTruthy();
+  expect(screen.getByText("30")).toBeTruthy();
 });
 
 it("shows the rejection reason on the authenticated My Reports destination", async () => {

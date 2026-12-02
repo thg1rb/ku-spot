@@ -133,7 +133,5 @@ func (r *Repository) SaveReview(ctx context.Context, report domain.Report) error
 		"status": report.Status, "version": report.Version, "ticket_id": report.TicketID,
 		"ai_generated_title": report.AIGeneratedTitle, "rejection_reason": report.RejectionReason,
 		"reviewed_by": report.ReviewedBy, "reviewed_at": report.ReviewedAt, "updated_at": report.UpdatedAt,
-		"description": report.Description, "location_id": report.Location.ID, "location_name": report.Location.Name,
-		"location_detail_note": report.Location.DetailNote, "lat": report.Location.Lat, "lng": report.Location.Lng,
 	}).Error
 }

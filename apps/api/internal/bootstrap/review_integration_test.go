@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -22,12 +23,15 @@ import (
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	notificationDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/adapters/outbound/postgres"
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/application"
+	reportDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/adapters/outbound/postgres"
 	reports "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
 	reportDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	reviewDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/adapters/outbound/postgres"
 	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
 	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
 	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
 	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
 )
 
 type reviewAuditGate struct {
@@ -100,9 +104,11 @@ func TestReviewerTriagePostgres(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	if _, _, _, err := registerReports(app, db, auth, storage.NewMemory(), master, recorder, nil, nil, nil, clock, emailHooks{notify}); err != nil {
+	objects := storage.NewMemory()
+	if _, _, _, err := registerReports(app, db, auth, objects, master, recorder, nil, nil, nil, clock, emailHooks{notify}); err != nil {
 		t.Fatal(err)
 	}
+	registerTicketOperations(app, db, auth, objects, audit, nil, clock)
 	_, owner := login(t, app, "owner", "/")
 	_, dual := login(t, app, "dual", "/")
 	_, reviewer := login(t, app, "reviewer", "/")
@@ -160,12 +166,36 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	}
 	imageID := upload(dual)
 	first := readReport(t, submit(dual, imageID, nil), 201, "PENDING_REVIEW")
-	blocked := send(t, app, "GET", queue+"?reviewability=blocked&aiStatus=NOT_RUN&q=walkway", "", dual)
-	blocked.want(t, 200, `"isSelfReported":true`)
-	q := reviewJSON[review.QueueResult](t, blocked)
-	if q.Counts.PendingCount != 1 || q.Counts.ReviewableCount != 0 || len(q.Items) != 1 || len(q.Items[0].Images) != 1 || q.Items[0].Title != "Dark walkway" || strings.Contains(string(blocked.body), "@ku.th") {
-		t.Fatalf("unexpected queue projection: %s", blocked.body)
+	for _, query := range []string{"", "?q=walkway", "?aiStatus=NOT_RUN&q=walkway"} {
+		res := send(t, app, "GET", queue+query, "", dual)
+		res.want(t, 200, `"items":[]`)
+		q := reviewJSON[review.QueueResult](t, res)
+		if q.Counts.PendingCount != 0 || q.Counts.ReviewableCount != 0 || q.Pagination.TotalItems != 0 || q.Pagination.TotalPages != 0 {
+			t.Fatalf("self report inflated queue: %s", res.body)
+		}
 	}
+	ownLookup := queue + "?reportNumber=" + *first.ReportNumber
+	for _, options := range []string{"", "&q=nomatch&aiStatus=COMPLETED&page=2"} {
+		denied := send(t, app, "GET", ownLookup+options, "", dual)
+		denied.want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+		for _, unwanted := range []string{"Dark walkway", "No light", `"latestAiRun"`, `"items"`} {
+			if strings.Contains(string(denied.body), unwanted) {
+				t.Fatalf("denied workspace leaked data: %s", denied.body)
+			}
+		}
+	}
+	send(t, app, "GET", reports+"/"+first.ID, "", dual).want(t, 200, "No light")
+	send(t, app, "GET", queue+"?reportNumber=RPT-2026-99999", "", dual).want(t, 200, `"items":[]`)
+	eligible := send(t, app, "GET", ownLookup, "", reviewer)
+	eligible.want(t, 200, "")
+	q := reviewJSON[review.QueueResult](t, eligible)
+	if q.Counts.PendingCount != 1 || q.Counts.ReviewableCount != 1 ||
+		q.Pagination.TotalItems != 1 || q.Pagination.TotalPages != 1 || len(q.Items) != 1 ||
+		q.Items[0].IsSelfReported || len(q.Items[0].Images) != 1 ||
+		q.Items[0].Title != "Dark walkway" || strings.Contains(string(eligible.body), "@ku.th") {
+		t.Fatalf("unexpected queue projection: %s", eligible.body)
+	}
+	confirm(first.ID, "reject", `{"expectedVersion":1,"reason":"outside scope"}`, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	send(t, app, "GET", queue+"?aiStatus=PENDING", "", reviewer).want(t, 200, `"items":[]`)
 	confirm(first.ID, "confirm-new", newPayload(1, departments[0]), dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	send(t, app, "PATCH", reports+"/"+first.ID, "{"+fields+"}", dual).want(t, 200, `"version":2`)
@@ -232,13 +262,47 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	send(t, app, "GET", api+"/media/report-images/"+imageID, "").want(t, 200, "PNG")
 	send(t, app, "GET", reports+"/"+first.ID, "", dual).want(t, 200, `"ticketNumber":"TKT-2026-00001"`)
 	send(t, app, "GET", api+"/my-reports", "", dual).want(t, 200, `"ticketNumber":"TKT-2026-00001"`)
-	send(t, app, "GET", workspace+"/tickets?q=Verified&status=CONFIRMED&severity=HIGH", "", dual).want(t, 200, `"isSelfReported":true`)
+	for _, query := range []string{"", "?status=CONFIRMED&severity=HIGH", "?q=Verified", "?q=@dual", "?ids=" + target.TicketID} {
+		res := send(t, app, "GET", workspace+"/tickets"+query, "", dual)
+		res.want(t, 200, `"items":[]`)
+		list := reviewJSON[pagination.Result[review.TicketSummary]](t, res)
+		if list.Pagination.TotalItems != 0 || list.Pagination.TotalPages != 0 {
+			t.Fatalf("self ticket inflated list: %s", res.body)
+		}
+	}
+	deniedTicket := send(t, app, "GET", ticketPath, "", dual)
+	deniedTicket.want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	for _, unwanted := range []string{"Verified light", `"reports"`, `"departments"`} {
+		if strings.Contains(string(deniedTicket.body), unwanted) {
+			t.Fatalf("denied workspace leaked data: %s", deniedTicket.body)
+		}
+	}
+	send(t, app, "GET", api+"/public/tickets/"+target.TicketNumber, "", dual).want(t, 200, "Verified light")
+	send(t, app, "GET", workspace+"/tickets/TKT-2026-99999", "", dual).want(t, 404, "NOT_FOUND")
+	send(t, app, "GET", ownLookup, "", dual).want(t, 200, `"items":[]`)
+	send(t, app, "GET", queue, "", dual).want(t, 200, `"activeTicketCount":0`)
+	execute("INSERT INTO ticket_affected_users(ticket_id,user_id) VALUES (?,?)", target.TicketID, reviewerID)
+	res := send(t, app, "GET", workspace+"/tickets?ids="+target.TicketID, "", reviewer)
+	res.want(t, 200, target.TicketNumber)
+	list := reviewJSON[pagination.Result[review.TicketSummary]](t, res)
+	if list.Pagination.TotalItems != 1 || list.Pagination.TotalPages != 1 || len(list.Items) != 1 || list.Items[0].IsSelfReported {
+		t.Fatalf("affected-only ticket lost eligibility: %s", res.body)
+	}
+	send(t, app, "GET", queue, "", reviewer).want(t, 200, `"activeTicketCount":1`)
+	execute("DELETE FROM ticket_affected_users WHERE ticket_id=? AND user_id=?", target.TicketID, reviewerID)
 
 	nextImage := upload(owner)
 	missing := uuid.NewString()
 	submit(owner, nextImage, &missing).want(t, 404, "NOT_FOUND")
 	second := readReport(t, submit(owner, nextImage, &target.TicketID), 201, "PENDING_REVIEW")
-	send(t, app, "GET", queue, "", reviewer).want(t, 200, `"requestedTargetTicketNumber":"TKT-2026-00001"`)
+	hinted := send(t, app, "GET", queue, "", dual)
+	hinted.want(t, 200, `"requestedTargetTicketNumber":"TKT-2026-00001"`)
+	hintQueue := reviewJSON[review.QueueResult](t, hinted)
+	if len(hintQueue.Items) != 1 || hintQueue.Items[0].ID != second.ID || hintQueue.Items[0].IsSelfReported ||
+		hintQueue.Counts.PendingCount != 1 || hintQueue.Counts.ReviewableCount != 1 {
+		t.Fatalf("advisory target changed report eligibility: %s", hinted.body)
+	}
+	send(t, app, "GET", queue+"?reportNumber="+*second.ReportNumber, "", dual).want(t, 200, target.TicketNumber)
 	attach := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"categoryId":%q,"severity":"LOW","departmentIds":[%q]}`,
 		target.TicketID, categories[1], departments[2])
 	confirm(second.ID, "confirm-existing", attach, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
@@ -261,24 +325,28 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		len(ticket.Reports) != 2 || ticket.ConfirmedReportCount != 2 || len(ticket.PublicActivities) != 2 || ticket.ThumbnailURL == nil {
 		t.Fatalf("unexpected ticket after attaching report: %s", got.body)
 	}
-	var locations []string
-	if err := db.DB(ctx).Table("campus_locations").Order("id").Limit(2).Pluck("id", &locations).Error; err != nil {
-		t.Fatal(err)
+	linkedReport := func(detail review.TicketDetail) review.ReportEntry {
+		t.Helper()
+		for _, entry := range detail.Reports {
+			if entry.ID == second.ID {
+				return entry
+			}
+		}
+		t.Fatal("attached report missing from reviewer ticket")
+		return review.ReportEntry{}
 	}
-	execute("UPDATE reports SET location_id=? WHERE id=?", locations[0], second.ID)
-	execute("UPDATE campus_locations SET is_active=false WHERE id IN ?", locations)
-	correctAt := func(locationID string) string {
-		return fmt.Sprintf(`{"reportTitle":"Updated title","description":"Updated detail","location":{"locationId":%q,"locationName":"Gate","lat":13.85,"lng":100.56}}`, locationID)
-	}
-	correction := correctAt(locations[0])
+	before := linkedReport(ticket)
 	correctionPath := workspace + "/reports/" + second.ID + "/correction"
-	send(t, app, "PATCH", correctionPath, correction, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
-	send(t, app, "PATCH", workspace+"/reports/"+first.ID+"/correction", correction, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
-	send(t, app, "PATCH", workspace+"/reports/"+selfPending.ID+"/correction", correction, dual).want(t, 409, "TRANSITION_FORBIDDEN")
-	send(t, app, "PATCH", correctionPath, correctAt(locations[1]), reviewer).want(t, 422, "LOCATION_UNAVAILABLE")
-	send(t, app, "PATCH", correctionPath, correction, reviewer).want(t, 200, `"version":2`)
-	send(t, app, "PATCH", correctionPath, correction, reviewer).want(t, 200, `"version":2`)
-	send(t, app, "GET", ticketPath, "", reviewer).want(t, 200, `"reevaluationRevision":2`)
+	changedContent := `{"title":"Changed title","reportTitle":"Changed display title","description":"Changed detail","location":{"locationName":"Elsewhere","detailNote":"Different entrance","lat":13.84,"lng":100.57}}`
+	send(t, app, "PATCH", correctionPath, changedContent, reviewer).want(t, 404, "NOT_FOUND")
+	afterResponse := send(t, app, "GET", ticketPath, "", reviewer)
+	afterResponse.want(t, 200, `"reevaluationRevision":1`)
+	after := linkedReport(reviewJSON[review.TicketDetail](t, afterResponse))
+	if before.Title != after.Title || !reflect.DeepEqual(before.AIGeneratedTitle, after.AIGeneratedTitle) ||
+		before.Description != after.Description || !reflect.DeepEqual(before.Location, after.Location) ||
+		before.Version != after.Version {
+		t.Fatalf("retired route changed the Confirmed Report: before %+v, after %+v", before, after)
+	}
 
 	reject := readReport(t, submit(dual, upload(dual), nil), 201, "PENDING_REVIEW")
 	confirm(reject.ID, "reject", `{"expectedVersion":1,"reason":" "}`, reviewer).want(t, 422, "REJECTION_REASON_REQUIRED")
@@ -428,6 +496,12 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "while rejection notifications exist") {
 		t.Fatalf("expected rollback guard: %v %s", err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
 	}
+	upCmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "up")
+	upCmd.Dir = "../.."
+	upCmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
+	if out, err := upCmd.CombinedOutput(); err != nil {
+		t.Fatalf("restore migrations after rollback guard: %v %s", err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
+	}
 	var autoCount int64
 	err := db.DB(ctx).Table("public_activity_events").Where("ticket_id=? AND type='AUTO_RESOLVED' AND actor_role='SYSTEM' AND actor_id IS NULL", target.TicketID).Count(&autoCount).Error
 	if err != nil || autoCount != 1 {
@@ -435,7 +509,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	}
 	for _, expectation := range []struct{ id, action string }{
 		{first.ID, "CONFIRM_NEW"}, {target.TicketID, "CREATE"}, {second.ID, "CONFIRM_EXISTING"}, {reject.ID, "REJECT"},
-		{second.ID, "CORRECT_CONFIRMED"}, {target.TicketID, "AUTO_RESOLVED"},
+		{target.TicketID, "AUTO_RESOLVED"},
 	} {
 		var count int64
 		err := db.DB(ctx).Table("audit_logs").Where("entity_id=? AND action=?", expectation.id, expectation.action).Count(&count).Error
@@ -443,7 +517,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 			t.Fatalf("%s audit count = %d: %v", expectation.action, count, err)
 		}
 	}
-	send(t, app, "PATCH", correctionPath, correction, reviewer).want(t, 409, "TICKET_IS_FINAL")
+	send(t, app, "PATCH", correctionPath, changedContent, reviewer).want(t, 404, "NOT_FOUND")
 	lateImage := upload(owner)
 	submit(owner, lateImage, &target.TicketID).want(t, 409, "TICKET_IS_FINAL")
 	draft := readReport(t, send(t, app, "POST", reports+"/drafts", fmt.Sprintf(`{%s,"imageIds":[%q]}`, fields, lateImage), owner), 201, "DRAFT")
@@ -650,7 +724,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 				t.Fatalf("unexpected embed weights: %v / %v", summaryWeight, reportsWeight)
 			}
 			vec := []float64{0.96, 0.28, 0}
-			if strings.Contains(input.Summary, "updated-correction") {
+			if len(input.ReportEmbeddings) == 2 {
 				vec = []float64{0.98, 0.20, 0}
 			}
 			return reportDomain.Embedding{
@@ -710,21 +784,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 		t.Fatalf("unexpected ticket_embeddings metadata: %+v", embRow)
 	}
 
-	// 2. Correct confirmed report -> async ticket embedding refreshed
-	if err := db.DB(ctx).Exec("UPDATE tickets SET summary = 'updated-correction' WHERE id = ?", t1.TicketID).Error; err != nil {
-		t.Fatal(err)
-	}
-	send(t, app, "PATCH", "/api/v1/reviewer/reports/"+r1.ID+"/correction",
-		`{"reportTitle":"สายไฟเปลือย ศร.1 (อัปเดต)","description":"สายไฟเปลือยจุดเดิมอัปเดต","location":{"locationId":null,"locationName":"ศร.1","detailNote":null,"lat":13.85,"lng":100.56}}`,
-		reviewer).want(t, 200, `"version":2`)
-	if err := reviewSvc.Wait(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if len(embedCalls) != 2 {
-		t.Fatalf("expected second embed call after correction, got %d", len(embedCalls))
-	}
-
-	// 3. Create a RESOLVED ticket with identical vector/title -> must NEVER be matched
+	// 2. Create a RESOLVED ticket with identical vector/title -> must NEVER be matched
 	r2Img := upload()
 	r2 := readReport(t, send(t, app, "POST", "/api/v1/reports",
 		fmt.Sprintf(`{"title":"สายไฟเปลือย ศร.1 เดิม","description":"แก้ไขแล้ว","locationName":"ศร.1","lat":13.85,"lng":100.56,"imageIds":[%q]}`, r2Img), owner), 201, "PENDING_REVIEW")
@@ -740,7 +800,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 4. Submit matching report -> matches Active t1 ONLY (excludes RESOLVED t2)
+	// 3. Submit matching report -> matches Active t1 ONLY (excludes RESOLVED t2)
 	r3Img := upload()
 	r3 := readReport(t, send(t, app, "POST", "/api/v1/reports",
 		fmt.Sprintf(`{"title":"สายไฟเปลือยข้าง ศร.1","description":"พบสายไฟเปลือย","locationName":"ศร.1","lat":13.85,"lng":100.56,"imageIds":[%q]}`, r3Img), owner), 201, "PENDING_REVIEW")
@@ -759,7 +819,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 		t.Fatalf("unexpected active-only match result: %+v", matchedRun)
 	}
 
-	// 5. Submit unrelated report -> NO_MATCH
+	// 4. Submit unrelated report -> NO_MATCH
 	r4Img := upload()
 	r4 := readReport(t, send(t, app, "POST", "/api/v1/reports",
 		fmt.Sprintf(`{"title":"ม้านั่งหัก","description":"ม้านั่งไม้หักที่ลานกีฬา","locationName":"ลานกีฬา","lat":13.84,"lng":100.57,"imageIds":[%q]}`, r4Img), owner), 201, "PENDING_REVIEW")
@@ -773,7 +833,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 		t.Fatalf("expected NO_MATCH for unrelated report: %+v", noMatchRun)
 	}
 
-	// 5b. Create a new Active Ticket matching r4 AFTER r4 was analyzed -> opening r4 dynamically recalculates to MATCHED
+	// 4b. Create a new Active Ticket matching r4 AFTER r4 was analyzed -> opening r4 dynamically recalculates to MATCHED
 	r5Img := upload()
 	r5 := readReport(t, send(t, app, "POST", "/api/v1/reports",
 		fmt.Sprintf(`{"title":"ม้านั่งหัก ลานกีฬา","description":"ม้านั่งไม้หักที่ลานกีฬา","locationName":"ลานกีฬา","lat":13.84,"lng":100.57,"imageIds":[%q]}`, r5Img), owner), 201, "PENDING_REVIEW")
@@ -796,17 +856,24 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 		t.Fatalf("expected live recalculation of r4 to MATCH t3, got: %+v", recalcRun)
 	}
 
-	// 6. Confirm existing report into t1 -> async ticket embedding refreshed with 2 report embeddings
+	// 5. Confirm existing report into t1 -> async ticket embedding refreshed with 2 report embeddings
 	confirmExistingBody := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"สายไฟเปลือยข้าง ศร.1 (เพิ่มเติม)","categoryId":%q,"severity":"HIGH","departmentIds":[%q]}`, t1.TicketID, categories[0], departments[0])
 	send(t, app, "POST", "/api/v1/reviewer/reports/"+r3.ID+"/confirm-existing", confirmExistingBody, reviewer).want(t, 200, t1.TicketNumber)
 	if err := reviewSvc.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(embedCalls) != 5 || len(embedCalls[4].ReportEmbeddings) != 2 {
-		t.Fatalf("expected 5th embed call with 2 report embeddings after confirm-existing, got %+v", embedCalls)
+	if len(embedCalls) != 4 || embedCalls[3].TicketID != t1.TicketID || len(embedCalls[3].ReportEmbeddings) != 2 {
+		t.Fatalf("expected refreshed embedding input with both reports after confirm-existing, got %+v", embedCalls)
 	}
 
-	// 7. GET /api/v1/reviewer/tickets?ids= hydration & validation
+	var refreshed bool
+	if err := db.DB(ctx).Table("ticket_embeddings").
+		Select("embedding_values = ARRAY[0.98, 0.20, 0]::double precision[]").
+		Where("ticket_id = ?", t1.TicketID).Scan(&refreshed).Error; err != nil || !refreshed {
+		t.Fatalf("expected persisted embedding refresh after confirm-existing: %v", err)
+	}
+
+	// 6. GET /api/v1/reviewer/tickets?ids= hydration & validation
 	idsRes := send(t, app, "GET", "/api/v1/reviewer/tickets?ids="+t1.TicketID+","+t1.TicketID+","+t2.TicketID, "", reviewer)
 	idsRes.want(t, 200, t1.TicketNumber)
 	var idsPage struct {
@@ -1020,5 +1087,192 @@ func TestReviewerQueueAIHydrationAndFilterPostgres(t *testing.T) {
 		!auditDetails.Overrides["categoryId"] || !auditDetails.Overrides["severity"] ||
 		auditDetails.Overrides["departmentIds"] || auditDetails.Overrides["reportTitle"] {
 		t.Fatalf("unexpected BR-AUD-005 AI override audit: %s", auditDetailsRaw)
+	}
+}
+
+type stubReevalAnalyzer struct {
+	analyze   func(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error)
+	embed     func(ctx context.Context, input tickets.TicketEmbeddingInput, summaryWeight, reportsWeight float64) (reportDomain.Embedding, error)
+	summarize func(ctx context.Context, input review.ReevaluationInput) (review.ReevaluationOutput, error)
+}
+
+func (s stubReevalAnalyzer) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+	return s.analyze(ctx, input)
+}
+
+func (s stubReevalAnalyzer) EmbedTicket(ctx context.Context, input tickets.TicketEmbeddingInput, summaryWeight, reportsWeight float64) (reportDomain.Embedding, error) {
+	return s.embed(ctx, input, summaryWeight, reportsWeight)
+}
+
+func (s stubReevalAnalyzer) SummarizeTicket(ctx context.Context, input review.ReevaluationInput) (review.ReevaluationOutput, error) {
+	return s.summarize(ctx, input)
+}
+
+func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
+	db := testDatabase(t)
+	ctx := t.Context()
+	clock := func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) }
+	app := platform.NewServer(nil, nil)
+	const origin = "http://localhost:3000"
+	settings := config.Auth{AppBaseURL: origin, BootstrapAdminEmails: []string{"admin@ku.th"}}
+	auth, _, master, audit := registerIdentity(app, db, settings, provider{accounts: map[string]identity.ExternalIdentity{
+		"owner": account("owner@ku.th", "owner"), "reviewer": account("reviewer@ku.th", "reviewer"),
+	}}, clock)
+
+	var categories, departments []string
+	if err := db.DB(ctx).Table("categories").Order("id").Pluck("id", &categories).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB(ctx).Table("departments").Order("id").Pluck("id", &departments).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	summarizeCalls := 0
+	var capturedTitles []string
+	analyzer := stubReevalAnalyzer{
+		analyze: func(_ context.Context, _ reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+			return reports.AnalyzeOutput{
+				RequestID: "req-1", Provider: "mock", Model: "gemini-2.5-flash",
+				Keywords: []string{"light"},
+			}, nil
+		},
+		embed: func(_ context.Context, _ tickets.TicketEmbeddingInput, _, _ float64) (reportDomain.Embedding, error) {
+			return reportDomain.Embedding{Model: "gemini-embedding-001", Dimensions: 2, TextVersion: "v1", Values: []float64{1, 0}}, nil
+		},
+		summarize: func(_ context.Context, in review.ReevaluationInput) (review.ReevaluationOutput, error) {
+			summarizeCalls++
+			if summarizeCalls == 1 {
+				return review.ReevaluationOutput{}, fmt.Errorf("upstream 503")
+			}
+			capturedTitles = make([]string, 0, len(in.Reports))
+			for _, rep := range in.Reports {
+				capturedTitles = append(capturedTitles, rep.Title)
+			}
+			rationale := "พบสายไฟเปลือยเพิ่มเติม"
+			model := "gemini-2.5-flash"
+			return review.ReevaluationOutput{
+				SuggestedTitle:           "Updated: Broken light & exposed wire",
+				SuggestedSummary:         fmt.Sprintf("Synthesized from %d reports", len(in.Reports)),
+				SuggestedSeverity:        "CRITICAL",
+				RecommendedDepartmentIDs: []string{departments[0]},
+				Rationale:                &rationale,
+				ModelVersion:             &model,
+			}, nil
+		},
+	}
+
+	_, reportSvc, reviewSvc, err := registerReports(app, db, auth, storage.NewMemory(), master, audit, nil, analyzer, nil, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, owner := login(t, app, "owner", "/")
+	_, reviewer := login(t, app, "reviewer", "/")
+	reviewerID, _ := me(t, app, reviewer)
+	if err := db.DB(ctx).Exec("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER')", reviewerID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	_ = png.Encode(&buf, img)
+	upload := func() string {
+		res := mediaUpload(t, app, owner, origin, buf.Bytes())
+		res.want(t, 201, "imageId")
+		return reviewJSON[struct{ ImageID string }](t, res).ImageID
+	}
+	createReport := func(title, desc string) string {
+		body := fmt.Sprintf(`{"title":%q,"description":%q,"locationName":"Gate","lat":13.85,"lng":100.56,"imageIds":[%q]}`,
+			title, desc, upload())
+		res := send(t, app, "POST", "/api/v1/reports", body, owner)
+		res.want(t, 201, "PENDING_REVIEW")
+		return reviewJSON[struct{ ID string }](t, res).ID
+	}
+
+	r1 := createReport("Broken light", "Lamp off")
+	r2 := createReport("Exposed wire", "Sparks visible")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	confirmNew := fmt.Sprintf(`{"expectedVersion":1,"title":"Broken light","summary":"Lamp off","reportTitle":"Reviewed r1 title","categoryId":%q,"severity":"HIGH","departmentIds":[%q,%q]}`,
+		categories[0], departments[0], departments[1])
+	t1 := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r1+"/confirm-new", confirmNew, reviewer))
+
+	// Attaching r2 triggers UC-AI-003 (1st call fails gracefully, leaving sanitized FAILED pendingReevaluation).
+	confirmExisting := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"Reviewed r2 title","categoryId":%q,"severity":"CRITICAL","departmentIds":[%q]}`,
+		t1.TicketID, categories[0], departments[0])
+	send(t, app, "POST", "/api/v1/reviewer/reports/"+r2+"/confirm-existing", confirmExisting, reviewer).want(t, 200, t1.TicketNumber)
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	detail1 := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
+	if detail1.PendingReevaluation == nil || detail1.PendingReevaluation.Status != reportDomain.AIFailed || detail1.ReevaluationRevision != 1 ||
+		detail1.PendingReevaluation.ErrorMessage == nil || strings.Contains(*detail1.PendingReevaluation.ErrorMessage, "upstream 503") {
+		t.Fatalf("expected sanitized FAILED pendingReevaluation at rev 1, got %+v (rev %d)", detail1.PendingReevaluation, detail1.ReevaluationRevision)
+	}
+	failedID := detail1.PendingReevaluation.ID
+
+	// Dismissing a PENDING run prevents async Complete/Fail from overwriting it.
+	rDismissed := uuid.NewString()
+	if err := db.DB(ctx).Exec(`
+		INSERT INTO ticket_ai_reevaluations (id, ticket_id, triggered_by_report_id, ticket_revision, status, is_outdated, is_reviewed, created_at)
+		VALUES (?, ?, ?, 99, 'PENDING', false, true, now())
+	`, rDismissed, t1.TicketID, r2).Error; err != nil {
+		t.Fatal(err)
+	}
+	pgReviewRepo := reviewDB.New(db, reportDB.New(db))
+	if updated, err := pgReviewRepo.CompleteReevaluation(ctx, rDismissed, review.ReevaluationOutput{
+		SuggestedTitle: "Should not overwrite", SuggestedSummary: "Summary", SuggestedSeverity: "LOW",
+	}); err != nil || updated {
+		t.Fatalf("expected CompleteReevaluation not to overwrite reviewed row, updated=%v err=%v", updated, err)
+	}
+
+	// Manual retry creates revision 2 (marks rev 1 outdated), forwards ai_generated_title, and completes.
+	send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluate", "", reviewer).want(t, 202, `"ticketRevision":2`)
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	slices.Sort(capturedTitles)
+	if !slices.Equal(capturedTitles, []string{"Reviewed r1 title", "Reviewed r2 title"}) {
+		t.Fatalf("expected ai_generated_title forwarded to SummarizeTicket, got %+v", capturedTitles)
+	}
+
+	detail2 := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
+	if detail2.PendingReevaluation == nil || detail2.PendingReevaluation.Status != reportDomain.AICompleted || detail2.ReevaluationRevision != 2 {
+		t.Fatalf("expected COMPLETED pendingReevaluation at rev 2, got %+v (rev %d)", detail2.PendingReevaluation, detail2.ReevaluationRevision)
+	}
+	if detail2.PendingReevaluation.SuggestedSummary == nil || *detail2.PendingReevaluation.SuggestedSummary != "Synthesized from 2 reports" {
+		t.Fatalf("unexpected synthesized summary: %+v", detail2.PendingReevaluation.SuggestedSummary)
+	}
+
+	for _, expectation := range []struct{ id, entityType, action string }{
+		{t1.TicketID, "TICKET", "TRIGGER_REEVALUATION"},
+		{failedID, "AI_RUN", "REEVALUATE_FAILED"},
+		{detail2.PendingReevaluation.ID, "AI_RUN", "REEVALUATE_COMPLETED"},
+	} {
+		var auditCount int64
+		if err := db.DB(ctx).Table("audit_logs").
+			Where("entity_id = ? AND entity_type = ? AND action = ?", expectation.id, expectation.entityType, expectation.action).
+			Count(&auditCount).Error; err != nil || auditCount != 1 {
+			t.Fatalf("expected 1 audit log for %+v, got %d (err=%v)", expectation, auditCount, err)
+		}
+	}
+
+	// Applying outdated rev 1 fails with 409 STALE_REEVALUATION.
+	send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluations/"+failedID+"/apply", `{"action":"dismiss"}`, reviewer).want(t, 409, "STALE_REEVALUATION")
+
+	// Mark departments[0] completed so applying rev 2 (which recommends only departments[0]) preserves completion and Auto-RESOLVED!
+	if err := db.DB(ctx).Exec("UPDATE ticket_department_assignments SET is_completed = true, completed_by = ?, completed_at = now() WHERE ticket_id = ? AND department_id = ?",
+		reviewerID, t1.TicketID, departments[0]).Error; err != nil {
+		t.Fatal(err)
+	}
+	applyRes := send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluations/"+detail2.PendingReevaluation.ID+"/apply", `{"action":"apply"}`, reviewer)
+	applyRes.want(t, 200, "RESOLVED")
+
+	detailFinal := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
+	if detailFinal.PendingReevaluation != nil || detailFinal.Title != "Updated: Broken light & exposed wire" || detailFinal.Severity != "CRITICAL" {
+		t.Fatalf("unexpected final ticket after apply: %+v", detailFinal)
 	}
 }

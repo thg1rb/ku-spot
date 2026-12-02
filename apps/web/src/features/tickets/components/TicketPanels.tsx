@@ -65,9 +65,9 @@ export function DepartmentAssignmentProgress({
   const total = departments.length;
   const count = departments.filter((item) => item.isCompleted).length;
   return (
-    <section className="campus-panel grid gap-3 p-4 sm:p-6">
-      <h2 className="flex items-center gap-2 font-semibold">
-        <Building2 size={20} className="shrink-0 text-primary" aria-hidden="true" /> หน่วยงานที่รับผิดชอบ
+    <section className="campus-panel grid gap-3 p-4 sm:p-5">
+      <h2 className="flex items-center gap-2 text-base font-semibold">
+        <Building2 size={18} className="shrink-0 text-primary" aria-hidden="true" /> หน่วยงานที่รับผิดชอบ
       </h2>
       <p className="text-sm text-muted-foreground" aria-live="polite">
         เสร็จแล้ว{" "}
@@ -84,7 +84,7 @@ export function DepartmentAssignmentProgress({
             <li
               key={item.departmentId}
               data-tone={item.isCompleted ? "success" : "warning"}
-              className="flex items-start gap-3 rounded-xl border p-3"
+              className="flex items-start gap-3 rounded-md border p-3"
             >
               <Icon size={19} className="mt-1 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
@@ -130,8 +130,8 @@ export function PublicActivityTimeline({ events }: { events: PublicActivity[] })
     evidenceImages: item.evidenceImages.map(asReportImage),
   }));
   return (
-    <section className="campus-panel grid gap-4 p-4 sm:p-6">
-      <h2 className="font-semibold">ไทม์ไลน์การดำเนินงาน (สาธารณะ)</h2>
+    <section className="campus-panel grid gap-4 p-4 sm:p-5">
+      <h2 className="text-base font-semibold">ไทม์ไลน์การดำเนินงาน (สาธารณะ)</h2>
       <ol className="grid gap-3">
         {ordered.map((item) => {
           const { Icon, tone } = activityStyle(item);
@@ -147,24 +147,24 @@ export function PublicActivityTimeline({ events }: { events: PublicActivity[] })
           return (
             <li
               key={item.id}
-              className="campus-enter group relative grid min-w-0 grid-cols-[2rem_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[2.5rem_minmax(0,1fr)] sm:gap-3"
+              className="campus-enter group relative grid min-w-0 grid-cols-[2rem_minmax(0,1fr)] items-start gap-2 sm:grid-cols-[2.25rem_minmax(0,1fr)] sm:gap-3"
             >
               <span
-                className="absolute left-[15px] top-8 h-full border-l-2 border-border sm:left-[19px] sm:top-10 group-last:hidden"
+                className="absolute left-[15px] top-8 h-full border-l-2 border-border sm:left-[17px] sm:top-9 group-last:hidden"
                 aria-hidden="true"
               />
               <span
                 data-tone={tone}
                 className={cn(
-                  "relative grid size-8 place-items-center rounded-full border sm:size-10",
+                  "relative grid size-8 place-items-center rounded-full border sm:size-9",
                   resolved && "!bg-[var(--color-success)] !text-white",
                 )}
               >
-                <Icon size={18} aria-hidden="true" />
+                <Icon size={16} aria-hidden="true" />
               </span>
               <div
                 data-tone={outcome}
-                className="grid min-w-0 gap-2 rounded-xl border bg-background p-3 sm:p-4"
+                className="grid min-w-0 gap-2 rounded-md border bg-background p-3 sm:p-3.5"
               >
                 <p className="whitespace-pre-wrap text-sm font-medium [overflow-wrap:anywhere]">
                   {item.summary}

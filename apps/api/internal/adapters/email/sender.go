@@ -6,8 +6,16 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/config"
 )
 
+type InlineImage struct {
+	ContentID string
+	FileName  string
+	MIMEType  string
+	Data      []byte
+}
+
 type Message struct {
 	ID, To, Subject, TextBody, HTMLBody string
+	InlineImages                        []InlineImage
 }
 
 type Sender interface {

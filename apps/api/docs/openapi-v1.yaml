@@ -151,7 +151,7 @@ paths:
       operationId: listDepartmentTickets
       tags: ["Department Operations"]
       summary: "List assigned Tickets"
-      description: "Lists Tickets assigned to the staff member’s department and unfiltered department counts."
+      description: "Lists Tickets assigned to the staff member’s department. Items and active and resolved summary counts exclude Tickets where the caller is a Confirmed Reporter. Summary counts are independent of request filters and pagination. Direct workspace detail access also enforces Separation of Duties. Department analytics cover the entire department."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -176,7 +176,7 @@ paths:
       operationId: getDepartmentTicket
       tags: ["Department Operations"]
       summary: "Read the Department Ticket workspace"
-      description: "Returns assigned Ticket details and the caller’s department progress and action eligibility."
+      description: "Returns assigned Ticket details and department progress. A Confirmed Reporter in the assigned Department receives 403 SEPARATION_OF_DUTIES_VIOLATION. Staff outside the assigned Department receive 403 FORBIDDEN."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -184,7 +184,7 @@ paths:
       responses:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketDetail"}}}}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/DepartmentReadForbidden"}
+        '403': {"$ref": "#/components/responses/DepartmentDetailReadForbidden"}
         '404': {"$ref": "#/components/responses/NotFound"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
         '500': {"$ref": "#/components/responses/InternalError"}
@@ -240,7 +240,7 @@ paths:
       operationId: recordDepartmentAction
       tags: ["Department Operations"]
       summary: "Record a Department action"
-      description: "Records a public operational update with optional staged evidence while the Ticket is IN_PROGRESS, including follow-up updates from an already-completed department on multi-department Tickets."
+      description: "Records a public operational update with optional staged evidence while the Ticket is IN_PROGRESS, including follow-up updates from an already-completed department on multi-department Tickets. Queues a DEPARTMENT_ACTION email with the progress description and bound evidence per distinct active Confirmed Reporter."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -266,7 +266,7 @@ paths:
       operationId: completeDepartmentWork
       tags: ["Department Operations"]
       summary: "Complete Department work"
-      description: "Records the assignment completion and resolves the Ticket when every department has completed. Final department completion queues a resolution email per distinct Confirmed Reporter."
+      description: "Records the assignment completion and resolves the Ticket when every department has completed. Final department completion queues a resolution email with completion notes and bound evidence from currently assigned completed departments per distinct active Confirmed Reporter."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -1816,7 +1816,7 @@ paths:
       operationId: listReviewerQueue
       tags: [Reviewer]
       summary: "List pending Reviewer reports"
-      description: "Orders by submission time and ID descending. Counts are unfiltered. Only NOT_RUN matches in Phase 5."
+      description: "Orders pending Reports by submission time and ID descending. Lists exclude Reports submitted by the caller. Exact reportNumber lookup of the caller’s own pending Report returns 403 SEPARATION_OF_DUTIES_VIOLATION without Report or AI details. A number without a matching pending Report returns an empty list. Counts are caller-scoped and independent of request filters and pagination."
       security:
       - cookieAuth: []
       parameters:
@@ -1825,7 +1825,6 @@ paths:
       - {"$ref": "#/components/parameters/PageSize"}
       - {"name": "q", "in": "query", "description": "Case-insensitive literal search across record fields and reporter usernames.", "schema": {"type": "string"}}
       - {"name": "reportNumber", "in": "query", "description": "Exact report number.", "schema": {"type": "string", "pattern": "^RPT-[0-9]{4}-[0-9]{5}$"}}
-      - {"name": "reviewability", "in": "query", "description": "Filter by report-level Separation of Duties.", "schema": {"type": "string", "enum": ["allowed", "blocked"]}}
       - {"name": "aiStatus", "in": "query", "description": "Filter by analysis state.", "schema": {"type": "string", "enum": ["NOT_RUN", "PENDING", "COMPLETED", "FAILED"]}}
       responses:
         '200':
@@ -1836,7 +1835,7 @@ paths:
               schema: {"$ref": "#/components/schemas/PaginatedReviewerQueue"}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/ReviewerReadForbidden"}
+        '403': {"$ref": "#/components/responses/ReviewerDetailReadForbidden"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/reviewer/tickets:
@@ -1844,7 +1843,7 @@ paths:
       operationId: listReviewerTickets
       tags: [Reviewer]
       summary: "List Reviewer tickets"
-      description: "Defaults to Active Tickets and sorts by confirmation time and ID descending."
+      description: "Defaults to Active Tickets and sorts by confirmation time and ID descending. All lists, including ID hydration, exclude Tickets where the caller is a Confirmed Reporter. Direct workspace detail access also enforces Separation of Duties."
       security:
       - cookieAuth: []
       parameters:
@@ -1872,7 +1871,7 @@ paths:
       operationId: getReviewerTicket
       tags: [Reviewer]
       summary: "Read a Reviewer ticket"
-      description: "Includes confirmed Reports, name-ordered assignments, category name, and public activities with department names."
+      description: "Includes confirmed Reports, name-ordered assignments, category name, and public activities with department names. A caller who is a Confirmed Reporter receives 403 SEPARATION_OF_DUTIES_VIOLATION."
       security:
       - cookieAuth: []
       parameters:
@@ -1887,7 +1886,7 @@ paths:
               schema: {"$ref": "#/components/schemas/ReviewerTicketDetail"}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/ReviewerReadForbidden"}
+        '403': {"$ref": "#/components/responses/ReviewerDetailReadForbidden"}
         '404': {"$ref": "#/components/responses/NotFound"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
@@ -1999,48 +1998,12 @@ paths:
         '422': {"$ref": "#/components/responses/ReviewerRejectionFields"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
-  /api/v1/reviewer/reports/{id}/correction:
-    patch:
-      operationId: correctConfirmedReport
-      tags: [Reviewer]
-      summary: "Correct a confirmed report"
-      description: "Requires an Active parent Ticket and both Separation of Duties checks."
-      security:
-      - cookieAuth: []
-      parameters:
-      - {"$ref": "#/components/parameters/RequestId"}
-      - {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
-      - {"$ref": "#/components/parameters/Origin"}
-      - {"$ref": "#/components/parameters/Referer"}
-      - {"$ref": "#/components/parameters/SecFetchSite"}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: {"$ref": "#/components/schemas/CorrectConfirmedReportRequest"}
-      responses:
-        '200':
-          description: Successful Reviewer operation.
-          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
-          content:
-            application/json:
-              schema: {"$ref": "#/components/schemas/ReviewerReportMutationResponse"}
-        '400': {"$ref": "#/components/responses/InvalidRequest"}
-        '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
-        '404': {"$ref": "#/components/responses/NotFound"}
-        '409': {"$ref": "#/components/responses/ReviewerCorrectionConflict"}
-        '413': {"$ref": "#/components/responses/BodyTooLarge"}
-        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
-        '422': {"$ref": "#/components/responses/ReviewerCorrectionFields"}
-        '500': {"$ref": "#/components/responses/InternalError"}
-        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/reviewer/tickets/{ticketId}/departments:
     put:
       operationId: updateTicketDepartments
       tags: [Reviewer]
       summary: "Replace responsible departments"
-      description: "Preserves completion on retained departments. Resolves immediately if all remaining departments are complete. Auto-resolution queues a resolution email per distinct Confirmed Reporter."
+      description: "Preserves completion on retained departments. Resolves immediately if all remaining departments are complete. Auto-resolution queues a resolution email with completion notes and bound evidence from currently assigned completed departments per distinct active Confirmed Reporter."
       security:
       - cookieAuth: []
       parameters:
@@ -2071,6 +2034,72 @@ paths:
         '422': {"$ref": "#/components/responses/ReviewerDepartmentFields"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/reviewer/tickets/{ticketId}/reevaluate:
+    post:
+      operationId: triggerTicketReevaluation
+      tags: [Reviewer]
+      summary: "Trigger AI re-evaluation for an active ticket"
+      description: "Increments the ticket re-evaluation revision under row lock, marks prior unreviewed re-evaluations outdated, creates a pending run, and dispatches asynchronous ticket synthesis."
+      security:
+      - cookieAuth: []
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      responses:
+        '202':
+          description: Pending re-evaluation created and queued.
+          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/TicketAIReevaluation"}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/TicketFinal"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/reviewer/tickets/{ticketId}/reevaluations/{reevalId}/apply:
+    post:
+      operationId: applyTicketReevaluation
+      tags: [Reviewer]
+      summary: "Apply or dismiss a pending ticket AI re-evaluation"
+      description: "Reviewer applies AI suggestions (optionally edited) or dismisses a pending TicketAIReevaluation. Enforces row lock, active ticket, separation of duties, latest revision, and UC-REV-006 department auto-resolution rules."
+      security:
+      - cookieAuth: []
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"name": "reevalId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/ApplyTicketReevaluationRequest"}
+      responses:
+        '200':
+          description: Re-evaluation reviewed and applied or dismissed.
+          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/ReviewerDepartmentsResponse"}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/ReviewerReevaluationConflict"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"$ref": "#/components/responses/ReviewerConfirmationFields"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/tickets/{ticketId}/thread:
     get:
       operationId: "getTicketThread"
@@ -2092,7 +2121,7 @@ paths:
       operationId: "requestTicketInfo"
       tags: ["Private Thread"]
       summary: "Request information on a CONFIRMED or IN_PROGRESS Ticket and notify Confirmed Reporters."
-      description: "Request information on a CONFIRMED or IN_PROGRESS Ticket. Queues a private thread email per active Confirmed Reporter other than the author."
+      description: "Opens the private thread by transitioning a CONFIRMED or IN_PROGRESS Ticket to WAITING_INFORMATION. Each opening queues one email per distinct active Confirmed Reporter other than the author."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadBody"}}}}
@@ -2113,7 +2142,7 @@ paths:
       operationId: "postTicketThreadMessage"
       tags: ["Private Thread"]
       summary: "Post a private message while waiting for information."
-      description: "Post a private message while waiting for information. Queues a private thread email per active Confirmed Reporter other than the author."
+      description: "Post a private follow-up message while waiting for information. Does not queue email."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadBody"}}}}
@@ -2307,6 +2336,16 @@ components:
           examples:
             FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
             ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+    ReviewerDetailReadForbidden:
+      description: "Reviewer workspace access or Separation of Duties check failed."
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
+            ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+            SEPARATION_OF_DUTIES_VIOLATION: {"value": {"error": {"code": "SEPARATION_OF_DUTIES_VIOLATION", "message": "A reporter cannot act as reviewer on their own report or ticket.", "details": {}, "requestId": "ku-request-2026"}}}
     DepartmentReadForbidden:
       description: "Department staff access or assigned department check failed."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
@@ -2316,6 +2355,16 @@ components:
           examples:
             FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
             ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+    DepartmentDetailReadForbidden:
+      description: "Department workspace access or Separation of Duties check failed."
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
+            ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+            SEPARATION_OF_DUTIES_VIOLATION: {"value": {"error": {"code": "SEPARATION_OF_DUTIES_VIOLATION", "message": "You cannot operate on a ticket you reported.", "details": {}, "requestId": "ku-request-2026"}}}
     DepartmentWriteForbidden:
       description: "Department staff access, assigned department, write origin, or separation of duties check failed."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
@@ -2381,14 +2430,15 @@ components:
             STALE_REPORT_VERSION: {"value": {"error": {"code": "STALE_REPORT_VERSION", "message": "Reload the report before making a decision.", "details": {"expectedVersion": 1, "currentVersion": 2}, "requestId": "ku-request-2026"}}}
             TRANSITION_FORBIDDEN: {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "The report status does not allow this action.", "details": {}, "requestId": "ku-request-2026"}}}
             TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "ku-request-2026"}}}
-    ReviewerCorrectionConflict:
-      description: "The operation conflicts with the current Report or Ticket state."
+    ReviewerReevaluationConflict:
+      description: "The re-evaluation is stale, already reviewed, not completed, or the ticket is resolved."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
       content:
         application/json:
           schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
           examples:
-            TRANSITION_FORBIDDEN: {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "The report status does not allow this action.", "details": {}, "requestId": "ku-request-2026"}}}
+            STALE_REEVALUATION: {"value": {"error": {"code": "STALE_REEVALUATION", "message": "The ticket re-evaluation is outdated or already reviewed.", "details": {}, "requestId": "ku-request-2026"}}}
+            TRANSITION_FORBIDDEN: {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "The re-evaluation is not ready to apply.", "details": {}, "requestId": "ku-request-2026"}}}
             TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "ku-request-2026"}}}
     ReviewerConfirmationFields:
       description: "The supplied fields did not pass reviewer validation."
@@ -2410,15 +2460,6 @@ components:
           examples:
             VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Check the reviewer decision fields.", "details": {}, "requestId": "ku-request-2026"}}}
             REJECTION_REASON_REQUIRED: {"value": {"error": {"code": "REJECTION_REASON_REQUIRED", "message": "Provide a rejection reason.", "details": {}, "requestId": "ku-request-2026"}}}
-    ReviewerCorrectionFields:
-      description: "The supplied fields did not pass reviewer validation."
-      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
-      content:
-        application/json:
-          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
-          examples:
-            VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Check the reviewer decision fields.", "details": {}, "requestId": "ku-request-2026"}}}
-            LOCATION_UNAVAILABLE: {"value": {"error": {"code": "LOCATION_UNAVAILABLE", "message": "Select an active campus location.", "details": {}, "requestId": "ku-request-2026"}}}
     ReviewerDepartmentFields:
       description: "Select one or more departments. Newly assigned departments must be active."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
@@ -3399,7 +3440,7 @@ components:
         isSelfReported: {"type": "boolean"}
         thumbnailUrl: {"type": "string", "nullable": true}
         confirmedAt: {"type": "string", "format": "date-time"}
-        pendingReevaluation: {"type": "object", "nullable": true, "enum": [null]}
+        pendingReevaluation: {"nullable": true, "allOf": [{"$ref": "#/components/schemas/TicketAIReevaluation"}]}
     PaginatedReviewerTickets:
       type: object
       additionalProperties: false
@@ -3426,7 +3467,7 @@ components:
         isSelfReported: {"type": "boolean"}
         thumbnailUrl: {"type": "string", "nullable": true}
         confirmedAt: {"type": "string", "format": "date-time"}
-        pendingReevaluation: {"type": "object", "nullable": true, "enum": [null]}
+        pendingReevaluation: {"nullable": true, "allOf": [{"$ref": "#/components/schemas/TicketAIReevaluation"}]}
         reports: {"type": "array", "items": {"$ref": "#/components/schemas/ReviewerConfirmedReport"}}
         publicActivities: {"type": "array", "items": {"$ref": "#/components/schemas/PublicTicketActivity"}}
         reevaluationRevision: {"type": "integer", "minimum": 0}
@@ -3462,19 +3503,41 @@ components:
       properties:
         expectedVersion: {"type": "integer", "minimum": 1}
         reason: {"type": "string", "minLength": 1, "maxLength": 1000}
-    CorrectConfirmedReportRequest:
-      type: object
-      additionalProperties: false
-      required: ["description", "location"]
-      properties:
-        reportTitle: {"type": "string", "minLength": 1, "maxLength": 200}
-        description: {"type": "string", "minLength": 1, "maxLength": 5000}
-        location: {"type": "object", "additionalProperties": false, "required": ["locationName", "lat", "lng"], "properties": {"locationId": {"type": "string", "format": "uuid", "nullable": true}, "locationName": {"type": "string", "minLength": 1, "maxLength": 200}, "detailNote": {"type": "string", "maxLength": 255, "nullable": true}, "lat": {"type": "number", "minimum": 13.839, "maximum": 13.858}, "lng": {"type": "number", "minimum": 100.557, "maximum": 100.58}}}
     UpdateTicketDepartmentsRequest:
       type: object
       additionalProperties: false
       required: ["departmentIds"]
       properties:
+        departmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1}
+    TicketAIReevaluation:
+      type: object
+      additionalProperties: false
+      required: ["id", "ticketId", "triggeredByReportId", "ticketRevision", "status", "isOutdated", "suggestedTitle", "suggestedSummary", "suggestedSeverity", "recommendedDepartmentIds", "rationale", "modelVersion", "errorMessage", "isReviewed", "createdAt"]
+      properties:
+        id: {"type": "string", "format": "uuid"}
+        ticketId: {"type": "string", "format": "uuid"}
+        triggeredByReportId: {"type": "string", "format": "uuid"}
+        ticketRevision: {"type": "integer", "minimum": 1}
+        status: {"$ref": "#/components/schemas/AIAnalysisStatus"}
+        isOutdated: {"type": "boolean"}
+        suggestedTitle: {"type": "string", "minLength": 1, "maxLength": 200, "nullable": true}
+        suggestedSummary: {"type": "string", "minLength": 1, "maxLength": 5000, "nullable": true}
+        suggestedSeverity: {"nullable": true, "allOf": [{"$ref": "#/components/schemas/Severity"}]}
+        recommendedDepartmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}}
+        rationale: {"type": "string", "nullable": true}
+        modelVersion: {"type": "string", "nullable": true}
+        errorMessage: {"type": "string", "nullable": true}
+        isReviewed: {"type": "boolean"}
+        createdAt: {"type": "string", "format": "date-time"}
+    ApplyTicketReevaluationRequest:
+      type: object
+      additionalProperties: false
+      required: ["action"]
+      properties:
+        action: {"type": "string", "enum": ["apply", "dismiss"]}
+        title: {"type": "string", "minLength": 1, "maxLength": 200}
+        summary: {"type": "string", "minLength": 1, "maxLength": 5000}
+        severity: {"$ref": "#/components/schemas/Severity"}
         departmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1}
     ConfirmTicketResponse:
       type: object

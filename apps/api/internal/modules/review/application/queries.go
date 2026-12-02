@@ -8,6 +8,7 @@ import (
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
@@ -19,10 +20,6 @@ type Location struct {
 	DetailNote   *string  `json:"detailNote"`
 	Lat          *float64 `json:"lat"`
 	Lng          *float64 `json:"lng"`
-}
-
-func ToLocation(l report.Location) Location {
-	return Location{l.ID, l.Name, l.DetailNote, l.Lat, l.Lng}
 }
 
 type Image struct {
@@ -157,22 +154,40 @@ type PublicActivity struct {
 	EvidenceImages []media.PublicEvidenceImage `json:"evidenceImages"`
 }
 
+type TicketAIReevaluation struct {
+	ID                       string                  `json:"id"`
+	TicketID                 string                  `json:"ticketId"`
+	TriggeredByReportID      string                  `json:"triggeredByReportId"`
+	TicketRevision           int                     `json:"ticketRevision"`
+	Status                   report.AIAnalysisStatus `json:"status"`
+	IsOutdated               bool                    `json:"isOutdated"`
+	SuggestedTitle           *string                 `json:"suggestedTitle"`
+	SuggestedSummary         *string                 `json:"suggestedSummary"`
+	SuggestedSeverity        *ticket.Severity        `json:"suggestedSeverity"`
+	RecommendedDepartmentIDs []string                `json:"recommendedDepartmentIds"`
+	Rationale                *string                 `json:"rationale"`
+	ModelVersion             *string                 `json:"modelVersion"`
+	ErrorMessage             *string                 `json:"errorMessage"`
+	IsReviewed               bool                    `json:"isReviewed"`
+	CreatedAt                time.Time               `json:"createdAt"`
+}
+
 type TicketSummary struct {
-	ID                   string              `json:"id"`
-	TicketNumber         string              `json:"ticketNumber"`
-	Title                string              `json:"title"`
-	Summary              string              `json:"summary"`
-	Status               ticket.TicketStatus `json:"status"`
-	Severity             ticket.Severity     `json:"severity"`
-	CategoryID           string              `json:"categoryId"`
-	CategoryName         string              `json:"categoryName"`
-	Location             Location            `json:"location"`
-	Departments          []TicketDepartment  `json:"departments"`
-	ConfirmedReportCount int64               `json:"confirmedReportCount"`
-	IsSelfReported       bool                `json:"isSelfReported"`
-	ThumbnailURL         *string             `json:"thumbnailUrl"`
-	ConfirmedAt          time.Time           `json:"confirmedAt"`
-	PendingReevaluation  *struct{}           `json:"pendingReevaluation"`
+	ID                   string                `json:"id"`
+	TicketNumber         string                `json:"ticketNumber"`
+	Title                string                `json:"title"`
+	Summary              string                `json:"summary"`
+	Status               ticket.TicketStatus   `json:"status"`
+	Severity             ticket.Severity       `json:"severity"`
+	CategoryID           string                `json:"categoryId"`
+	CategoryName         string                `json:"categoryName"`
+	Location             Location              `json:"location"`
+	Departments          []TicketDepartment    `json:"departments"`
+	ConfirmedReportCount int64                 `json:"confirmedReportCount"`
+	IsSelfReported       bool                  `json:"isSelfReported"`
+	ThumbnailURL         *string               `json:"thumbnailUrl"`
+	ConfirmedAt          time.Time             `json:"confirmedAt"`
+	PendingReevaluation  *TicketAIReevaluation `json:"pendingReevaluation"`
 }
 
 type TicketDetail struct {
@@ -184,7 +199,7 @@ type TicketDetail struct {
 	ResolutionSummary    *string          `json:"resolutionSummary"`
 }
 
-type QueueFilter struct{ Search, ReportNumber, Reviewability, AIStatus string }
+type QueueFilter struct{ Search, ReportNumber, AIStatus string }
 type TicketFilter struct {
 	IDs      []string
 	Search   string
@@ -209,8 +224,13 @@ func (s *Service) ListQueue(ctx context.Context, actor identity.User, filter Que
 	if err != nil {
 		return QueueResult{}, err
 	}
-	if filter.ReportNumber != "" && s.matcher != nil && len(rows) == 1 {
-		s.refreshLiveMatch(ctx, &rows[0])
+	if filter.ReportNumber != "" && len(rows) == 1 {
+		if rows[0].IsSelfReported {
+			return QueueResult{}, domain.ErrSoD
+		}
+		if s.matcher != nil {
+			s.refreshLiveMatch(ctx, &rows[0])
+		}
 	}
 	counts, err := s.queries.Counts(ctx, actor.ID)
 	return QueueResult{pagination.New(page, rows, total), counts}, err
@@ -296,5 +316,12 @@ func (s *Service) GetTicket(ctx context.Context, actor identity.User, number str
 	if err := authorize(actor); err != nil {
 		return TicketDetail{}, err
 	}
-	return s.queries.Ticket(ctx, actor.ID, number)
+	detail, err := s.queries.Ticket(ctx, actor.ID, number)
+	if err != nil {
+		return TicketDetail{}, err
+	}
+	if detail.IsSelfReported {
+		return TicketDetail{}, domain.ErrSoD
+	}
+	return detail, nil
 }

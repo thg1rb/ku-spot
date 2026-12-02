@@ -96,6 +96,22 @@
   </table>
   <p style="margin:12px 0 0;font-size:12px;color:#525C56;">ข้อความนี้อยู่ในช่องทางสนทนาส่วนตัว มองเห็นได้เฉพาะผู้แจ้งปัญหา เจ้าหน้าที่หน่วยงานที่รับผิดชอบ และผู้ตรวจสอบเท่านั้น</p>
 
+  {{else if .Progress}}
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#FAFAF8" style="border:1px solid #E2E4DF;border-radius:8px;background-color:#FAFAF8;"><tr><td class="card-section" style="padding:16px 18px;">
+    <div style="margin:0 0 8px;font-size:16px;font-weight:700;overflow-wrap:anywhere;">{{.TicketTitle}}</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      <tr><td class="metadata-label" width="110" valign="top" style="padding:6px 8px 6px 0;border-top:1px solid #EFEFED;font-size:12px;color:#525C56;">เลขที่เรื่อง</td><td valign="top" style="padding:6px 0;border-top:1px solid #EFEFED;">{{template "number" .TicketNumber}}</td></tr>
+      {{template "metadata" (meta "สถานที่" .Location)}}
+      {{template "metadata" (meta "หน่วยงานที่ดำเนินการ" .DepartmentName)}}
+      {{template "metadata" (meta "บันทึกเมื่อ" (date .ActivityAt))}}
+    </table>
+  </td></tr></table>
+  <h2 style="margin:18px 0 8px;color:#525C56;font-size:12px;font-weight:700;line-height:1.4;letter-spacing:0.02em;">รายละเอียดการดำเนินงาน</h2>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #E2E4DF;border-left:3px solid #006B54;border-radius:6px;"><tr><td class="card-section" style="padding:16px 18px;overflow-wrap:anywhere;">
+    {{template "multiline" .ActivitySummary}}
+  </td></tr></table>
+  {{template "evidence-images" .}}
+
   {{else if .Resolution}}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#FAFAF8" style="border:1px solid #E2E4DF;border-radius:8px;background-color:#FAFAF8;"><tr><td class="card-section" style="padding:16px 18px;">
     <div style="margin:0 0 8px;font-size:16px;font-weight:700;overflow-wrap:anywhere;">{{.TicketTitle}}</div>
@@ -112,6 +128,7 @@
       {{range .CompletionNotes}}<div style="padding-top:8px;"><strong>{{.Name}}</strong><div style="color:#525C56;">{{template "multiline" .Note}}</div></div>{{end}}
     </div>{{end}}
   </td></tr></table>
+  {{template "evidence-images" .}}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td height="20" style="font-size:0;line-height:20px;">&nbsp;</td></tr></table>
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#F4FAF7" style="border:1px solid #D1E7DF;border-radius:8px;background-color:#F4FAF7;"><tr><td class="card-section" style="padding:16px 18px;">
     <h2 style="margin:0 0 4px;font-size:14px;font-weight:700;line-height:1.4;color:#065F46;">ร่วมประเมินความพึงพอใจการแก้ไข</h2>
@@ -146,3 +163,13 @@
 </tr>{{end}}{{end}}
 {{define "multiline"}}{{range $i, $line := lines .}}{{if $i}}<br>{{end}}{{$line}}{{end}}{{end}}
 {{define "preheader-padding"}}&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;{{end}}
+{{define "evidence-images"}}{{if .Images}}
+  <h2 style="margin:18px 0 8px;color:#525C56;font-size:13px;">{{.ImageHeading}} ({{len .Images}} รูป)</h2>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+  {{range .Images}}<tr><td style="padding:0 0 12px;">
+    {{if .DepartmentName}}<div style="margin-bottom:4px;color:#525C56;font-size:12px;">{{.DepartmentName}}</div>{{end}}
+    {{if .CID}}<a href="{{.FullURL}}" target="_blank" rel="noopener noreferrer"><img src="{{cidSrc .CID}}" alt="รูปภาพประกอบ {{.Number}}" width="520" style="display:block;width:100%;max-width:520px;height:auto;border:1px solid #E2E4DF;border-radius:6px;"></a>
+    {{else}}<a href="{{.FullURL}}" style="display:block;padding:10px 12px;border:1px solid #E2E4DF;border-radius:6px;color:#006B54;">เปิดดูรูปภาพประกอบ #{{.Number}} →</a>{{end}}
+  </td></tr>{{end}}
+  </table>
+{{end}}{{end}}

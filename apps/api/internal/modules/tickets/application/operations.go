@@ -39,12 +39,14 @@ type EvidenceBinder interface {
 }
 
 type NotificationHook interface {
-	OnResolved(context.Context, string)
+	Enqueue(context.Context, notifications.Event) error
+	OnMajorEvent(context.Context, notifications.Event)
 }
 
 type NoopNotification struct{}
 
-func (NoopNotification) OnResolved(context.Context, string) {}
+func (NoopNotification) Enqueue(context.Context, notifications.Event) error { return nil }
+func (NoopNotification) OnMajorEvent(context.Context, notifications.Event)  {}
 
 type Service struct {
 	feedback FeedbackReader
@@ -113,14 +115,20 @@ func (s *Service) DepartmentDetail(ctx context.Context, actor identity.User, num
 	}
 	mine := t.Departments[myIndex]
 	self, err := s.readers.IsConfirmedReporter(ctx, t.ID, actor.ID)
+	if err != nil {
+		return DepartmentDetail{}, err
+	}
+	if self {
+		return DepartmentDetail{}, domain.ErrSeparationOfDuties
+	}
 	last := !mine.IsCompleted
 	for i, d := range t.Departments {
 		if i != myIndex && !d.IsCompleted {
 			last = false
 		}
 	}
-	return DepartmentDetail{TicketDetail: t, MyAssignment: mine, IsSelfReported: self,
-		IsLastIncompleteDepartment: last, ConfirmedReportCount: t.ReportCount}, err
+	return DepartmentDetail{TicketDetail: t, MyAssignment: mine,
+		IsLastIncompleteDepartment: last, ConfirmedReportCount: t.ReportCount}, nil
 }
 
 func (s *Service) PublicDetail(ctx context.Context, viewer *identity.User, number string) (PublicDetail, error) {
@@ -212,6 +220,7 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 		return OperationResult{}, ErrValidation
 	}
 	var result OperationResult
+	var notification notifications.Event
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
 		t, err := s.store.Lock(tx, id)
 		if err != nil {
@@ -304,13 +313,15 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 		if err := s.store.SaveState(tx, t); err != nil {
 			return err
 		}
-		if result.AutoResolved {
-			if hook, ok := s.notify.(interface {
-				Enqueue(context.Context, notifications.Event) error
-			}); ok {
-				if err := hook.Enqueue(tx, notifications.Event{Type: notifications.Resolved, TicketID: id}); err != nil {
-					return err
-				}
+		switch {
+		case result.AutoResolved:
+			notification = notifications.Event{Type: notifications.Resolved, TicketID: id}
+		case op == RecordAction:
+			notification = notifications.Event{Type: notifications.DepartmentAction, TicketID: id, ActivityID: activityID}
+		}
+		if notification.Type != "" && s.notify != nil {
+			if err := s.notify.Enqueue(tx, notification); err != nil {
+				return err
 			}
 		}
 		result.Ticket, err = s.DepartmentDetail(tx, actor, t.TicketNumber)
@@ -322,8 +333,8 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 		}
 		return err
 	})
-	if err == nil && result.AutoResolved && s.notify != nil {
-		s.dispatch(ctx, id)
+	if err == nil && notification.Type != "" && s.notify != nil {
+		s.dispatch(ctx, notification)
 	}
 	return result, err
 }
@@ -343,7 +354,8 @@ func (s *Service) record(ctx context.Context, id, action string, actor identity.
 	return s.audit.Record(ctx, entry)
 }
 
-func (s *Service) dispatch(ctx context.Context, id string) {
+func (s *Service) dispatch(ctx context.Context, event notifications.Event) {
+	id := event.TicketID
 	s.pending.Add(1)
 	go func() {
 		defer s.pending.Done()
@@ -361,7 +373,7 @@ func (s *Service) dispatch(ctx context.Context, id string) {
 				slog.Error("ticket post-commit hook panicked", "ticketId", id, "panic", value)
 			}
 		}()
-		s.notify.OnResolved(hookCtx, id)
+		s.notify.OnMajorEvent(hookCtx, event)
 	}()
 }
 

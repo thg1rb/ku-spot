@@ -1,26 +1,20 @@
 "use client";
 
-import { useCallback, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight, ClipboardCheck, Copy, RotateCcw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Copy, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { BackButton } from "@/components/shared/BackButton";
-import { CampusHeading } from "@/components/shared/CampusHeading";
-import { ReportStatusBadge } from "@/components/shared/Badges";
 import { ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TextField } from "@/components/shared/FormControls";
-import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { CampusMap } from "@/features/map";
-import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
-import { ReportLoading } from "@/features/reports/components/ReporterAccess";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { ApiError } from "@/lib/api/client";
 import { getPublicMasterData, type PublicMasterData } from "@/lib/api/masterdata";
@@ -36,7 +30,6 @@ import {
 } from "@/lib/api/reviewer";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
-import { formatThaiDateTime } from "@/lib/format";
 import { AIRecommendationStrip } from "../components/AIRecommendationStrip";
 import {
   ReportClassificationFields,
@@ -47,11 +40,15 @@ import {
 import {
   DecisionTabsList,
   RejectionReasonPresets,
+  ReportEvidenceDossier,
+  ReviewerReportHeader,
   SelectedTicketSummaryBanner,
 } from "../components/ReviewDecisionPrimitives";
 import { SimilarTicketCard } from "../components/SimilarTicketCard";
 import {
   ReviewerError,
+  ReviewerSelfReportedAccessDenied,
+  reviewerErrorIs,
   ReviewerNotFound,
   exceedsLength,
   validReviewerNumber,
@@ -155,6 +152,9 @@ function EligibleTargets({
     ),
   );
   const page = targets.result.status === "ready" ? targets.result.value : targets.previousValue;
+  const hintSelfReported =
+    hint.result.status === "error" &&
+    reviewerErrorIs(hint.result.error, "SEPARATION_OF_DUTIES_VIOLATION");
   const requested = hint.result.status === "ready" ? hint.result.value : null;
   const recommendedIds = useMemo(
     () => new Set(recommendedTargets.map((item) => item.ticket.id)),
@@ -166,17 +166,18 @@ function EligibleTargets({
       (ticket) =>
         !ticket.isSelfReported &&
         isActiveTicket(ticket.status) &&
-        ticket.id !== requested?.id &&
+        (!hideRecommendedInAll || ticket.id !== requested?.id) &&
         !unavailableTargets.includes(ticket.id) &&
         (!hideRecommendedInAll || !recommendedIds.has(ticket.id)),
     ) ?? [];
   const matches = allMatches.slice(subIndex * CARDS_PER_PAGE, (subIndex + 1) * CARDS_PER_PAGE);
   const pinned =
+    hideRecommendedInAll &&
     requested &&
     !requested.isSelfReported &&
     isActiveTicket(requested.status) &&
     !unavailableTargets.includes(requested.id) &&
-    (!hideRecommendedInAll || !recommendedIds.has(requested.id))
+    !recommendedIds.has(requested.id)
       ? requested
       : null;
   const totalItems = page?.pagination.totalItems ?? 0;
@@ -226,7 +227,7 @@ function EligibleTargets({
     <div className="grid min-w-0 gap-4">
       <section
         aria-labelledby={aiSectionId}
-        className="grid min-w-0 gap-2.5 rounded-xl border border-(--color-indigo-border) bg-(--color-indigo-soft)/35 p-3.5"
+        className="grid min-w-0 gap-2.5 rounded-lg border border-border bg-muted/35 p-3.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="grid gap-0.5">
@@ -238,7 +239,7 @@ function EligibleTargets({
             </p>
           </div>
           {recommendedTargets.length > 0 && (
-            <Badge variant="outline" data-tone="indigo" className="tabular-nums">
+            <Badge variant="outline" data-tone="neutral" className="tabular-nums">
               {recommendedTargets.length} เรื่อง
             </Badge>
           )}
@@ -287,7 +288,7 @@ function EligibleTargets({
           )}
         </div>
         <TextField label="ค้นหาเรื่องที่เปิดอยู่" value={search} onChange={setSearch} disabled={disabled} />
-        {hint.result.status === "error" && (
+        {hint.result.status === "error" && !hintSelfReported && (
           <ReviewerError
             message={`โหลดเรื่องที่ผู้แจ้งระบุไม่สำเร็จ · ${reviewerErrorMessage(hint.result.error)}`}
             retry={hint.reload}
@@ -296,7 +297,7 @@ function EligibleTargets({
         {requested?.status === "RESOLVED" && (
           <p className="text-sm text-muted-foreground">เรื่องที่ผู้แจ้งระบุแก้ไขเสร็จแล้ว ไม่สามารถผูกเพิ่มได้</p>
         )}
-        {requested?.isSelfReported && (
+        {(hintSelfReported || requested?.isSelfReported) && (
           <p className="text-sm text-muted-foreground">
             คุณเป็นผู้แจ้งในเรื่องนี้ จึงไม่สามารถผูกเข้าเรื่องเดิมได้ตามหลัก Separation of Duties
           </p>
@@ -316,7 +317,7 @@ function EligibleTargets({
             className="grid max-h-96 gap-2 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]"
           >
             {visiblePinned && card(visiblePinned, { hinted: true })}
-            {matches.map((ticket) => card(ticket))}
+            {matches.map((ticket) => card(ticket, { hinted: ticket.id === requested?.id }))}
           </ul>
         )}
         {page &&
@@ -372,28 +373,16 @@ function EligibleTargets({
 
 function ReportEvidencePanel({ report }: { report: ReviewerQueueItem }) {
   return (
-    <section className="campus-panel grid min-w-0 content-start gap-3 p-4 sm:p-5">
-      <p className="text-xs font-medium text-muted-foreground">รายละเอียดรายงานจากผู้แจ้ง</p>
-      <h2 className="text-lg font-semibold leading-snug">{report.title}</h2>
-      <p className="text-sm text-muted-foreground">
-        @{report.reporterUsername} · ส่ง {formatThaiDateTime(report.submittedAt)} · อัปเดต{" "}
-        {formatThaiDateTime(report.updatedAt)}
-      </p>
-      {report.requestedTargetTicketNumber && (
-        <p data-tone="info" className="rounded-lg border px-3 py-2 text-sm">
-          ผู้แจ้งเริ่มจากเรื่อง{" "}
-          <span className="font-mono font-medium tabular-nums" translate="no">
-            {report.requestedTargetTicketNumber}
-          </span>
-        </p>
-      )}
-      <p className="whitespace-pre-wrap wrap-anywhere">{report.description}</p>
-      <EvidenceGallery images={reviewerImages(report.images)} />
-      <p className="text-sm font-medium">
-        {[report.location.locationName, report.location.detailNote].filter(Boolean).join(" · ")}
-      </p>
-      <CampusMap point={reviewerLocation(report.location)} />
-    </section>
+    <ReportEvidenceDossier
+      title={report.title}
+      reporterUsername={report.reporterUsername}
+      submittedAt={report.submittedAt}
+      updatedAt={report.updatedAt}
+      requestedTargetTicketNumber={report.requestedTargetTicketNumber}
+      description={report.description}
+      images={reviewerImages(report.images)}
+      location={reviewerLocation(report.location)}
+    />
   );
 }
 
@@ -438,6 +427,17 @@ function LiveReviewWorkspace({
   const [reason, setReason] = useState("");
   const [manualTarget, setManualTarget] = useState<ReviewerTicketSummary>();
   const [unavailableTargets, setUnavailableTargets] = useState<string[]>([]);
+
+  useEffect(() => {
+    const clearSelection = () => {
+      setManualTarget(undefined);
+    };
+    window.addEventListener("pagehide", clearSelection);
+    return () => {
+      window.removeEventListener("pagehide", clearSelection);
+      clearSelection();
+    };
+  }, []);
   const aiCandidates = useApiResource(
     useCallback(
       (signal: AbortSignal) =>
@@ -448,7 +448,6 @@ function LiveReviewWorkspace({
           : Promise.resolve([]),
       [candidateIdsParam],
     ),
-    !report.isSelfReported,
   );
   const recommendedTargets = useMemo<RecommendedTarget[]>(() => {
     if (aiCandidates.result.status !== "ready") return [];
@@ -481,22 +480,17 @@ function LiveReviewWorkspace({
         hintNumber ? getReviewerTicket(hintNumber, signal) : Promise.resolve(null),
       [hintNumber],
     ),
-    mode === "existing" && !!hintNumber && !report.isSelfReported,
+    mode === "existing" && !!hintNumber,
   );
-  const requested = hint.result.status === "ready" ? hint.result.value : null;
-  const selection =
-    manualTarget ??
-    (requested && !requested.isSelfReported && isActiveTicket(requested.status)
-      ? requested
-      : undefined);
-  const selected = selection && !unavailableTargets.includes(selection.id) ? selection : undefined;
+  const selected =
+    manualTarget && !unavailableTargets.includes(manualTarget.id) ? manualTarget : undefined;
   const [targetRefresh, setTargetRefresh] = useState(0);
   const [error, setError] = useState("");
   const [stale, setStale] = useState<{ expected: number; current?: number }>();
   const [transitioned, setTransitioned] = useState(false);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
-  const disabled = report.isSelfReported || !!stale || transitioned || busy;
+  const disabled = !!stale || transitioned || busy;
   const usableAI = hasUsableAISuggestions(completedAI, data.categories, data.departments);
   const aiOverridden = hasAIOverrides(verified, completedAI, data.categories, data.departments);
 
@@ -525,6 +519,10 @@ function LiveReviewWorkspace({
     setManualTarget(topMatchedTicket);
     setMode("existing");
     setError("");
+  }
+
+  function toggleTarget(ticket: ReviewerTicketSummary) {
+    setManualTarget((current) => (current?.id === ticket.id ? undefined : ticket));
   }
 
   function applySelectedTicketDefaults(ticket: ReviewerTicketSummary) {
@@ -645,145 +643,53 @@ function LiveReviewWorkspace({
         onSelectMatchedTicket={topMatchedTicket ? selectMatchedTicket : undefined}
         onRefresh={reload}
       />
-      <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,13fr)]">
+      <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,11fr)_minmax(0,13fr)]">
         <ReportEvidencePanel report={report} />
-        <section className="campus-panel grid min-w-0 content-start gap-4 p-4 sm:p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-semibold">การตัดสินใจของผู้ตรวจสอบ</h2>
-            <p className="text-sm text-muted-foreground tabular-nums">
-              กำลังตรวจสอบเวอร์ชัน <span className="font-mono tabular-nums">v{report.version}</span>
+        <section className="campus-panel grid min-w-0 content-start overflow-clip">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-lg border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
+            <h2 className="text-base font-semibold text-foreground">การตัดสินใจของผู้ตรวจสอบ</h2>
+            <p className="text-xs text-muted-foreground tabular-nums">
+              กำลังตรวจสอบเวอร์ชัน{" "}
+              <span className="font-mono font-medium text-foreground tabular-nums">
+                v{report.version}
+              </span>
             </p>
           </div>
-          {stale && (
-            <div className="grid gap-2">
-              <ErrorNotice
-                message={
-                  stale.current === undefined
-                    ? staleWarning
-                    : `${staleWarning} คุณกำลังตรวจ v${stale.expected} แต่เวอร์ชันล่าสุดคือ v${stale.current}`
-                }
-              />
-              <Button variant="outline" className="justify-self-start" onClick={reload}>
-                โหลดข้อมูลล่าสุด
-              </Button>
-            </div>
-          )}
-          <Tabs
-            value={mode}
-            onValueChange={(value) => {
-              setMode(value);
-              setError("");
-            }}
-            className="grid min-w-0 gap-4"
-          >
-            <DecisionTabsList disabled={disabled} newTabRef={newTabRef} />
-
-            <TabsContent value="new" className="grid min-w-0 gap-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="grid gap-0.5">
-                  <h3 className="text-sm font-semibold">ข้อมูล Ticket ใหม่ที่จะสร้าง</h3>
-                  <p className="text-xs text-muted-foreground">
-                    กำหนดชื่อเรื่อง สรุปปัญหา ประเภท ความรุนแรง และหน่วยงานที่รับผิดชอบสำหรับเรื่องใหม่
-                  </p>
-                </div>
-                {usableAI &&
-                  (aiOverridden ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={disabled}
-                      onClick={resetClassificationFromAI}
-                    >
-                      <RotateCcw aria-hidden="true" />
-                      คืนค่าตามที่ AI แนะนำ
-                    </Button>
-                  ) : (
-                    <Badge variant="outline" data-tone="indigo">
-                      เติมค่าจาก AI แล้ว
-                    </Badge>
-                  ))}
-              </div>
-              <FieldGroup className="gap-3.5">
-                <TextField
-                  label="ชื่อเรื่องใหม่"
-                  required
-                  value={title}
-                  onChange={setTitle}
-                  disabled={disabled}
+          <div className="grid min-w-0 gap-4 p-4 sm:p-5">
+            {stale && (
+              <div className="grid gap-2">
+                <ErrorNotice
+                  message={
+                    stale.current === undefined
+                      ? staleWarning
+                      : `${staleWarning} คุณกำลังตรวจ v${stale.expected} แต่เวอร์ชันล่าสุดคือ v${stale.current}`
+                  }
                 />
-                <TextField
-                  label="สรุปปัญหา"
-                  required
-                  multiline
-                  value={summary}
-                  onChange={setSummary}
-                  disabled={disabled}
-                />
-              </FieldGroup>
-              <ReportClassificationFields
-                run={completedAI}
-                fields={verified}
-                categories={data.categories}
-                departments={data.departments}
-                disabled={disabled}
-                onChange={(patch) => setVerified((current) => ({ ...current, ...patch }))}
-              />
-            </TabsContent>
-
-            <TabsContent value="existing" className="grid min-w-0 gap-4">
-              <div className="grid min-w-0 gap-3">
-                <h3 className="text-sm font-semibold">1. เลือกเรื่องที่เปิดอยู่</h3>
-                {selected && (
-                  <SelectedTicketSummaryBanner
-                    ticketNumber={selected.ticketNumber}
-                    title={selected.title}
-                    status={selected.status}
-                    severity={selected.severity}
-                    categoryName={selected.categoryName}
-                    departmentNames={selected.departments.map((item) => item.name)}
-                  />
-                )}
-                {!report.isSelfReported && (
-                  <EligibleTargets
-                    key={targetRefresh}
-                    currentAIRun={currentAIRun}
-                    aiCandidates={aiCandidates}
-                    recommendedTargets={recommendedTargets}
-                    hint={hint}
-                    unavailableTargets={unavailableTargets}
-                    selected={selected}
-                    onSelect={setManualTarget}
-                    disabled={disabled}
-                  />
-                )}
+                <Button variant="outline" className="justify-self-start" onClick={reload}>
+                  โหลดข้อมูลล่าสุด
+                </Button>
               </div>
+            )}
+            <Tabs
+              value={mode}
+              onValueChange={(value) => {
+                setMode(value);
+                setError("");
+              }}
+              className="grid min-w-0 gap-4"
+            >
+              <DecisionTabsList disabled={disabled} newTabRef={newTabRef} />
 
-              <Separator />
-
-              <div className="grid min-w-0 gap-3 rounded-xl border border-border bg-muted/25 p-3.5">
+              <TabsContent value="new" className="grid min-w-0 gap-4">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="grid gap-1">
-                    <h3 className="text-sm font-semibold">2. ข้อมูลจำแนกรายงาน (บันทึกประวัติเท่านั้น)</h3>
+                  <div className="grid gap-0.5">
+                    <h3 className="text-sm font-semibold">ข้อมูล Ticket ใหม่ที่จะสร้าง</h3>
                     <p className="text-xs text-muted-foreground">
-                      ประเภทปัญหา ความรุนแรง และหน่วยงานที่ยืนยันจะบันทึกในประวัติการตรวจสอบรายงาน
-                      โดยเรื่องเดิมยังใช้ข้อมูลเดิม
+                      กำหนดชื่อเรื่อง สรุปปัญหา ประเภท ความรุนแรง และหน่วยงานที่รับผิดชอบสำหรับเรื่องใหม่
                     </p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {selected && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={disabled}
-                        onClick={() => applySelectedTicketDefaults(selected)}
-                      >
-                        <Copy aria-hidden="true" />
-                        ใช้ค่าตามเรื่องที่เลือก
-                      </Button>
-                    )}
-                    {usableAI && aiOverridden && (
+                  {usableAI &&
+                    (aiOverridden ? (
                       <Button
                         type="button"
                         size="sm"
@@ -792,49 +698,144 @@ function LiveReviewWorkspace({
                         onClick={resetClassificationFromAI}
                       >
                         <RotateCcw aria-hidden="true" />
-                        คืนค่าตาม AI
+                        คืนค่าตามที่ AI แนะนำ
                       </Button>
-                    )}
-                  </div>
+                    ) : (
+                      <Badge variant="outline" data-tone="neutral">
+                        เติมค่าจาก AI แล้ว
+                      </Badge>
+                    ))}
                 </div>
-                <ReportClassificationFields
-                  run={completedAI}
-                  fields={verified}
-                  categories={data.categories}
-                  departments={data.departments}
+                <FieldGroup className="gap-3.5">
+                  <TextField
+                    label="ชื่อเรื่องใหม่"
+                    required
+                    value={title}
+                    onChange={setTitle}
+                    disabled={disabled}
+                  />
+                  <TextField
+                    label="สรุปปัญหา"
+                    required
+                    multiline
+                    value={summary}
+                    onChange={setSummary}
+                    disabled={disabled}
+                  />
+                </FieldGroup>
+                <div className="border-t border-border pt-4">
+                  <ReportClassificationFields
+                    run={completedAI}
+                    fields={verified}
+                    categories={data.categories}
+                    departments={data.departments}
+                    disabled={disabled}
+                    onChange={(patch) => setVerified((current) => ({ ...current, ...patch }))}
+                  />
+                </div>
+              </TabsContent>
+
+              <TabsContent value="existing" className="grid min-w-0 gap-4">
+                <div className="grid min-w-0 gap-3">
+                  <h3 className="text-sm font-semibold">1. เลือกเรื่องที่เปิดอยู่</h3>
+                  {selected && (
+                    <SelectedTicketSummaryBanner
+                      ticketNumber={selected.ticketNumber}
+                      title={selected.title}
+                      status={selected.status}
+                      severity={selected.severity}
+                      categoryName={selected.categoryName}
+                      departmentNames={selected.departments.map((item) => item.name)}
+                    />
+                  )}
+                  <EligibleTargets
+                    key={targetRefresh}
+                    currentAIRun={currentAIRun}
+                    aiCandidates={aiCandidates}
+                    recommendedTargets={recommendedTargets}
+                    hint={hint}
+                    unavailableTargets={unavailableTargets}
+                    selected={selected}
+                    onSelect={toggleTarget}
+                    disabled={disabled}
+                  />
+                </div>
+
+                <div className="grid min-w-0 gap-3 border-t border-border pt-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="grid gap-1">
+                      <h3 className="text-sm font-semibold">2. ข้อมูลจำแนกรายงาน (บันทึกประวัติเท่านั้น)</h3>
+                      <p className="text-xs text-muted-foreground">
+                        ประเภทปัญหา ความรุนแรง และหน่วยงานที่ยืนยันจะบันทึกในประวัติการตรวจสอบรายงาน
+                        โดยเรื่องเดิมยังใช้ข้อมูลเดิม
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {selected && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={disabled}
+                          onClick={() => applySelectedTicketDefaults(selected)}
+                        >
+                          <Copy aria-hidden="true" />
+                          ใช้ค่าตามเรื่องที่เลือก
+                        </Button>
+                      )}
+                      {usableAI && aiOverridden && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={disabled}
+                          onClick={resetClassificationFromAI}
+                        >
+                          <RotateCcw aria-hidden="true" />
+                          คืนค่าตาม AI
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                  <ReportClassificationFields
+                    run={completedAI}
+                    fields={verified}
+                    categories={data.categories}
+                    departments={data.departments}
+                    disabled={disabled}
+                    reportTitleHint="ชื่อรายงานย่อยที่จะบันทึกภายใต้เรื่องเดิมที่เลือก"
+                    onChange={(patch) => setVerified((current) => ({ ...current, ...patch }))}
+                  />
+                </div>
+              </TabsContent>
+
+              <TabsContent value="reject" className="grid min-w-0 gap-3.5">
+                <div className="grid gap-0.5">
+                  <h3 className="text-sm font-semibold">ระบุเหตุผลที่ไม่รับรายงานนี้</h3>
+                  <p className="text-xs text-muted-foreground">
+                    รายงานจะถูกเปลี่ยนสถานะเป็นไม่ผ่านการตรวจสอบ และแสดงเหตุผลนี้ให้ผู้แจ้งทราบ
+                  </p>
+                </div>
+                <RejectionReasonPresets value={reason} disabled={disabled} onSelect={setReason} />
+                <TextField
+                  label="เหตุผลที่ปฏิเสธ"
+                  multiline
+                  required
+                  value={reason}
+                  onChange={setReason}
                   disabled={disabled}
-                  reportTitleHint="ชื่อรายงานย่อยที่จะบันทึกภายใต้เรื่องเดิมที่เลือก"
-                  onChange={(patch) => setVerified((current) => ({ ...current, ...patch }))}
                 />
-              </div>
-            </TabsContent>
+              </TabsContent>
+            </Tabs>
 
-            <TabsContent value="reject" className="grid min-w-0 gap-3.5">
-              <div className="grid gap-0.5">
-                <h3 className="text-sm font-semibold">ระบุเหตุผลที่ไม่รับรายงานนี้</h3>
-                <p className="text-xs text-muted-foreground">
-                  รายงานจะถูกเปลี่ยนสถานะเป็นไม่ผ่านการตรวจสอบ และแสดงเหตุผลนี้ให้ผู้แจ้งทราบ
-                </p>
-              </div>
-              <RejectionReasonPresets value={reason} disabled={disabled} onSelect={setReason} />
-              <TextField
-                label="เหตุผลที่ปฏิเสธ"
-                multiline
-                required
-                value={reason}
-                onChange={setReason}
-                disabled={disabled}
-              />
-            </TabsContent>
-          </Tabs>
-
-          {error && <ErrorNotice message={error} />}
-          {transitioned && (
-            <Button asChild variant="outline" className="justify-self-start">
-              <Link href="/reviewer">กลับคิวตรวจสอบ</Link>
-            </Button>
-          )}
-          <div className="sticky bottom-0 z-10 -mx-4 -mb-4 flex flex-wrap items-center justify-between gap-2 rounded-b-xl border-t bg-card px-4 py-3 sm:-mx-5 sm:-mb-5 sm:px-5">
+            {error && <ErrorNotice message={error} />}
+            {transitioned && (
+              <Button asChild variant="outline" className="justify-self-start">
+                <Link href="/reviewer">กลับคิวตรวจสอบ</Link>
+              </Button>
+            )}
+          </div>
+          <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-b-lg border-t border-border bg-card/95 px-4 py-3 sm:px-5">
             {mode === "existing" ? (
               <p className="text-xs text-muted-foreground">
                 {selected ? (
@@ -871,6 +872,23 @@ function LiveReviewWorkspace({
   );
 }
 
+function ReviewerReportLoading() {
+  return (
+    <PageFrame wide>
+      <div role="status" className="grid gap-5">
+        <span className="sr-only">กำลังโหลดรายงาน…</span>
+        <Skeleton className="h-11 w-44 rounded-md" />
+        <Skeleton className="h-36 w-full rounded-lg" />
+        <Skeleton className="h-28 w-full rounded-lg" />
+        <div className="grid gap-5 lg:grid-cols-[minmax(0,11fr)_minmax(0,13fr)]">
+          <Skeleton className="h-96 w-full rounded-lg" />
+          <Skeleton className="h-96 w-full rounded-lg" />
+        </div>
+      </div>
+    </PageFrame>
+  );
+}
+
 export function LiveReviewerReport({ reportNumber }: { reportNumber: string }) {
   if (!validReviewerNumber(reportNumber, "RPT")) return <ReviewerNotFound record="report" />;
   return <ReviewerReportResource reportNumber={reportNumber} />;
@@ -884,16 +902,23 @@ function ReviewerReportResource({ reportNumber }: { reportNumber: string }) {
       [reportNumber],
     ),
   );
-  const master = useApiResource(getPublicMasterData);
   const report =
     resource.result.status === "ready"
       ? resource.result.value
       : resource.isRefreshing
         ? resource.previousValue
         : undefined;
-  if (resource.result.status === "loading" && !resource.isRefreshing) return <ReportLoading />;
+  const master = useApiResource(getPublicMasterData, !!report);
+  if (
+    resource.result.status === "error" &&
+    reviewerErrorIs(resource.result.error, "SEPARATION_OF_DUTIES_VIOLATION")
+  ) {
+    return <ReviewerSelfReportedAccessDenied />;
+  }
+  if (resource.result.status === "loading" && !resource.isRefreshing)
+    return <ReviewerReportLoading />;
   return (
-    <PageFrame>
+    <PageFrame wide>
       <BackButton
         href="/reviewer"
         label="กลับคิวตรวจสอบ"
@@ -932,19 +957,16 @@ function ReportReview({
   const masterData = master.result.status === "ready" ? master.result.value : master.previousValue;
   return (
     <>
-      <CampusHeading
-        title="ตรวจสอบรายงาน"
-        icon={ClipboardCheck}
-        badges={
-          <>
-            <span className="font-mono text-sm tabular-nums" translate="no">
-              {report.reportNumber}
-            </span>
-            <ReportStatusBadge status="PENDING_REVIEW" />
-          </>
-        }
+      <ReviewerReportHeader
+        reportNumber={report.reportNumber}
+        status="PENDING_REVIEW"
+        version={report.version}
+        title={report.title}
+        reporterUsername={report.reporterUsername}
+        submittedAt={report.submittedAt}
+        imageCount={report.images.length}
+        locationName={report.location.locationName}
       />
-      {report.isSelfReported && <SoDGuardBanner reason="คุณเป็นผู้แจ้งรายงานนี้ จึงตรวจสอบรายงานนี้ไม่ได้" />}
       {masterData ? (
         <LiveReviewWorkspace
           key={`${report.id}:${report.version}`}
@@ -954,7 +976,7 @@ function ReportReview({
           refreshing={refreshing}
         />
       ) : (
-        <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,11fr)_minmax(0,13fr)]">
+        <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,11fr)_minmax(0,13fr)]">
           <ReportEvidencePanel report={report} />
           {master.result.status === "error" ? (
             <ReviewerError

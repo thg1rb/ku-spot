@@ -2,7 +2,6 @@ package http
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
@@ -43,13 +42,8 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 			return err
 		}
 		filter := app.QueueFilter{Search: strings.TrimSpace(c.Query("q")), ReportNumber: c.Query("reportNumber"),
-			Reviewability: c.Query("reviewability"), AIStatus: c.Query("aiStatus")}
+			AIStatus: c.Query("aiStatus")}
 		if strings.ContainsRune(filter.Search, 0) || filter.ReportNumber != "" && !reportNumber.MatchString(filter.ReportNumber) {
-			return apperror.Invalid
-		}
-		switch filter.Reviewability {
-		case "", "allowed", "blocked":
-		default:
 			return apperror.Invalid
 		}
 		switch filter.AIStatus {
@@ -109,23 +103,6 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		func(ctx context.Context, actor identity.User, id string, in rejectRequest) (app.ReportResult, error) {
 			return s.Reject(ctx, actor, id, in.ExpectedVersion, in.Reason)
 		}))
-	write(fiber.MethodPatch, "/reports/:id/correction", mutation("id", 200,
-		func(ctx context.Context, actor identity.User, id string, in correctionRequest) (app.ReportResult, error) {
-			if in.Location.LocationID != nil {
-				if err := normalizeID(in.Location.LocationID); err != nil {
-					return app.ReportResult{}, err
-				}
-			}
-			var title *string
-			if len(in.ReportTitle) > 0 {
-				if err := json.Unmarshal(in.ReportTitle, &title); err != nil || title == nil {
-					return app.ReportResult{}, apperror.Invalid
-				}
-			}
-			return s.Correct(ctx, actor, id, app.Correction{ReportTitle: title, Description: in.Description,
-				Location: report.Location{ID: in.Location.LocationID, Name: in.Location.LocationName,
-					DetailNote: in.Location.DetailNote, Lat: in.Location.Lat, Lng: in.Location.Lng}})
-		}))
 	write(fiber.MethodPut, "/tickets/:ticketId/departments", mutation("ticketId", 200,
 		func(ctx context.Context, actor identity.User, id string, in departmentsRequest) (app.DepartmentResult, error) {
 			if err := normalizeIDs(in.DepartmentIDs); err != nil {
@@ -133,17 +110,45 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 			}
 			return s.ReplaceDepartments(ctx, actor, id, in.DepartmentIDs)
 		}))
+	write(fiber.MethodPost, "/tickets/:ticketId/reevaluate", func(c fiber.Ctx) error {
+		id := c.Params("ticketId")
+		if err := normalizeID(&id); err != nil {
+			return err
+		}
+		actor, _ := auth.Actor(c)
+		value, err := s.TriggerReevaluation(c.Context(), actor, id)
+		return respond(c, 202, value, err)
+	})
+	write(fiber.MethodPost, "/tickets/:ticketId/reevaluations/:reevalId/apply", func(c fiber.Ctx) error {
+		ticketID := c.Params("ticketId")
+		reevalID := c.Params("reevalId")
+		if err := normalizeID(&ticketID); err != nil {
+			return err
+		}
+		if err := normalizeID(&reevalID); err != nil {
+			return err
+		}
+		var input *app.ApplyReevaluationInput
+		if err := platform.DecodeJSON(c, &input); err != nil {
+			return err
+		}
+		if input == nil {
+			return apperror.Invalid
+		}
+		if input.DepartmentIDs != nil {
+			if err := normalizeIDs(input.DepartmentIDs); err != nil {
+				return err
+			}
+		}
+		actor, _ := auth.Actor(c)
+		value, err := s.ApplyReevaluation(c.Context(), actor, ticketID, reevalID, *input)
+		return respond(c, 200, value, err)
+	})
 }
 
 type rejectRequest struct {
 	ExpectedVersion int    `json:"expectedVersion"`
 	Reason          string `json:"reason"`
-}
-
-type correctionRequest struct {
-	ReportTitle json.RawMessage `json:"reportTitle"`
-	Description string          `json:"description"`
-	Location    app.Location    `json:"location"`
 }
 
 type departmentsRequest struct {
@@ -245,6 +250,8 @@ func mapError(err error) error {
 		return apperror.New(403, "SEPARATION_OF_DUTIES_VIOLATION", "A reporter cannot act as reviewer on their own report or ticket.")
 	case errors.Is(err, report.ErrNotFound), errors.Is(err, ticket.ErrNotFound):
 		return apperror.NotFound
+	case errors.Is(err, domain.ErrStaleReevaluation):
+		return apperror.New(409, "STALE_REEVALUATION", "The ticket re-evaluation is outdated or already reviewed.")
 	case errors.Is(err, ticket.ErrFinal):
 		return apperror.New(409, "TICKET_IS_FINAL", "The ticket is resolved.")
 	case errors.Is(err, report.ErrTransition):
@@ -257,8 +264,6 @@ func mapError(err error) error {
 		return apperror.New(422, "DEPARTMENT_UNAVAILABLE", "Select an active department.")
 	case errors.Is(err, domain.ErrCategoryUnavailable):
 		return apperror.New(422, "CATEGORY_UNAVAILABLE", "Select an active category.")
-	case errors.Is(err, report.ErrLocationUnavailable):
-		return apperror.New(422, "LOCATION_UNAVAILABLE", "Select an active campus location.")
 	case errors.Is(err, domain.ErrInvalid), errors.Is(err, report.ErrInvalid):
 		return apperror.New(422, "VALIDATION_ERROR", "Check the reviewer decision fields.")
 	default:

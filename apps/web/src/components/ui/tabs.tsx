@@ -25,7 +25,7 @@ const tabsListVariants = cva(
   {
     variants: {
       variant: {
-        default: "rounded-xl border border-border bg-muted/70 shadow-2xs",
+        default: "rounded-lg border border-border bg-muted/70",
         line: "bg-transparent",
       },
     },
@@ -60,11 +60,11 @@ function TabsTrigger({
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "group/tab inline-flex min-h-11 min-w-11 max-w-full flex-wrap items-center justify-center gap-1.5 rounded-lg border border-transparent px-3.5 py-2 text-sm font-medium text-muted-foreground [overflow-wrap:anywhere]",
-        "transition-[color,background-color,border-color,box-shadow,scale] duration-150 ease-out enabled:hover:bg-card/70 enabled:hover:text-foreground enabled:active:scale-[0.98] motion-reduce:transition-none motion-reduce:enabled:active:scale-100",
-        "focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)] group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
-        "data-[state=active]:enabled:border-[var(--color-brand-border)] data-[state=active]:enabled:bg-card data-[state=active]:enabled:font-semibold data-[state=active]:enabled:text-primary data-[state=active]:enabled:shadow-xs",
-        "group-data-[variant=line]/tabs-list:data-active:enabled:border-transparent group-data-[variant=line]/tabs-list:data-active:enabled:border-b-primary group-data-[variant=line]/tabs-list:data-active:enabled:shadow-none",
+        "group/tab inline-flex min-h-11 min-w-11 max-w-full flex-wrap items-center justify-center gap-1.5 rounded-md border border-transparent px-3.5 py-2 text-sm font-medium text-muted-foreground [overflow-wrap:anywhere]",
+        "transition-[color,background-color,border-color] duration-150 ease-out enabled:hover:bg-card/70 enabled:hover:text-foreground motion-reduce:transition-none",
+        "outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 disabled:cursor-not-allowed disabled:bg-[var(--color-disabled-bg)] disabled:text-[var(--color-disabled-text)] group-data-vertical/tabs:w-full group-data-vertical/tabs:justify-start [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+        "data-[state=active]:enabled:border-[var(--color-brand-border)] data-[state=active]:enabled:bg-card data-[state=active]:enabled:font-semibold data-[state=active]:enabled:text-primary",
+        "group-data-[variant=line]/tabs-list:data-active:enabled:border-transparent group-data-[variant=line]/tabs-list:data-active:enabled:border-b-primary",
         className,
       )}
       {...props}

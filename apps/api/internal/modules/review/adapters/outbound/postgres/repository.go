@@ -10,6 +10,7 @@ import (
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 	app "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
@@ -81,15 +82,20 @@ func (r *Repository) Queue(ctx context.Context, actor string, filter app.QueueFi
 	q := r.reportQuery(ctx).Where("r.status = 'PENDING_REVIEW'")
 	if filter.ReportNumber != "" {
 		q = q.Where("r.report_number = ?", filter.ReportNumber)
+		// Check the exact pending Report before list filters or pagination can hide it.
+		var selfReported bool
+		err := q.Session(&gorm.Session{}).Select("r.reporter_id = ?", actor).Scan(&selfReported).Error
+		if err != nil {
+			return nil, 0, err
+		}
+		if selfReported {
+			return nil, 0, domain.ErrSoD
+		}
+	} else {
+		q = q.Where("r.reporter_id <> ?", actor)
 	}
 	if filter.Search != "" {
 		q = q.Where("strpos(lower(concat_ws(' ', r.report_number, r.title, r.ai_generated_title, r.description, r.location_name)), lower(?)) > 0 OR strpos(lower(u.username), lower(?)) > 0", filter.Search, usernameSearch(filter.Search))
-	}
-	switch filter.Reviewability {
-	case "allowed":
-		q = q.Where("r.reporter_id <> ?", actor)
-	case "blocked":
-		q = q.Where("r.reporter_id = ?", actor)
 	}
 	if filter.AIStatus != "" {
 		q = q.Joins(`LEFT JOIN LATERAL (
@@ -154,10 +160,13 @@ func usernameSearch(q string) string {
 
 const activeStatuses = "('CONFIRMED','IN_PROGRESS','WAITING_INFORMATION')"
 
+const confirmedReporter = `EXISTS (SELECT 1 FROM reports r WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED' AND r.reporter_id = ?)`
+
 func (r *Repository) Counts(ctx context.Context, actor string) (app.QueueCounts, error) {
 	var counts app.QueueCounts
-	err := r.db.DB(ctx).Raw(`SELECT count(*) AS pending_count, count(*) FILTER (WHERE reporter_id <> ?) AS reviewable_count,
-		(SELECT count(*) FROM tickets WHERE status IN `+activeStatuses+`) AS active_ticket_count FROM reports WHERE status='PENDING_REVIEW'`, actor).Scan(&counts).Error
+	err := r.db.DB(ctx).Raw(`SELECT count(*) AS pending_count, count(*) AS reviewable_count,
+		(SELECT count(*) FROM tickets t WHERE t.status IN `+activeStatuses+` AND NOT `+confirmedReporter+`) AS active_ticket_count
+		FROM reports WHERE status='PENDING_REVIEW' AND reporter_id <> ?`, actor, actor).Scan(&counts).Error
 	return counts, err
 }
 
@@ -218,19 +227,20 @@ type ticketRow struct {
 
 const ticketColumns = `t.*, c.name AS category_name,
 	(SELECT count(*) FROM reports r WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED') AS confirmed_report_count,
-	EXISTS (SELECT 1 FROM reports r WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED' AND r.reporter_id = ?) AS is_self_reported,
+	` + confirmedReporter + ` AS is_self_reported,
 	(SELECT '/api/v1/media/report-images/' || i.id::text FROM reports r
 	 JOIN report_images i ON i.report_id = r.id WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED'
 	 ORDER BY r.submitted_at, r.id, i.sort_order, i.id LIMIT 1) AS thumbnail_url`
 
-func summary(row ticketRow, assignments map[string][]app.TicketDepartment) app.TicketSummary {
+func summary(row ticketRow, assignments map[string][]app.TicketDepartment, reevals map[string]*app.TicketAIReevaluation) app.TicketSummary {
 	departments := assignments[row.ID]
 	if departments == nil {
 		departments = []app.TicketDepartment{}
 	}
 	return app.TicketSummary{ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
 		Status: row.Status, Severity: row.Severity, CategoryID: row.CategoryID, CategoryName: row.CategoryName, Location: row.location(), Departments: departments,
-		ConfirmedReportCount: row.ConfirmedReportCount, IsSelfReported: row.IsSelfReported, ThumbnailURL: row.ThumbnailURL, ConfirmedAt: row.ConfirmedAt.UTC()}
+		ConfirmedReportCount: row.ConfirmedReportCount, IsSelfReported: row.IsSelfReported, ThumbnailURL: row.ThumbnailURL, ConfirmedAt: row.ConfirmedAt.UTC(),
+		PendingReevaluation: reevals[row.ID]}
 }
 
 type assignmentRow struct {
@@ -269,7 +279,8 @@ func (r *Repository) assignments(ctx context.Context, ids []string) (map[string]
 }
 
 func (r *Repository) Tickets(ctx context.Context, actor string, filter app.TicketFilter, page pagination.Query) ([]app.TicketSummary, int64, error) {
-	q := r.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id")
+	q := r.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id").
+		Where("NOT "+confirmedReporter, actor)
 	if len(filter.IDs) > 0 {
 		q = q.Where("t.id IN ?", filter.IDs)
 	}
@@ -282,9 +293,9 @@ func (r *Repository) Tickets(ctx context.Context, actor string, filter app.Ticke
 		q = q.Where("t.severity = ?", filter.Severity)
 	}
 	if filter.Search != "" {
-		q = q.Where(`strpos(lower(concat_ws(' ',t.ticket_number,t.title,t.summary,t.location_name)), lower(?)) > 0
+		q = q.Where(`(strpos(lower(concat_ws(' ',t.ticket_number,t.title,t.summary,t.location_name)), lower(?)) > 0
 			OR EXISTS (SELECT 1 FROM reports r JOIN users u ON u.id = r.reporter_id WHERE r.ticket_id=t.id
-				AND r.status='CONFIRMED' AND strpos(lower(u.username), lower(?)) > 0)`, filter.Search, usernameSearch(filter.Search))
+				AND r.status='CONFIRMED' AND strpos(lower(u.username), lower(?)) > 0))`, filter.Search, usernameSearch(filter.Search))
 	}
 	var total int64
 	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
@@ -302,9 +313,13 @@ func (r *Repository) Tickets(ctx context.Context, actor string, filter app.Ticke
 	if err != nil {
 		return nil, 0, err
 	}
+	reevals, err := r.pendingReevaluations(ctx, ids)
+	if err != nil {
+		return nil, 0, err
+	}
 	items := make([]app.TicketSummary, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, summary(row, assignments))
+		items = append(items, summary(row, assignments, reevals))
 	}
 	return items, total, nil
 }
@@ -319,6 +334,10 @@ func (r *Repository) Ticket(ctx context.Context, actor, number string) (app.Tick
 		return app.TicketDetail{}, err
 	}
 	assignments, err := r.assignments(ctx, []string{row.ID})
+	if err != nil {
+		return app.TicketDetail{}, err
+	}
+	reevals, err := r.pendingReevaluations(ctx, []string{row.ID})
 	if err != nil {
 		return app.TicketDetail{}, err
 	}
@@ -359,6 +378,6 @@ func (r *Repository) Ticket(ctx context.Context, actor, number string) (app.Tick
 			NewStatus: event.NewStatus, CreatedAt: event.CreatedAt.UTC(), EvidenceImages: images,
 		})
 	}
-	return app.TicketDetail{TicketSummary: summary(row, assignments), Reports: entries, PublicActivities: activities,
+	return app.TicketDetail{TicketSummary: summary(row, assignments, reevals), Reports: entries, PublicActivities: activities,
 		ReevaluationRevision: row.ReevaluationRevision, ResolvedAt: utcTime(row.ResolvedAt), ResolutionSummary: row.ResolutionSummary}, err
 }

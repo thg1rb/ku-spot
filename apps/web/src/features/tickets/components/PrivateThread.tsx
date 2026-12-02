@@ -47,7 +47,7 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
       aria-label="ข้อความในการสนทนา"
       aria-live="polite"
       tabIndex={0}
-      className="max-h-[420px] min-h-24 min-w-0 overflow-y-auto overscroll-contain rounded-xl border border-border bg-background/80 p-3 focus-visible:outline-offset-[-3px] sm:p-4"
+      className="max-h-[420px] min-h-24 min-w-0 overflow-y-auto overscroll-contain rounded-md border border-border bg-background/80 p-3 focus-visible:-outline-offset-2 sm:p-4"
     >
       {messages.length === 0 ? (
         <p className="text-sm text-muted-foreground">ยังไม่มีข้อความในบทสนทนา</p>
@@ -77,7 +77,7 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
                     grouped && "-mt-1.5",
                   )}
                 >
-                  <p className="min-w-0 rounded-2xl rounded-br-sm bg-primary px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-primary-foreground shadow-2xs [overflow-wrap:anywhere]">
+                  <p className="min-w-0 rounded-lg rounded-br-xs bg-primary px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-primary-foreground [overflow-wrap:anywhere]">
                     {message.body}
                   </p>
                   <div className="flex flex-wrap justify-end gap-x-2 px-1 text-xs text-muted-foreground">
@@ -128,7 +128,7 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
                       </Badge>
                     </div>
                   )}
-                  <p className="min-w-0 rounded-2xl rounded-bl-sm border border-border bg-card px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground shadow-2xs [overflow-wrap:anywhere]">
+                  <p className="min-w-0 rounded-lg rounded-bl-xs border border-border bg-card px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
                     {message.body}
                   </p>
                   <div className="px-1">{timestamp}</div>
@@ -312,7 +312,7 @@ function ThreadPanel({
   const canPost = !!onSend;
   return (
     <section aria-labelledby={headingId} className="campus-panel grid min-w-0 overflow-hidden">
-      <header data-tone="violet" className="grid gap-2 border-b p-3 sm:p-4">
+      <header className="grid gap-2 border-b border-border bg-muted/50 p-3 sm:p-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <h2 id={headingId} className="flex min-w-0 items-start gap-2 text-base font-semibold">
             <LockKeyhole size={19} className="mt-0.5 shrink-0" aria-hidden="true" />{" "}

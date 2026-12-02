@@ -55,7 +55,7 @@ export function AIRecommendationStrip({
     return (
       <div
         role="status"
-        className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-border bg-muted/40 px-4 py-2.5 text-sm text-muted-foreground"
+        className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-border bg-muted/45 px-4 py-2.5 text-sm text-muted-foreground"
       >
         <Info className="size-4 shrink-0" aria-hidden="true" />
         <span>ยังไม่มีผลวิเคราะห์จาก AI สำหรับรายงานนี้ — คุณสามารถตรวจสอบและกรอกข้อมูลด้วยตนเองได้ทันที</span>
@@ -67,7 +67,7 @@ export function AIRecommendationStrip({
     return (
       <div
         role="status"
-        className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-4 py-2.5 text-sm text-muted-foreground"
+        className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/45 px-4 py-2.5 text-sm text-muted-foreground"
       >
         <span className="flex items-center gap-2">
           <Info className="size-4 shrink-0" aria-hidden="true" />
@@ -151,21 +151,15 @@ export function AIRecommendationStrip({
   );
 
   return (
-    <section
-      aria-labelledby={headingId}
-      className="campus-panel min-w-0 overflow-hidden border-(--color-indigo-border)"
-    >
-      <div
-        data-tone="indigo"
-        className="flex flex-wrap items-center justify-between gap-2 border-b border-(--color-indigo-border) px-4 py-2.5"
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <section aria-labelledby={headingId} className="campus-panel min-w-0 overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/45 px-4 py-3">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
           <h2 id={headingId} className="text-sm font-semibold text-foreground">
             ข้อเสนอแนะจาก AI
           </h2>
-          <Badge variant="outline" data-tone="neutral" className="max-w-full whitespace-normal">
+          <span className="text-xs text-muted-foreground">
             ประกอบการตัดสินใจ · ผู้ตรวจสอบตัดสินใจขั้นสุดท้าย
-          </Badge>
+          </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {isMatched && onSelectMatchedTicket && (
@@ -215,8 +209,8 @@ export function AIRecommendationStrip({
         </div>
       </div>
 
-      <dl className="grid gap-3 bg-card px-4 py-3 text-sm sm:grid-cols-2 xl:grid-cols-4">
-        <div className="grid min-w-0 content-start gap-1">
+      <dl className="grid divide-y divide-border bg-card text-sm sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4">
+        <div className="grid min-w-0 content-start gap-1 px-4 py-3">
           <dt className="text-xs font-medium text-muted-foreground">การจัดกลุ่มที่แนะนำ</dt>
           <dd className="min-w-0 font-medium wrap-anywhere">
             {isMatched ? (
@@ -239,7 +233,7 @@ export function AIRecommendationStrip({
           </dd>
         </div>
 
-        <div className="grid min-w-0 content-start gap-1">
+        <div className="grid min-w-0 content-start gap-1 px-4 py-3">
           <dt className="text-xs font-medium text-muted-foreground">ประเภทปัญหา</dt>
           <dd className="min-w-0 font-medium wrap-anywhere">
             {suggestedCategory ? suggestedCategory.name : "ไม่ระบุ"}
@@ -251,7 +245,7 @@ export function AIRecommendationStrip({
           </dd>
         </div>
 
-        <div className="grid min-w-0 content-start gap-1">
+        <div className="grid min-w-0 content-start gap-1 px-4 py-3 sm:border-t sm:border-border xl:border-t-0">
           <dt className="text-xs font-medium text-muted-foreground">ความรุนแรง</dt>
           <dd className="flex flex-wrap items-center gap-1.5">
             {run.suggestedSeverity ? (
@@ -262,7 +256,7 @@ export function AIRecommendationStrip({
           </dd>
         </div>
 
-        <div className="grid min-w-0 content-start gap-1">
+        <div className="grid min-w-0 content-start gap-1 px-4 py-3 sm:border-t sm:border-border xl:border-t-0">
           <dt className="text-xs font-medium text-muted-foreground">หน่วยงานที่แนะนำ</dt>
           <dd className="min-w-0 wrap-anywhere">
             {recommendedDepartments.length > 0 ? (
@@ -277,7 +271,7 @@ export function AIRecommendationStrip({
       {hasDetails && expanded && (
         <div
           id={detailsId}
-          className="grid gap-2 border-t bg-muted/25 px-4 py-3 text-sm text-muted-foreground"
+          className="grid gap-2 border-t border-border bg-muted/35 px-4 py-3 text-sm text-muted-foreground"
         >
           {detailed?.categoryReason && (
             <p className="wrap-anywhere">
@@ -298,12 +292,12 @@ export function AIRecommendationStrip({
             </p>
           )}
           {detailed?.severityDetails && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <span className="font-medium text-foreground">คะแนนความเสี่ยง:</span>
-              <span className="font-mono tabular-nums">
+              <span className="tabular-nums">
                 {detailed.severityDetails.riskScore.toFixed(1)}/3.0
               </span>
-              <span className="font-mono tabular-nums">
+              <span className="tabular-nums">
                 ความปลอดภัย {detailed.severityDetails.factors.safetyRisk}/3 · ผลกระทบ{" "}
                 {detailed.severityDetails.factors.operationalImpact}/3 · ขอบเขต{" "}
                 {detailed.severityDetails.factors.affectedScope}/3 · ความเร่งด่วน{" "}

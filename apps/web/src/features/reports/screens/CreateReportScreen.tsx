@@ -2,12 +2,11 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { FilePlus2 } from "lucide-react";
-import { CampusHeading } from "@/components/shared/CampusHeading";
-import { reportCampus, reportRoutingHint } from "../components/ReportFormGuidance";
+import { reportRoutingHint } from "../components/ReportFormGuidance";
 import { PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api/client";
 import { getPublicTicket, type PublicTicket } from "@/lib/api/publicTickets";
 import { isActiveTicket } from "@/lib/domain/permissions";
@@ -16,8 +15,26 @@ import { useApiResource } from "@/lib/api/useApiResource";
 import { usePrototype } from "@/lib/store/PrototypeStore";
 import type { Report } from "@/types/domain";
 import { ReportForm } from "../components/ReportForm";
-import { ReporterAccess, ReportLoading, ReportLoadError } from "../components/ReporterAccess";
+import { ReporterAccess, ReportLoadError } from "../components/ReporterAccess";
 import { asReport } from "../liveReport";
+
+function CreateReportLoading() {
+  return (
+    <PageFrame>
+      <div role="status" className="grid gap-5">
+        <span className="sr-only">กำลังโหลดแบบฟอร์มแจ้งปัญหา…</span>
+        <div className="grid gap-2 border-b border-border pb-4">
+          <Skeleton className="h-8 w-44" />
+          <Skeleton className="h-4 w-80" />
+        </div>
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+          <Skeleton className="h-[28rem] w-full rounded-lg" />
+          <Skeleton className="h-56 w-full rounded-lg" />
+        </div>
+      </div>
+    </PageFrame>
+  );
+}
 
 function DraftUnavailable() {
   return (
@@ -40,12 +57,12 @@ function CreateForm({
 }) {
   return (
     <PageFrame>
-      <CampusHeading
-        title={draft ? "แก้ไขฉบับร่าง" : "แจ้งปัญหาใหม่"}
-        context={reportCampus}
-        subtitle={reportRoutingHint}
-        icon={FilePlus2}
-      />
+      <header className="grid gap-1 border-b border-border pb-4">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
+          {draft ? "แก้ไขฉบับร่าง" : "แจ้งปัญหาใหม่"}
+        </h1>
+        <p className="text-sm text-muted-foreground">{reportRoutingHint}</p>
+      </header>
       <ReportForm existing={draft} targetId={targetId} liveTarget={liveTarget} live={live} />
     </PageFrame>
   );
@@ -76,7 +93,7 @@ function LiveDraftForm({
 }) {
   const load = useCallback((signal: AbortSignal) => getReport(draftId, signal), [draftId]);
   const { result, reload } = useApiResource(load);
-  if (result.status === "loading") return <ReportLoading />;
+  if (result.status === "loading") return <CreateReportLoading />;
   if (result.status === "error") {
     if (result.error instanceof ApiError && [400, 404].includes(result.error.status))
       return <DraftUnavailable />;
@@ -100,7 +117,7 @@ function LiveTargetForm({
 }) {
   const load = useCallback((signal: AbortSignal) => getPublicTicket(targetId, signal), [targetId]);
   const { result, reload } = useApiResource(load);
-  if (result.status === "loading") return <ReportLoading />;
+  if (result.status === "loading") return <CreateReportLoading />;
   if (
     result.status === "error" &&
     !(result.error instanceof ApiError && result.error.status === 404)

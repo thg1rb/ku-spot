@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -29,7 +30,6 @@ type reviewPorts struct {
 	assignments                []ticket.DepartmentAssignment
 	reporterIDs                []string
 	inactive                   string
-	locationChecks             int
 	reportWrites, ticketWrites int
 	entries                    []audit.Entry
 	activities                 []ticket.PublicActivityEvent
@@ -82,10 +82,6 @@ func (p *reviewPorts) SaveState(_ context.Context, value ticket.Ticket) error {
 	p.ticket = value
 	return nil
 }
-func (p *reviewPorts) IsActiveLocation(_ context.Context, id string) (bool, error) {
-	p.locationChecks++
-	return id != p.inactive, nil
-}
 func (p *reviewPorts) IsActiveCategory(_ context.Context, id string) (bool, error) {
 	return id != p.inactive, nil
 }
@@ -94,6 +90,20 @@ func (p *reviewPorts) IsActiveDepartment(_ context.Context, id string) (bool, er
 }
 func (p *reviewPorts) Assignments(context.Context, string) ([]ticket.DepartmentAssignment, error) {
 	return p.assignments, nil
+}
+func (p *reviewPorts) AddAssignment(_ context.Context, a ticket.DepartmentAssignment) error {
+	p.assignments = append(p.assignments, a)
+	return nil
+}
+func (p *reviewPorts) RemoveAssignments(_ context.Context, _ string, ids []string) error {
+	filtered := p.assignments[:0]
+	for _, a := range p.assignments {
+		if !slices.Contains(ids, a.DepartmentID) {
+			filtered = append(filtered, a)
+		}
+	}
+	p.assignments = filtered
+	return nil
 }
 func (p *reviewPorts) Record(_ context.Context, entry audit.Entry) error {
 	p.entries = append(p.entries, entry)
@@ -160,53 +170,6 @@ func TestConfirmExistingAuthorizationAndValidation(t *testing.T) {
 			}
 			if p.reportWrites != 0 || p.ticketWrites != 0 || len(p.entries) != 0 {
 				t.Fatal("an invalid decision wrote state or audit history")
-			}
-		})
-	}
-}
-
-func TestCorrectLocationAndNoOp(t *testing.T) {
-	for _, tc := range []struct {
-		name, locationID, description string
-		title                         *string
-		wantVersion, checks           int
-		want                          error
-	}{
-		{"retains disabled location", "original", "Edited detail", nil, 3, 0, nil},
-		{"rejects new disabled location", "disabled", "Edited detail", nil, 0, 1, report.ErrLocationUnavailable},
-		{"normalized no-op", "original", "  Light is out ", ptr("  Verified light  "), 2, 0, nil},
-		{"omitted title no-op", "original", "Light is out", nil, 2, 0, nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s, p, actor := reviewerFixture()
-			p.report.Status, p.report.TicketID = report.Confirmed, &p.ticket.ID
-			p.report.AIGeneratedTitle = ptr("Verified light")
-			p.inactive = tc.locationID
-			hooks := make(chan int, 1)
-			s.reevaluate = hookFunc(func(_ context.Context, _, _ string, version int) { hooks <- version })
-			location := p.report.Location
-			location.ID, location.Name = ptr(tc.locationID), ptr(" Gate ")
-			got, err := s.Correct(t.Context(), actor, "report", Correction{ReportTitle: tc.title, Description: tc.description, Location: location})
-			if !errors.Is(err, tc.want) || (err == nil && got.Version != tc.wantVersion) || p.locationChecks != tc.checks {
-				t.Fatalf("result %+v, err %v, location checks %d", got, err, p.locationChecks)
-			}
-			if tc.wantVersion == 3 {
-				if len(p.entries) != 1 || p.ticket.ReevaluationRevision != 4 {
-					t.Fatalf("missing audit or revision: %+v", p.entries)
-				}
-				select {
-				case version := <-hooks:
-					if version != 4 {
-						t.Fatalf("hook revision = %d", version)
-					}
-				case <-time.After(time.Second):
-					t.Fatal("hook not dispatched")
-				}
-			} else {
-				if p.reportWrites != 0 || p.ticketWrites != 0 || len(p.entries) != 0 {
-					t.Fatal("no-op or rejected correction wrote state")
-				}
-				assertNoHook(t, hooks)
 			}
 		})
 	}
@@ -439,6 +402,13 @@ func TestListQueueRecalculatesLiveMatchWhenReportNumberSpecified(t *testing.T) {
 		run.CandidateTicketID == nil || *run.CandidateTicketID != "ticket-new" || len(run.SimilarCandidates) != 1 {
 		t.Fatalf("expected live recalculation on report open, calls=%d run=%+v", matcher.calls, run)
 	}
+
+	p.queueItems[0].IsSelfReported = true
+	denied, err := s.ListQueue(t.Context(), actor, QueueFilter{ReportNumber: "RPT-2026-00001"}, pagination.Query{Page: 1, Size: 25})
+	if !errors.Is(err, domain.ErrSoD) || matcher.calls != 1 || len(denied.Items) != 0 {
+		t.Fatalf("expected denial before live matching with no data, calls=%d result=%+v err=%v", matcher.calls, denied, err)
+	}
+	p.queueItems[0].IsSelfReported = false
 
 	// Seeded run without embedding preserves stored similarCandidates.
 	matched := report.AIMatched

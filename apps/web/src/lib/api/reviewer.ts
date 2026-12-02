@@ -3,6 +3,7 @@ import type {
   AIAnalysisStatus,
   ReportStatus,
   Severity,
+  TicketAIReevaluation,
   TicketDepartmentAssignment,
   TicketStatus,
 } from "@/types/domain";
@@ -60,7 +61,7 @@ export type ReviewerTicketSummary = {
   isSelfReported: boolean;
   thumbnailUrl: string | null;
   confirmedAt: string;
-  pendingReevaluation: null;
+  pendingReevaluation: TicketAIReevaluation | null;
 };
 
 export type ReviewerTicketDetail = ReviewerTicketSummary & {
@@ -74,7 +75,6 @@ export type ReviewerTicketDetail = ReviewerTicketSummary & {
 type QueueFilters = PageQuery & {
   q?: string;
   reportNumber?: string;
-  reviewability?: "allowed" | "blocked";
   aiStatus?: AIAnalysisStatus | "NOT_RUN";
 };
 
@@ -91,12 +91,6 @@ type Confirmation = {
   categoryId: string;
   severity: Severity;
   departmentIds: string[];
-};
-
-export type CorrectConfirmedReportInput = {
-  reportTitle?: string;
-  description: string;
-  location: ReviewerLocation;
 };
 
 type ConfirmResult = { reportId: string; ticketId: string; ticketNumber: string };
@@ -122,7 +116,7 @@ export function getReviewerTicket(ticketNumber: string, signal?: AbortSignal) {
   });
 }
 
-function mutate<T>(path: string, method: "POST" | "PATCH" | "PUT", input: object) {
+function mutate<T>(path: string, method: "POST" | "PUT", input: object) {
   return apiFetch<T>("/reviewer/" + path, { method, body: JSON.stringify(input) });
 }
 
@@ -148,12 +142,39 @@ export function rejectReport(id: string, input: { expectedVersion: number; reaso
   return mutate<ReportResult>(reportPath(id, "reject"), "POST", input);
 }
 
-export function correctConfirmedReport(id: string, input: CorrectConfirmedReportInput) {
-  return mutate<ReportResult>(reportPath(id, "correction"), "PATCH", input);
-}
-
 export function updateTicketDepartments(id: string, departmentIds: string[]) {
   return mutate<DepartmentResult>("tickets/" + encodeURIComponent(id) + "/departments", "PUT", {
     departmentIds,
   });
+}
+
+export type ApplyTicketReevaluationInput = {
+  action: "apply" | "dismiss";
+  title?: string;
+  summary?: string;
+  severity?: Severity;
+  departmentIds?: string[];
+};
+
+export function triggerTicketReevaluation(ticketId: string) {
+  return apiFetch<TicketAIReevaluation>(
+    "/reviewer/tickets/" + encodeURIComponent(ticketId) + "/reevaluate",
+    { method: "POST" },
+  );
+}
+
+export function applyTicketReevaluation(
+  ticketId: string,
+  reevalId: string,
+  input: ApplyTicketReevaluationInput,
+) {
+  return mutate<DepartmentResult>(
+    "tickets/" +
+      encodeURIComponent(ticketId) +
+      "/reevaluations/" +
+      encodeURIComponent(reevalId) +
+      "/apply",
+    "POST",
+    input,
+  );
 }

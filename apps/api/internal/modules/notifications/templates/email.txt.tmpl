@@ -32,6 +32,17 @@ KU Spot · ม.เกษตรศาสตร์ บางเขน
 {{.Excerpt}}
 
 ข้อความนี้อยู่ในช่องทางสนทนาส่วนตัว มองเห็นได้เฉพาะผู้แจ้งปัญหา เจ้าหน้าที่หน่วยงานที่รับผิดชอบ และผู้ตรวจสอบเท่านั้น
+{{else if .Progress}}
+----------------------------------------
+{{.TicketTitle}}
+เลขที่เรื่อง  {{.TicketNumber}}
+{{if .Location}}สถานที่  {{.Location}}
+{{end}}หน่วยงานที่ดำเนินการ  {{.DepartmentName}}
+บันทึกเมื่อ  {{date .ActivityAt}}
+
+รายละเอียดการดำเนินงาน
+{{.ActivitySummary}}
+{{template "evidence-images" .}}
 {{else if .Resolution}}
 ----------------------------------------
 {{.TicketTitle}}
@@ -45,6 +56,7 @@ KU Spot · ม.เกษตรศาสตร์ บางเขน
 {{range .CompletionNotes}}{{.Name}}
 {{.Note}}
 {{end}}{{end}}
+{{template "evidence-images" .}}
 ร่วมประเมินความพึงพอใจการแก้ไข
 ความรวดเร็ว · คุณภาพการแก้ไข · การสื่อสาร · ความพึงพอใจโดยรวม
 {{end}}
@@ -56,3 +68,7 @@ KU Spot · ม.เกษตรศาสตร์ บางเขน
 อีเมลแจ้งเตือนอัตโนมัติจาก KU Spot · กรุณาอย่าตอบกลับอีเมลนี้
 มหาวิทยาลัยเกษตรศาสตร์ บางเขน · Kasetsart University Bangkhen Campus
 {{.BaseURL}}
+{{define "evidence-images"}}{{if .Images}}
+{{if .Progress}}รูปภาพประกอบ{{else}}{{.ImageHeading}}{{end}} ({{len .Images}} รูป)
+{{range .Images}}{{.Number}}. {{if .DepartmentName}}{{.DepartmentName}} · {{end}}{{.FullURL}}
+{{end}}{{end}}{{end}}

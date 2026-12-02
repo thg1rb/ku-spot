@@ -18,7 +18,7 @@ The AI Gateway is strictly **stateless** and acts solely as a **Decision Support
   * `POST /v1/triage/*`: bounded client timeout in `apps/api` (default `20s`, upstream provider call timeout `≤ 15s`).
 * **Failure Fallback (`BR-GEN-008`, `BR-AI-020`):** Any non-200 response (`401`, `413`, `422`, `503`), malformed JSON, schema mismatch, or timeout is handled per workflow without blocking or rolling back human operations:
   * **Report Triage (`POST /v1/triage/analyze`):** `apps/api` records `ai_analysis_runs(status = 'FAILED', error_message = ...)` and leaves the Report in `PENDING_REVIEW` so Reviewers can triage manually.
-  * **Ticket Re-evaluation (`POST /v1/triage/summarize-ticket` / `POST /v1/triage/embed-ticket`):** `apps/api` records `ticket_ai_reevaluations(status = 'FAILED', error_message = ...)` while preserving the already-`CONFIRMED` Report and existing Ticket data untouched (never rolling back confirmation or correction).
+  * **Ticket Re-evaluation (`POST /v1/triage/summarize-ticket` / `POST /v1/triage/embed-ticket`):** `apps/api` records `ticket_ai_reevaluations(status = 'FAILED', error_message = ...)` while preserving the already-`CONFIRMED` Report and existing Ticket data untouched (never rolling back confirmation).
   * **Optional Rephrase (`POST /v1/triage/rephrase`):** Non-blocking; UI keeps the user's original text untouched on failure.
 
 ---
@@ -32,7 +32,7 @@ The AI Gateway is strictly **stateless** and acts solely as a **Decision Support
 | `POST /v1/triage/analyze` | `X-API-Key` | Core Report Triage (`UC-AI-001`, `UC-AI-002`). Returns advisory category classification + confidence, deterministic severity assessment (`CRITICAL`/`HIGH`/`MEDIUM`/`LOW` from rounded `risk_score`), optional multi-department recommendations (`BR-AI-010`, `BR-TKT-011`), extracted keywords, and a unit-length semantic **report embedding vector**. |
 | `POST /v1/triage/summarize-ticket` | `X-API-Key` | Multi-report Ticket synthesis (`UC-AI-003`). Combines all Confirmed Reports in a Ticket to propose updated `ticket_title`, `ticket_description`, optional canonical `classification` (when `categories` are provided), deterministic 4-factor ticket-level `severity` (with optional `safety_override`, `BR-AI-013`), optional multi-department recommendations (`BR-AI-010`), keywords, and weighted-blend **ticket embedding vector** (`0.6 * summary_vector + 0.4 * centroid(report_embeddings)`). |
 | `POST /v1/triage/merge-tickets` | `X-API-Key` | Two-ticket merge synthesis. Combines key details of `target_ticket` and `source_ticket` to propose a merged `ticket_title`, `ticket_description`, optional canonical `classification` (when `categories` are provided), deterministic 4-factor ticket-level `severity` (`BR-AI-013`), optional multi-department recommendations (`BR-AI-010`), and `keywords` (returning `null` / `[]` when unrequested or empty so the backend keeps existing ticket data). Does not compute an embedding; the backend updates the vector separately. |
-| `POST /v1/triage/embed-ticket` | `X-API-Key` | Embed-only weighted-blend ticket vector (no LLM call) invoked asynchronously by `apps/api` into `ticket_embeddings` on `confirm-new`, `confirm-existing`, and `correction`, or when a Reviewer manually edits final Ticket text without full LLM synthesis. |
+| `POST /v1/triage/embed-ticket` | `X-API-Key` | Embed-only weighted-blend ticket vector (no LLM call) invoked asynchronously by `apps/api` into `ticket_embeddings` on `confirm-new` or `confirm-existing`, or when a Reviewer manually edits final Ticket text without full LLM synthesis. |
 
 ---
 
@@ -49,7 +49,7 @@ The AI Gateway is strictly **stateless** and acts solely as a **Decision Support
 
 ## 4. Ticket Re-evaluation Freshness Invariants (`UC-AI-003`)
 
-* Each re-evaluation triggered by `UC-REV-002` or `UC-REV-005` is pinned to `tickets.reevaluation_revision` (`ticket_ai_reevaluations.ticket_revision`), and prior unreviewed runs are marked `is_outdated = true` under `SELECT ... FOR UPDATE` on `tickets`.
+* Each re-evaluation triggered by `UC-REV-002` is pinned to `tickets.reevaluation_revision` (`ticket_ai_reevaluations.ticket_revision`), and prior unreviewed runs are marked `is_outdated = true` under `SELECT ... FOR UPDATE` on `tickets`.
 * `apps/api` updates only the triggered `reevalId` row (`status = 'COMPLETED'` or `'FAILED'`), never mutating live Ticket fields without Reviewer approval (`BR-AI-015`) and never allowing slower earlier runs to supersede newer revisions (`409 STALE_REEVALUATION` on stale apply).
 * Severity suggestions MUST be grounded in physical hazard/impact rubric signals — never upgraded solely because linked Report count increased (`BR-AI-013`).
 
