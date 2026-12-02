@@ -403,6 +403,13 @@ func TestListQueueRecalculatesLiveMatchWhenReportNumberSpecified(t *testing.T) {
 		t.Fatalf("expected live recalculation on report open, calls=%d run=%+v", matcher.calls, run)
 	}
 
+	p.queueItems[0].IsSelfReported = true
+	denied, err := s.ListQueue(t.Context(), actor, QueueFilter{ReportNumber: "RPT-2026-00001"}, pagination.Query{Page: 1, Size: 25})
+	if !errors.Is(err, domain.ErrSoD) || matcher.calls != 1 || len(denied.Items) != 0 {
+		t.Fatalf("expected denial before live matching with no data, calls=%d result=%+v err=%v", matcher.calls, denied, err)
+	}
+	p.queueItems[0].IsSelfReported = false
+
 	// Seeded run without embedding preserves stored similarCandidates.
 	matched := report.AIMatched
 	p.latestAI.Embedding = nil

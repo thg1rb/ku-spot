@@ -9,7 +9,6 @@ import { BackButton } from "@/components/shared/BackButton";
 import { SeverityBadge, StatusBadge, ticketStatusLabels } from "@/components/shared/Badges";
 import { CampusHeading } from "@/components/shared/CampusHeading";
 import { PageFrame } from "@/components/shared/Controls";
-import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -30,6 +29,7 @@ import { TicketReevaluationPanel } from "../components/TicketReevaluationPanel";
 import {
   ReviewerError,
   ReviewerNotFound,
+  ReviewerSelfReportedAccessDenied,
   validReviewerNumber,
   reviewerErrorIs,
   reviewerErrorMessage,
@@ -48,14 +48,15 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
   );
   const ticket = resource.result.status === "ready" ? resource.result.value : undefined;
   const active = !!ticket && isActiveTicket(ticket.status);
-  const editable = active && !ticket?.isSelfReported;
-  const needsMasterData = editable || (active && !!ticket?.pendingReevaluation);
-  const master = useApiResource(getPublicMasterData, needsMasterData);
+  const master = useApiResource(getPublicMasterData, active);
   if (resource.result.status === "error" && reviewerErrorIs(resource.result.error, "NOT_FOUND")) {
     return <ReviewerNotFound record="ticket" />;
   }
   if (resource.result.status === "loading") return <ReportLoading />;
   if (resource.result.status === "error") {
+    if (reviewerErrorIs(resource.result.error, "SEPARATION_OF_DUTIES_VIOLATION")) {
+      return <ReviewerSelfReportedAccessDenied ticketNumber={ticketNumber} />;
+    }
     return (
       <PageFrame>
         <BackButton href="/reviewer" label="กลับคิวตรวจสอบ" />
@@ -67,7 +68,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
     );
   }
   if (!ticket) return <ReportLoading />;
-  const disabled = !editable;
+  const disabled = !active;
   const data = master.result.status === "ready" ? master.result.value : undefined;
   const locationText = [ticket.location.locationName, ticket.location.detailNote]
     .filter(Boolean)
@@ -95,7 +96,6 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
         meta={`ยืนยันเมื่อ ${formatThaiDateTime(ticket.confirmedAt)} · ${ticket.confirmedReportCount} รายงานที่ยืนยันแล้ว`}
       />
 
-      {ticket.isSelfReported && <SoDGuardBanner />}
       <div>
         <LiveRequestInfo ticket={ticket} disabled={disabled} reload={resource.reload} />
       </div>
@@ -109,17 +109,17 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
           </AlertDescription>
         </Alert>
       )}
-      {active && needsMasterData && master.result.status === "error" && (
+      {active && master.result.status === "error" && (
         <ReviewerError message={reviewerErrorMessage(master.result.error)} retry={master.reload} />
       )}
-      {active && needsMasterData && master.result.status === "loading" && (
+      {active && master.result.status === "loading" && (
         <Skeleton role="status" aria-label="กำลังโหลดข้อมูลอ้างอิง" className="h-24" />
       )}
-      {active && (data || (disabled && !ticket.pendingReevaluation)) && (
+      {active && data && (
         <TicketReevaluationPanel
           key={`${ticket.pendingReevaluation?.id ?? ticket.id}:${ticket.pendingReevaluation?.status ?? "none"}:${ticket.reevaluationRevision}`}
           ticket={ticket}
-          departments={data?.departments ?? []}
+          departments={data.departments}
           disabled={disabled}
           reload={resource.reload}
         />
@@ -264,11 +264,11 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
 
         <div className="grid min-w-0 content-start gap-5">
           <DepartmentAssignmentProgress departments={ticket.departments} />
-          {active && (data || disabled) && (
+          {active && data && (
             <DepartmentManager
               key={ticket.departments.map(({ departmentId }) => departmentId).join(",")}
               assignments={ticket.departments}
-              departments={data?.departments ?? []}
+              departments={data.departments}
               disabled={disabled}
               onFinal={resource.reload}
               save={async (ids) => {

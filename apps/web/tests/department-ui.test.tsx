@@ -83,18 +83,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("uses scoped tabs and shows the self-reported restriction", async () => {
+it("uses caller-eligible items and summary counts in both tabs", async () => {
   const resolvedRequest = Promise.withResolvers<Response>();
   const fetch = fetchWith((path) => {
     if (path.includes("group=resolved")) return resolvedRequest.promise;
     return Response.json({
-      items: [{ ...ticket, isSelfReported: true, myDepartmentCompleted: false }],
+      items: [{ ...ticket, myDepartmentCompleted: false }],
       summary: { departmentId: "dep", departmentName: "Repairs", activeCount: 1, resolvedCount: 2 },
       pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
     });
   });
   open(<DepartmentDashboardScreen />);
-  await screen.findByText("คุณเป็นผู้แจ้งเรื่องนี้");
+  await screen.findByText(ticket.title);
+  const dashboard = within(screen.getByRole("banner"));
+  expect(dashboard.getAllByRole("definition").map((value) => value.textContent)).toEqual([
+    "1",
+    "2",
+    "1",
+  ]);
+  expect(screen.getByRole("tab", { name: /เรื่องที่เปิดอยู่.*1/ })).toBeTruthy();
+  expect(screen.getByRole("tab", { name: /แก้ไขเสร็จแล้ว.*2/ })).toBeTruthy();
   fireEvent.mouseDown(screen.getByRole("tab", { name: /แก้ไขเสร็จแล้ว/ }), {
     button: 0,
     ctrlKey: false,
@@ -115,6 +123,28 @@ it("uses scoped tabs and shows the self-reported restriction", async () => {
   );
   await screen.findByText("ไม่พบงานที่ตรงกับเงื่อนไข");
   expect(screen.queryByText("—")).toBeNull();
+});
+
+it("denies a self-reported workspace ticket and links to its public detail", async () => {
+  const fetch = fetchWith(() =>
+    Response.json(
+      { error: { code: "SEPARATION_OF_DUTIES_VIOLATION", requestId: "test" } },
+      { status: 403 },
+    ),
+  );
+  open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
+  await screen.findByText("คุณไม่สามารถเข้าดูหรือดำเนินงานในเรื่องที่คุณเป็นผู้แจ้งได้");
+  expect(screen.queryByText(ticket.title)).toBeNull();
+  expect(screen.queryByRole("button", { name: "เริ่มดำเนินการ" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "บันทึกการดำเนินงาน" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "ลองอีกครั้ง" })).toBeNull();
+  expect(screen.getByRole("link", { name: "กลับรายการงานของหน่วยงาน" }).getAttribute("href")).toBe(
+    "/department",
+  );
+  expect(screen.getByRole("link", { name: "เปิดรายละเอียดสาธารณะ" }).getAttribute("href")).toBe(
+    "/tickets/" + ticket.ticketNumber,
+  );
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/v1/me", detail]);
 });
 
 it.each([

@@ -151,7 +151,7 @@ paths:
       operationId: listDepartmentTickets
       tags: ["Department Operations"]
       summary: "List assigned Tickets"
-      description: "Lists Tickets assigned to the staff member’s department and unfiltered department counts."
+      description: "Lists Tickets assigned to the staff member’s department. Items and active and resolved summary counts exclude Tickets where the caller is a Confirmed Reporter. Summary counts are independent of request filters and pagination. Direct workspace detail access also enforces Separation of Duties. Department analytics cover the entire department."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -176,7 +176,7 @@ paths:
       operationId: getDepartmentTicket
       tags: ["Department Operations"]
       summary: "Read the Department Ticket workspace"
-      description: "Returns assigned Ticket details and the caller’s department progress and action eligibility."
+      description: "Returns assigned Ticket details and department progress. A Confirmed Reporter in the assigned Department receives 403 SEPARATION_OF_DUTIES_VIOLATION. Staff outside the assigned Department receive 403 FORBIDDEN."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -184,7 +184,7 @@ paths:
       responses:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketDetail"}}}}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/DepartmentReadForbidden"}
+        '403': {"$ref": "#/components/responses/DepartmentDetailReadForbidden"}
         '404': {"$ref": "#/components/responses/NotFound"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
         '500': {"$ref": "#/components/responses/InternalError"}
@@ -1816,7 +1816,7 @@ paths:
       operationId: listReviewerQueue
       tags: [Reviewer]
       summary: "List pending Reviewer reports"
-      description: "Orders by submission time and ID descending. Counts are unfiltered. Only NOT_RUN matches in Phase 5."
+      description: "Orders pending Reports by submission time and ID descending. Lists exclude Reports submitted by the caller. Exact reportNumber lookup of the caller’s own pending Report returns 403 SEPARATION_OF_DUTIES_VIOLATION without Report or AI details. A number without a matching pending Report returns an empty list. Counts are caller-scoped and independent of request filters and pagination."
       security:
       - cookieAuth: []
       parameters:
@@ -1825,7 +1825,6 @@ paths:
       - {"$ref": "#/components/parameters/PageSize"}
       - {"name": "q", "in": "query", "description": "Case-insensitive literal search across record fields and reporter usernames.", "schema": {"type": "string"}}
       - {"name": "reportNumber", "in": "query", "description": "Exact report number.", "schema": {"type": "string", "pattern": "^RPT-[0-9]{4}-[0-9]{5}$"}}
-      - {"name": "reviewability", "in": "query", "description": "Filter by report-level Separation of Duties.", "schema": {"type": "string", "enum": ["allowed", "blocked"]}}
       - {"name": "aiStatus", "in": "query", "description": "Filter by analysis state.", "schema": {"type": "string", "enum": ["NOT_RUN", "PENDING", "COMPLETED", "FAILED"]}}
       responses:
         '200':
@@ -1836,7 +1835,7 @@ paths:
               schema: {"$ref": "#/components/schemas/PaginatedReviewerQueue"}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/ReviewerReadForbidden"}
+        '403': {"$ref": "#/components/responses/ReviewerDetailReadForbidden"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/reviewer/tickets:
@@ -1844,7 +1843,7 @@ paths:
       operationId: listReviewerTickets
       tags: [Reviewer]
       summary: "List Reviewer tickets"
-      description: "Defaults to Active Tickets and sorts by confirmation time and ID descending."
+      description: "Defaults to Active Tickets and sorts by confirmation time and ID descending. All lists, including ID hydration, exclude Tickets where the caller is a Confirmed Reporter. Direct workspace detail access also enforces Separation of Duties."
       security:
       - cookieAuth: []
       parameters:
@@ -1872,7 +1871,7 @@ paths:
       operationId: getReviewerTicket
       tags: [Reviewer]
       summary: "Read a Reviewer ticket"
-      description: "Includes confirmed Reports, name-ordered assignments, category name, and public activities with department names."
+      description: "Includes confirmed Reports, name-ordered assignments, category name, and public activities with department names. A caller who is a Confirmed Reporter receives 403 SEPARATION_OF_DUTIES_VIOLATION."
       security:
       - cookieAuth: []
       parameters:
@@ -1887,7 +1886,7 @@ paths:
               schema: {"$ref": "#/components/schemas/ReviewerTicketDetail"}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
         '401': {"$ref": "#/components/responses/Unauthenticated"}
-        '403': {"$ref": "#/components/responses/ReviewerReadForbidden"}
+        '403': {"$ref": "#/components/responses/ReviewerDetailReadForbidden"}
         '404': {"$ref": "#/components/responses/NotFound"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
@@ -2337,6 +2336,16 @@ components:
           examples:
             FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
             ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+    ReviewerDetailReadForbidden:
+      description: "Reviewer workspace access or Separation of Duties check failed."
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
+            ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+            SEPARATION_OF_DUTIES_VIOLATION: {"value": {"error": {"code": "SEPARATION_OF_DUTIES_VIOLATION", "message": "A reporter cannot act as reviewer on their own report or ticket.", "details": {}, "requestId": "ku-request-2026"}}}
     DepartmentReadForbidden:
       description: "Department staff access or assigned department check failed."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
@@ -2346,6 +2355,16 @@ components:
           examples:
             FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
             ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+    DepartmentDetailReadForbidden:
+      description: "Department workspace access or Separation of Duties check failed."
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
+            ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
+            SEPARATION_OF_DUTIES_VIOLATION: {"value": {"error": {"code": "SEPARATION_OF_DUTIES_VIOLATION", "message": "You cannot operate on a ticket you reported.", "details": {}, "requestId": "ku-request-2026"}}}
     DepartmentWriteForbidden:
       description: "Department staff access, assigned department, write origin, or separation of duties check failed."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}

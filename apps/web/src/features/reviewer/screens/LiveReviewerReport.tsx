@@ -11,7 +11,6 @@ import { ReportStatusBadge } from "@/components/shared/Badges";
 import { ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TextField } from "@/components/shared/FormControls";
-import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
@@ -52,6 +51,8 @@ import {
 import { SimilarTicketCard } from "../components/SimilarTicketCard";
 import {
   ReviewerError,
+  ReviewerSelfReportedAccessDenied,
+  reviewerErrorIs,
   ReviewerNotFound,
   exceedsLength,
   validReviewerNumber,
@@ -155,6 +156,9 @@ function EligibleTargets({
     ),
   );
   const page = targets.result.status === "ready" ? targets.result.value : targets.previousValue;
+  const hintSelfReported =
+    hint.result.status === "error" &&
+    reviewerErrorIs(hint.result.error, "SEPARATION_OF_DUTIES_VIOLATION");
   const requested = hint.result.status === "ready" ? hint.result.value : null;
   const recommendedIds = useMemo(
     () => new Set(recommendedTargets.map((item) => item.ticket.id)),
@@ -288,7 +292,7 @@ function EligibleTargets({
           )}
         </div>
         <TextField label="ค้นหาเรื่องที่เปิดอยู่" value={search} onChange={setSearch} disabled={disabled} />
-        {hint.result.status === "error" && (
+        {hint.result.status === "error" && !hintSelfReported && (
           <ReviewerError
             message={`โหลดเรื่องที่ผู้แจ้งระบุไม่สำเร็จ · ${reviewerErrorMessage(hint.result.error)}`}
             retry={hint.reload}
@@ -297,7 +301,7 @@ function EligibleTargets({
         {requested?.status === "RESOLVED" && (
           <p className="text-sm text-muted-foreground">เรื่องที่ผู้แจ้งระบุแก้ไขเสร็จแล้ว ไม่สามารถผูกเพิ่มได้</p>
         )}
-        {requested?.isSelfReported && (
+        {(hintSelfReported || requested?.isSelfReported) && (
           <p className="text-sm text-muted-foreground">
             คุณเป็นผู้แจ้งในเรื่องนี้ จึงไม่สามารถผูกเข้าเรื่องเดิมได้ตามหลัก Separation of Duties
           </p>
@@ -460,7 +464,6 @@ function LiveReviewWorkspace({
           : Promise.resolve([]),
       [candidateIdsParam],
     ),
-    !report.isSelfReported,
   );
   const recommendedTargets = useMemo<RecommendedTarget[]>(() => {
     if (aiCandidates.result.status !== "ready") return [];
@@ -493,7 +496,7 @@ function LiveReviewWorkspace({
         hintNumber ? getReviewerTicket(hintNumber, signal) : Promise.resolve(null),
       [hintNumber],
     ),
-    mode === "existing" && !!hintNumber && !report.isSelfReported,
+    mode === "existing" && !!hintNumber,
   );
   const selected =
     manualTarget && !unavailableTargets.includes(manualTarget.id) ? manualTarget : undefined;
@@ -503,7 +506,7 @@ function LiveReviewWorkspace({
   const [transitioned, setTransitioned] = useState(false);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
-  const disabled = report.isSelfReported || !!stale || transitioned || busy;
+  const disabled = !!stale || transitioned || busy;
   const usableAI = hasUsableAISuggestions(completedAI, data.categories, data.departments);
   const aiOverridden = hasAIOverrides(verified, completedAI, data.categories, data.departments);
 
@@ -755,19 +758,17 @@ function LiveReviewWorkspace({
                     departmentNames={selected.departments.map((item) => item.name)}
                   />
                 )}
-                {!report.isSelfReported && (
-                  <EligibleTargets
-                    key={targetRefresh}
-                    currentAIRun={currentAIRun}
-                    aiCandidates={aiCandidates}
-                    recommendedTargets={recommendedTargets}
-                    hint={hint}
-                    unavailableTargets={unavailableTargets}
-                    selected={selected}
-                    onSelect={toggleTarget}
-                    disabled={disabled}
-                  />
-                )}
+                <EligibleTargets
+                  key={targetRefresh}
+                  currentAIRun={currentAIRun}
+                  aiCandidates={aiCandidates}
+                  recommendedTargets={recommendedTargets}
+                  hint={hint}
+                  unavailableTargets={unavailableTargets}
+                  selected={selected}
+                  onSelect={toggleTarget}
+                  disabled={disabled}
+                />
               </div>
 
               <Separator />
@@ -895,13 +896,19 @@ function ReviewerReportResource({ reportNumber }: { reportNumber: string }) {
       [reportNumber],
     ),
   );
-  const master = useApiResource(getPublicMasterData);
   const report =
     resource.result.status === "ready"
       ? resource.result.value
       : resource.isRefreshing
         ? resource.previousValue
         : undefined;
+  const master = useApiResource(getPublicMasterData, !!report);
+  if (
+    resource.result.status === "error" &&
+    reviewerErrorIs(resource.result.error, "SEPARATION_OF_DUTIES_VIOLATION")
+  ) {
+    return <ReviewerSelfReportedAccessDenied />;
+  }
   if (resource.result.status === "loading" && !resource.isRefreshing) return <ReportLoading />;
   return (
     <PageFrame>
@@ -955,7 +962,6 @@ function ReportReview({
           </>
         }
       />
-      {report.isSelfReported && <SoDGuardBanner reason="คุณเป็นผู้แจ้งรายงานนี้ จึงตรวจสอบรายงานนี้ไม่ได้" />}
       {masterData ? (
         <LiveReviewWorkspace
           key={`${report.id}:${report.version}`}

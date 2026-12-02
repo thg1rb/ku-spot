@@ -1,6 +1,6 @@
 "use client";
 
-import { ReviewerAccess } from "../liveReviewer";
+import { ReviewerAccess, ReviewerSelfReportedAccessDenied } from "../liveReviewer";
 import { LiveReviewerTicket } from "./LiveReviewerTicket";
 import { DepartmentManager } from "../components/TicketReviewControls";
 
@@ -32,7 +32,6 @@ import {
 import { MultiChoice, TextField } from "@/components/shared/FormControls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { SeverityBadge, severityLabels, StatusBadge } from "@/components/shared/Badges";
-import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
 import { DepartmentProgress, PrivateThread, TicketStatusActions } from "@/features/tickets";
 import {
   canReviewOrManageTicket,
@@ -195,9 +194,11 @@ function PrototypeReviewerTicket({ ticketNumber }: { ticketNumber: string }) {
         <EmptyState title="ไม่พบเรื่องที่ระบุ" />
       </PageFrame>
     );
-  const guard = canReviewOrManageTicket(user, ticket, state.reports);
+  if (!canReviewOrManageTicket(user, ticket, state.reports).allowed) {
+    return <ReviewerSelfReportedAccessDenied ticketNumber={ticket.ticketNumber} />;
+  }
   const active = isActiveTicket(ticket.status);
-  const disabled = !guard.allowed || !active;
+  const disabled = !active;
   const reports = state.reports.filter(
     (item) => item.ticketId === ticket.id && item.status === "CONFIRMED",
   );
@@ -227,7 +228,6 @@ function PrototypeReviewerTicket({ ticketNumber }: { ticketNumber: string }) {
           <Link href={`/tickets/${ticket.ticketNumber}`}>เปิดรายละเอียดสาธารณะ</Link>
         </Button>
       </CampusHeading>
-      {!guard.allowed && <SoDGuardBanner reason={guard.reason} />}
       {!active && (
         <p className="rounded-xl border bg-card p-3.5 text-sm">
           เรื่องนี้สิ้นสุดแล้ว รายละเอียดการดำเนินงานแสดงในหน้าสาธารณะ

@@ -336,6 +336,8 @@ func (r *Repository) PublicProfile(ctx context.Context, username string, page pa
 	return app.Profile{Username: user.Username, ConfirmedReportCount: total, Result: pagination.New(page, items, total)}, err
 }
 
+const confirmedReporter = `EXISTS (SELECT 1 FROM reports r WHERE r.ticket_id=t.id AND r.status='CONFIRMED' AND r.reporter_id=?)`
+
 func (r *Repository) ListDepartment(ctx context.Context, actor identity.User, f app.Filter, page pagination.Query) (app.DepartmentList, error) {
 	id := *actor.DepartmentID
 	var summary app.DepartmentSummary
@@ -343,14 +345,16 @@ func (r *Repository) ListDepartment(ctx context.Context, actor identity.User, f 
 		count(*) FILTER (WHERE t.status<>'RESOLVED') AS active_count,
 		count(*) FILTER (WHERE t.status='RESOLVED') AS resolved_count`).
 		Joins("LEFT JOIN ticket_department_assignments a ON a.department_id=d.id").
-		Joins("LEFT JOIN tickets t ON t.id=a.ticket_id").Where("d.id=?", id).Group("d.id,d.name").Scan(&summary).Error
+		Joins("LEFT JOIN tickets t ON t.id=a.ticket_id AND NOT "+confirmedReporter, actor.ID).
+		Where("d.id=?", id).Group("d.id,d.name").Scan(&summary).Error
 	if err != nil {
 		return app.DepartmentList{}, err
 	}
 	q := filterTickets(r.ticketQuery(ctx), f, false).
-		Joins("JOIN ticket_department_assignments my_a ON my_a.ticket_id=t.id AND my_a.department_id=?", id)
+		Joins("JOIN ticket_department_assignments my_a ON my_a.ticket_id=t.id AND my_a.department_id=?", id).
+		Where("NOT "+confirmedReporter, actor.ID)
 	rows, depts, total, err := r.cards(ctx, q, cardColumns+`,my_a.is_completed AS my_department_completed,
-		EXISTS (SELECT 1 FROM reports r WHERE r.ticket_id=t.id AND r.status='CONFIRMED' AND r.reporter_id=?) AS is_self_reported`, page, actor.ID)
+		`+confirmedReporter+` AS is_self_reported`, page, actor.ID)
 	items := make([]app.DepartmentCard, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, app.DepartmentCard{TicketCard: row.card(depts[row.ID]), ConfirmedReportCount: row.ReportCount,

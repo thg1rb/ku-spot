@@ -5,7 +5,7 @@ import { LiveReviewerQueue } from "./LiveReviewerQueue";
 
 import { useState } from "react";
 import Link from "next/link";
-import { ClipboardCheck, LockKeyhole } from "lucide-react";
+import { ClipboardCheck } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CampusHeading } from "@/components/shared/CampusHeading";
 import { Button } from "@/components/ui/button";
@@ -32,7 +32,6 @@ function PrototypeReviewerQueue() {
   const [tab, setTab] = useState("pending");
   const [query, setQuery] = useState("");
   const [ai, setAi] = useState("all");
-  const [reviewability, setReviewability] = useState("all");
   const [status, setStatus] = useState("all");
   const [severity, setSeverity] = useState("all");
   const reportsPager = usePagination();
@@ -40,8 +39,13 @@ function PrototypeReviewerQueue() {
 
   if (!state || !user?.roles.includes("REVIEWER") || isExclusiveAdmin(user))
     return <AccessNotice loggedIn={!!user} path="/reviewer" />;
-  const pending = state.reports.filter((report) => report.status === "PENDING_REVIEW");
-  const active = state.tickets.filter((ticket) => isActiveTicket(ticket.status));
+  const pending = state.reports.filter(
+    (report) => report.status === "PENDING_REVIEW" && canReviewReport(user, report).allowed,
+  );
+  const active = state.tickets.filter(
+    (ticket) =>
+      isActiveTicket(ticket.status) && canReviewOrManageTicket(user, ticket, state.reports).allowed,
+  );
   const people = new Map(state.users.map((item) => [item.id, item.username]));
   const categories = new Map(state.categories.map((item) => [item.id, item.name]));
   const runs = new Map(
@@ -61,10 +65,8 @@ function PrototypeReviewerQueue() {
   );
   const pendingMatches = pending
     .filter((report) => {
-      const reviewable = canReviewReport(user, report).allowed;
       return (
         (ai === "all" || (runs.get(report.id)?.status ?? "PENDING") === ai) &&
-        (reviewability === "all" || (reviewability === "allowed") === reviewable) &&
         (matchesSearch(
           query,
           report.reportNumber,
@@ -105,7 +107,6 @@ function PrototypeReviewerQueue() {
       setSeverity("all");
     } else {
       setAi("all");
-      setReviewability("all");
     }
     reportsPager.reset();
     ticketsPager.reset();
@@ -120,10 +121,6 @@ function PrototypeReviewerQueue() {
         stats={[
           { label: "รอตรวจสอบ", value: pending.length },
           { label: "เรื่องที่เปิดอยู่", value: active.length },
-          {
-            label: "รายงานที่ตรวจสอบได้",
-            value: pending.filter((report) => canReviewReport(user, report).allowed).length,
-          },
         ]}
       />
       <ResultFilters
@@ -180,21 +177,6 @@ function PrototypeReviewerQueue() {
                 }}
               />
             </div>
-            <div className="w-full sm:w-52">
-              <Choice
-                label="สิทธิ์ตรวจสอบ"
-                value={reviewability}
-                options={[
-                  allResults,
-                  { value: "allowed", label: "ตรวจสอบได้" },
-                  { value: "blocked", label: "รายงานของคุณ" },
-                ]}
-                onChange={(value) => {
-                  setReviewability(value);
-                  reportsPager.reset();
-                }}
-              />
-            </div>
           </>
         )}
       </ResultFilters>
@@ -214,7 +196,6 @@ function PrototypeReviewerQueue() {
               const run = runs.get(report.id);
               const categoryId = run?.suggestedCategoryId;
               const category = categoryId && categories.get(categoryId);
-              const allowed = canReviewReport(user, report).allowed;
               return (
                 <ReportListCard
                   key={report.id}
@@ -223,11 +204,6 @@ function PrototypeReviewerQueue() {
                   submitted
                   badges={
                     <>
-                      {!allowed && (
-                        <Badge variant="outline" data-tone="neutral">
-                          <LockKeyhole aria-hidden="true" /> รายงานของคุณ
-                        </Badge>
-                      )}
                       <AnalysisBadge
                         run={run}
                         candidateNumber={
@@ -242,11 +218,7 @@ function PrototypeReviewerQueue() {
                     </>
                   }
                 >
-                  <Button
-                    asChild
-                    variant={allowed ? "default" : "outline"}
-                    className="mt-1 justify-self-start"
-                  >
+                  <Button asChild className="mt-1 justify-self-start">
                     <Link href={`/reviewer/reports/${report.reportNumber}`}>
                       เปิดรายงาน {report.reportNumber}
                     </Link>
@@ -261,7 +233,6 @@ function PrototypeReviewerQueue() {
           {ticketPage.items.length === 0 && <EmptyState title="ไม่พบเรื่องที่เปิดอยู่ที่ตรงกับตัวกรอง" />}
           <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {ticketPage.items.map((ticket) => {
-              const allowed = canReviewOrManageTicket(user, ticket, state.reports).allowed;
               const aiReview = ticket.pendingReevaluation;
               return (
                 <TicketCard
@@ -270,11 +241,6 @@ function PrototypeReviewerQueue() {
                   state={state}
                   badges={
                     <>
-                      {!allowed && (
-                        <Badge variant="outline" data-tone="neutral">
-                          <LockKeyhole aria-hidden="true" /> เรื่องที่คุณแจ้ง
-                        </Badge>
-                      )}
                       {aiReview && !aiReview.isReviewed && (
                         <Badge
                           variant="outline"

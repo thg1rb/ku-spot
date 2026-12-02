@@ -4,12 +4,14 @@ import type { ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Option } from "@/components/shared/Controls";
+import { createSeed } from "@/data/seed";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import { AIRecommendationStrip } from "@/features/reviewer/components/AIRecommendationStrip";
 import ReviewerQueueScreen from "@/features/reviewer/screens/ReviewerQueueScreen";
 import ReviewerReportScreen from "@/features/reviewer/screens/ReviewerReportScreen";
 import ReviewerTicketScreen from "@/features/reviewer/screens/ReviewerTicketScreen";
 import type { ReviewerQueueItem, ReviewerTicketDetail } from "@/lib/api/reviewer";
+import { isActiveTicket } from "@/lib/domain/permissions";
 import type { AIAnalysisRun, Role } from "@/types/domain";
 
 const { push, prototype } = vi.hoisted(() => ({
@@ -133,6 +135,23 @@ const ticket: ReviewerTicketDetail = {
   publicActivities: [],
   reports: [report],
 };
+const completedReevaluation: NonNullable<ReviewerTicketDetail["pendingReevaluation"]> = {
+  id: "reeval-completed",
+  ticketId: ticket.id,
+  triggeredByReportId: report.id,
+  ticketRevision: 1,
+  status: "COMPLETED",
+  isOutdated: false,
+  suggestedTitle: "Updated title",
+  suggestedSummary: "Updated summary",
+  suggestedSeverity: "HIGH",
+  recommendedDepartmentIds: [department.id, secondDepartment.id],
+  rationale: "ต้องประสานงานเพิ่ม",
+  modelVersion: "gemini-2.5-flash",
+  errorMessage: null,
+  isReviewed: false,
+  createdAt: stamp,
+};
 const workspace = "/api/v1/reviewer";
 const reportURL = workspace + "/reports/" + report.id;
 const ticketURL = workspace + "/tickets/" + ticket.ticketNumber;
@@ -152,7 +171,7 @@ function respondPage<T>(items: T[], counts?: object) {
 
 const respondQueue = (item = report) =>
   respondPage([item], {
-    pendingCount: 1,
+    pendingCount: Number(!item.isSelfReported),
     reviewableCount: Number(!item.isSelfReported),
     activeTicketCount: 2,
   });
@@ -202,23 +221,28 @@ afterEach(() => {
   prototype.dispatch.mockClear();
 });
 
-it("uses the live queue, debounced search, and ticket tab with SoD indicators", async () => {
+it("uses the live queue, debounced search, and ticket tab with caller-eligible counts", async () => {
   const fetch = installFetch((path) => {
     if (path.startsWith(workspace + "/queue"))
       return respondQueue({
         ...report,
-        isSelfReported: true,
         requestedTargetTicketNumber: ticket.ticketNumber,
       });
     if (path.startsWith(workspace + "/tickets"))
-      return respondPage([{ ...ticket, isSelfReported: true }]);
+      return respondPage([{ ...ticket, pendingReevaluation: completedReevaluation }]);
     return fail(404, "NOT_FOUND");
   });
   open(<ReviewerQueueScreen />);
   expect((await screen.findByRole("link", { name: /เปิดรายงาน/ })).getAttribute("href")).toBe(
     "/reviewer/reports/" + report.reportNumber,
   );
-  expect(within(screen.getByRole("tabpanel")).getByText("รายงานของคุณ")).toBeTruthy();
+  const stats = within(screen.getByRole("banner"));
+  expect(stats.getAllByRole("term").map((term) => term.textContent)).toEqual([
+    "รอตรวจสอบ",
+    "เรื่องที่เปิดอยู่",
+  ]);
+  expect(stats.getAllByRole("definition").map((value) => value.textContent)).toEqual(["1", "2"]);
+  expect(screen.queryByLabelText("สิทธิ์ตรวจสอบ")).toBeNull();
   expect(screen.getByText(/ผู้แจ้งระบุ/).textContent).toContain(ticket.ticketNumber);
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "student" } });
   await waitFor(() =>
@@ -232,7 +256,7 @@ it("uses the live queue, debounced search, and ticket tab with SoD indicators", 
   expect((await screen.findByRole("link", { name: /เปิดเรื่อง/ })).getAttribute("href")).toBe(
     "/reviewer/tickets/" + ticket.ticketNumber,
   );
-  expect(screen.getByText("เรื่องที่คุณแจ้ง")).toBeTruthy();
+  expect(screen.getByText("รอทบทวน AI")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("สถานะเรื่อง"), { target: { value: "RESOLVED" } });
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "gate" } });
   await waitFor(() => {
@@ -248,6 +272,36 @@ it("uses the live queue, debounced search, and ticket tab with SoD indicators", 
   activate(/^รอตรวจสอบ/);
   expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("student");
   expect(prototype.dispatch).not.toHaveBeenCalled();
+});
+
+it("filters self-reported items and counts in the prototype queue", async () => {
+  const state = createSeed();
+  const reviewerId = "usr-multi-rev";
+  const pending = state.reports.filter((item) => item.status === "PENDING_REVIEW");
+  const ownPending = pending.find((item) => item.reporterId === reviewerId)!;
+  const active = state.tickets.filter((item) => isActiveTicket(item.status));
+  const ownTicketId = state.reports.find(
+    (item) => item.reporterId === reviewerId && item.status === "CONFIRMED",
+  )!.ticketId;
+  const ownTicket = active.find((item) => item.id === ownTicketId)!;
+  const eligiblePending = pending.find((item) => item.reporterId !== reviewerId)!;
+  const eligibleTicket = active.find((item) => item.id !== ownTicketId)!;
+  prototype.state = state;
+  prototype.user = state.users.find((item) => item.id === reviewerId)!;
+  prototype.demoAvailable = true;
+  installFetch(() => fail(404, "NOT_FOUND"), null);
+  open(<ReviewerQueueScreen />);
+
+  await screen.findByRole("link", { name: new RegExp(eligiblePending.reportNumber!) });
+  expect(screen.queryByRole("link", { name: new RegExp(ownPending.reportNumber!) })).toBeNull();
+  const stats = within(screen.getByRole("banner"));
+  expect(stats.getAllByRole("definition").map((value) => value.textContent)).toEqual([
+    String(pending.length - 1),
+    String(active.length - 1),
+  ]);
+  activate(/^เรื่อง/);
+  expect(screen.getByRole("link", { name: new RegExp(eligibleTicket.ticketNumber) })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: new RegExp(ownTicket.ticketNumber) })).toBeNull();
 });
 
 it.each(["REPORTER", "ADMINISTRATOR"] as const)(
@@ -270,15 +324,67 @@ it("retains the Reviewer prototype for development guests", async () => {
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it("blocks self-reported decisions and hides the prototype simulation control", async () => {
-  const fetch = installFetch(() => respondQueue({ ...report, isSelfReported: true }));
+it("denies a live self-reported pending report without loading workspace data", async () => {
+  const fetch = installFetch(() => fail(403, "SEPARATION_OF_DUTIES_VIOLATION"));
   open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
-  expect(await screen.findByText("จำกัดสิทธิ์ดำเนินการ")).toBeTruthy();
-  expect(
-    ((await screen.findByRole("button", { name: "ยืนยันเปิดเรื่องใหม่" })) as HTMLButtonElement).disabled,
-  ).toBe(true);
-  expect(screen.queryByText("จำลองผู้แจ้งแก้ไขรายงานตอนนี้")).toBeNull();
-  expect(fetch.mock.calls.every(([, options]) => !options.method)).toBe(true);
+  await screen.findByText("คุณไม่สามารถเข้าดูหรือตรวจสอบรายงานที่คุณเป็นผู้แจ้งได้");
+  expect(screen.queryByText(report.description)).toBeNull();
+  expect(screen.queryByRole("button", { name: "ยืนยันเปิดเรื่องใหม่" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "ลองอีกครั้ง" })).toBeNull();
+  expect(screen.getByRole("link", { name: "กลับคิวตรวจสอบ" }).getAttribute("href")).toBe("/reviewer");
+  expect(screen.getByRole("link", { name: "ไปที่รายงานของฉัน" }).getAttribute("href")).toBe(
+    "/my-reports",
+  );
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([
+    "/api/v1/me",
+    workspace + "/queue?reportNumber=" + report.reportNumber,
+  ]);
+});
+
+it("denies a live self-reported ticket and links to its public detail", async () => {
+  const fetch = installFetch(() => fail(403, "SEPARATION_OF_DUTIES_VIOLATION"));
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+  await screen.findByText("คุณไม่สามารถเข้าดูหรือจัดการเรื่องที่คุณเป็นผู้แจ้งในหน้าผู้ตรวจสอบได้");
+  expect(screen.queryByText(ticket.title)).toBeNull();
+  expect(screen.queryByText(ticket.summary)).toBeNull();
+  expect(screen.queryByText("ข้อเสนอแนะอัปเดตเรื่องจาก AI")).toBeNull();
+  expect(screen.queryByRole("button", { name: "นำข้อเสนอแนะไปใช้" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "ลองอีกครั้ง" })).toBeNull();
+  expect(screen.getByRole("link", { name: "กลับคิวตรวจสอบ" }).getAttribute("href")).toBe("/reviewer");
+  expect(screen.getByRole("link", { name: "เปิดรายละเอียดสาธารณะ" }).getAttribute("href")).toBe(
+    "/tickets/" + ticket.ticketNumber,
+  );
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/v1/me", ticketURL]);
+});
+
+it("denies self-reported workspace details in prototype mode", async () => {
+  const state = createSeed();
+  const reviewerId = "usr-multi-rev";
+  const ownPending = state.reports.find(
+    (item) => item.reporterId === reviewerId && item.status === "PENDING_REVIEW",
+  )!;
+  const ownReport = state.reports.find(
+    (item) => item.reporterId === reviewerId && item.status === "CONFIRMED",
+  )!;
+  const ownTicket = state.tickets.find((item) => item.id === ownReport.ticketId)!;
+  prototype.state = state;
+  prototype.user = state.users.find((item) => item.id === reviewerId)!;
+  prototype.demoAvailable = true;
+  installFetch(() => fail(404, "NOT_FOUND"), null);
+
+  open(<ReviewerReportScreen reportNumber={ownPending.reportNumber!} />);
+  await screen.findByText("คุณไม่สามารถเข้าดูหรือตรวจสอบรายงานที่คุณเป็นผู้แจ้งได้");
+  expect(screen.queryByText(ownPending.description)).toBeNull();
+  expect(screen.getByRole("link", { name: "ไปที่รายงานของฉัน" }).getAttribute("href")).toBe(
+    "/my-reports",
+  );
+  cleanup();
+  open(<ReviewerTicketScreen ticketNumber={ownTicket.ticketNumber} />);
+  await screen.findByText("คุณไม่สามารถเข้าดูหรือจัดการเรื่องที่คุณเป็นผู้แจ้งในหน้าผู้ตรวจสอบได้");
+  expect(screen.queryByText(ownTicket.title)).toBeNull();
+  expect(screen.getByRole("link", { name: "เปิดรายละเอียดสาธารณะ" }).getAttribute("href")).toBe(
+    "/tickets/" + ownTicket.ticketNumber,
+  );
 });
 
 it("reloads stale report evidence and submits a new decision with the refreshed version", async () => {
@@ -530,6 +636,31 @@ it.each([
   expect(await screen.findByRole("button", { name: /เลือก.*00002/ })).toBeTruthy();
 });
 
+it("treats an advisory target denial as informational and submits a different target", async () => {
+  const write = vi.fn();
+  installFetch((path, options) => {
+    if (path.startsWith(workspace + "/queue")) return respondQueue(hintedReport);
+    if (path === ticketURL) return fail(403, "SEPARATION_OF_DUTIES_VIOLATION");
+    if (path.startsWith(workspace + "/tickets?")) return respondPage([alternative]);
+    if (path === reportURL + "/confirm-existing") {
+      write(JSON.parse(String(options.body)));
+      return Response.json({ ticketNumber: alternative.ticketNumber });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
+  await screen.findByText(/จึงไม่สามารถผูกเข้าเรื่องเดิมได้ตามหลัก Separation of Duties/);
+  expect(screen.queryByText(/โหลดเรื่องที่ผู้แจ้งระบุไม่สำเร็จ/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "ลองอีกครั้ง" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /เลือก.*00001/ })).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: /เลือกเรื่องนี้.*00002/ }));
+  await fillVerifiedFields();
+  fireEvent.click(screen.getByRole("button", { name: "ยืนยันเข้าเรื่องเดิม" }));
+  await waitFor(() =>
+    expect(write).toHaveBeenCalledWith(expect.objectContaining({ targetTicketId: alternative.id })),
+  );
+});
+
 it("shows a retryable Reporter hint load error", async () => {
   installFetch((path) => {
     if (path.startsWith(workspace + "/queue")) return respondQueue(hintedReport);
@@ -606,11 +737,12 @@ it("keeps invalid record numbers in a not-found state without API requests", asy
   expect(fetch.mock.calls.every(([path]) => path === "/api/v1/me")).toBe(true);
 });
 
-it("renders historical category, mapped location text and enriched activities with controls locked for a self-reported ticket", async () => {
-  const fetch = installFetch(() =>
+it("renders historical category, mapped location text and enriched activities for a resolved ticket", async () => {
+  installFetch(() =>
     Response.json({
       ...ticket,
-      isSelfReported: true,
+      status: "RESOLVED",
+      resolvedAt: stamp,
       location: { ...ticket.location, detailNote: "ทางเข้าด้านซ้าย" },
       publicActivities: [
         {
@@ -658,12 +790,6 @@ it("renders historical category, mapped location text and enriched activities wi
   expect(screen.getByAltText("ภาพประกอบ").getAttribute("src")).toBe(
     "/api/v1/media/activity-images/evidence",
   );
-  expect(screen.getByText("จำกัดสิทธิ์ดำเนินการ")).toBeTruthy();
-  expect(
-    (screen.getByRole("button", { name: "บันทึกหน่วยงานที่รับผิดชอบ" }) as HTMLButtonElement).disabled,
-  ).toBe(true);
-  expect(screen.queryByRole("button", { name: "แก้ไข " + report.reportNumber })).toBeNull();
-  expect(fetch.mock.calls.some(([path]) => path.includes("master-data"))).toBe(false);
 });
 
 it("shows an explicit final lock and skips master data for resolved tickets", async () => {
@@ -1412,31 +1538,15 @@ it("handles failed ticket AI reevaluation retry and dismiss", async () => {
   expect(await screen.findByText("AI กำลังประเมินข้อมูลเรื่องใหม่")).toBeTruthy();
 });
 
-it("loads department names for read-only AI reevaluation suggestions on self-reported tickets", async () => {
-  const selfTicket: ReviewerTicketDetail = {
+it("loads master-data department names for eligible active ticket re-evaluation", async () => {
+  const activeTicket: ReviewerTicketDetail = {
     ...ticket,
-    isSelfReported: true,
+    departments: assignments.slice(0, 1),
     reevaluationRevision: 1,
-    pendingReevaluation: {
-      id: "reeval-sod",
-      ticketId: ticket.id,
-      triggeredByReportId: report.id,
-      ticketRevision: 1,
-      status: "COMPLETED",
-      isOutdated: false,
-      suggestedTitle: "Updated title",
-      suggestedSummary: "Updated summary",
-      suggestedSeverity: "HIGH",
-      recommendedDepartmentIds: [department.id, secondDepartment.id],
-      rationale: "ต้องประสานงานเพิ่ม",
-      modelVersion: "gemini-2.5-flash",
-      errorMessage: null,
-      isReviewed: false,
-      createdAt: stamp,
-    },
+    pendingReevaluation: completedReevaluation,
   };
   const fetch = installFetch((path) => {
-    if (path === ticketURL) return Response.json(selfTicket);
+    if (path === ticketURL) return Response.json(activeTicket);
     return fail(404, "NOT_FOUND");
   });
 
@@ -1447,19 +1557,10 @@ it("loads department names for read-only AI reevaluation suggestions on self-rep
     screen.getByText(`หน่วยงานที่แนะนำ: ${department.name} · ${secondDepartment.name}`),
   ).toBeTruthy();
   expect(screen.queryByText(secondDepartment.id)).toBeNull();
-  expect(fetch.mock.calls.some(([path]) => path.includes("master-data"))).toBe(true);
+  expect(fetch).toHaveBeenCalledWith("/api/v1/public/master-data", expect.anything());
   expect(
     (screen.getByRole("button", { name: "นำข้อเสนอแนะไปใช้" }) as HTMLButtonElement).disabled,
-  ).toBe(true);
-  expect((screen.getByRole("button", { name: "แก้ไขก่อนบันทึก" }) as HTMLButtonElement).disabled).toBe(
-    true,
-  );
-  expect((screen.getByRole("button", { name: "วิเคราะห์ใหม่" }) as HTMLButtonElement).disabled).toBe(
-    true,
-  );
-  expect((screen.getByRole("button", { name: "คงข้อมูลเดิมไว้" }) as HTMLButtonElement).disabled).toBe(
-    true,
-  );
+  ).toBe(false);
 });
 
 it("toggles ticket selection, skips pinning during search, and clears selection on leave or reload", async () => {
