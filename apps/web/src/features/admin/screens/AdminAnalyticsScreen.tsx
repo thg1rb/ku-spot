@@ -13,6 +13,8 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { Choice } from "@/components/shared/Controls";
 import { MetricGrid } from "@/components/shared/Metrics";
 import { severityLabels, ticketStatusLabels } from "@/components/shared/Badges";
+import { DissatisfactionReasons } from "@/components/shared/DissatisfactionReasons";
+import { formatSatisfactionRate, formatSatisfactionSample } from "@/lib/domain/analytics";
 import { formatDuration } from "@/lib/format";
 import { getAdminAnalytics, type AnalyticsPeriod } from "@/lib/api/analytics";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
@@ -93,6 +95,7 @@ function LiveOverview() {
               { label: "แก้ไขเสร็จแล้ว", value: data.summary.resolvedCount },
               { label: "จำนวนรายงานที่ยืนยัน", value: data.summary.reportCount },
               { label: "จำนวนผู้ได้รับผลกระทบ", value: data.summary.affectedUserCount },
+              { label: "ความพึงพอใจโดยรวม", value: formatSatisfactionSample(data.satisfaction) },
             ]}
           />
           <section className="grid gap-3">
@@ -119,6 +122,7 @@ function LiveOverview() {
             <h2>ความพึงพอใจ</h2>
             <FeedbackScores summary={data.satisfaction} />
           </section>
+          <DissatisfactionReasons reasons={data.satisfaction.dissatisfactionReasons} />
           <AdminBreakdowns
             statuses={data.breakdowns.statuses.map(({ status, count }) => ({
               id: status,
@@ -175,7 +179,11 @@ function LiveOverview() {
                   <TableCell>{row.resolvedCount}</TableCell>
                   <TableCell>{row.activeCount}</TableCell>
                   <TableCell>{formatDuration(row.avgResolutionTimeMs)}</TableCell>
-                  <TableCell>{row.avgSatisfaction?.toFixed(1) ?? "—"}</TableCell>
+                  <TableCell>
+                    {row.feedbackCount
+                      ? `${formatSatisfactionRate(row.satisfactionRate)} (${row.feedbackCount})`
+                      : "—"}
+                  </TableCell>
                   <TableCell>{row.reportCount}</TableCell>
                 </TableRow>
               ))}

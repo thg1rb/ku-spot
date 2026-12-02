@@ -422,7 +422,7 @@ it("offers sign-in with the feedback email fragment preserved", async () => {
   try {
     fetchWith(() => Response.json({ ...ticket, status: "RESOLVED" }));
     open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
-    const link = await screen.findByRole("link", { name: "เข้าสู่ระบบเพื่อให้คะแนนการแก้ไข" });
+    const link = await screen.findByRole("link", { name: "เข้าสู่ระบบเพื่อประเมินผลการแก้ไข" });
     expect(link.closest("#feedback")).toBeTruthy();
     expect(
       new URL(link.getAttribute("href")!, window.location.origin).searchParams.get("next"),
@@ -430,4 +430,30 @@ it("offers sign-in with the feedback email fragment preserved", async () => {
   } finally {
     window.history.replaceState(null, "", "/");
   }
+});
+
+it("shows only satisfaction summaries for guests on resolved ticket detail", async () => {
+  const dimension = { satisfiedCount: 3, dissatisfiedCount: 1, satisfactionRate: 75 };
+  fetchWith(() =>
+    Response.json({
+      ...ticket,
+      status: "RESOLVED",
+      resolvedAt: ticket.confirmedAt,
+      feedbackAggregate: {
+        count: 4,
+        ...dimension,
+        dimensions: {
+          speed: dimension,
+          quality: dimension,
+          communication: dimension,
+          overall: dimension,
+        },
+      },
+    }),
+  );
+  open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
+  expect(await screen.findByText("75% พอใจ")).toBeTruthy();
+  expect(screen.getByText("พอใจ 3 จาก 4 ผู้ประเมิน")).toBeTruthy();
+  expect(screen.queryByText("สาเหตุความไม่พอใจที่พบบ่อย")).toBeNull();
+  expect(screen.queryByLabelText("ความคิดเห็นเพิ่มเติม (ถ้ามี)")).toBeNull();
 });

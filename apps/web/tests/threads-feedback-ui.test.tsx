@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
 import { LiveRequestInfo } from "@/features/tickets/components/TicketStatusActions";
 import { LiveFeedbackPanel } from "@/features/tickets/components/TicketPanels";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
-import type { FeedbackAggregate, TicketFeedback } from "@/lib/api/feedback";
+import { feedbackSummary } from "@/lib/domain/analytics";
+import type { TicketFeedback } from "@/lib/api/feedback";
 
 afterEach(() => {
   cleanup();
@@ -102,7 +103,7 @@ it("shows read-only history and submits a request through the workspace dialog",
   await waitFor(() => expect(reload).toHaveBeenCalledOnce());
 });
 
-it("shows public aggregates and prefills private feedback only for eligible viewers", async () => {
+function stubResizeObserver() {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -111,123 +112,201 @@ it("shows public aggregates and prefills private feedback only for eligible view
       disconnect() {}
     },
   );
-  const aggregate: FeedbackAggregate = {
-    count: 1,
-    average: 4,
-    dimensions: { speed: 4, quality: 4, communication: 4, overall: 4 },
-  };
-  const submission: TicketFeedback = {
-    id: "feedback",
-    ticketId: "id",
-    ratings: { speed: 4, quality: 4, communication: 4, overall: 4 },
-    comment: "Private note",
-    createdAt: message.createdAt,
-    updatedAt: message.createdAt,
-  };
+}
+
+const ticket = {
+  id: "id",
+  ticketNumber: "TKT-2026-00420",
+  feedbackAggregate: feedbackSummary([]),
+  viewerCanSubmitFeedback: true,
+  viewerFeedback: null,
+};
+const submitted: TicketFeedback = {
+  id: "feedback",
+  ticketId: ticket.id,
+  ratings: {
+    speed: "DISSATISFIED",
+    quality: "SATISFIED",
+    communication: "SATISFIED",
+    overall: "SATISFIED",
+  },
+  reasons: { speed: ["OTHER"], quality: [], communication: [] },
+  comment: "Private note",
+  createdAt: message.createdAt,
+  updatedAt: message.createdAt,
+};
+const aggregate = feedbackSummary([{ ...submitted, reporterId: "owner" }]);
+
+function fillFeedback() {
+  for (const [index, group] of screen.getAllByRole("radiogroup").entries()) {
+    fireEvent.click(within(group).getByRole("radio", { name: index === 0 ? "ไม่พอใจ" : "พอใจ" }));
+  }
+  fireEvent.click(screen.getByRole("button", { name: "อื่นๆ" }));
+  fireEvent.change(screen.getByLabelText("ความคิดเห็นเพิ่มเติม (ถ้ามี)"), { target: { value: " \n\t " } });
+}
+
+function openConfirmation() {
+  fireEvent.click(screen.getByRole("button", { name: "บันทึกผลการประเมิน" }));
+  return screen.getByRole("alertdialog", { name: "ยืนยันการส่งผลการประเมิน" });
+}
+
+it("confirms before posting once and immediately shows the read-only receipt", async () => {
+  stubResizeObserver();
   const fetch = vi.fn(async (_path: string, options: RequestInit) => {
+    expect(options.method).toBe("POST");
     expect(JSON.parse(String(options.body))).toEqual({
-      ratings: submission.ratings,
-      comment: "Updated private note",
+      ratings: submitted.ratings,
+      reasons: submitted.reasons,
+      comment: null,
     });
-    return Response.json({
-      submission: { ...submission, comment: "Updated private note" },
-      aggregate: { ...aggregate, average: 4.5 },
-    });
+    return Response.json(
+      { submission: { ...submitted, comment: null }, aggregate },
+      { status: 201 },
+    );
   });
   vi.stubGlobal("fetch", fetch);
+  const { rerender } = render(<LiveFeedbackPanel ticket={ticket} />);
+  expect(screen.getByText("กรุณาประเมินให้ครบทั้ง 4 ด้าน")).toBeTruthy();
+  const trigger = screen.getByRole<HTMLButtonElement>("button", { name: "บันทึกผลการประเมิน" });
+  expect(trigger.type).toBe("button");
+  fireEvent.click(trigger);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  fillFeedback();
+  const confirmation = openConfirmation();
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(within(confirmation).getByRole("button", { name: "กลับไปตรวจสอบ" }));
+  expect(screen.getByRole("button", { name: "อื่นๆ" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(within(openConfirmation()).getByRole("button", { name: "ยืนยันส่งผลการประเมิน" }));
+  expect(await screen.findByText("ผลการประเมินของคุณ")).toBeTruthy();
+  expect(screen.getByText("ส่งแล้ว · แก้ไขไม่ได้")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("button", { name: "บันทึกผลการประเมิน" })).toBeNull();
+  rerender(<LiveFeedbackPanel ticket={{ ...ticket, id: "different" }} />);
+  expect(screen.getByText("ยังไม่มีการประเมิน")).toBeTruthy();
+  expect(screen.queryByText("ผลการประเมินของคุณ")).toBeNull();
+  expect(screen.getByText("ประเมินแล้ว 0/4 ด้าน")).toBeTruthy();
+});
+
+it("prevents native form submission and opens confirmation only for valid feedback", () => {
+  stubResizeObserver();
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  render(<LiveFeedbackPanel ticket={ticket} />);
+  const trigger = screen.getByRole<HTMLButtonElement>("button", { name: "บันทึกผลการประเมิน" });
+  const form = trigger.form!;
+
+  expect(fireEvent.submit(form)).toBe(false);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+
+  fillFeedback();
+  expect(fireEvent.submit(form)).toBe(false);
+  expect(screen.getByRole("alertdialog", { name: "ยืนยันการส่งผลการประเมิน" })).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("shows the owner's read-only receipt and only the summary to guests", () => {
   const { rerender } = render(
     <LiveFeedbackPanel
       ticket={{
-        id: "id",
+        ...ticket,
         feedbackAggregate: aggregate,
         viewerCanSubmitFeedback: false,
-        viewerFeedback: null,
+        viewerFeedback: submitted,
       }}
     />,
   );
-  expect(screen.getByText("4.0 / 5.0")).toBeTruthy();
+  expect(screen.getByText("100% พอใจ")).toBeTruthy();
+  expect(screen.getByText("ผลการประเมินของคุณ")).toBeTruthy();
+  expect(screen.getByText("Private note")).toBeTruthy();
+  expect(screen.getByText("อื่นๆ")).toBeTruthy();
+  expect(screen.queryByRole("radio")).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
   rerender(
     <LiveFeedbackPanel
-      ticket={{
-        id: "id",
-        feedbackAggregate: aggregate,
-        viewerCanSubmitFeedback: true,
-        viewerFeedback: submission,
-      }}
+      ticket={{ ...ticket, feedbackAggregate: aggregate, viewerCanSubmitFeedback: false }}
     />,
   );
-  const comment = screen.getByLabelText("ความคิดเห็นเพิ่มเติม (ถ้ามี)");
-  expect((comment as HTMLTextAreaElement).value).toBe("Private note");
-  fireEvent.change(comment, { target: { value: "  Updated private note  " } });
-  fireEvent.click(screen.getByRole("button", { name: "บันทึกคะแนนประเมิน" }));
-  expect(await screen.findByText("4.5 / 5.0")).toBeTruthy();
+  expect(screen.getByText("100% พอใจ")).toBeTruthy();
+  expect(screen.queryByText("Private note")).toBeNull();
+  expect(screen.queryByText("อื่นๆ")).toBeNull();
+  expect(screen.queryByText("ผลการประเมินของคุณ")).toBeNull();
+});
 
-  // Switching tickets must reset local saved state and form inputs cleanly.
-  rerender(
+it("recovers the existing receipt after a duplicate while blocking further writes", async () => {
+  stubResizeObserver();
+  let reads = 0;
+  const fetch = vi.fn(async (path: string, options: RequestInit) => {
+    if (options.method === "POST") {
+      return Response.json({ error: { code: "FEEDBACK_ALREADY_SUBMITTED" } }, { status: 409 });
+    }
+    expect(path).toBe("/api/v1/public/tickets/" + ticket.ticketNumber);
+    expect(options.cache).toBe("no-store");
+    reads++;
+    if (reads === 1) return new Response(null, { status: 503 });
+    return Response.json({
+      ...ticket,
+      feedbackAggregate: aggregate,
+      viewerCanSubmitFeedback: false,
+      viewerFeedback: submitted,
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<LiveFeedbackPanel ticket={ticket} />);
+  fillFeedback();
+  fireEvent.click(within(openConfirmation()).getByRole("button", { name: "ยืนยันส่งผลการประเมิน" }));
+  expect(await screen.findByText("คุณได้ส่งผลการประเมินสำหรับเรื่องนี้ไปแล้ว ไม่สามารถแก้ไขได้")).toBeTruthy();
+  expect(screen.queryByRole("radio")).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "โหลดผลการประเมินอีกครั้ง" }));
+  expect(await screen.findByText("Private note")).toBeTruthy();
+  expect(fetch.mock.calls.filter(([, options]) => options.method === "POST")).toHaveLength(1);
+});
+
+it("requires operational reasons, clears hidden chips and nudges overall-only comments", () => {
+  stubResizeObserver();
+  render(
     <LiveFeedbackPanel
       ticket={{
-        id: "other-ticket",
-        feedbackAggregate: {
-          count: 0,
-          average: null,
-          dimensions: { speed: null, quality: null, communication: null, overall: null },
-        },
+        id: "new",
+        ticketNumber: ticket.ticketNumber,
+        feedbackAggregate: feedbackSummary([]),
         viewerCanSubmitFeedback: true,
         viewerFeedback: null,
       }}
     />,
   );
-  expect(screen.getByText("— / 5.0")).toBeTruthy();
-  expect((screen.getByLabelText("ความคิดเห็นเพิ่มเติม (ถ้ามี)") as HTMLTextAreaElement).value).toBe("");
-});
-
-it("trims whitespace-only feedback comments to null before sending", async () => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  const aggregate: FeedbackAggregate = {
-    count: 1,
-    average: 4,
-    dimensions: { speed: 4, quality: 4, communication: 4, overall: 4 },
-  };
-  const submission: TicketFeedback = {
-    id: "feedback",
-    ticketId: "id",
-    ratings: { speed: 4, quality: 4, communication: 4, overall: 4 },
-    comment: "Old note",
-    createdAt: message.createdAt,
-    updatedAt: message.createdAt,
-  };
-  const fetch = vi.fn(async (_path: string, options: RequestInit) => {
-    expect(JSON.parse(String(options.body))).toEqual({
-      ratings: submission.ratings,
-      comment: null,
-    });
-    return Response.json({
-      submission: { ...submission, comment: null },
-      aggregate,
-    });
-  });
-  vi.stubGlobal("fetch", fetch);
-  render(
-    <LiveFeedbackPanel
-      ticket={{
-        id: "id",
-        feedbackAggregate: aggregate,
-        viewerCanSubmitFeedback: true,
-        viewerFeedback: submission,
-      }}
-    />,
-  );
-  fireEvent.change(screen.getByLabelText("ความคิดเห็นเพิ่มเติม (ถ้ามี)"), {
-    target: { value: "   \n\t  " },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "บันทึกคะแนนประเมิน" }));
-  await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  const [speed, quality, communication, overall] = screen
+    .getAllByRole("radiogroup")
+    .map((group) => within(group));
+  const choose = (group: typeof speed, label: string) =>
+    fireEvent.click(group.getByRole("radio", { name: label }));
+  const submit = screen.getByRole<HTMLButtonElement>("button", { name: "บันทึกผลการประเมิน" });
+  choose(speed, "ไม่พอใจ");
+  choose(quality, "พอใจ");
+  choose(communication, "พอใจ");
+  choose(overall, "ไม่พอใจ");
+  expect(submit.disabled).toBe(true);
+  expect(screen.getByText("เลือกอย่างน้อย 1 สาเหตุ")).toBeTruthy();
+  expect(screen.getByText("กรุณาเลือกอย่างน้อย 1 สาเหตุในแต่ละด้านที่ไม่พอใจ")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "แจ้งปัญหาใหม่" })).toBeTruthy();
+  const reasonGroup = screen.getByRole("group", { name: /^สาเหตุ / });
+  for (const chip of within(reasonGroup).getAllByRole("button")) {
+    expect([...chip.classList]).toEqual(
+      expect.arrayContaining(["min-h-11", "min-w-11", "sm:min-h-9", "sm:min-w-0"]),
+    );
+  }
+  const other = screen.getByRole("button", { name: "อื่นๆ" });
+  fireEvent.click(other);
+  expect(other.getAttribute("aria-pressed")).toBe("true");
+  expect(submit.disabled).toBe(false);
+  expect(screen.getByText(/หากสะดวก/)).toBeTruthy();
+  choose(speed, "พอใจ");
+  expect(screen.queryByRole("button", { name: "อื่นๆ" })).toBeNull();
+  expect(screen.getByText(/หากสะดวก/)).toBeTruthy();
+  expect(submit.disabled).toBe(false);
+  choose(speed, "ไม่พอใจ");
+  expect(screen.getByRole("button", { name: "อื่นๆ" }).getAttribute("aria-pressed")).toBe("false");
+  expect(submit.disabled).toBe(true);
 });

@@ -77,7 +77,7 @@ The platform defines **4 roles**:
 
 | Role | Responsibilities & Capabilities | Key Constraints |
 | --- | --- | --- |
-| **Reporter** | Save/resume `DRAFT` reports, submit `PENDING_REVIEW` reports, edit/cancel while `PENDING_REVIEW`, add a report from an Active Ticket, track tickets, participate in private Additional Information Thread (only on tickets where they have a Confirmed Report), toggle `Mark Affected` on Active Tickets, and submit/edit multi-dimensional Feedback after `RESOLVED`. | Cannot edit/cancel after `CONFIRMED` or `REJECTED`. Does not manually choose Category, Severity, or Department on submission. |
+| **Reporter** | Save/resume `DRAFT` reports, submit `PENDING_REVIEW` reports, edit/cancel while `PENDING_REVIEW`, add a report from an Active Ticket, track tickets, participate in private Additional Information Thread (only on tickets where they have a Confirmed Report), toggle `Mark Affected` on Active Tickets, and submit immutable multi-dimensional Feedback once after `RESOLVED` and view their own receipt. | Cannot edit/cancel after `CONFIRMED` or `REJECTED`. Does not manually choose Category, Severity, or Department on submission. |
 | **Reviewer** | Central triage authority. Inspect `PENDING_REVIEW` reports (latest version only), override AI results (Category, Severity, Departments, Title/Summary, Matching), confirm into an Existing Active Ticket or confirm a Ticket Candidate as a New Ticket, reject with mandatory reason, view linked Confirmed Reports, add/remove Responsible Departments on Active Tickets, and request additional information (`WAITING_INFORMATION`). | **Separation of Duties (`BR-ROLE-004`):** Cannot review, confirm, reject, or manage any Report/Ticket where they are a Reporter. |
 | **Department Staff** | View Department Work Dashboard for their department's Active Tickets, start work (`CONFIRMED → IN_PROGRESS`), request additional information (`WAITING_INFORMATION`), resume work (`WAITING_INFORMATION → IN_PROGRESS`), record operational actions and evidence on Public Activity Timeline, confirm their department's completion, and view department-scoped analytics. | Belongs to **at most 1 Department** (`BR-ROLE-003`). **No individual staff assignment** (`BR-TKT-012`). **Separation of Duties (`BR-ROLE-005`):** Cannot perform operational actions on Tickets where they are a Reporter. |
 | **Administrator** | Manage Users, Account Status, Roles, Permissions, Username policy, Categories, Departments, Campus Locations, System Configuration, and System-wide Analytics. | **Exclusive Role (`BR-ROLE-002`):** Cannot hold `REPORTER`, `REVIEWER`, or `DEPARTMENT_STAFF` on the same account. Cannot operate on Tickets (`BR-ROLE-007`). |
@@ -170,7 +170,7 @@ AI operates strictly as a **Decision Support System**:
 * **Search:** Ticket ID, Ticket Title, Description, Location, Category, Department.
 * **Filters:** Status, Severity, Category, Department, Date range, Location.
 * **Pagination & Layout:** Page sizes `25`, `50`, `100`; desktop grid displays **5 Ticket Cards per row** (`BR-PUB-006`, `BR-PUB-007`).
-* **Public Ticket Detail:** Ticket ID, Title, Summary, Status, Severity, Category, Location, Responsible Departments, Linked Confirmed Reports (Thumbnail + AI-generated Report Title), Report Count, Affected User Count, Public Activity Timeline, Resolution Information, and Aggregate Feedback Rating.
+* **Public Ticket Detail:** Ticket ID, Title, Summary, Status, Severity, Category, Location, Responsible Departments, Linked Confirmed Reports (Thumbnail + AI-generated Report Title), Report Count, Affected User Count, Public Activity Timeline, Resolution Information, and Satisfaction Rates and Sample Counts.
 * **Public Report Detail:** Reporter current Username, Description, Images, Location (only for `CONFIRMED` Reports).
 * **Map:** Basic campus map for pinning Report locations and viewing Public Tickets (no advanced heatmap in MVP).
 
@@ -189,8 +189,8 @@ AI operates strictly as a **Decision Support System**:
 ### 6.4 Multi-Dimensional Feedback (`BR-FBK-001`..`009`)
 
 * Available **only when Ticket status is `RESOLVED`**, exclusively to Reporters with a Confirmed Report in that Ticket.
-* One Feedback Set per Reporter per Ticket; editable after submission.
-* Multi-dimensional `1–5` star ratings; system computes per-dimension averages and an aggregate Ticket average.
+* One immutable Feedback Set per Reporter per Ticket. The Reporter confirms before submission and can view their own receipt afterward.
+* Four binary verdicts with required reason chips for dissatisfied speed, quality, or communication, and an optional shared comment. Public detail shows headline and dimension satisfaction rates with sample counts. Authorized analytics shows anonymous reason counts.
 
 ### 6.5 Major Event Email Notifications (`BR-NOT-001`..`006`)
 

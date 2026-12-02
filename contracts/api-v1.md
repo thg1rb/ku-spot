@@ -160,7 +160,7 @@ Department list uses standard pagination and supports `group=active|resolved` (d
 | `POST /api/v1/tickets/:ticketId/thread/messages` | Authorized Thread Participant | `UC-THR-002`. Allowed **only when Ticket status is `WAITING_INFORMATION`** (returns `409 THREAD_READ_ONLY` otherwise). Used for all follow-up messages while in `WAITING_INFORMATION` — including Reporter replies and any additional Reviewer/Department follow-up questions. Appends private message + Audit Log; records `authorRole = "REPORTER"` if caller has a Confirmed Report on the Ticket, else `"REVIEWER"` or `"DEPARTMENT_STAFF"`. Follow-up posts do not queue email. Only the opening request emits `STATUS_CHANGED`. |
 | `PUT /api/v1/tickets/:ticketId/affected` | Auth non-Admin | `UC-AFF-001`. Marks caller affected on an **Active Ticket** (idempotent). Returns `409 TICKET_IS_FINAL` on Final Tickets. |
 | `DELETE /api/v1/tickets/:ticketId/affected` | Auth non-Admin | `UC-AFF-001`. Idempotently unmarks caller affected while Ticket is Active. Both methods return `{ ticketId, marked, affectedCount }`. |
-| `PUT /api/v1/tickets/:ticketId/feedback` | Confirmed Reporter of Ticket | `UC-FBK-001` / `UC-FBK-002`. Upserts caller's multi-dimensional feedback (`1..5` per dimension) on a **`RESOLVED` Ticket only**. Recalculates aggregates. |
+| `POST /api/v1/tickets/:ticketId/feedback` | Confirmed Reporter of Ticket | `UC-FBK-001`. Creates the caller’s immutable feedback once (binary verdicts and dissatisfaction reasons) on a **`RESOLVED` Ticket only**. Recalculates aggregates. |
 
 ---
 
@@ -200,18 +200,31 @@ contain the author ID, role, current username, nullable author department ID and
 name, body, Ticket ID and creation time. Request-info returns
 `{ ticketStatus, message }` with status 201; a reply returns the message with 201.
 
-Feedback accepts `{ ratings: { speed, quality, communication, overall }, comment? }`
-with required integer scores from 1–5 and an optional comment of up to 2000
-characters. The 200 response is `{ submission, aggregate }`. The aggregate is
-`{ count, average, dimensions: { speed, quality, communication, overall } }`.
-The headline average includes all four scores. Empty averages are null.
-Public Ticket Detail returns a null aggregate for active Tickets and provides
-`viewerCanSubmitFeedback` and `viewerFeedback` (null or only the caller's own
-submission). Viewer-specific responses use `Cache-Control: no-store`.
+Feedback accepts `{ ratings: { speed, quality, communication, overall }, reasons?, comment? }`.
+All four verdicts are `SATISFIED` or `DISSATISFIED`. The reasons object has optional
+arrays for speed, quality, and communication. Each dissatisfied operational
+dimension requires a valid reason from its taxonomy. Satisfied dimensions require
+empty arrays. Reasons are deduplicated in taxonomy order. The optional comment
+is trimmed to null when blank and limited to 2,000 Unicode characters without
+NUL. Invalid feedback values return `422 VALIDATION_ERROR`.
+
+The first submission returns `201 Created` with `{ submission, aggregate }`. A repeat returns `409 FEEDBACK_ALREADY_SUBMITTED`. Submissions include all three
+reason arrays. The public aggregate contains `count`, `satisfiedCount`,
+`satisfactionRate`, and four dimensions with `satisfiedCount`, `dissatisfiedCount`,
+and `satisfactionRate`. Rates are percentages and are null for empty samples.
+The headline mirrors overall. Public Ticket Detail returns a null aggregate for
+active Tickets. An active non-admin Confirmed Reporter on a resolved Ticket can
+submit only while their `viewerFeedback` is null. After submitting they receive
+their own immutable `viewerFeedback` with `viewerCanSubmitFeedback: false`.
+Viewer-specific responses use `Cache-Control: no-store`.
 
 Department analytics returns department identity, summary, satisfaction and
 assigned Tickets. Admin analytics returns period, summary, time metrics,
 satisfaction, breakdowns, department performance and global retention counts.
+Analytics satisfaction adds `dissatisfactionReasons`, an array of anonymous
+`{ dimension, reasonCode, count }` rows sorted by descending count and ascending
+dimension and code. It is empty when there are no reasons. Department performance
+includes `satisfactionRate` based on overall and `feedbackCount`.
 Admin period defaults to `all` and also accepts `7d` or `30d`. Ticket scope uses
 confirmation time. Review time also includes rejected Reports decided in the
 period. Optional `departmentQ` filters only department performance, by name or

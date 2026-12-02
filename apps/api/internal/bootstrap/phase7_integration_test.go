@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	feedbackHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/adapters/inbound/http"
 	feedbackDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/adapters/outbound/postgres"
 	feedback "github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/application"
+	feedbackDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/domain"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	notificationDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/adapters/outbound/postgres"
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/application"
@@ -133,7 +136,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		return id
 	}
 	id := makeTicket(1, now.Add(-2*time.Hour), depts[0])
-	makeTicket(2, now.Add(-10*24*time.Hour), depts[1])
+	olderTicket := makeTicket(2, now.Add(-10*24*time.Hour), depts[1])
 	makeTicket(3, now.Add(-45*24*time.Hour), depts[1])
 	reportID := uuid.NewString()
 	for index, report := range []string{reportID, uuid.NewString()} {
@@ -176,25 +179,93 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	if strings.Contains(string(detail.body), "PRIVATE_") {
 		t.Fatal("private thread leaked")
 	}
-	ratings := `{"ratings":{"speed":1,"quality":3,"communication":5,"overall":3},"comment":"PRIVATE_FEEDBACK"}`
-	send(t, app, "PUT", path+"/feedback", ratings, cookies["reporter"]).want(t, 409, "TRANSITION_FORBIDDEN")
+	ratings := `{"ratings":{"speed":"DISSATISFIED","quality":"DISSATISFIED","communication":"SATISFIED","overall":"SATISFIED"},"reasons":{"speed":["SLOW_START","SLOW_START"],"quality":["OTHER","NOT_FIXED"]},"comment":"PRIVATE_FEEDBACK"}`
+	send(t, app, "POST", path+"/feedback", ratings, cookies["reporter"]).want(t, 409, "TRANSITION_FORBIDDEN")
 	send(t, app, "POST", path+"/departments/complete", `{"note":"Completed lamp repair"}`, cookies["staff"]).want(t, 200, "RESOLVED")
 	send(t, app, "GET", thread, "", cookies["reporter"]).want(t, 200, `"messages":[]`)
 	send(t, app, "POST", thread+"/request-info", body, cookies["staff"]).want(t, 409, "TRANSITION_FORBIDDEN")
 	send(t, app, "POST", thread+"/messages", body, cookies["reporter"]).want(t, 409, "THREAD_READ_ONLY")
-	send(t, app, "PUT", path+"/feedback", ratings, cookies["affected"]).want(t, 403, "FORBIDDEN")
-	send(t, app, "PUT", path+"/feedback", ratings, cookies["admin"]).want(t, 403, "ADMIN_NON_OPERATIONAL")
-	send(t, app, "PUT", path+"/feedback", strings.Replace(ratings, `"speed":1`, `"speed":6`, 1), cookies["reporter"]).want(t, 422, "VALIDATION_ERROR")
-	send(t, app, "PUT", path+"/feedback", ratings, cookies["reporter"]).want(t, 200, `"average":3`)
-	send(t, app, "PUT", path+"/feedback", `{"ratings":{"speed":5,"quality":3,"communication":5,"overall":3},"comment":"   \t\n  "}`, cookies["reporter"]).want(t, 200, `"comment":null`)
-	send(t, app, "PUT", path+"/feedback", strings.Replace(ratings, `"speed":1`, `"speed":5`, 1), cookies["reporter"]).want(t, 200, `"average":4`)
-	detail = send(t, app, "GET", public, "")
-	detail.want(t, 200, `"viewerFeedback":null`)
-	if strings.Contains(string(detail.body), "PRIVATE_FEEDBACK") || strings.Contains(string(detail.body), ids["reporter"]) {
-		t.Fatal("individual feedback leaked")
+	send(t, app, "POST", path+"/feedback", ratings, cookies["affected"]).want(t, 403, "FORBIDDEN")
+	send(t, app, "POST", path+"/feedback", ratings, cookies["admin"]).want(t, 403, "ADMIN_NON_OPERATIONAL")
+	for _, invalid := range []string{
+		strings.Replace(ratings, `"speed":"DISSATISFIED"`, `"speed":4`, 1),
+		strings.Replace(ratings, `"speed":["SLOW_START","SLOW_START"]`, `"speed":[]`, 1),
+		strings.Replace(ratings, `"speed":["SLOW_START","SLOW_START"]`, `"speed":["NOT_FIXED"]`, 1),
+	} {
+		send(t, app, "POST", path+"/feedback", invalid, cookies["reporter"]).want(t, 422, "VALIDATION_ERROR")
 	}
-	send(t, app, "GET", public, "", cookies["reporter"]).want(t, 200, "PRIVATE_FEEDBACK")
-	send(t, app, "GET", public, "", cookies["staff"]).want(t, 200, `"viewerFeedback":null`)
+	before := send(t, app, "GET", public, "", cookies["reporter"])
+	before.want(t, 200, `"viewerCanSubmitFeedback":true`)
+	before.want(t, 200, `"viewerFeedback":null`)
+	if before.Header.Get("Cache-Control") != "no-store" {
+		t.Fatal("feedback eligibility response is cacheable")
+	}
+	var attempts [2]response
+	var wg sync.WaitGroup
+	for i := range attempts {
+		wg.Go(func() {
+			attempts[i] = send(t, app, "POST", path+"/feedback", ratings, cookies["reporter"])
+		})
+	}
+	wg.Wait()
+	created, duplicate := attempts[0], attempts[1]
+	if created.StatusCode == 409 {
+		created, duplicate = duplicate, created
+	}
+	created.want(t, 201, `"satisfactionRate":100`)
+	created.want(t, 201, `"speed":["SLOW_START"]`)
+	created.want(t, 201, `"quality":["NOT_FIXED","OTHER"]`)
+	duplicate.want(t, 409, "FEEDBACK_ALREADY_SUBMITTED")
+	if created.Header.Get("Cache-Control") != "no-store" {
+		t.Fatal("private POST response is cacheable")
+	}
+	var result feedback.Result
+	if err := json.Unmarshal(created.body, &result); err != nil {
+		t.Fatal(err)
+	}
+	edit := `{"ratings":{"speed":"SATISFIED","quality":"SATISFIED","communication":"SATISFIED","overall":"DISSATISFIED"},"comment":"CHANGED_PRIVATE_FEEDBACK"}`
+	send(t, app, "POST", path+"/feedback", edit, cookies["reporter"]).want(t, 409, "FEEDBACK_ALREADY_SUBMITTED")
+	// Exercise the database constraint independently of the service lock and duplicate lookup.
+	if _, err := feedbackService.Store.Create(ctx, id, ids["reporter"], feedbackDomain.Input{}); !errors.Is(err, feedbackDomain.ErrAlreadySubmitted) {
+		t.Fatalf("duplicate insert should return the feedback-specific conflict, got %v", err)
+	}
+	for _, cookie := range [][]*http.Cookie{nil, {cookies["staff"]}, {cookies["second"]}} {
+		detail = send(t, app, "GET", public, "", cookie...)
+		detail.want(t, 200, `"viewerFeedback":null`)
+		detail.want(t, 200, `"viewerCanSubmitFeedback":false`)
+		for _, private := range []string{"PRIVATE_FEEDBACK", ids["reporter"], "dissatisfactionReasons", "NOT_FIXED", "reporterId"} {
+			if strings.Contains(string(detail.body), private) {
+				t.Fatalf("individual feedback leaked: %s", detail.body)
+			}
+		}
+	}
+	own := send(t, app, "GET", public, "", cookies["reporter"])
+	own.want(t, 200, "PRIVATE_FEEDBACK")
+	own.want(t, 200, `"viewerCanSubmitFeedback":false`)
+	var read struct {
+		ViewerFeedback    feedbackDomain.Submission
+		FeedbackAggregate feedbackDomain.Aggregate
+	}
+	if err := json.Unmarshal(own.body, &read); err != nil || !reflect.DeepEqual(read.ViewerFeedback, result.Submission) ||
+		!reflect.DeepEqual(read.FeedbackAggregate, result.Aggregate) {
+		t.Fatalf("duplicate submission changed the private receipt or aggregate: %s, err = %v", own.body, err)
+	}
+	own.want(t, 200, `"quality":["NOT_FIXED","OTHER"]`)
+	if own.Header.Get("Cache-Control") != "no-store" {
+		t.Fatal("private GET response is cacheable")
+	}
+	var auditDetails []string
+	if err := db.DB(ctx).Raw(`SELECT action || ':' || details::text FROM audit_logs WHERE entity_id=? AND action IN ('SUBMIT_FEEDBACK','UPDATE_FEEDBACK')`, id).
+		Scan(&auditDetails).Error; err != nil || len(auditDetails) != 1 {
+		t.Fatalf("missing feedback audit details: %v, %v", auditDetails, err)
+	}
+	for _, details := range auditDetails {
+		var fields map[string]string
+		action, details, _ := strings.Cut(details, ":")
+		if err := json.Unmarshal([]byte(details), &fields); action != "SUBMIT_FEEDBACK" || err != nil || len(fields) != 1 || fields["feedbackId"] != result.Submission.ID {
+			t.Fatalf("unexpected feedback audit details: %s", details)
+		}
+	}
 
 	// The two confirmation events target the Report author even when other Reports are attached.
 	for _, event := range []notification.EventType{notification.ConfirmedNew, notification.ConfirmedExisting} {
@@ -228,6 +299,9 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		for _, r := range rows {
 			if r.RecipientUserID != ids["reporter"] || !strings.HasPrefix(r.Subject, "[KU Spot] ") || r.Status != "FAILED" || r.LastError == nil {
 				t.Fatalf("bad outbox row: %+v", r)
+			}
+			if strings.Contains(r.Snapshot, "PRIVATE_FEEDBACK") || strings.Contains(r.Snapshot, "NOT_FIXED") {
+				t.Fatal("individual feedback leaked in outbox")
 			}
 			switch r.EventType {
 			case "WAITING_INFORMATION":
@@ -326,11 +400,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 				AvgReviewTimeMs, AvgResolutionTimeMs, AvgTotalLeadTimeMs float64
 				AvgAgingMs                                               *float64
 			}
-			Satisfaction struct {
-				Count      int
-				Average    float64
-				Dimensions map[string]float64
-			}
+			Satisfaction feedbackDomain.Aggregate
 		}
 		if err := json.Unmarshal(response.body, &result); err != nil {
 			t.Fatal(err)
@@ -338,9 +408,75 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		if result.Summary.TicketCount != expected || result.Summary.ReportCount != 2 || result.Summary.AffectedUserCount != 1 ||
 			result.TimeMetrics.AvgReviewTimeMs != 3600000 || result.TimeMetrics.AvgResolutionTimeMs != 7200000 ||
 			result.TimeMetrics.AvgTotalLeadTimeMs != 10800000 || (result.TimeMetrics.AvgAgingMs != nil) != (expected > 1) ||
-			result.Satisfaction.Count != 1 || result.Satisfaction.Average != 4 || result.Satisfaction.Dimensions["speed"] != 5 {
+			result.Satisfaction.Count != 1 || result.Satisfaction.SatisfiedCount != 1 || result.Satisfaction.SatisfactionRate == nil ||
+			*result.Satisfaction.SatisfactionRate != 100 || result.Satisfaction.Dimensions.Speed.DissatisfiedCount != 1 {
 			t.Fatalf("unexpected analytics %s", response.body)
 		}
+	}
+
+	for _, snapshot := range []response{
+		department,
+		send(t, app, "GET", "/api/v1/admin/analytics", "", cookies["admin"]),
+	} {
+		snapshot.want(t, 200, "dissatisfactionReasons")
+		var analytics struct {
+			Satisfaction struct {
+				feedbackDomain.Aggregate
+				DissatisfactionReasons []struct {
+					Dimension, ReasonCode string
+					Count                 int
+				}
+			}
+			DepartmentPerformance []struct {
+				DepartmentID     string
+				FeedbackCount    int
+				SatisfactionRate *float64
+			}
+		}
+		if err := json.Unmarshal(snapshot.body, &analytics); err != nil {
+			t.Fatal(err)
+		}
+		reasons := analytics.Satisfaction.DissatisfactionReasons
+		if len(reasons) != 3 || reasons[0].Dimension != "quality" || reasons[0].ReasonCode != "NOT_FIXED" ||
+			reasons[1].ReasonCode != "OTHER" || reasons[2].Dimension != "speed" || reasons[2].ReasonCode != "SLOW_START" ||
+			reasons[0].Count != 1 || reasons[1].Count != 1 || reasons[2].Count != 1 {
+			t.Fatalf("incorrect analytics reasons: %s", snapshot.body)
+		}
+		for _, row := range analytics.DepartmentPerformance {
+			if row.DepartmentID == depts[0] && (row.FeedbackCount != 1 || row.SatisfactionRate == nil || *row.SatisfactionRate != 100) {
+				t.Fatalf("incorrect department feedback metrics: %s", snapshot.body)
+			}
+		}
+		for _, private := range []string{"PRIVATE_FEEDBACK", ids["reporter"], "reporterId", "CHANGED_PRIVATE_FEEDBACK"} {
+			if strings.Contains(string(snapshot.body), private) {
+				t.Fatalf("unexpected analytics field: %s", snapshot.body)
+			}
+		}
+	}
+	send(t, app, "GET", "/api/v1/department/analytics", "", cookies["outsider"]).want(t, 200, `"dissatisfactionReasons":[]`)
+
+	// Add feedback outside the seven-day cutoff and the current department.
+	execute("UPDATE tickets SET status='RESOLVED', resolved_at=confirmed_at+interval '1 hour' WHERE id=?", olderTicket)
+	execute(`INSERT INTO reports(report_number,reporter_id,status,title,description,location_name,lat,lng,submitted_at,reviewed_at,reviewed_by,ticket_id)
+ VALUES ('RPT-2026-00009',?,'CONFIRMED','Lamp','Broken lamp','Gate',13.85,100.56,?,?,?,?)`,
+		ids["second"], now.Add(-11*24*time.Hour), now.Add(-10*24*time.Hour), ids["reviewer"], olderTicket)
+	older := `{"ratings":{"speed":"DISSATISFIED","quality":"SATISFIED","communication":"SATISFIED","overall":"DISSATISFIED"},"reasons":{"speed":["SLOW_REVIEW"]}}`
+	send(t, app, "POST", "/api/v1/tickets/"+olderTicket+"/feedback", older, cookies["second"]).want(t, 201, "SLOW_REVIEW")
+	sevenDay := send(t, app, "GET", "/api/v1/admin/analytics?period=7d", "", cookies["admin"])
+	thirtyDay := send(t, app, "GET", "/api/v1/admin/analytics?period=30d", "", cookies["admin"])
+	thirtyDay.want(t, 200, "SLOW_REVIEW")
+	if strings.Contains(string(sevenDay.body), "SLOW_REVIEW") {
+		t.Fatal("reason leaked across period cutoff")
+	}
+	var scoped struct{ Satisfaction feedbackDomain.Aggregate }
+	if err := json.Unmarshal(thirtyDay.body, &scoped); err != nil || scoped.Satisfaction.Count != 2 ||
+		scoped.Satisfaction.SatisfiedCount != 1 || scoped.Satisfaction.SatisfactionRate == nil ||
+		*scoped.Satisfaction.SatisfactionRate != 50 {
+		t.Fatalf("incorrect 30-day sample: %s, err=%v", thirtyDay.body, err)
+	}
+	myDepartment := send(t, app, "GET", "/api/v1/department/analytics", "", cookies["staff"])
+	if strings.Contains(string(myDepartment.body), "SLOW_REVIEW") {
+		t.Fatal("reason leaked across department scope")
 	}
 
 	// Exercise multi-reporter thread routing separately from the analytics fixture.
@@ -426,4 +562,63 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		t.Fatalf("expected one recorded rendering failure, got %d: %v", withheld, err)
 	}
 	send(t, app, "GET", newThread, "", cookies["reporter"]).want(t, 200, "CHANGED_SOURCE")
+}
+
+func TestBinaryFeedbackMigrationPostgres(t *testing.T) {
+	db, dsn := testDatabaseWithURL(t)
+	ctx := t.Context()
+	migrate := func(direction string) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", direction)
+		cmd.Dir = "../.."
+		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("goose %s: %v %s", direction, err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
+		}
+	}
+	execSQL := func(query string, args ...any) {
+		t.Helper()
+		if err := db.DB(ctx).Exec(query, args...).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	migrate("down")
+	user, ticket, submission := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	if err := db.WithTx(ctx, func(tx context.Context) error {
+		if err := db.DB(tx).Exec(`INSERT INTO users(id,auth_provider,provider_subject_id,username,real_name,email)
+   VALUES (?,'GOOGLE','legacy','legacy','Legacy','legacy@ku.th')`, user).Error; err != nil {
+			return err
+		}
+		return db.DB(tx).Exec("INSERT INTO user_roles(user_id,role) VALUES (?,'REPORTER')", user).Error
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	execSQL(`INSERT INTO tickets(id,ticket_number,title,summary,status,resolved_at,severity,category_id,location_name,lat,lng,confirmed_by)
+  VALUES (?,'TKT-2026-99999','Legacy','Legacy','RESOLVED',now(),'LOW',(SELECT id FROM categories LIMIT 1),'Gate',13.85,100.56,?)`,
+		ticket, user)
+	execSQL(`INSERT INTO feedback_submissions(id,ticket_id,reporter_id,speed_rating,quality_rating,communication_rating,overall_rating,comment)
+  VALUES (?,?,?,3,4,2,5,'legacy comment')`, submission, ticket, user)
+	migrate("up")
+	repo := feedbackDB.Repository{Repository: ticketDB.New(db), Connection: db}
+	own, err := repo.Own(ctx, ticket, user)
+	if err != nil || own == nil || own.ID != submission || own.Comment == nil || *own.Comment != "legacy comment" ||
+		own.Ratings.Speed != feedbackDomain.Dissatisfied || own.Ratings.Quality != feedbackDomain.Satisfied ||
+		own.Ratings.Communication != feedbackDomain.Dissatisfied || own.Ratings.Overall != feedbackDomain.Satisfied ||
+		len(own.Reasons.Speed) != 1 || own.Reasons.Speed[0] != "OTHER" ||
+		len(own.Reasons.Communication) != 1 || own.Reasons.Communication[0] != "OTHER" || len(own.Reasons.Quality) != 0 {
+		t.Fatalf("legacy feedback was not converted correctly: %+v, err=%v", own, err)
+	}
+	if err := db.DB(ctx).Exec(`INSERT INTO feedback_dissatisfaction_reasons VALUES (?,'speed','NOT_FIXED')`, submission).Error; err == nil {
+		t.Fatal("migration did not enforce dimension-specific reason codes")
+	}
+	migrate("down")
+	var scores struct{ SpeedRating, QualityRating, CommunicationRating, OverallRating int }
+	if err := db.DB(ctx).Table("feedback_submissions").Where("id=?", submission).Take(&scores).Error; err != nil ||
+		scores.SpeedRating != 1 || scores.QualityRating != 5 || scores.CommunicationRating != 1 || scores.OverallRating != 5 {
+		t.Fatalf("wrong rollback scores: %+v, err=%v", scores, err)
+	}
+	if db.DB(ctx).Migrator().HasTable("feedback_dissatisfaction_reasons") {
+		t.Fatal("reason table survived rollback")
+	}
 }

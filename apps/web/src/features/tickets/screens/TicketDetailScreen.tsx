@@ -309,7 +309,7 @@ function EmailTarget({
         <div>
           <Button asChild variant="outline">
             <Link href={loginLink(`/tickets/${ticketNumber}#${id}`)}>
-              {id === "thread" ? "เข้าสู่ระบบเพื่ออ่านข้อความ" : "เข้าสู่ระบบเพื่อให้คะแนนการแก้ไข"}
+              {id === "thread" ? "เข้าสู่ระบบเพื่ออ่านข้อความ" : "เข้าสู่ระบบเพื่อประเมินผลการแก้ไข"}
             </Link>
           </Button>
         </div>
