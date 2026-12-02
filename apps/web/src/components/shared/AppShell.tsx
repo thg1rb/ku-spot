@@ -229,14 +229,14 @@ function TopNav({ user }: { user: NavUser | null }) {
     }
   };
   return (
-    <header className="sticky top-0 z-30 border-b bg-white/95 shadow-xs backdrop-blur-sm">
+    <header className="sticky top-0 z-30 border-b border-border bg-card">
       <div className="mx-auto flex min-h-16 max-w-[1360px] items-center justify-between gap-1.5 px-2 min-[360px]:gap-2 min-[360px]:px-3 sm:px-5">
         <Link
           href={publicFeedPath}
           className="inline-flex min-h-11 shrink-0 items-center gap-1.5 text-sm font-semibold text-foreground min-[360px]:gap-2 min-[360px]:text-base"
         >
-          <span className="grid size-7 place-items-center rounded-lg bg-primary text-white shadow-xs min-[360px]:size-8">
-            <MapPinned size={19} aria-hidden="true" />
+          <span className="grid size-7 place-items-center rounded-md bg-primary text-white min-[360px]:size-8">
+            <MapPinned size={18} aria-hidden="true" />
           </span>
           <span className="whitespace-nowrap" translate="no">
             {platformName}

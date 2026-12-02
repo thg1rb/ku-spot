@@ -3,25 +3,23 @@
 import Link from "next/link";
 import {
   ArrowRight,
+  Bot,
+  Building2,
   ClipboardCheck,
   LayoutGrid,
   LockKeyhole,
   MapPinned,
-  Network,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ErrorNotice } from "@/components/shared/Controls";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { platformName } from "@/lib/brand";
+import { getBrowserLoginUrl } from "@/lib/api/identity";
+import { platformName, platformTagline } from "@/lib/brand";
 import { usePrototype } from "@/lib/store/PrototypeStore";
 import { useLiveSession } from "../LiveSession";
 import { oauthErrorMessage } from "../authErrors";
-import { ErrorNotice } from "@/components/shared/Controls";
-import { getBrowserLoginUrl } from "@/lib/api/identity";
-import { cn } from "@/lib/utils";
 import {
   accountChooserPath,
   authLink,
@@ -29,21 +27,26 @@ import {
   publicFeedPath,
   safeReturnPath,
 } from "../authRoutes";
-import { CampusPlan, CampusPortalBrand } from "../components/CampusPortalBrand";
 import { GoogleMark } from "../components/GoogleMark";
 import { LoginTicketPreview } from "../components/LoginTicketPreview";
 import { useAuthRedirect } from "../useAuthRedirect";
 
-const highlights = [
-  { icon: Sparkles, title: "AI ช่วยจัดกลุ่ม", text: "รวมรายงานเรื่องเดียวกัน" },
-  { icon: ClipboardCheck, title: "เห็นความคืบหน้า", text: "ติดตามได้ทุกขั้นตอน" },
-  { icon: Network, title: "ประสานหลายหน่วยงาน", text: "ร่วมแก้ไขในเรื่องเดียว" },
-];
-
-const glass = "min-w-0 rounded-xl border border-white/20 bg-white/10 shadow-sm backdrop-blur-sm";
-const overview = [
-  { label: "ขอบเขตการใช้งาน", value: "มก. บางเขน" },
-  { label: "ติดตามความคืบหน้า", value: "4 สถานะของเรื่อง" },
+const capabilities = [
+  {
+    icon: Bot,
+    title: "ช่วยจัดกลุ่มเรื่องซ้ำ",
+    text: "วิเคราะห์และเชื่อมโยงรายงานปัญหาเดียวกัน",
+  },
+  {
+    icon: ClipboardCheck,
+    title: "ติดตามได้ 4 สถานะ",
+    text: "ตรวจสอบความคืบหน้าตั้งแต่รับเรื่องจนแก้ไขเสร็จ",
+  },
+  {
+    icon: Building2,
+    title: "ประสานหลายหน่วยงาน",
+    text: "ติดตามความรับผิดชอบรายหน่วยงานในเรื่องเดียว",
+  },
 ];
 
 export default function LoginScreen({ next, error }: { next?: string; error?: string }) {
@@ -55,130 +58,134 @@ export default function LoginScreen({ next, error }: { next?: string; error?: st
   if (user && !error) return null;
 
   return (
-    <div className="relative isolate grid min-w-0 grid-rows-[auto_auto_1fr] lg:grid-cols-2 lg:grid-rows-[1fr_auto_auto_1fr]">
-      <div
-        aria-hidden="true"
-        className="campus-portal-showcase relative -z-10 col-start-1 row-start-1 overflow-hidden lg:row-[1/5]"
-      >
-        <CampusPlan />
-      </div>
-      <div
-        aria-hidden="true"
-        className="campus-portal-canvas -z-10 col-start-1 row-[2/4] lg:col-start-2 lg:row-[1/5]"
-      />
-      <section
-        aria-label={`เกี่ยวกับ ${platformName}`}
-        className="col-start-1 row-start-1 px-5 py-6 text-white sm:px-9 sm:py-9 lg:row-start-2 lg:px-10 lg:pt-8 lg:pb-4 xl:px-13"
-      >
-        <div className="relative mx-auto grid w-full max-w-xl gap-4 lg:gap-5">
-          <div className="campus-portal-enter">
-            <CampusPortalBrand />
+    <div className="min-h-dvh bg-background">
+      <div className="mx-auto grid min-h-dvh w-full max-w-[1200px] content-center items-center gap-8 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(22rem,27rem)] lg:gap-12 lg:py-12">
+        <section
+          aria-label={`เกี่ยวกับ ${platformName}`}
+          className="hidden min-w-0 gap-6 lg:order-1 lg:grid"
+        >
+          <div className="grid gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
+                <MapPinned size={20} aria-hidden="true" />
+              </span>
+              <div className="grid min-w-0">
+                <span className="text-base font-bold leading-tight text-foreground" translate="no">
+                  {platformName}
+                </span>
+                <span lang="en" className="text-xs text-muted-foreground">
+                  {platformTagline}
+                </span>
+              </div>
+              <Badge variant="outline" data-tone="neutral" className="sm:ml-auto">
+                มหาวิทยาลัยเกษตรศาสตร์ · วิทยาเขตบางเขน
+              </Badge>
+            </div>
+
+            <div className="grid gap-2">
+              <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+                แจ้งปัญหาในวิทยาเขต ติดตามการแก้ไขได้ในที่เดียว
+              </h2>
+              <p className="max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+                แพลตฟอร์มรับแจ้ง คัดกรอง และติดตามผลการแก้ไขปัญหาทางกายภาพภายใน มก. บางเขน
+                พร้อมเปิดเผยสถานะการทำงานอย่างโปร่งใส
+              </p>
+            </div>
           </div>
-          <div className="campus-portal-enter [--portal-delay:70ms]">
-            <p className="text-[1.65rem] leading-[1.28] font-bold sm:text-4xl xl:text-[clamp(2.5rem,3.45vw,4rem)]">
-              แจ้งปัญหาในวิทยาเขต
-              <br />
-              <span className="text-[#A7F3D0]">ติดตามได้ในที่เดียว</span>
-            </p>
-            <p className="mt-2 max-w-md text-sm leading-relaxed lg:mt-3 lg:text-base">
-              แพลตฟอร์มรับแจ้งและติดตามปัญหาภายในมหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน
-            </p>
-          </div>
-          <ul className="campus-portal-enter hidden grid-cols-3 gap-2.5 [--portal-delay:140ms] lg:grid">
-            {highlights.map(({ icon: Icon, title, text }) => (
-              <li key={title} className={cn(glass, "grid content-start gap-1.5 px-3 py-3")}>
-                <Icon size={19} aria-hidden="true" className="text-[#A7F3D0]" />
-                <span className="text-sm leading-snug font-semibold">{title}</span>
-                <span className="text-xs leading-relaxed">{text}</span>
+
+          <ul className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">
+            {capabilities.map(({ icon: Icon, title, text }) => (
+              <li key={title} className="grid content-start gap-1.5 bg-card p-3.5 sm:p-4">
+                <div className="flex items-center gap-2 text-primary">
+                  <Icon size={16} className="shrink-0" aria-hidden="true" />
+                  <span className="text-sm font-semibold text-foreground">{title}</span>
+                </div>
+                <p className="text-xs leading-relaxed text-muted-foreground">{text}</p>
               </li>
             ))}
           </ul>
-          <dl className="campus-portal-enter hidden grid-cols-2 gap-2.5 [--portal-delay:190ms] lg:grid">
-            {overview.map(({ label, value }) => (
-              <div key={label} className={cn(glass, "grid gap-1 px-3.5 py-2")}>
-                <dt className="text-xs">{label}</dt>
-                <dd className="text-sm leading-snug font-semibold">{value}</dd>
+
+          <LoginTicketPreview />
+        </section>
+
+        <section
+          aria-label="เข้าสู่ระบบ"
+          className="order-1 mx-auto w-full max-w-md min-w-0 lg:order-2 lg:max-w-none"
+        >
+          <div className="overflow-hidden rounded-lg border border-border border-t-2 border-t-primary bg-card">
+            <div className="grid gap-1.5 border-b border-border bg-muted/35 px-5 py-5 sm:px-6">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground lg:hidden">
+                    <MapPinned size={15} aria-hidden="true" />
+                  </span>
+                  <span className="text-xs font-semibold text-primary">KU Bangkhen Portal</span>
+                </div>
+                <Badge variant="outline" data-tone="success">
+                  <ShieldCheck aria-hidden="true" />
+                  @ku.th
+                </Badge>
               </div>
-            ))}
-          </dl>
-        </div>
-      </section>
-      <div className="col-start-1 row-start-2 grid min-w-0 content-center justify-items-center px-4 py-6 sm:px-8 sm:py-10 lg:col-start-2 lg:row-[1/5] lg:p-10">
-        <Card className="campus-portal-card campus-portal-enter w-full max-w-md gap-5 rounded-2xl border border-border pt-7 shadow-xl shadow-emerald-950/5 ring-0 [--card-spacing:--spacing(5)] [--portal-delay:110ms] sm:gap-6 sm:pt-9 sm:[--card-spacing:--spacing(8)]">
-          <CardHeader className="gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground shadow-md">
-                <MapPinned size={23} aria-hidden="true" />
-              </span>
-              <Badge variant="outline" data-tone="success">
-                <ShieldCheck aria-hidden="true" /> บัญชีมหาวิทยาลัย @ku.th
-              </Badge>
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                เข้าสู่ระบบ {platformName}
+              </h1>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                สำหรับนิสิตและบุคลากรมหาวิทยาลัยเกษตรศาสตร์ รองรับเฉพาะบัญชี Google (@ku.th)
+              </p>
             </div>
-            <h1 className="text-2xl leading-snug sm:text-3xl">เข้าสู่ระบบ {platformName}</h1>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              สำหรับนิสิตและบุคลากรมหาวิทยาลัยเกษตรศาสตร์ รองรับเฉพาะบัญชี Google (@ku.th)
-            </p>
-          </CardHeader>
-          <CardContent className="grid gap-3.5">
-            {error && <ErrorNotice message={oauthErrorMessage(error)} />}
-            <Button
-              asChild
-              className="group/sign-in min-h-12 w-full gap-2.5 hover:shadow-lg hover:shadow-emerald-900/20"
-            >
-              <a href={start}>
-                <span className="grid size-7 shrink-0 place-items-center rounded-md bg-white">
-                  <GoogleMark />
-                </span>
-                <span>{googleSignInLabel}</span>
-                <ArrowRight
-                  aria-hidden="true"
-                  className="hidden transition-transform duration-150 motion-safe:group-hover/sign-in:translate-x-0.5 sm:block"
-                />
-              </a>
-            </Button>
-            <ul className="flex flex-wrap gap-1.5">
-              <li>
-                <Badge
-                  variant="outline"
-                  data-tone="neutral"
-                  className="max-w-full whitespace-normal"
-                >
-                  <ShieldCheck aria-hidden="true" /> ยืนยันตัวตนด้วย @ku.th
-                </Badge>
-              </li>
-              <li>
-                <Badge
-                  variant="outline"
-                  data-tone="neutral"
-                  className="max-w-full whitespace-normal"
-                >
-                  <LockKeyhole aria-hidden="true" /> ปกปิดข้อมูลส่วนตัวต่อสาธารณะ
-                </Badge>
-              </li>
-            </ul>
-            <div className="flex items-center gap-3 text-sm text-muted-foreground">
-              <Separator className="flex-1" /> <span>หรือ</span> <Separator className="flex-1" />
-            </div>
-            <Button asChild variant="outline" className="min-h-12 w-full">
-              <Link href={publicFeedPath} prefetch={false}>
-                <LayoutGrid aria-hidden="true" />
-                <span>เข้าชมรายการปัญหาสาธารณะ (ไม่ต้องเข้าสู่ระบบ)</span>
-              </Link>
-            </Button>
-            {process.env.NODE_ENV === "development" && (
-              <Button asChild variant="ghost">
-                <Link href={authLink(accountChooserPath, next)} prefetch={false}>
-                  ทดลองใช้บัญชีจำลอง (สำหรับนักพัฒนา)
+
+            <div className="grid gap-4 p-5 sm:p-6">
+              {error && <ErrorNotice message={oauthErrorMessage(error)} />}
+
+              <Button asChild className="group/sign-in min-h-12 w-full justify-between px-4">
+                <a href={start}>
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <span className="grid size-7 shrink-0 place-items-center rounded-sm bg-white">
+                      <GoogleMark />
+                    </span>
+                    <span>{googleSignInLabel}</span>
+                  </span>
+                  <ArrowRight
+                    aria-hidden="true"
+                    className="shrink-0 transition-transform duration-150 motion-safe:group-hover/sign-in:translate-x-0.5"
+                  />
+                </a>
+              </Button>
+
+              <ul className="grid gap-2 rounded-md border border-border bg-muted/30 px-3.5 py-3 text-xs text-muted-foreground">
+                <li className="flex items-center gap-2">
+                  <ShieldCheck size={14} className="shrink-0 text-primary" aria-hidden="true" />
+                  <span>ยืนยันตัวตนด้วยบัญชีมหาวิทยาลัย @ku.th เท่านั้น</span>
+                </li>
+                <li className="flex items-center gap-2">
+                  <LockKeyhole size={14} className="shrink-0 text-primary" aria-hidden="true" />
+                  <span>แสดงเฉพาะชื่อผู้ใช้ต่อสาธารณะ ไม่เปิดเผยชื่อจริงหรืออีเมล</span>
+                </li>
+              </ul>
+
+              <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <Separator className="flex-1" />
+                <span>หรือเข้าดูข้อมูลสาธารณะ</span>
+                <Separator className="flex-1" />
+              </div>
+
+              <Button asChild variant="outline" className="min-h-11 w-full justify-center">
+                <Link href={publicFeedPath} prefetch={false}>
+                  <LayoutGrid aria-hidden="true" />
+                  <span>เข้าชมรายการปัญหาสาธารณะ (ไม่ต้องเข้าสู่ระบบ)</span>
                 </Link>
               </Button>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-      <div className="campus-portal-enter col-start-1 row-start-3 mx-auto w-full max-w-md px-4 pb-6 [--portal-delay:200ms] lg:max-w-[45rem] lg:px-10 lg:pb-8 xl:px-13">
-        <div className="mx-auto max-w-xl">
-          <LoginTicketPreview />
-        </div>
+
+              {process.env.NODE_ENV === "development" && (
+                <Button asChild variant="ghost" className="w-full justify-center text-xs">
+                  <Link href={authLink(accountChooserPath, next)} prefetch={false}>
+                    ทดลองใช้บัญชีจำลอง (สำหรับนักพัฒนา)
+                  </Link>
+                </Button>
+              )}
+            </div>
+          </div>
+        </section>
       </div>
     </div>
   );

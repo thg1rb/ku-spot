@@ -73,32 +73,36 @@ export function DepartmentManager({
   }
 
   return (
-    <section className="campus-panel grid gap-3 p-4">
-      <h2 className="font-semibold">จัดการหน่วยงาน</h2>
-      <MultiChoice
-        legend="หน่วยงานที่รับผิดชอบ"
-        options={options}
-        selected={ids}
-        onChange={setIds}
-        disabled={disabled || busy}
-      />
-      {error && <ErrorNotice message={error} />}
-      <Button
-        className="justify-self-start"
-        disabled={disabled || busy || unchanged}
-        onClick={() => {
-          if (!ids.length) setError("กรุณาเลือกอย่างน้อยหนึ่งหน่วยงาน");
-          else if (
-            ids.every((id) =>
-              assignments.some((item) => item.departmentId === id && item.isCompleted),
+    <section className="campus-panel grid overflow-hidden">
+      <div className="border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
+        <h2 className="text-base font-semibold text-foreground">จัดการหน่วยงาน</h2>
+      </div>
+      <div className="grid gap-3 p-4 sm:p-5">
+        <MultiChoice
+          legend="หน่วยงานที่รับผิดชอบ"
+          options={options}
+          selected={ids}
+          onChange={setIds}
+          disabled={disabled || busy}
+        />
+        {error && <ErrorNotice message={error} />}
+        <Button
+          className="justify-self-start"
+          disabled={disabled || busy || unchanged}
+          onClick={() => {
+            if (!ids.length) setError("กรุณาเลือกอย่างน้อยหนึ่งหน่วยงาน");
+            else if (
+              ids.every((id) =>
+                assignments.some((item) => item.departmentId === id && item.isCompleted),
+              )
             )
-          )
-            setWarning(true);
-          else void submit();
-        }}
-      >
-        บันทึกหน่วยงานที่รับผิดชอบ
-      </Button>
+              setWarning(true);
+            else void submit();
+          }}
+        >
+          บันทึกหน่วยงานที่รับผิดชอบ
+        </Button>
+      </div>
       <AlertDialog open={warning} onOpenChange={setWarning}>
         <AlertDialogContent>
           <AlertDialogHeader>

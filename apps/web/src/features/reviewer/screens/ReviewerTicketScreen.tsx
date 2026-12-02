@@ -6,11 +6,11 @@ import { DepartmentManager } from "../components/TicketReviewControls";
 
 import Link from "next/link";
 import { BackButton } from "@/components/shared/BackButton";
-import { CampusHeading } from "@/components/shared/CampusHeading";
-import { ClipboardCheck } from "lucide-react";
+import { ClipboardCheck, ExternalLink, MapPin } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { TicketLifecycle } from "@/features/tickets/components/TicketLifecycle";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -204,6 +204,9 @@ function PrototypeReviewerTicket({ ticketNumber }: { ticketNumber: string }) {
   );
   const categoryName =
     state.categories.find((item) => item.id === ticket.categoryId)?.name ?? "ไม่ระบุประเภท";
+  const locationText = [ticket.location.locationName, ticket.location.detailNote]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <PageFrame wide>
       <BackButton
@@ -211,58 +214,62 @@ function PrototypeReviewerTicket({ ticketNumber }: { ticketNumber: string }) {
         label="กลับคิวตรวจสอบ"
         breadcrumb={{ parent: "คิวตรวจสอบ", current: ticket.ticketNumber }}
       />
-      <CampusHeading
-        title={ticket.title}
-        context="รายละเอียดเรื่อง (ผู้ตรวจสอบ)"
-        icon={ClipboardCheck}
-        badges={
-          <span
-            className="rounded-full border border-white/25 bg-white/15 px-3 py-0.5 font-mono text-xs font-medium text-white tabular-nums"
-            translate="no"
-          >
-            {ticket.ticketNumber}
-          </span>
-        }
-      >
-        <Button asChild variant="outline">
-          <Link href={`/tickets/${ticket.ticketNumber}`}>เปิดรายละเอียดสาธารณะ</Link>
-        </Button>
-      </CampusHeading>
+      <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="grid content-between gap-4 p-5 sm:p-6">
+            <div className="grid min-w-0 gap-2.5 [overflow-wrap:anywhere]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
+                  <ClipboardCheck size={14} className="shrink-0" aria-hidden="true" />
+                  <span>รายละเอียดเรื่อง (ผู้ตรวจสอบ)</span>
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className="rounded-sm border border-border bg-muted px-2 py-0.5 font-mono text-xs font-semibold tracking-tight text-foreground tabular-nums"
+                    translate="no"
+                  >
+                    {ticket.ticketNumber}
+                  </span>
+                  <StatusBadge status={ticket.status} />
+                  <SeverityBadge level={ticket.severity} />
+                </div>
+              </div>
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem] sm:leading-snug">
+                {ticket.title}
+              </h1>
+            </div>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border/70 pt-3.5 text-xs text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin size={14} className="shrink-0" aria-hidden="true" />
+                {locationText}
+              </span>
+              <span>ประเภท: {categoryName}</span>
+            </div>
+          </div>
+          <div className="flex flex-col justify-between gap-3 border-t border-border bg-muted/45 p-4 lg:border-t-0 lg:border-l">
+            <p className="text-xs text-muted-foreground tabular-nums">
+              รายงานที่ยืนยันแล้ว {reports.length} รายงาน
+            </p>
+            <Button asChild variant="outline" className="w-full justify-center">
+              <Link href={`/tickets/${ticket.ticketNumber}`}>
+                เปิดรายละเอียดสาธารณะ
+                <ExternalLink aria-hidden="true" />
+              </Link>
+            </Button>
+          </div>
+        </div>
+      </header>
       {!active && (
-        <p className="rounded-xl border bg-card p-3.5 text-sm">
+        <p className="rounded-lg border border-border bg-card p-3.5 text-sm">
           เรื่องนี้สิ้นสุดแล้ว รายละเอียดการดำเนินงานแสดงในหน้าสาธารณะ
         </p>
       )}
-      <section className="campus-panel grid min-w-0 gap-4 p-4 sm:p-6">
-        <h2 className="font-semibold">ข้อมูลและรายละเอียดเรื่อง</h2>
-        <dl className="grid gap-3 rounded-xl border border-border bg-muted/25 p-3.5 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          <div className="grid min-w-0 content-start gap-1">
-            <dt className="text-xs font-medium text-muted-foreground">สถานะปัจจุบัน</dt>
-            <dd>
-              <StatusBadge status={ticket.status} />
-            </dd>
-          </div>
-          <div className="grid min-w-0 content-start gap-1">
-            <dt className="text-xs font-medium text-muted-foreground">ระดับความรุนแรง</dt>
-            <dd>
-              <SeverityBadge level={ticket.severity} />
-            </dd>
-          </div>
-          <div className="grid min-w-0 content-start gap-1">
-            <dt className="text-xs font-medium text-muted-foreground">ประเภทปัญหา</dt>
-            <dd className="font-medium wrap-anywhere">{categoryName}</dd>
-          </div>
-          <div className="grid min-w-0 content-start gap-1">
-            <dt className="text-xs font-medium text-muted-foreground">สถานที่</dt>
-            <dd className="font-medium wrap-anywhere">{ticket.location.locationName}</dd>
-          </div>
-        </dl>
-        <div className="grid min-w-0 gap-1">
-          <h3 className="text-sm font-semibold">สรุปปัญหา</h3>
-          <p className="whitespace-pre-wrap text-sm leading-relaxed wrap-anywhere">
-            {ticket.summary}
-          </p>
-        </div>
+      <TicketLifecycle status={ticket.status} />
+      <section className="campus-panel grid min-w-0 gap-3 p-4 sm:p-5">
+        <h2 className="text-base font-semibold">สรุปปัญหา</h2>
+        <p className="whitespace-pre-wrap text-sm leading-relaxed wrap-anywhere">
+          {ticket.summary}
+        </p>
       </section>
       <TicketStatusActions ticket={ticket} disabled={disabled} workspace="reviewer" />
       <Reevaluation

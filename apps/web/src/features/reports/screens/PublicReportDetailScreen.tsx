@@ -2,10 +2,10 @@
 
 import { useCallback } from "react";
 import Link from "next/link";
-import { FileText, MapPin } from "lucide-react";
+import { MapPin } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
-import { CampusHeading } from "@/components/shared/CampusHeading";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { publicFeedPath } from "@/features/auth";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageFrame } from "@/components/shared/Controls";
@@ -14,9 +14,32 @@ import { CampusMap } from "@/features/map";
 import { ApiError } from "@/lib/api/client";
 import { asReportImage, getPublicReport } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { ReportLoading, ReportLoadError } from "../components/ReporterAccess";
+import { ReportLoadError } from "../components/ReporterAccess";
 import { formatThaiDateTime } from "@/lib/format";
 import { EvidenceGallery } from "../components/EvidenceGallery";
+
+function PublicReportLoading() {
+  return (
+    <PageFrame>
+      <div role="status" className="grid gap-5">
+        <span className="sr-only">กำลังโหลดรายละเอียดรายงาน…</span>
+        <Skeleton className="h-11 w-44 rounded-md" />
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
+          <div className="grid gap-2">
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-8 w-72" />
+            <Skeleton className="h-4 w-48" />
+          </div>
+          <Skeleton className="h-11 w-28 rounded-md" />
+        </div>
+        <div className="grid gap-5 md:grid-cols-2">
+          <Skeleton className="h-72 w-full rounded-lg" />
+          <Skeleton className="h-72 w-full rounded-lg" />
+        </div>
+      </div>
+    </PageFrame>
+  );
+}
 
 export default function PublicReportDetailScreen({ reportNumber }: { reportNumber: string }) {
   const load = useCallback(
@@ -24,7 +47,7 @@ export default function PublicReportDetailScreen({ reportNumber }: { reportNumbe
     [reportNumber],
   );
   const { result, reload } = useApiResource(load);
-  if (result.status === "loading") return <ReportLoading />;
+  if (result.status === "loading") return <PublicReportLoading />;
   if (result.status === "error") {
     if (!(result.error instanceof ApiError && result.error.status === 404))
       return <ReportLoadError error={result.error} reload={reload} />;
@@ -43,20 +66,21 @@ export default function PublicReportDetailScreen({ reportNumber }: { reportNumbe
         label="กลับรายละเอียดเรื่อง"
         breadcrumb={{ parent: report.ticketNumber, current: reportNumber }}
       />
-      <CampusHeading
-        icon={FileText}
-        context="รายละเอียดรายงาน"
-        title={report.aiGeneratedTitle || report.title}
-        badges={
-          <>
-            <span className="text-sm font-medium" translate="no">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
+        <div className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground tabular-nums" translate="no">
               {report.reportNumber}
             </span>
             <ReportStatusBadge status="CONFIRMED" />
-          </>
-        }
-        meta={<>ส่งเมื่อ {formatThaiDateTime(report.submittedAt)}</>}
-      >
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
+            {report.aiGeneratedTitle || report.title}
+          </h1>
+          <p className="text-sm text-muted-foreground tabular-nums">
+            ส่งเมื่อ {formatThaiDateTime(report.submittedAt)}
+          </p>
+        </div>
         {report.reporterUsername && (
           <Button asChild variant="outline">
             <Link href={`/u/${encodeURIComponent(report.reporterUsername)}`} translate="no">
@@ -64,19 +88,23 @@ export default function PublicReportDetailScreen({ reportNumber }: { reportNumbe
             </Link>
           </Button>
         )}
-      </CampusHeading>
+      </header>
       <div className="grid min-w-0 gap-5 md:grid-cols-2">
-        <section className="grid min-w-0 content-start gap-3 rounded-lg border bg-card p-4">
-          <h2>รายละเอียดปัญหา</h2>
-          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{report.description}</p>
+        <section className="campus-panel grid min-w-0 content-start gap-3 p-4 sm:p-5">
+          <h2 className="text-base font-semibold">รายละเอียดปัญหา</h2>
+          <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {report.description}
+          </p>
           <EvidenceGallery images={report.images.map(asReportImage)} />
         </section>
         {report.location && (
-          <section className="grid content-start gap-3 rounded-lg border bg-card p-4">
-            <h2>สถานที่เกิดเหตุ</h2>
-            <p className="flex gap-2">
-              <MapPin size={18} className="shrink-0" aria-hidden="true" />
-              {report.location.locationName} {report.location.detailNote}
+          <section className="campus-panel grid content-start gap-3 p-4 sm:p-5">
+            <h2 className="text-base font-semibold">สถานที่เกิดเหตุ</h2>
+            <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
+              <MapPin size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>
+                {report.location.locationName} {report.location.detailNote}
+              </span>
             </p>
             <CampusMap point={report.location} />
           </section>

@@ -35,7 +35,7 @@ export function SimilarTicketCard({
   return (
     <li
       data-selected={selected}
-      className="campus-panel grid min-w-0 gap-2 p-2.5 sm:p-3 data-[selected=true]:border-primary! data-[selected=true]:bg-(--color-brand-soft)! data-[selected=true]:ring-2! data-[selected=true]:ring-primary"
+      className="campus-panel grid min-w-0 gap-2.5 p-3 transition-colors data-[selected=true]:border-primary! data-[selected=true]:border-l-4! data-[selected=true]:bg-(--color-brand-soft)/45!"
     >
       {(hinted || ranking) && (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -51,8 +51,8 @@ export function SimilarTicketCard({
           )}
         </div>
       )}
-      <div className="grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-2.5">
-        <div className="relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-md bg-muted text-muted-foreground">
+      <div className="grid min-w-0 grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-3">
+        <div className="relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-muted text-muted-foreground">
           {photo ? (
             <Image
               unoptimized
@@ -87,7 +87,7 @@ export function SimilarTicketCard({
           </p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
         <Button
           type="button"
           size="sm"
@@ -105,7 +105,7 @@ export function SimilarTicketCard({
           href={href}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-[1.5px] focus-visible:outline-offset-1 focus-visible:outline-ring"
         >
           ดูรายละเอียดเรื่อง <ExternalLink size={14} className="shrink-0" aria-hidden="true" />
           <span className="sr-only">เปิดในแท็บใหม่</span>

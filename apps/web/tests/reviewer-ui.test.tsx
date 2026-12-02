@@ -239,7 +239,7 @@ it("uses the live queue, debounced search, and ticket tab with caller-eligible c
   const stats = within(screen.getByRole("banner"));
   expect(stats.getAllByRole("term").map((term) => term.textContent)).toEqual([
     "รอตรวจสอบ",
-    "เรื่องที่เปิดอยู่",
+    "เคสที่กำลังดำเนินการ",
   ]);
   expect(stats.getAllByRole("definition").map((value) => value.textContent)).toEqual(["1", "2"]);
   expect(screen.queryByLabelText("สิทธิ์ตรวจสอบ")).toBeNull();
@@ -251,13 +251,13 @@ it("uses the live queue, debounced search, and ticket tab with caller-eligible c
   const queueRequests = () =>
     fetch.mock.calls.filter(([path]) => path.startsWith(workspace + "/queue"));
   const baseline = queueRequests().length;
-  activate(/^เรื่อง/);
+  activate(/^เคสปัญหา/);
   expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("");
-  expect((await screen.findByRole("link", { name: /เปิดเรื่อง/ })).getAttribute("href")).toBe(
+  expect((await screen.findByRole("link", { name: /จัดการเคส/ })).getAttribute("href")).toBe(
     "/reviewer/tickets/" + ticket.ticketNumber,
   );
   expect(screen.getByText("รอทบทวน AI")).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("สถานะเรื่อง"), { target: { value: "RESOLVED" } });
+  fireEvent.change(screen.getByLabelText("สถานะเคส"), { target: { value: "RESOLVED" } });
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "gate" } });
   await waitFor(() => {
     const requests = fetch.mock.calls.map(([path]) => path);
@@ -299,7 +299,7 @@ it("filters self-reported items and counts in the prototype queue", async () => 
     String(pending.length - 1),
     String(active.length - 1),
   ]);
-  activate(/^เรื่อง/);
+  activate(/^เคสปัญหา/);
   expect(screen.getByRole("link", { name: new RegExp(eligibleTicket.ticketNumber) })).toBeTruthy();
   expect(screen.queryByRole("link", { name: new RegExp(ownTicket.ticketNumber) })).toBeNull();
 });
@@ -321,6 +321,8 @@ it("retains the Reviewer prototype for development guests", async () => {
   const fetch = installFetch(() => fail(404, "NOT_FOUND"), null);
   open(<ReviewerQueueScreen />);
   expect(await screen.findByRole("heading", { name: "คิวตรวจสอบรายงาน" })).toBeTruthy();
+  expect(screen.getByText("ศูนย์กลางการตรวจสอบ · มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน")).toBeTruthy();
+  expect(screen.getByText("เคสที่กำลังดำเนินการ")).toBeTruthy();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 

@@ -84,8 +84,8 @@ export function PageFrame({ children, wide = false }: { children: ReactNode; wid
     <div
       className={
         wide
-          ? "mx-auto grid max-w-[1360px] gap-6 px-4 py-7 sm:px-5 sm:py-9"
-          : "mx-auto grid max-w-[1200px] gap-6 px-4 py-7 sm:px-5 sm:py-9"
+          ? "mx-auto grid max-w-[1360px] gap-5 px-4 py-6 sm:px-5 sm:py-7"
+          : "mx-auto grid max-w-[1200px] gap-5 px-4 py-6 sm:px-5 sm:py-7"
       }
     >
       {children}

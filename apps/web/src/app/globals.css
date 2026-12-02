@@ -23,27 +23,31 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-border: #e2e8f0;
+  --color-border: var(--border);
   --font-sans: var(--campus-font-sans);
+  --font-heading: var(--campus-font-sans);
+  --font-mono: var(--campus-font-sans);
 }
 
 :root {
   /* Neutral Surfaces & Text */
-  --color-page: #f4f7f6;
+  --color-page: #f7f7f5;
   --color-surface: #ffffff;
-  --color-surface-muted: #f1f5f9;
-  --color-ink: #0f172a;
-  --color-ink-muted: #475569;
-  --color-border: #e2e8f0;
+  --color-surface-muted: #f0f0ec;
+  --color-ink: #161b18;
+  --color-ink-muted: #525c56;
+  --color-border: #e2e4df;
+  --color-border-strong: #c7cbc2;
+  --color-control-border: #767e78;
 
   /* Campus brand */
-  --color-brand: #046c4e;
-  --color-brand-hover: #03543f;
+  --color-brand: #006b54;
+  --color-brand-hover: #005542;
   --color-on-brand: #ffffff;
-  --color-focus: #046c4e;
+  --color-focus: #006b54;
 
-  --color-brand-soft: #ecfdf5;
-  --color-brand-border: #a7f3d0;
+  --color-brand-soft: #e6f3ef;
+  --color-brand-border: #a7d7c7;
 
   /* Semantic colors */
   --color-info-border: #bae6fd;
@@ -107,10 +111,10 @@
 
   /* Radius, Shadow, Focus & Layout */
   --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --shadow-popover: 0 4px 16px rgb(23 26 31 / 12%);
-  --focus-ring: 3px solid var(--color-focus);
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --shadow-popover: 0 4px 12px rgb(22 27 24 / 10%);
+  --focus-ring: 1.5px solid var(--color-focus);
   --content-max: 1200px;
   --background: var(--color-page);
   --foreground: var(--color-ink);
@@ -129,9 +133,9 @@
   --destructive: var(--color-danger);
   --destructive-foreground: var(--color-on-brand);
   --border: var(--color-border);
-  --input: #64748b;
+  --input: var(--color-control-border);
   --ring: var(--color-focus);
-  --radius: 0.75rem;
+  --radius: 0.5rem;
 }
 
 @layer base {
@@ -139,6 +143,10 @@
   *::before,
   *::after {
     border-color: var(--border);
+  }
+  html,
+  body {
+    font-family: var(--campus-font-sans);
   }
   body {
     @apply bg-background font-sans text-foreground;
@@ -159,17 +167,15 @@
   a {
     color: var(--primary);
   }
-}
-
-:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: 2px;
+  :focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: 2px;
+  }
 }
 
 @utility campus-control-surface {
-  @apply rounded-lg border border-border bg-card text-foreground shadow-2xs;
-  /* Keep the slate outer border and give the control a 3:1+ boundary on white. */
-  @apply inset-shadow-[0_0_0_1px_var(--input)] hover:not-disabled:not-aria-disabled:not-focus-visible:border-foreground/25;
+  @apply rounded-md border border-input bg-card text-foreground;
+  @apply hover:not-disabled:not-aria-disabled:not-focus-visible:border-foreground/55;
 }
 
 [data-variant][data-size],
@@ -287,15 +293,20 @@
 }
 
 /* Radix checkbox and switch labels expand the hit area without changing the indicator. */
-label:has([data-slot="checkbox"]),
-label:has([data-slot="switch"]),
-label:has([data-slot="radio-group-item"]) {
-  min-height: 44px;
-  cursor: pointer;
-}
-label:has([data-slot="radio-group-item"]:focus-visible) {
-  outline: var(--focus-ring);
-  outline-offset: 2px;
+@layer base {
+  label:has([data-slot="checkbox"]),
+  label:has([data-slot="switch"]),
+  label:has([data-slot="radio-group-item"]) {
+    min-height: 44px;
+    cursor: pointer;
+  }
+  label:not(:has(> [data-slot="field"])):has([data-slot="radio-group-item"]:focus-visible) {
+    outline: var(--focus-ring);
+    outline-offset: 2px;
+  }
+  [data-slot="table-container"]:focus-visible {
+    outline-offset: -2px;
+  }
 }
 [data-slot="sheet-content"] > [data-slot="sheet-header"],
 [data-slot="dialog-content"] > [data-slot="dialog-header"] {
@@ -305,9 +316,6 @@ label:has([data-slot="radio-group-item"]:focus-visible) {
   width: 44px;
   height: 44px;
   line-height: 44px;
-}
-[data-slot="table-container"]:focus-visible {
-  outline-offset: -3px;
 }
 
 @layer base {
@@ -341,10 +349,9 @@ label:has([data-slot="radio-group-item"]:focus-visible) {
   border-color: var(--color-danger-border);
 }
 .campus-panel {
-  border-radius: 1rem;
+  border-radius: var(--radius-lg);
   background: var(--color-surface);
   border: 1px solid var(--border);
-  box-shadow: 0 1px 3px #0f172a0c;
 }
 .campus-band {
   background-color: #045e44;
@@ -375,8 +382,9 @@ label:has([data-slot="radio-group-item"]:focus-visible) {
   background-color: #ffffff38;
 }
 .campus-band [data-variant][data-size]:focus-visible {
-  outline: 2px solid white;
+  outline: 1.5px solid white;
   outline-offset: 2px;
+  box-shadow: none;
 }
 .campus-enter {
   animation: campus-enter 200ms ease-out both;
@@ -428,18 +436,14 @@ label:has([data-slot="radio-group-item"]:focus-visible) {
 }
 
 .campus-result {
-  transition:
-    border-color 180ms ease-out,
-    box-shadow 180ms ease-out;
+  transition: border-color 150ms ease-out;
 }
 .campus-result:focus-within {
   border-color: var(--color-brand);
-  box-shadow: 0 3px 12px #0f172a12;
 }
 @media (hover: hover) {
   .campus-result:hover {
-    border-color: var(--color-brand-border);
-    box-shadow: 0 3px 12px #0f172a12;
+    border-color: var(--color-border-strong);
   }
 }
 
@@ -507,34 +511,11 @@ label:has([data-slot="radio-group-item"]:focus-visible) {
 
 .campus-preview-deck {
   isolation: isolate;
-  padding: 0.25rem clamp(1.125rem, 3vw, 1.75rem) 1.375rem;
 }
 
-.campus-preview-backplates,
 .campus-preview-card {
   position: relative;
   grid-area: 1 / 1;
-}
-
-.campus-preview-backplates {
-  pointer-events: none;
-}
-
-.campus-preview-backplates::before,
-.campus-preview-backplates::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border: 1px solid var(--color-brand-border);
-  border-radius: 1rem;
-  background: var(--color-brand-soft);
-  transform: translateY(0.8rem) scale(0.96);
-  box-shadow: 0 2px 6px #022c2222;
-}
-
-.campus-preview-backplates::before {
-  transform: translateY(1.4rem) scale(0.92);
-  opacity: 0.68;
 }
 
 /* The overlapping grid reserves the tallest card's height even when it is hidden. */
@@ -543,34 +524,32 @@ label:has([data-slot="radio-group-item"]:focus-visible) {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transform: translate3d(0, 0.65rem, 0) scale(0.962);
+  transform: translate3d(0, 0.35rem, 0);
 }
 
 .campus-preview-card[data-active="true"] {
   z-index: 2;
   opacity: 1;
   visibility: visible;
-  transform: translate3d(var(--preview-drag, 0px), 0, 0) rotate(var(--preview-tilt, 0deg));
+  transform: translate3d(var(--preview-drag, 0px), 0, 0);
 }
 
 .campus-preview-deck[data-direction="-1"] {
-  --preview-exit: 1.125rem;
-  --preview-turn: 1.5deg;
+  --preview-exit: 1rem;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .campus-preview-card {
     transition:
-      transform 500ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 500ms cubic-bezier(0.22, 1, 0.36, 1);
+      transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 320ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .campus-preview-card[data-outgoing="true"] {
     /* Keep the old card above the stack until its opacity transition ends. */
     z-index: 3;
     visibility: visible;
-    transform: translate3d(var(--preview-exit, -1.125rem), 0, 0)
-      rotate(var(--preview-turn, -1.5deg)) scale(0.965);
+    transform: translate3d(var(--preview-exit, -1rem), 0, 0);
   }
 
   .campus-preview-deck[data-held="true"] .campus-preview-card[data-active="true"] {
@@ -581,21 +560,12 @@ label:has([data-slot="radio-group-item"]:focus-visible) {
 .campus-preview-dot > span {
   width: 0.5rem;
   height: 0.5rem;
-  background: var(--color-ink-muted);
+  background: var(--color-border-strong);
+  transition:
+    width 150ms ease,
+    background-color 150ms ease;
 }
 .campus-preview-dot[aria-current="true"] > span {
-  width: 0.875rem;
+  width: 1rem;
   background: var(--color-brand);
-}
-@media (min-width: 1024px) {
-  .campus-preview-region:focus-visible,
-  .campus-preview-dot:focus-visible {
-    outline-color: var(--color-brand-border);
-  }
-  .campus-preview-dot > span {
-    background: #ffffffb3;
-  }
-  .campus-preview-dot[aria-current="true"] > span {
-    background: var(--color-brand-border);
-  }
 }

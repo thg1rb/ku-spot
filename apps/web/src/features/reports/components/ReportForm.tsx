@@ -278,7 +278,7 @@ export function ReportForm({
     return (
       <div className="campus-enter mx-auto grid w-full max-w-3xl gap-4">
         <section className="campus-panel grid gap-3 p-5 sm:p-7">
-          <span className="grid size-11 place-items-center rounded-xl bg-[var(--color-success-bg)] text-[var(--color-success)]">
+          <span className="grid size-11 place-items-center rounded-lg bg-[var(--color-success-bg)] text-[var(--color-success)]">
             <CheckCircle2 size={25} aria-hidden="true" />
           </span>
           <div className="grid gap-1">
@@ -436,7 +436,7 @@ export function ReportForm({
               title="แนบรูปภาพประกอบ (1–5 ภาพ)"
               hint="เลือกภาพที่เห็นปัญหาชัดเจน หรือเพิ่มภาพมุมกว้างเพื่อช่วยระบุจุดที่เกิดเหตุ"
             >
-              <div className="min-w-0 rounded-xl border border-dashed border-[var(--color-brand-border)] bg-[var(--color-brand-soft)] p-3 sm:p-4">
+              <div className="min-w-0 rounded-md border border-dashed border-border bg-muted/40 p-3 sm:p-4">
                 <ImageUploader
                   images={fields.images}
                   live={live}
