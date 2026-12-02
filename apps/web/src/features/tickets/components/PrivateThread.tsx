@@ -10,15 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import { roleLabels } from "@/features/auth/roleLabels";
-import { canPostTicketThread, canViewTicketThread } from "@/lib/domain/permissions";
 import { formatThaiDateTime } from "@/lib/format";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/lib/api/client";
 import { getTicketThread, postThreadMessage, type PrivateMessage } from "@/lib/api/threads";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { useLiveSession } from "@/features/auth/LiveSession";
-import type { Ticket, TicketStatus } from "@/types/domain";
+import type { TicketStatus } from "@/types/domain";
 
 const threadTones = {
   REPORTER: "info",
@@ -206,34 +204,6 @@ function ThreadComposer({ onSend }: { onSend: SendMessage }) {
       </Field>
       {error && <ErrorNotice message={error} />}
     </form>
-  );
-}
-
-export function PrivateThread({ ticket }: { ticket: Ticket }) {
-  const { state, user, dispatch } = usePrototype();
-  if (!state || !user) return null;
-
-  const messages = state.threadMessages.filter((message) => message.ticketId === ticket.id);
-  if (!canViewTicketThread(user, ticket, state.reports, messages.length > 0)) return null;
-  return (
-    <ThreadPanel
-      userId={user.id}
-      messages={messages.map((message) => ({
-        ...message,
-        authorUsername:
-          state.users.find((author) => author.id === message.authorId)?.username ?? "",
-        authorDepartmentName:
-          state.departments.find((dept) => dept.id === message.authorDepartmentId)?.name ?? null,
-      }))}
-      onSend={
-        canPostTicketThread(user, ticket, state.reports)
-          ? async (body) => {
-              const result = await dispatch({ type: "thread", id: ticket.id, body });
-              return result.ok ? undefined : result.message;
-            }
-          : undefined
-      }
-    />
   );
 }
 

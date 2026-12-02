@@ -1,17 +1,12 @@
 import type {
-  AnalyticsSatisfaction,
   FeedbackAggregate,
   FeedbackDimensionKey,
   FeedbackOperationalDimensionKey,
   FeedbackReasonCode,
   FeedbackReasons,
-  FeedbackVerdict,
   FeedbackSubmission,
-  Report,
-  Ticket,
-  TicketAffected,
+  FeedbackVerdict,
 } from "../../types/domain";
-import { isActiveTicket } from "./permissions";
 
 export const feedbackDimensions: Record<FeedbackDimensionKey, string> = {
   speed: "ความรวดเร็วในการดำเนินการ",
@@ -20,11 +15,6 @@ export const feedbackDimensions: Record<FeedbackDimensionKey, string> = {
   overall: "ความพึงพอใจโดยรวม",
 };
 export const feedbackKeys = Object.keys(feedbackDimensions) as FeedbackDimensionKey[];
-
-function mean(values: number[]) {
-  return values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null;
-}
-
 export const feedbackReasonCatalog = {
   speed: {
     SLOW_REVIEW: "รอตรวจสอบเรื่องนาน",
@@ -139,34 +129,6 @@ export function feedbackSummary(submissions: readonly FeedbackSubmission[]): Fee
   };
 }
 
-export function aggregateFeedback(
-  submissions: readonly FeedbackSubmission[],
-): AnalyticsSatisfaction {
-  const totals = <K extends FeedbackOperationalDimensionKey>(dimension: K) =>
-    reasonCodes(dimension).map((reasonCode: FeedbackReasons[K][number]) => ({
-      dimension,
-      reasonCode,
-      count: submissions.filter((item) => {
-        const codes: readonly FeedbackReasonCode[] = item.reasons[dimension];
-        return codes.includes(reasonCode);
-      }).length,
-    }));
-  const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-  const dissatisfactionReasons = [
-    ...totals("speed"),
-    ...totals("quality"),
-    ...totals("communication"),
-  ]
-    .filter((row) => row.count > 0)
-    .sort(
-      (a, b) =>
-        b.count - a.count ||
-        compare(a.dimension, b.dimension) ||
-        compare(a.reasonCode, b.reasonCode),
-    );
-  return { ...feedbackSummary(submissions), dissatisfactionReasons };
-}
-
 export function formatSatisfactionRate(rate: number | null) {
   return rate === null ? "—" : `${Math.round(rate)}%`;
 }
@@ -175,45 +137,4 @@ export function formatSatisfactionSample(summary: FeedbackAggregate) {
   return summary.count === 0
     ? "—"
     : `${formatSatisfactionRate(summary.satisfactionRate)} (${summary.satisfiedCount}/${summary.count} ผู้ประเมิน)`;
-}
-
-export function summarize(
-  tickets: Ticket[],
-  reports: Report[],
-  affected: TicketAffected[],
-  now = Date.now(),
-) {
-  const ids = new Set(tickets.map((ticket) => ticket.id));
-  const confirmed = reports.filter(
-    (report) => report.status === "CONFIRMED" && report.ticketId && ids.has(report.ticketId),
-  );
-  const active = tickets.filter((ticket) => isActiveTicket(ticket.status));
-  const resolved = tickets.filter((ticket) => ticket.status === "RESOLVED");
-  const since = (start: string | null, end: string | null) =>
-    start && end ? [Date.parse(end) - Date.parse(start)] : [];
-  return {
-    ticketCount: tickets.length,
-    reportCount: confirmed.length,
-    activeCount: active.length,
-    resolvedCount: resolved.length,
-    affectedUserCount: affected.filter((item) => ids.has(item.ticketId)).length,
-    reviewTime: mean(
-      [...confirmed, ...reports.filter((report) => report.status === "REJECTED")].flatMap(
-        (report) => since(report.submittedAt, report.reviewedAt),
-      ),
-    ),
-    resolutionTime: mean(
-      resolved.flatMap((ticket) => since(ticket.confirmedAt, ticket.resolvedAt)),
-    ),
-    totalLeadTime: mean(
-      resolved.flatMap((ticket) => {
-        const earliest = confirmed
-          .filter((report) => report.ticketId === ticket.id && report.submittedAt)
-          .map((report) => report.submittedAt!)
-          .sort()[0];
-        return since(earliest ?? null, ticket.resolvedAt);
-      }),
-    ),
-    aging: mean(active.map((ticket) => now - Date.parse(ticket.confirmedAt))),
-  };
 }

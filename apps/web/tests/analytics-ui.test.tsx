@@ -6,7 +6,6 @@ import AdminAnalyticsScreen from "@/features/admin/screens/AdminAnalyticsScreen"
 import DepartmentAnalyticsScreen from "@/features/department/screens/DepartmentAnalyticsScreen";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 
-vi.mock("@/lib/store/PrototypeStore", () => ({ usePrototype: () => ({ demoAvailable: false }) }));
 vi.mock("@/features/admin/components/AdminBreakdowns", () => ({
   AdminBreakdowns: () => <p>Breakdown charts</p>,
 }));

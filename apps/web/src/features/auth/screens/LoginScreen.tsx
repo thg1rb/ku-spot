@@ -17,16 +17,9 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { getBrowserLoginUrl } from "@/lib/api/identity";
 import { platformName, platformTagline } from "@/lib/brand";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import { useLiveSession } from "../LiveSession";
 import { oauthErrorMessage } from "../authErrors";
-import {
-  accountChooserPath,
-  authLink,
-  googleSignInLabel,
-  publicFeedPath,
-  safeReturnPath,
-} from "../authRoutes";
+import { googleSignInLabel, publicFeedPath, safeReturnPath } from "../authRoutes";
 import { GoogleMark } from "../components/GoogleMark";
 import { LoginTicketPreview } from "../components/LoginTicketPreview";
 import { useAuthRedirect } from "../useAuthRedirect";
@@ -50,9 +43,8 @@ const capabilities = [
 ];
 
 export default function LoginScreen({ next, error }: { next?: string; error?: string }) {
-  const { user: demoUser } = usePrototype();
   const { session } = useLiveSession();
-  const user = session.user ?? demoUser;
+  const user = session.user;
   const start = getBrowserLoginUrl(safeReturnPath(next));
   useAuthRedirect(error ? null : user, next);
   if (user && !error) return null;
@@ -175,14 +167,6 @@ export default function LoginScreen({ next, error }: { next?: string; error?: st
                   <span>เข้าชมรายการปัญหาสาธารณะ (ไม่ต้องเข้าสู่ระบบ)</span>
                 </Link>
               </Button>
-
-              {process.env.NODE_ENV === "development" && (
-                <Button asChild variant="ghost" className="w-full justify-center text-xs">
-                  <Link href={authLink(accountChooserPath, next)} prefetch={false}>
-                    ทดลองใช้บัญชีจำลอง (สำหรับนักพัฒนา)
-                  </Link>
-                </Button>
-              )}
             </div>
           </div>
         </section>

@@ -56,16 +56,13 @@ import {
   feedbackDimensions,
   feedbackKeys,
   feedbackReasonCatalog,
-  feedbackSummary,
   formatSatisfactionRate,
   normalizeFeedback,
   operationalFeedbackKeys,
   toggleFeedbackReason,
 } from "@/lib/domain/analytics";
-import { canSubmitFeedback, feedbackAlreadySubmittedMessage } from "@/lib/domain/permissions";
 import { asReportImage, type PublicActivity } from "@/lib/api/publicTickets";
 import { formatThaiDateTime } from "@/lib/format";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import type {
   FeedbackDimensionKey,
   FeedbackOperationalDimensionKey,
@@ -74,19 +71,8 @@ import type {
   FeedbackSubmission,
   FeedbackVerdict,
   PublicActivityEvent,
-  Ticket,
   TicketDepartmentAssignment,
 } from "@/types/domain";
-
-export function DepartmentProgress({ ticket }: { ticket: Ticket }) {
-  const { state } = usePrototype();
-  const departments = ticket.departments.map((item) => ({
-    ...item,
-    name:
-      state?.departments.find((dept) => dept.id === item.departmentId)?.name ?? item.departmentId,
-  }));
-  return <DepartmentAssignmentProgress departments={departments} />;
-}
 
 export function DepartmentAssignmentProgress({
   departments,
@@ -549,6 +535,8 @@ export function FeedbackScores({ summary }: { summary: FeedbackAggregate }) {
   );
 }
 
+const feedbackAlreadySubmittedMessage = "คุณได้ส่งผลการประเมินสำหรับเรื่องนี้ไปแล้ว ไม่สามารถแก้ไขได้";
+
 function SubmittedFeedbackView({ submission }: { submission: TicketFeedback }) {
   return (
     <section className="grid min-w-0 gap-4 rounded-lg border bg-muted/25 p-4">
@@ -639,38 +627,6 @@ function FeedbackPanelLayout({
       </div>
       {children}
     </section>
-  );
-}
-
-export function FeedbackPanel({ ticket }: { ticket: Ticket }) {
-  const { state, user, dispatch } = usePrototype();
-  const [conflictKey, setConflictKey] = useState("");
-  if (!state || ticket.status !== "RESOLVED") return null;
-  const key = `${ticket.id}:${user?.id ?? ""}`;
-  const items = state.feedbacks.filter((item) => item.ticketId === ticket.id);
-  const eligible = canSubmitFeedback(user, ticket, state.reports).allowed;
-  const own = eligible ? items.find((item) => item.reporterId === user?.id) : undefined;
-  const conflict = conflictKey === key && eligible;
-  return (
-    <FeedbackPanelLayout summary={feedbackSummary(items)}>
-      {(own || conflict) && (
-        <div className="grid gap-3 border-t pt-5">
-          {conflict && <ErrorNotice message={feedbackAlreadySubmittedMessage} />}
-          {own && <SubmittedFeedbackView submission={own} />}
-        </div>
-      )}
-      {eligible && !own && !conflict && (
-        <FeedbackForm
-          key={key}
-          onSave={async (input) => {
-            const result = await dispatch({ type: "feedback", id: ticket.id, ...input });
-            if (!result.ok && result.errorCode === "FEEDBACK_ALREADY_SUBMITTED")
-              setConflictKey(key);
-            return result.ok ? undefined : result.message;
-          }}
-        />
-      )}
-    </FeedbackPanelLayout>
   );
 }
 

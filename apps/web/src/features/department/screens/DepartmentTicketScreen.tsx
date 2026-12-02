@@ -190,7 +190,6 @@ function OperationDialog({
           images={evidence}
           onChange={setEvidence}
           optional
-          live
           upload={uploadActivityImage}
           onBusyChange={setUploading}
           disabled={action.pending}

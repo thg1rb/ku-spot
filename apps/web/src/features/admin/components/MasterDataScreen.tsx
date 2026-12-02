@@ -29,7 +29,7 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { CampusHeading } from "@/components/shared/CampusHeading";
 import { PaginationBar } from "@/components/shared/PaginationBar";
-import { allResults, matchesSearch, ResultFilters } from "@/components/shared/ResultFilters";
+import { allResults, ResultFilters } from "@/components/shared/ResultFilters";
 import { usePagination } from "@/hooks/usePagination";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useLiveSession } from "@/features/auth/LiveSession";
@@ -48,23 +48,17 @@ import {
   updateAdminLocation,
 } from "@/lib/api/masterdata";
 import { AdminRequestStatus } from "./AdminRequestStatus";
-import {
-  AccountStatus,
-  accountStats,
-  adminContext,
-  AdminTable,
-  matchesStatus,
-  statusOptions,
-} from "./AdminTable";
+import { AccountStatus, adminContext, AdminTable, statusOptions } from "./AdminTable";
 import { Choice, ErrorNotice, labelOptions } from "@/components/shared/Controls";
 import { TextField } from "@/components/shared/FormControls";
 import { CampusMap } from "@/features/map";
 import { inCampus } from "@/lib/domain/validation";
-import { usePrototype } from "@/lib/store/PrototypeStore";
-import type { StoreAction } from "@/lib/store/mutations";
 import type { CampusLocation, CampusLocationType, Category, Department } from "@/types/domain";
 
-type MasterAction = Extract<StoreAction, { type: "master" }>;
+type MasterAction =
+  | { collection: "categories"; item: Category }
+  | { collection: "departments"; item: Department }
+  | { collection: "locations"; item: CampusLocation };
 type Collection = MasterAction["collection"];
 type Item = Category | (Department & { staffUsernames?: string[] }) | CampusLocation;
 type SaveResult = { ok: true } | { ok: false; message: string };
@@ -151,11 +145,9 @@ const locationTypes: Record<CampusLocationType, string> = {
 };
 
 function masterAction(collection: Collection, item: Item): MasterAction {
-  if (collection === "categories" && "description" in item)
-    return { type: "master", collection, item };
-  if (collection === "departments" && "responsibilityScope" in item)
-    return { type: "master", collection, item };
-  if (collection === "locations" && "lat" in item) return { type: "master", collection, item };
+  if (collection === "categories" && "description" in item) return { collection, item };
+  if (collection === "departments" && "responsibilityScope" in item) return { collection, item };
+  if (collection === "locations" && "lat" in item) return { collection, item };
   throw new Error("Unexpected master data collection");
 }
 
@@ -400,24 +392,20 @@ function ToggleItem({
 const collectionIcons = { categories: Tags, departments: Building2, locations: MapPin };
 
 export function MasterDataScreen({ collection }: { collection: Collection }) {
-  const { state, dispatch, demoAvailable } = usePrototype();
   const { session } = useLiveSession();
   const admin = session.user;
-  const live =
+  const authorized =
     session.status === "authenticated" &&
     admin !== null &&
     admin.isActive &&
     admin.departmentId === null &&
     admin.roles.length === 1 &&
     admin.roles[0] === "ADMINISTRATOR";
-  const demo = session.status === "guest" && demoAvailable;
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [type, setType] = useState("all");
   const debouncedQuery = useDebouncedValue(query.trim());
-  const pager = usePagination(
-    JSON.stringify([collection, live ? debouncedQuery : query, status, type]),
-  );
+  const pager = usePagination(JSON.stringify([collection, debouncedQuery, status, type]));
   const { requestedPage, size, setPage } = pager;
   const load = useCallback(
     async (signal: AbortSignal) => {
@@ -439,52 +427,20 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
     },
     [collection, debouncedQuery, requestedPage, size, status, type, setPage],
   );
-  const request = useApiResource(load, live);
+  const request = useApiResource(load, authorized);
   const noun = nouns[collection];
-  if (!live && (!demo || !state)) return null;
-  const items: Item[] = demo ? (state?.[collection] ?? []) : [];
-  const staff = new Map<string, string[]>();
-  if (demo && state && collection === "departments") {
-    for (const user of state.users) {
-      if (user.departmentId) {
-        const names = staff.get(user.departmentId) ?? [];
-        names.push(user.username);
-        staff.set(user.departmentId, names);
-      }
-    }
-  }
-  const demoPage = pager.current(
-    items.filter(
-      (item) =>
-        matchesStatus(status, item.isActive) &&
-        (type === "all" || ("type" in item && item.type === type)) &&
-        matchesSearch(
-          query,
-          item.name,
-          "description" in item ? item.description : undefined,
-          "responsibilityScope" in item ? item.responsibilityScope : undefined,
-          "type" in item ? locationTypes[item.type] : undefined,
-          ...(staff.get(item.id) ?? []).map((name) => `@${name}`),
-        ),
-    ),
-  );
+  if (!authorized) return null;
   const remote = request.result;
   const remotePage = remote.status === "ready" ? remote.value : request.previousValue;
-  const stale = live && remote.status !== "ready";
-  const page =
-    live && remotePage
-      ? {
-          items: remotePage.items,
-          controls: pager.controls(remotePage.pagination.totalItems, remotePage.pagination.page),
-        }
-      : demoPage;
+  const stale = remote.status !== "ready";
+  const page = remotePage
+    ? {
+        items: remotePage.items,
+        controls: pager.controls(remotePage.pagination.totalItems, remotePage.pagination.page),
+      }
+    : undefined;
 
   const saveItem: SaveItem = async (action, previous) => {
-    if (demo) {
-      return dispatch(
-        masterAction(collection, { ...action.item, id: action.item.id || crypto.randomUUID() }),
-      );
-    }
     try {
       const mutation = saveLive(action, previous);
       if (!mutation) return { ok: true };
@@ -501,7 +457,6 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
       <CampusHeading
         title={`จัดการ${noun}`}
         context={adminContext}
-        stats={demo ? accountStats(items) : undefined}
         icon={collectionIcons[collection]}
       >
         <ItemEditor collection={collection} saveItem={saveItem} disabled={stale} />
@@ -543,7 +498,7 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
         )}
       </ResultFilters>
       {stale && <AdminRequestStatus request={remote} retry={request.reload} />}
-      {(!live || remotePage) && (
+      {page && (
         <div className="grid gap-4" aria-busy={request.isRefreshing}>
           <AdminTable
             label={noun}
@@ -551,10 +506,7 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
             empty={!page.items.length ? `ไม่พบ${noun}ที่ตรงกับตัวกรอง` : undefined}
           >
             {page.items.map((item: Item) => {
-              const staffNames =
-                live && "responsibilityScope" in item
-                  ? (item.staffUsernames ?? [])
-                  : (staff.get(item.id) ?? []);
+              const staffNames = "responsibilityScope" in item ? (item.staffUsernames ?? []) : [];
               return (
                 <TableRow key={item.id}>
                   <TableCell className="min-w-36 whitespace-normal font-medium">

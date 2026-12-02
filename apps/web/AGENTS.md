@@ -24,15 +24,15 @@ Read root `AGENTS.md`, `docs/design-system.md`, `contracts/api-v1.md`, and `docs
 * `src/features/<feature>/` — Domain screens, feature-scoped components, and feature data/hooks.
 * `src/components/ui/` — Reusable primitive UI components (shadcn/Radix primitives).
 * `src/components/shared/` — Cross-feature KU Spot UI primitives (`Badges`, `AppShell`, `EmptyState`, etc.).
-* `src/lib/domain/` — Pure TypeScript domain helpers (transitions, permissions, validation, record numbering, retention, analytics). Keep UI/framework code out of `src/lib/domain/`.
+* `src/lib/domain/` — Pure TypeScript helpers for UI validation, role and status checks, and feedback labels. Keep UI/framework code out of `src/lib/domain/`.
 * `src/lib/api/` — HTTP client layer targeting Go API (`API_BASE_URL` server-side; never hardcode host ports or leak private credentials to client bundles).
 * `src/types/domain.ts` — Canonical frontend domain types aligned with `docs/data-model.md` and `contracts/api-v1.md`.
 
-## Current Prototype Migration Guardrails
+## Live API Guardrails
 
-* `apps/web` currently runs against an in-browser prototype store (`src/lib/store/PrototypeStore.tsx`) and mock AI (`src/lib/ai/mockAiService.ts`).
-* Do **not** silently mix mock store mutations with live Go API calls in the same flow; follow the phased integration plan in `docs/status.md`.
-* Keep every screen faithful to Freeze 1 interactive states: loading skeletons, empty states, non-blocking AI fallback banners, `409 STALE_REPORT_VERSION` reload prompts, Separation of Duties guards, and final-ticket locks (`RESOLVED`).
+* Use the live Go API and `LiveSessionProvider` in every environment. Use the loopback Google OAuth setup in [ADR 0006](../../docs/decisions/0006-web-api-integration.md) for local role testing.
+* Keep authorization, persistence, state transitions, and AI orchestration in the backend. Login carousel examples are static illustrations.
+* Keep every screen faithful to Freeze 1 interactive states: loading skeletons, empty states, non-blocking AI fallback banners, `409 STALE_REPORT_VERSION` and `409 STALE_REEVALUATION` recovery, Separation of Duties guards, and final-ticket locks (`RESOLVED`).
 * Respect `BR-PUB-007` (5 Ticket cards per row on desktop Public Feed) and `BR-PUB-006` (page sizes `25`, `50`, `100`).
 * Never render private PII (`realName`, `email`, student ID, department) or Additional Information Thread messages on public routes.
 

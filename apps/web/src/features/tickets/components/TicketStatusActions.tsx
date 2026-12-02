@@ -15,7 +15,6 @@ import {
 } from "@/components/ui/dialog";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { TextField } from "@/components/shared/FormControls";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import { requestAdditionalInfo } from "@/lib/api/threads";
 import { ApiError } from "@/lib/api/client";
 import type { Ticket } from "@/types/domain";
@@ -79,64 +78,6 @@ function StatusDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-export function TicketStatusActions({
-  ticket,
-  disabled,
-  workspace,
-}: {
-  ticket: Ticket;
-  disabled: boolean;
-  workspace: "reviewer" | "department";
-}) {
-  const { dispatch } = usePrototype();
-  const action = useActionFeedback();
-  const [error, setError] = useState("");
-  const canStart =
-    workspace === "department" &&
-    (ticket.status === "CONFIRMED" || ticket.status === "WAITING_INFORMATION");
-  const canAsk = ticket.status === "CONFIRMED" || ticket.status === "IN_PROGRESS";
-  async function change(status: "IN_PROGRESS" | "WAITING_INFORMATION", reason?: string) {
-    const result = await dispatch({ type: "status", id: ticket.id, status, reason, workspace });
-    if (!result.ok) return result.message;
-    if (status === "WAITING_INFORMATION") toast.success("อัปเดตสถานะและบันทึกอีเมลจำลองแล้ว");
-  }
-  if (!canStart && !canAsk) return null;
-  return (
-    <div className="grid gap-2">
-      <div className="flex flex-wrap gap-2">
-        {canStart && (
-          <Button
-            disabled={disabled || action.pending}
-            onClick={() => {
-              void action.run(
-                () => change("IN_PROGRESS"),
-                (message) => {
-                  setError(message ?? "");
-                  if (!message) toast.success("อัปเดตสถานะแล้ว");
-                },
-                true,
-              );
-            }}
-          >
-            <ActionLabel pending={action.pending}>
-              {ticket.status === "CONFIRMED" ? "เริ่มดำเนินการ" : "กลับมาดำเนินการต่อ"}
-            </ActionLabel>
-          </Button>
-        )}
-        {canAsk && (
-          <StatusDialog
-            label="ขอข้อมูลเพิ่มเติม"
-            field="คำถามถึงผู้แจ้ง (ส่วนตัว)"
-            disabled={disabled}
-            onSave={(reason) => change("WAITING_INFORMATION", reason)}
-          />
-        )}
-      </div>
-      {error && <ErrorNotice message={error} />}
-    </div>
   );
 }
 

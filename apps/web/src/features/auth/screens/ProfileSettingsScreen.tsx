@@ -25,22 +25,19 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { isExclusiveAdmin } from "@/lib/domain/permissions";
 import { type Profile, updateUsername } from "@/lib/api/identity";
+import { getPublicMasterData } from "@/lib/api/masterdata";
+import { useApiResource } from "@/lib/api/useApiResource";
 import { useLiveSession } from "../LiveSession";
 import { identityErrorMessage } from "../authErrors";
 import { usernameError } from "@/lib/domain/validation";
-import { usePrototype } from "@/lib/store/PrototypeStore";
-import type { User } from "@/types/domain";
 import { RoleBadge } from "../components/RoleBadge";
 
-type Account = Profile | User;
-
-function PublicIdentity({ user, live }: { user: Account; live: boolean }) {
-  const { state, dispatch } = usePrototype();
+function PublicIdentity({ user }: { user: Profile }) {
   const { replaceUser } = useLiveSession();
   const action = useActionFeedback();
   const [name, setName] = useState(user.username);
   const [error, setError] = useState("");
-  const validation = usernameError(name.trim(), live ? [] : (state?.users ?? []), user.id);
+  const validation = usernameError(name.trim());
   const preview = name.trim() || user.username;
 
   return (
@@ -78,7 +75,6 @@ function PublicIdentity({ user, live }: { user: Account; live: boolean }) {
           if (validation) return;
           void action.run(
             async () => {
-              if (!live) return dispatch({ type: "username", username: name });
               try {
                 replaceUser(await updateUsername(name.trim()));
                 return { ok: true as const };
@@ -136,7 +132,7 @@ function PublicIdentity({ user, live }: { user: Account; live: boolean }) {
   );
 }
 
-function PrivateAccount({ user, department }: { user: Account; department?: string }) {
+function PrivateAccount({ user, department }: { user: Profile; department?: string }) {
   const fields = [
     { label: "ชื่อบัญชี Google", value: user.realName, icon: UserRound },
     { label: "อีเมลมหาวิทยาลัย (@ku.th)", value: user.email, icon: Mail },
@@ -202,10 +198,10 @@ function PrivateAccount({ user, department }: { user: Account; department?: stri
 }
 
 export default function ProfileSettingsScreen() {
-  const { user: demoUser, state } = usePrototype();
   const { session, refresh } = useLiveSession();
-  const user = session.user ?? demoUser;
-  const live = session.status === "authenticated";
+  const user = session.user;
+  const departmentId = user?.roles.includes("DEPARTMENT_STAFF") ? user.departmentId : null;
+  const { result: masterData } = useApiResource(getPublicMasterData, departmentId != null);
   if (session.status === "loading")
     return (
       <PageFrame>
@@ -222,16 +218,10 @@ export default function ProfileSettingsScreen() {
   if (!user) return <AccessNotice loggedIn={false} path="/settings/profile" />;
   const admin = isExclusiveAdmin(user);
   const stats = [{ label: "บทบาทที่ได้รับ", value: user.roles.length }];
-  if (!admin && !live && state)
-    stats.push({
-      label: "รายงานที่ยืนยันแล้ว",
-      value: state.reports.filter(
-        (report) => report.reporterId === user.id && report.status === "CONFIRMED",
-      ).length,
-    });
-  const department = (live ? undefined : state)?.departments.find(
-    (item) => item.id === user.departmentId,
-  );
+  const department =
+    departmentId && masterData.status === "ready"
+      ? masterData.value.departments.find((item) => item.id === departmentId)
+      : undefined;
   return (
     <PageFrame>
       <CampusHeading
@@ -240,7 +230,7 @@ export default function ProfileSettingsScreen() {
         icon={UserCog}
         stats={stats}
       >
-        {!admin && !live && (
+        {!admin && (
           <Button asChild variant="outline">
             <Link href={`/u/${encodeURIComponent(user.username)}`}>
               <Eye aria-hidden="true" /> ดูโปรไฟล์สาธารณะ
@@ -249,7 +239,7 @@ export default function ProfileSettingsScreen() {
         )}
       </CampusHeading>
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <PublicIdentity user={user} live={live} key={user.id} />
+        <PublicIdentity user={user} key={user.id} />
         <PrivateAccount user={user} department={department?.name} />
       </div>
     </PageFrame>

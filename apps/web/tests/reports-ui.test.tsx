@@ -12,16 +12,9 @@ import type { CampusLocation, ReportLocation } from "@/types/domain";
 
 const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
-  prototype: {
-    state: null as object | null,
-    user: null as object | null,
-    demoAvailable: false,
-    dispatch: vi.fn(),
-  },
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: mocks.replace }) }));
-vi.mock("@/lib/store/PrototypeStore", () => ({ usePrototype: () => mocks.prototype }));
 vi.mock("@/features/map", () => ({
   CampusMapPicker: ({
     locations,
@@ -137,14 +130,12 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.clearAllMocks();
-  mocks.prototype.user = null;
-  mocks.prototype.state = null;
-  mocks.prototype.demoAvailable = false;
-  mocks.prototype.dispatch.mockReset();
 });
 
-it("stages an original image in live mode and saves its returned ID on a new draft", async () => {
+it("stages an original image in development and saves its returned ID on a new draft", async () => {
+  vi.stubEnv("NODE_ENV", "development");
   const stage = Promise.withResolvers<Response>();
   const fetch = installFetch((path, options) => {
     if (path === "/api/v1/media/report-images") {
@@ -184,7 +175,6 @@ it("stages an original image in live mode and saves its returned ID on a new dra
     "/api/v1/reports/drafts",
     expect.objectContaining({ method: "POST" }),
   );
-  expect(mocks.prototype.dispatch).not.toHaveBeenCalled();
 });
 
 it("loads, updates, and submits a saved live draft with server attachment IDs", async () => {
@@ -375,23 +365,6 @@ it("uses server counts, debounced search and pagination, then refreshes after ca
   expect(screen.queryByRole("button", { name: "ยกเลิกรายงาน" })).toBeNull();
 });
 
-it("keeps draft saves in the development guest prototype", async () => {
-  mocks.prototype.user = { id: "demo", roles: ["REPORTER"] };
-  mocks.prototype.state = { reports: [], tickets: [], locations: [] };
-  mocks.prototype.demoAvailable = true;
-  mocks.prototype.dispatch.mockResolvedValue({ ok: true, data: "local-draft" });
-  const fetch = vi.fn(async () => new Response(null, { status: 401 }));
-  vi.stubGlobal("fetch", fetch);
-  open(<CreateReportScreen />);
-  await screen.findByRole("button", { name: "เพิ่มรูปตัวอย่างจำลอง" });
-  fireEvent.click(screen.getByRole("button", { name: "บันทึกฉบับร่าง" }));
-  await screen.findByText("ดูฉบับร่างในรายงานของฉัน");
-  expect(mocks.prototype.dispatch).toHaveBeenCalledWith(
-    expect.objectContaining({ type: "saveReport", draft: true }),
-  );
-  expect(fetch.mock.calls).toHaveLength(1);
-});
-
 it("keeps the form usable when staging rejects an image", async () => {
   installFetch((path) => {
     expect(path).toBe("/api/v1/media/report-images");
@@ -546,4 +519,16 @@ it("shows the rejection reason on the authenticated My Reports destination", asy
   open(<MyReportsScreen />);
   expect(await screen.findByText("เหตุผลการปฏิเสธ · อยู่นอกขอบเขต")).toBeTruthy();
   expect(screen.queryByRole("link", { name: /ดูเรื่อง/ })).toBeNull();
+});
+
+it("requires Google sign-in before a development guest can create a report", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  const fetch = vi.fn(async () =>
+    Response.json({ error: { code: "UNAUTHENTICATED" } }, { status: 401 }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  open(<CreateReportScreen />);
+  expect(await screen.findByText("กรุณาเข้าสู่ระบบเพื่อดำเนินการ")).toBeTruthy();
+  expect(screen.queryByLabelText("หัวข้อรายงาน")).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

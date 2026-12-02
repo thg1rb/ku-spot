@@ -22,13 +22,5 @@ export function usePagination(resetKey = "") {
     },
   });
 
-  function current<T>(items: T[]) {
-    const page = Math.min(requestedPage, Math.max(1, Math.ceil(items.length / size)));
-    return {
-      items: items.slice((page - 1) * size, page * size),
-      controls: controls(items.length, page),
-    };
-  }
-
-  return { current, reset, requestedPage, size, controls, setPage };
+  return { requestedPage, size, controls, setPage };
 }
