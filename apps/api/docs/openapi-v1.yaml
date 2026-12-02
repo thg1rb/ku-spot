@@ -2100,6 +2100,76 @@ paths:
         '422': {"$ref": "#/components/responses/ReviewerConfirmationFields"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/reviewer/tickets/merge/preview:
+    post:
+      operationId: previewMergeTickets
+      tags: [Reviewer]
+      summary: "Preview AI merge synthesis for two active tickets"
+      description: "Validates two distinct active tickets and two-ticket separation of duties, then calls the AI gateway (/v1/triage/merge-tickets) synchronously for advisory merged fields without mutating state."
+      security:
+      - cookieAuth: []
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/MergeTicketsPreviewRequest"}
+      responses:
+        '200':
+          description: Advisory merged ticket suggestion from AI.
+          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MergeTicketsPreviewResponse"}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/TicketFinal"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"$ref": "#/components/responses/ReviewerConfirmationFields"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/reviewer/tickets/merge:
+    post:
+      operationId: mergeTickets
+      tags: [Reviewer]
+      summary: "Merge an active source ticket into an active target ticket"
+      description: "Atomically moves confirmed reports, affected users, and notification logs from source to target, updates target fields and departments (with UC-REV-006 / BR-DEP-007 auto-resolution), and permanently deletes the source ticket."
+      security:
+      - cookieAuth: []
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/MergeTicketsRequest"}
+      responses:
+        '200':
+          description: Source ticket merged into target ticket.
+          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MergeTicketsResponse"}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/TicketFinal"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"$ref": "#/components/responses/ReviewerConfirmationFields"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/tickets/{ticketId}/thread:
     get:
       operationId: "getTicketThread"
@@ -3539,6 +3609,50 @@ components:
         summary: {"type": "string", "minLength": 1, "maxLength": 5000}
         severity: {"$ref": "#/components/schemas/Severity"}
         departmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1}
+    MergeTicketsPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: ["sourceTicketId", "targetTicketId"]
+      properties:
+        sourceTicketId: {"type": "string", "format": "uuid"}
+        targetTicketId: {"type": "string", "format": "uuid"}
+    MergeTicketsPreviewResponse:
+      type: object
+      additionalProperties: false
+      required: ["suggestedTitle", "suggestedSummary", "suggestedCategoryId", "suggestedSeverity", "recommendedDepartmentIds", "keywords", "rationale", "modelVersion"]
+      properties:
+        suggestedTitle: {"type": "string"}
+        suggestedSummary: {"type": "string"}
+        suggestedCategoryId: {"type": "string", "format": "uuid", "nullable": true}
+        suggestedSeverity: {"$ref": "#/components/schemas/Severity"}
+        recommendedDepartmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}}
+        keywords: {"type": "array", "items": {"type": "string"}}
+        rationale: {"type": "string", "nullable": true}
+        modelVersion: {"type": "string", "nullable": true}
+    MergeTicketsRequest:
+      type: object
+      additionalProperties: false
+      required: ["sourceTicketId", "targetTicketId", "title", "summary", "categoryId", "severity", "departmentIds"]
+      properties:
+        sourceTicketId: {"type": "string", "format": "uuid"}
+        targetTicketId: {"type": "string", "format": "uuid"}
+        title: {"type": "string", "minLength": 1, "maxLength": 200}
+        summary: {"type": "string", "minLength": 1, "maxLength": 5000}
+        categoryId: {"type": "string", "format": "uuid"}
+        severity: {"$ref": "#/components/schemas/Severity"}
+        departmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1}
+    MergeTicketsResponse:
+      type: object
+      additionalProperties: false
+      required: ["sourceTicketId", "sourceTicketNumber", "targetTicketId", "targetTicketNumber", "targetStatus", "movedReportCount", "movedAffectedCount"]
+      properties:
+        sourceTicketId: {"type": "string", "format": "uuid"}
+        sourceTicketNumber: {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}
+        targetTicketId: {"type": "string", "format": "uuid"}
+        targetTicketNumber: {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}
+        targetStatus: {"$ref": "#/components/schemas/TicketStatus"}
+        movedReportCount: {"type": "integer", "minimum": 0}
+        movedAffectedCount: {"type": "integer", "minimum": 0}
     ConfirmTicketResponse:
       type: object
       additionalProperties: false

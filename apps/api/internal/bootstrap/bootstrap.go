@@ -111,13 +111,16 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	rephraseTimeout := http.RouteTimeout{
 		Method: fiber.MethodPost, Pattern: "/api/v1/reports/rephrase", Budget: 25 * time.Second,
 	}
+	mergePreviewTimeout := http.RouteTimeout{
+		Method: fiber.MethodPost, Pattern: "/api/v1/reviewer/tickets/merge/preview", Budget: 25 * time.Second,
+	}
 	aiBase := settings.AIBaseURL
 	if aiBase == "" {
 		aiBase = settings.AIURL
 	}
 	aiClient := ai.NewClient(aiBase, settings.AIAPIKey)
 	activityUploadTimeout := http.RouteTimeout{Method: fiber.MethodPost, Pattern: "/api/v1" + mediaHTTP.ActivityPath, Budget: 25 * time.Second}
-	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout, activityUploadTimeout)
+	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout, mergePreviewTimeout, activityUploadTimeout)
 	handler, identityService, masterService, auditService := registerIdentity(app, db, settings.Auth, auth.NewGoogle(settings.Auth), time.Now)
 	var reverseGeocoder reports.ReverseGeocoder
 	if settings.GeocoderEnabled {
@@ -217,6 +220,11 @@ func registerReports(
 		summarizer = s
 	}
 	reviewService.SetReevaluation(reviewRepo, summarizer)
+	var merger review.TicketMerger
+	if m, ok := analyzer.(review.TicketMerger); ok {
+		merger = m
+	}
+	reviewService.SetMerger(reviewRepo, merger)
 	reviewHTTP.Register(api, reviewService, auth)
 	return service, reportService, reviewService, nil
 }
@@ -439,6 +447,32 @@ func (a reportAI) EmbedTicket(ctx context.Context, input tickets.TicketEmbedding
 	}, nil
 }
 
+func toAIDepartmentOptions(depts []review.ReevaluationDepartment) []ai.DepartmentOption {
+	out := make([]ai.DepartmentOption, 0, len(depts))
+	for _, dept := range depts {
+		out = append(out, ai.DepartmentOption{
+			Code:                dept.ID,
+			Name:                dept.Name,
+			ResponsibilityScope: dept.ResponsibilityScope,
+		})
+	}
+	return out
+}
+
+func extractSynthesisMeta(res ai.SummarizeTicketResponse) (recDepts []string, rationale, model *string) {
+	recDepts = make([]string, 0, len(res.RecommendedDepartments))
+	for _, rec := range res.RecommendedDepartments {
+		recDepts = append(recDepts, rec.DepartmentCode)
+	}
+	if r := strings.TrimSpace(res.Severity.Reason); r != "" {
+		rationale = &r
+	}
+	if m := strings.TrimSpace(res.Model); m != "" {
+		model = &m
+	}
+	return recDepts, rationale, model
+}
+
 func (a reportAI) SummarizeTicket(ctx context.Context, input review.ReevaluationInput) (review.ReevaluationOutput, error) {
 	if a.client == nil {
 		return review.ReevaluationOutput{}, errors.New("AI client is not configured")
@@ -452,14 +486,6 @@ func (a reportAI) SummarizeTicket(ctx context.Context, input review.Reevaluation
 			Title:        rep.Title,
 			Description:  rep.Description,
 			LocationName: rep.LocationName,
-		})
-	}
-	deptsIn := make([]ai.DepartmentOption, 0, len(input.ActiveDepartments))
-	for _, dept := range input.ActiveDepartments {
-		deptsIn = append(deptsIn, ai.DepartmentOption{
-			Code:                dept.ID,
-			Name:                dept.Name,
-			ResponsibilityScope: dept.ResponsibilityScope,
 		})
 	}
 	var currentTicket *ai.CurrentTicketInput
@@ -478,29 +504,79 @@ func (a reportAI) SummarizeTicket(ctx context.Context, input review.Reevaluation
 		CategoryName:     input.CategoryName,
 		CurrentTicket:    currentTicket,
 		Reports:          reportsIn,
-		Departments:      deptsIn,
+		Departments:      toAIDepartmentOptions(input.ActiveDepartments),
 		IncludeEmbedding: false,
 	})
 	if err != nil {
 		return review.ReevaluationOutput{}, err
 	}
-	recDepts := make([]string, 0, len(res.RecommendedDepartments))
-	for _, rec := range res.RecommendedDepartments {
-		recDepts = append(recDepts, rec.DepartmentCode)
-	}
-	var rationale *string
-	if r := strings.TrimSpace(res.Severity.Reason); r != "" {
-		rationale = &r
-	}
-	var model *string
-	if m := strings.TrimSpace(res.Model); m != "" {
-		model = &m
-	}
+	recDepts, rationale, model := extractSynthesisMeta(res)
 	return review.ReevaluationOutput{
 		SuggestedTitle:           res.TicketTitle,
 		SuggestedSummary:         res.TicketDescription,
 		SuggestedSeverity:        ticketDomain.Severity(res.Severity.Level),
 		RecommendedDepartmentIDs: recDepts,
+		Rationale:                rationale,
+		ModelVersion:             model,
+	}, nil
+}
+
+func (a reportAI) MergeTickets(ctx context.Context, input review.MergePreviewInput) (review.MergeTicketsPreview, error) {
+	if a.client == nil {
+		return review.MergeTicketsPreview{}, errors.New("AI client is not configured")
+	}
+	toSource := func(src review.MergeTicketContext) ai.MergeTicketSource {
+		id := src.ID
+		sev := string(src.Severity)
+		var cat *string
+		if src.CategoryName != "" {
+			c := src.CategoryName
+			cat = &c
+		}
+		return ai.MergeTicketSource{
+			TicketID:        &id,
+			Title:           src.Title,
+			Description:     src.Summary,
+			LocationName:    src.LocationName,
+			CategoryName:    cat,
+			Severity:        &sev,
+			DepartmentCodes: src.DepartmentIDs,
+		}
+	}
+	cats := make([]ai.CategoryOption, 0, len(input.ActiveCategories))
+	for _, cat := range input.ActiveCategories {
+		cats = append(cats, ai.CategoryOption{Code: cat.ID, Name: cat.Name, Description: cat.Description})
+	}
+	res, err := a.client.MergeTickets(ctx, ai.MergeTicketsRequest{
+		Domain:       "campus_facilities",
+		Language:     "th",
+		TargetTicket: toSource(input.Target),
+		SourceTicket: toSource(input.Source),
+		Categories:   cats,
+		Departments:  toAIDepartmentOptions(input.ActiveDepts),
+	})
+	if err != nil {
+		return review.MergeTicketsPreview{}, err
+	}
+	var suggestedCat *string
+	if res.Classification != nil && strings.TrimSpace(res.Classification.CategoryCode) != "" {
+		c := strings.TrimSpace(res.Classification.CategoryCode)
+		suggestedCat = &c
+	}
+	recDepts, rationale, model := extractSynthesisMeta(res)
+	keywords := make([]string, 0, len(res.Keywords))
+	for _, kw := range res.Keywords {
+		if trimmed := strings.TrimSpace(kw); trimmed != "" {
+			keywords = append(keywords, trimmed)
+		}
+	}
+	return review.MergeTicketsPreview{
+		SuggestedTitle:           res.TicketTitle,
+		SuggestedSummary:         res.TicketDescription,
+		SuggestedCategoryID:      suggestedCat,
+		SuggestedSeverity:        ticketDomain.Severity(res.Severity.Level),
+		RecommendedDepartmentIDs: recDepts,
+		Keywords:                 keywords,
 		Rationale:                rationale,
 		ModelVersion:             model,
 	}, nil

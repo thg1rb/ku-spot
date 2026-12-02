@@ -180,6 +180,14 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 * **Remove Flow:** Remove Department(s); retain `is_completed` state of remaining departments; log `DEPARTMENT_REMOVED`; **if all remaining assigned Departments are now complete, immediately invoke `UC-TKT-004` Auto Resolve (`BR-DEP-007`)**.
 * **Alternative:** Final Ticket → department edits rejected (`409`).
 
+### `UC-REV-007` — Merge Duplicate Active Tickets
+* **Preconditions:** Source and Target are distinct **Active Tickets**; Actor holds `REVIEWER` and is not a Confirmed Reporter of either Ticket (`BR-REV-011`..`012`).
+* **Main Flow:**
+  1. Reviewer opens `/reviewer/tickets/merge`, selects Source Ticket and Target Ticket, and optionally requests AI merge synthesis (`POST /api/v1/reviewer/tickets/merge/preview` → `apps/ai` `POST /v1/triage/merge-tickets`).
+  2. Reviewer reviews/overrides merged Title, Summary, Category, Severity, and Responsible Departments (`≥ 1` active Department).
+  3. System locks both Ticket rows in sorted UUID order (`FOR UPDATE`), verifies both remain Active, moves Confirmed Reports, retargets pending `requested_target_ticket_id` hints and `email_notification_logs`, merges `ticket_affected_users` idempotently, updates Target fields & Departments (preserving completed retained Departments and evaluating `BR-DEP-007` Auto-`RESOLVED`), appends a `REPORT_ATTACHED` activity on Target, permanently deletes the Source Ticket row (cascading Source assignments, activities, thread messages, feedback, reevaluations, and `ticket_embeddings`), writes `MERGE_TICKETS` audit entries for both Tickets, and refreshes Target `ticket_embeddings` post-commit (`ADR 0015`).
+* **Alternative:** AI preview outage returns `503` without blocking manual editing and merge submission; if either Ticket became `RESOLVED`, reject with `409 TICKET_IS_FINAL`.
+
 ---
 
 ## 7. Public Access & Map Use Cases

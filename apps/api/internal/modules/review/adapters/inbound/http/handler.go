@@ -103,6 +103,32 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		func(ctx context.Context, actor identity.User, id string, in rejectRequest) (app.ReportResult, error) {
 			return s.Reject(ctx, actor, id, in.ExpectedVersion, in.Reason)
 		}))
+	write(fiber.MethodPost, "/tickets/merge/preview", writeBody(200,
+		func(ctx context.Context, actor identity.User, in app.PreviewMergeInput) (app.MergeTicketsPreview, error) {
+			if err := normalizeID(&in.SourceTicketID); err != nil {
+				return app.MergeTicketsPreview{}, err
+			}
+			if err := normalizeID(&in.TargetTicketID); err != nil {
+				return app.MergeTicketsPreview{}, err
+			}
+			return s.PreviewMerge(ctx, actor, in)
+		}))
+	write(fiber.MethodPost, "/tickets/merge", writeBody(200,
+		func(ctx context.Context, actor identity.User, in app.MergeTicketsInput) (app.MergeTicketsResult, error) {
+			if err := normalizeID(&in.SourceTicketID); err != nil {
+				return app.MergeTicketsResult{}, err
+			}
+			if err := normalizeID(&in.TargetTicketID); err != nil {
+				return app.MergeTicketsResult{}, err
+			}
+			if err := normalizeID(&in.CategoryID); err != nil {
+				return app.MergeTicketsResult{}, err
+			}
+			if err := normalizeIDs(in.DepartmentIDs); err != nil {
+				return app.MergeTicketsResult{}, err
+			}
+			return s.MergeTickets(ctx, actor, in)
+		}))
 	write(fiber.MethodPut, "/tickets/:ticketId/departments", mutation("ticketId", 200,
 		func(ctx context.Context, actor identity.User, id string, in departmentsRequest) (app.DepartmentResult, error) {
 			if err := normalizeIDs(in.DepartmentIDs); err != nil {
@@ -170,6 +196,21 @@ func mutation[I, O any](param string, status int, fn func(context.Context, ident
 		}
 		actor, _ := auth.Actor(c)
 		value, err := fn(c.Context(), actor, id, *input)
+		return respond(c, status, value, err)
+	}
+}
+
+func writeBody[I, O any](status int, fn func(context.Context, identity.User, I) (O, error)) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		var input *I
+		if err := platform.DecodeJSON(c, &input); err != nil {
+			return err
+		}
+		if input == nil {
+			return apperror.Invalid
+		}
+		actor, _ := auth.Actor(c)
+		value, err := fn(c.Context(), actor, *input)
 		return respond(c, status, value, err)
 	}
 }

@@ -76,6 +76,8 @@ type Service struct {
 	reevaluate  ReevaluationHook
 	reevalStore ReevaluationStore
 	summarizer  TicketSummarizer
+	mergeStore  MergeStore
+	merger      TicketMerger
 	notify      NotificationHook
 	embedder    TicketEmbedHook
 	matcher     ActiveTicketMatcher

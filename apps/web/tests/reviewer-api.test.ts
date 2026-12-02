@@ -6,6 +6,8 @@ import {
   getReviewerTicket,
   listReviewerQueue,
   listReviewerTickets,
+  mergeTickets,
+  previewMergeTickets,
   rejectReport,
   triggerTicketReevaluation,
   updateTicketDepartments,
@@ -54,6 +56,18 @@ it("sends the precise HTTP method and fields for each Reviewer write", async () 
   await updateTicketDepartments("t", ["dept"]);
   await triggerTicketReevaluation("t");
   await applyTicketReevaluation("t", "reeval-1", { action: "apply", severity: "CRITICAL" });
+  const mergePreviewInput = { sourceTicketId: "src", targetTicketId: "tgt" };
+  const mergeInput = {
+    sourceTicketId: "src",
+    targetTicketId: "tgt",
+    title: "Merged",
+    summary: "Combined summary",
+    categoryId: "category",
+    severity: "HIGH" as const,
+    departmentIds: ["dept"],
+  };
+  await previewMergeTickets(mergePreviewInput);
+  await mergeTickets(mergeInput);
   expect(
     fetch.mock.calls.map(([path, options]) => [
       path,
@@ -71,6 +85,8 @@ it("sends the precise HTTP method and fields for each Reviewer write", async () 
       "POST",
       { action: "apply", severity: "CRITICAL" },
     ],
+    ["/api/v1/reviewer/tickets/merge/preview", "POST", mergePreviewInput],
+    ["/api/v1/reviewer/tickets/merge", "POST", mergeInput],
   ]);
   for (const [, options] of fetch.mock.calls) {
     if (options.body)

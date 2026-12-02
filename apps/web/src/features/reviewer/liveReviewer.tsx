@@ -65,6 +65,7 @@ const messages: Record<string, string> = {
   ADMIN_NON_OPERATIONAL: "บัญชีผู้ดูแลระบบไม่มีสิทธิ์ดำเนินการ",
   FORBIDDEN: "คุณไม่มีสิทธิ์ดำเนินการ",
   NOT_FOUND: "ไม่พบรายงานหรือเรื่องที่ระบุ",
+  SERVICE_UNAVAILABLE: "บริการ AI ไม่พร้อมใช้งานชั่วคราว กรุณากรอกข้อมูลด้วยตนเอง",
 };
 
 export function reviewerErrorMessage(error: unknown) {
