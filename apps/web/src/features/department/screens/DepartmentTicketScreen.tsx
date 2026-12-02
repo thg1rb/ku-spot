@@ -19,7 +19,6 @@ import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
 import { ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TextField } from "@/components/shared/FormControls";
-import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -230,10 +229,19 @@ function Workspace({ ticketNumber }: { ticketNumber: string }) {
   if (result.status === "error") {
     const error = result.error;
     if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+      const selfReported = error.status === 403 && error.code === "SEPARATION_OF_DUTIES_VIOLATION";
       return (
         <PageFrame wide>
           <BackButton href="/department" label="กลับรายการงานของหน่วยงาน" />
-          <EmptyState title={error.status === 404 ? "ไม่พบเรื่องที่ระบุ" : departmentError(error)} />
+          {selfReported ? (
+            <EmptyState title="คุณไม่สามารถเข้าดูหรือดำเนินงานในเรื่องที่คุณเป็นผู้แจ้งได้">
+              <Button asChild variant="outline">
+                <Link href={`/tickets/${ticketNumber}`}>เปิดรายละเอียดสาธารณะ</Link>
+              </Button>
+            </EmptyState>
+          ) : (
+            <EmptyState title={error.status === 404 ? "ไม่พบเรื่องที่ระบุ" : departmentError(error)} />
+          )}
         </PageFrame>
       );
     }
@@ -249,7 +257,7 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
   const action = useActionFeedback();
   const canTransition = ticket.status === "CONFIRMED" || ticket.status === "WAITING_INFORMATION";
   const active = ticket.status !== "RESOLVED";
-  const disabled = ticket.isSelfReported || !active;
+  const disabled = !active;
   const locationText = [ticket.location.locationName, ticket.location.detailNote]
     .filter(Boolean)
     .join(" · ");
@@ -377,8 +385,6 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
           </div>
         </div>
       </header>
-
-      {ticket.isSelfReported && <SoDGuardBanner reason="คุณเป็นผู้แจ้งเรื่องนี้และไม่สามารถดำเนินงานได้" />}
       {error && <ErrorNotice message={error} />}
 
       <TicketLifecycle status={ticket.status} />

@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
-import { ArrowRight, ClipboardCheck, Clock, ImageIcon, Layers, LockKeyhole } from "lucide-react";
+import { ArrowRight, Clock, ImageIcon, Layers } from "lucide-react";
 import { Choice, labelOptions, PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PaginationBar } from "@/components/shared/PaginationBar";
@@ -52,7 +52,6 @@ export function ReviewerQueueHeader({
   counts?: {
     pendingCount: number;
     activeTicketCount: number;
-    reviewableCount: number;
   };
   tabs: ReactNode;
 }) {
@@ -70,8 +69,8 @@ export function ReviewerQueueHeader({
           </div>
           <div>{tabs}</div>
         </div>
-        <dl className="grid grid-rows-[auto_1fr] border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
-          <div className="flex items-baseline justify-between gap-3 px-4 py-3.5 sm:grid sm:gap-1">
+        <dl className="grid grid-cols-2 divide-x divide-border border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
+          <div className="grid content-center gap-1 px-4 py-3.5 sm:px-5">
             <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Clock size={14} className="shrink-0" aria-hidden="true" />
               รอตรวจสอบ
@@ -80,25 +79,14 @@ export function ReviewerQueueHeader({
               {counts ? counts.pendingCount : "—"}
             </dd>
           </div>
-          <div className="grid grid-cols-2 divide-x divide-border border-t border-border">
-            <div className="grid content-center gap-1 px-4 py-3">
-              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <ClipboardCheck size={14} className="shrink-0" aria-hidden="true" />
-                รายงานที่ตรวจสอบได้
-              </dt>
-              <dd className="text-xl font-semibold text-foreground tabular-nums">
-                {counts ? counts.reviewableCount : "—"}
-              </dd>
-            </div>
-            <div className="grid content-center gap-1 px-4 py-3">
-              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Layers size={14} className="shrink-0" aria-hidden="true" />
-                เคสที่กำลังดำเนินการ
-              </dt>
-              <dd className="text-xl font-semibold text-foreground tabular-nums">
-                {counts ? counts.activeTicketCount : "—"}
-              </dd>
-            </div>
+          <div className="grid content-center gap-1 px-4 py-3.5 sm:px-5">
+            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Layers size={14} className="shrink-0" aria-hidden="true" />
+              เคสที่กำลังดำเนินการ
+            </dt>
+            <dd className="text-3xl font-semibold leading-tight text-foreground tabular-nums">
+              {counts ? counts.activeTicketCount : "—"}
+            </dd>
           </div>
         </dl>
       </div>
@@ -141,11 +129,6 @@ function TicketRow({ ticket }: { ticket: ReviewerTicketSummary }) {
           </span>
           <StatusBadge status={ticket.status} />
           <SeverityBadge level={ticket.severity} />
-          {ticket.isSelfReported && (
-            <Badge variant="outline">
-              <LockKeyhole aria-hidden="true" /> เคสที่คุณแจ้ง
-            </Badge>
-          )}
           {ticket.pendingReevaluation?.status === "COMPLETED" && (
             <Badge variant="outline" data-tone="info">
               รอทบทวน AI
@@ -193,7 +176,6 @@ export function LiveReviewerQueue() {
   const [queueQuery, setQueueQuery] = useState("");
   const [ticketQuery, setTicketQuery] = useState("");
   const [ai, setAi] = useState("all");
-  const [reviewability, setReviewability] = useState("all");
   const [status, setStatus] = useState("all");
   const [severity, setSeverity] = useState("all");
   const reportSearch = useDebouncedValue(queueQuery.trim());
@@ -202,7 +184,7 @@ export function LiveReviewerQueue() {
     requestedPage: queuePage,
     size: queueSize,
     controls: queueControls,
-  } = usePagination(JSON.stringify([reportSearch, ai, reviewability]));
+  } = usePagination(JSON.stringify([reportSearch, ai]));
   const {
     requestedPage: ticketPage,
     size: ticketSize,
@@ -217,13 +199,11 @@ export function LiveReviewerQueue() {
             q: reportSearch,
             page: queuePage,
             pageSize: queueSize,
-            reviewability:
-              reviewability === "all" ? undefined : (reviewability as "allowed" | "blocked"),
             aiStatus: ai === "all" ? undefined : (ai as AIAnalysisStatus | "NOT_RUN"),
           },
           signal,
         ),
-      [reportSearch, queuePage, queueSize, ai, reviewability],
+      [reportSearch, queuePage, queueSize, ai],
     ),
   );
   const tickets = useApiResource(
@@ -279,7 +259,6 @@ export function LiveReviewerQueue() {
             } else {
               setQueueQuery("");
               setAi("all");
-              setReviewability("all");
             }
           }}
         >
@@ -299,19 +278,7 @@ export function LiveReviewerQueue() {
               />
             </>
           ) : (
-            <>
-              <Choice label="สถานะ AI" value={ai} options={aiOptions} onChange={setAi} />
-              <Choice
-                label="สิทธิ์ตรวจสอบ"
-                value={reviewability}
-                options={[
-                  allResults,
-                  { value: "allowed", label: "ตรวจสอบได้" },
-                  { value: "blocked", label: "รายงานของคุณ" },
-                ]}
-                onChange={setReviewability}
-              />
-            </>
+            <Choice label="สถานะ AI" value={ai} options={aiOptions} onChange={setAi} />
           )}
         </ResultFilters>
         <TabsContent value="pending" className="grid gap-4">
@@ -362,11 +329,6 @@ export function LiveReviewerQueue() {
                                 : "AI กำลังวิเคราะห์"}
                           </Badge>
                         )}
-                      {report.isSelfReported && (
-                        <Badge variant="outline">
-                          <LockKeyhole aria-hidden="true" /> รายงานของคุณ
-                        </Badge>
-                      )}
                       {report.requestedTargetTicketNumber && (
                         <Badge variant="outline">
                           ผู้แจ้งระบุ{" "}
@@ -376,7 +338,7 @@ export function LiveReviewerQueue() {
                     </>
                   }
                   aside={
-                    <Button asChild variant={report.isSelfReported ? "outline" : "default"}>
+                    <Button asChild variant="default">
                       <Link href={`/reviewer/reports/${report.reportNumber}`}>
                         เปิดรายงาน {report.reportNumber}
                         <ArrowRight aria-hidden="true" />

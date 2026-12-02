@@ -13,7 +13,6 @@ import {
   Filter,
   ImageIcon,
   Layers,
-  LockKeyhole,
   MapPin,
   Users,
 } from "lucide-react";
@@ -161,11 +160,6 @@ function DepartmentTicketRow({ ticket }: { ticket: DepartmentTicketCard }) {
           </span>
           <StatusBadge status={ticket.status} />
           <SeverityBadge level={ticket.severity} />
-          {ticket.isSelfReported && (
-            <Badge variant="outline">
-              <LockKeyhole aria-hidden="true" /> คุณเป็นผู้แจ้งเรื่องนี้
-            </Badge>
-          )}
           {ticket.myDepartmentCompleted && (
             <Badge variant="outline" data-tone="success">
               <CheckCircle2 aria-hidden="true" /> หน่วยงานของคุณดำเนินการเสร็จแล้ว

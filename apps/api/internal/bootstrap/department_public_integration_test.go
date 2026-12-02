@@ -22,8 +22,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/storage"
 	"github.com/thg1rb/ku-spot/apps/api/internal/config"
+	analyticsHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/analytics/adapters/inbound/http"
+	analyticsDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/analytics/adapters/outbound/postgres"
+	analytics "github.com/thg1rb/ku-spot/apps/api/internal/modules/analytics/application"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
+	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
 	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 )
 
@@ -84,6 +88,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	}
 	hook := &resolutionHook{}
 	service, activity := registerTicketOperations(app, db, auth, objects, audit, hook, clock)
+	analyticsHTTP.Register(app.Group("/api/v1"), analytics.Service{Store: analyticsDB.Repository{DB: db}}, auth)
 	cookies := map[string]*http.Cookie{}
 	ids := map[string]string{}
 	names := map[string]string{}
@@ -187,9 +192,45 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		send(t, app, "GET", public+"/tickets?"+query, "").want(t, 400, "INVALID_REQUEST")
 	}
 	send(t, app, "GET", public+"/tickets?dateTo=2026-11-29", "").want(t, 200, `"items":[]`)
+	checkWorkspace := func(query, person string, active, resolved, total int64) {
+		t.Helper()
+		res := send(t, app, "GET", workspace+query, "", cookies[person])
+		res.want(t, 200, "")
+		list := reviewJSON[tickets.DepartmentList](t, res)
+		if list.Items == nil || len(list.Items) != int(total) || list.Pagination.TotalItems != total || list.Pagination.TotalPages != total ||
+			list.Summary.DepartmentID != depts[0] || list.Summary.DepartmentName != "Searchable maintenance team" ||
+			list.Summary.ActiveCount != active || list.Summary.ResolvedCount != resolved {
+			t.Fatalf("%s %s returned unexpected workspace: %s", person, query, res.body)
+		}
+		if total == 1 && (list.Items[0].TicketNumber != number || list.Items[0].IsSelfReported) {
+			t.Fatalf("unexpected eligible item: %s", res.body)
+		}
+	}
+	for _, query := range []string{"?group=active", "?group=active&q=Lighting", "?status=CONFIRMED"} {
+		checkWorkspace(query, "reporter", 0, 0, 0)
+		checkWorkspace(query, "one", 1, 0, 1)
+	}
+	departmentAnalytics := send(t, app, "GET", api+"/department/analytics", "", cookies["reporter"])
+	departmentAnalytics.want(t, 200, number)
+	metrics := reviewJSON[struct {
+		Summary struct{ TicketCount, ActiveCount int64 }
+	}](t, departmentAnalytics)
+	if metrics.Summary.TicketCount != 1 || metrics.Summary.ActiveCount != 1 {
+		t.Fatalf("department analytics lost self-reported ticket: %s", departmentAnalytics.body)
+	}
 	send(t, app, "GET", workspace, "", cookies["one"]).want(t, 200, number)
-	send(t, app, "GET", workspace+"/"+number, "", cookies["reporter"]).want(t, 200, `"isSelfReported":true`)
+	deniedDetail := send(t, app, "GET", workspace+"/"+number, "", cookies["reporter"])
+	deniedDetail.want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	if bytes.Contains(deniedDetail.body, []byte("Gate needs light")) || bytes.Contains(deniedDetail.body, []byte(`"myAssignment"`)) {
+		t.Fatalf("denied department workspace leaked data: %s", deniedDetail.body)
+	}
+	send(t, app, "GET", workspace+"/"+number, "", cookies["one"]).want(t, 200, `"isSelfReported":false`)
+	send(t, app, "GET", workspace+"/TKT-2026-99999", "", cookies["reporter"]).want(t, 404, "NOT_FOUND")
+	send(t, app, "GET", public+"/tickets/"+number, "", cookies["reporter"]).want(t, 200, "Gate needs light")
 	send(t, app, "GET", workspace+"/"+number, "", cookies["outsider"]).want(t, 403, "FORBIDDEN")
+	execute("UPDATE users SET department_id=? WHERE id=?", depts[2], ids["reporter"])
+	send(t, app, "GET", workspace+"/"+number, "", cookies["reporter"]).want(t, 403, `"code":"FORBIDDEN"`)
+	execute("UPDATE users SET department_id=? WHERE id=?", depts[0], ids["reporter"])
 	send(t, app, "POST", path+"/start", "", cookies["outsider"]).want(t, 403, "FORBIDDEN")
 	send(t, app, "POST", path+"/start", "", cookies["reporter"]).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	send(t, app, "POST", path+"/start", "", cookies["admin"]).want(t, 403, "ADMIN_NON_OPERATIONAL")
@@ -283,6 +324,12 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["one"]).want(t, 409, "ALREADY_COMPLETED")
 	send(t, app, "POST", path+"/actions", `{"summary":"Post-completion handoff note"}`, cookies["one"]).want(t, 201, "Post-completion handoff note")
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["two"]).want(t, 200, `"autoResolved":true`)
+	for _, query := range []string{"?group=resolved", "?group=resolved&q=Lighting", "?status=RESOLVED"} {
+		checkWorkspace(query, "reporter", 0, 0, 0)
+		checkWorkspace(query, "one", 0, 1, 1)
+	}
+	send(t, app, "GET", workspace+"/"+number, "", cookies["reporter"]).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["two"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "POST", path+"/actions", `{"summary":"Too late"}`, cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "PUT", path+"/affected", "", cookies["one"]).want(t, 409, "TICKET_IS_FINAL")

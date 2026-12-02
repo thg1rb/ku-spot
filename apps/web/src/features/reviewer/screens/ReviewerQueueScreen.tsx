@@ -5,7 +5,7 @@ import { LiveReviewerQueue, ReviewerQueueHeader } from "./LiveReviewerQueue";
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, LockKeyhole } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -31,7 +31,6 @@ function PrototypeReviewerQueue() {
   const [tab, setTab] = useState("pending");
   const [query, setQuery] = useState("");
   const [ai, setAi] = useState("all");
-  const [reviewability, setReviewability] = useState("all");
   const [status, setStatus] = useState("all");
   const [severity, setSeverity] = useState("all");
   const reportsPager = usePagination();
@@ -39,8 +38,13 @@ function PrototypeReviewerQueue() {
 
   if (!state || !user?.roles.includes("REVIEWER") || isExclusiveAdmin(user))
     return <AccessNotice loggedIn={!!user} path="/reviewer" />;
-  const pending = state.reports.filter((report) => report.status === "PENDING_REVIEW");
-  const active = state.tickets.filter((ticket) => isActiveTicket(ticket.status));
+  const pending = state.reports.filter(
+    (report) => report.status === "PENDING_REVIEW" && canReviewReport(user, report).allowed,
+  );
+  const active = state.tickets.filter(
+    (ticket) =>
+      isActiveTicket(ticket.status) && canReviewOrManageTicket(user, ticket, state.reports).allowed,
+  );
   const people = new Map(state.users.map((item) => [item.id, item.username]));
   const categories = new Map(state.categories.map((item) => [item.id, item.name]));
   const runs = new Map(
@@ -60,10 +64,8 @@ function PrototypeReviewerQueue() {
   );
   const pendingMatches = pending
     .filter((report) => {
-      const reviewable = canReviewReport(user, report).allowed;
       return (
         (ai === "all" || (runs.get(report.id)?.status ?? "PENDING") === ai) &&
-        (reviewability === "all" || (reviewability === "allowed") === reviewable) &&
         (matchesSearch(
           query,
           report.reportNumber,
@@ -104,7 +106,6 @@ function PrototypeReviewerQueue() {
       setSeverity("all");
     } else {
       setAi("all");
-      setReviewability("all");
     }
     reportsPager.reset();
     ticketsPager.reset();
@@ -117,8 +118,6 @@ function PrototypeReviewerQueue() {
           counts={{
             pendingCount: pending.length,
             activeTicketCount: active.length,
-            reviewableCount: pending.filter((report) => canReviewReport(user, report).allowed)
-              .length,
           }}
           tabs={
             <TabsList aria-label="มุมมองคิวตรวจสอบ">
@@ -168,39 +167,22 @@ function PrototypeReviewerQueue() {
               </div>
             </>
           ) : (
-            <>
-              <div className="w-full sm:w-52">
-                <Choice
-                  label="สถานะ AI"
-                  value={ai}
-                  options={[
-                    allResults,
-                    { value: "PENDING", label: "รอผลวิเคราะห์" },
-                    { value: "COMPLETED", label: "วิเคราะห์แล้ว" },
-                    { value: "FAILED", label: "วิเคราะห์ไม่สำเร็จ" },
-                  ]}
-                  onChange={(value) => {
-                    setAi(value);
-                    reportsPager.reset();
-                  }}
-                />
-              </div>
-              <div className="w-full sm:w-52">
-                <Choice
-                  label="สิทธิ์ตรวจสอบ"
-                  value={reviewability}
-                  options={[
-                    allResults,
-                    { value: "allowed", label: "ตรวจสอบได้" },
-                    { value: "blocked", label: "รายงานของคุณ" },
-                  ]}
-                  onChange={(value) => {
-                    setReviewability(value);
-                    reportsPager.reset();
-                  }}
-                />
-              </div>
-            </>
+            <div className="w-full sm:w-52">
+              <Choice
+                label="สถานะ AI"
+                value={ai}
+                options={[
+                  allResults,
+                  { value: "PENDING", label: "รอผลวิเคราะห์" },
+                  { value: "COMPLETED", label: "วิเคราะห์แล้ว" },
+                  { value: "FAILED", label: "วิเคราะห์ไม่สำเร็จ" },
+                ]}
+                onChange={(value) => {
+                  setAi(value);
+                  reportsPager.reset();
+                }}
+              />
+            </div>
           )}
         </ResultFilters>
         <TabsContent value="pending" className="grid min-w-0 gap-4">
@@ -210,7 +192,6 @@ function PrototypeReviewerQueue() {
               const run = runs.get(report.id);
               const categoryId = run?.suggestedCategoryId;
               const category = categoryId && categories.get(categoryId);
-              const allowed = canReviewReport(user, report).allowed;
               return (
                 <ReportListCard
                   key={report.id}
@@ -219,11 +200,6 @@ function PrototypeReviewerQueue() {
                   submitted
                   badges={
                     <>
-                      {!allowed && (
-                        <Badge variant="outline" data-tone="neutral">
-                          <LockKeyhole aria-hidden="true" /> รายงานของคุณ
-                        </Badge>
-                      )}
                       <AnalysisBadge
                         run={run}
                         candidateNumber={
@@ -238,7 +214,7 @@ function PrototypeReviewerQueue() {
                     </>
                   }
                   aside={
-                    <Button asChild variant={allowed ? "default" : "outline"}>
+                    <Button asChild variant="default">
                       <Link href={`/reviewer/reports/${report.reportNumber}`}>
                         เปิดรายงาน {report.reportNumber}
                         <ArrowRight aria-hidden="true" />
@@ -255,7 +231,6 @@ function PrototypeReviewerQueue() {
           {ticketPage.items.length === 0 && <EmptyState title="ไม่พบเคสปัญหาที่ตรงกับตัวกรอง" />}
           <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {ticketPage.items.map((ticket) => {
-              const allowed = canReviewOrManageTicket(user, ticket, state.reports).allowed;
               const aiReview = ticket.pendingReevaluation;
               return (
                 <TicketCard
@@ -264,11 +239,6 @@ function PrototypeReviewerQueue() {
                   state={state}
                   badges={
                     <>
-                      {!allowed && (
-                        <Badge variant="outline" data-tone="neutral">
-                          <LockKeyhole aria-hidden="true" /> เคสที่คุณแจ้ง
-                        </Badge>
-                      )}
                       {aiReview && !aiReview.isReviewed && (
                         <Badge
                           variant="outline"

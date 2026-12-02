@@ -1,6 +1,6 @@
 "use client";
 
-import { ReviewerAccess } from "../liveReviewer";
+import { ReviewerAccess, ReviewerSelfReportedAccessDenied } from "../liveReviewer";
 import { LiveReviewerReport } from "./LiveReviewerReport";
 
 import { BackButton } from "@/components/shared/BackButton";
@@ -17,7 +17,6 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { AccessNotice, ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { TextField } from "@/components/shared/FormControls";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
 import { rankSimilarActiveTickets } from "@/lib/ai/mockAiService";
 import {
   canReviewReport,
@@ -56,7 +55,7 @@ function suggestedFields(report: Report, run?: AIAnalysisRun): ReviewedReportFie
   };
 }
 
-function PrototypeReviewWorkspace({ report, blocked }: { report: Report; blocked: boolean }) {
+function PrototypeReviewWorkspace({ report }: { report: Report }) {
   const { state, user, dispatch } = usePrototype();
   const router = useRouter();
   const action = useActionFeedback();
@@ -90,7 +89,7 @@ function PrototypeReviewWorkspace({ report, blocked }: { report: Report; blocked
   const [error, setError] = useState("");
   if (!state) return null;
 
-  const disabled = blocked || report.status !== "PENDING_REVIEW";
+  const disabled = report.status !== "PENDING_REVIEW";
   const stale = loadedVersion !== report.version;
   const { reportTitle, severity } = reviewed;
   const activeCategory =
@@ -600,7 +599,7 @@ function PrototypeReviewerReport({ reportNumber }: { reportNumber: string }) {
         <EmptyState title="ไม่พบรายงานที่ตรวจสอบได้" />
       </PageFrame>
     );
-  const guard = canReviewReport(user, report);
+  if (!canReviewReport(user, report).allowed) return <ReviewerSelfReportedAccessDenied />;
   return (
     <PageFrame wide>
       <BackButton
@@ -618,12 +617,7 @@ function PrototypeReviewerReport({ reportNumber }: { reportNumber: string }) {
         imageCount={report.images.length}
         locationName={report.location?.locationName}
       />
-      {!guard.allowed && <SoDGuardBanner reason={guard.reason} />}
-      <PrototypeReviewWorkspace
-        key={`${report.id}:${user.id}`}
-        report={report}
-        blocked={!guard.allowed}
-      />
+      <PrototypeReviewWorkspace key={`${report.id}:${user.id}`} report={report} />
     </PageFrame>
   );
 }

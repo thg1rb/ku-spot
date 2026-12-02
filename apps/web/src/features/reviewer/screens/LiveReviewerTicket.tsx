@@ -15,7 +15,6 @@ import {
 import { BackButton } from "@/components/shared/BackButton";
 import { SeverityBadge, StatusBadge, ticketStatusLabels } from "@/components/shared/Badges";
 import { PageFrame } from "@/components/shared/Controls";
-import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,6 +38,7 @@ import { DepartmentManager } from "../components/TicketReviewControls";
 import {
   ReviewerError,
   ReviewerNotFound,
+  ReviewerSelfReportedAccessDenied,
   reviewerErrorIs,
   reviewerErrorMessage,
   reviewerImages,
@@ -74,15 +74,15 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
   );
   const ticket = resource.result.status === "ready" ? resource.result.value : undefined;
   const active = !!ticket && isActiveTicket(ticket.status);
-  const editable = active && !ticket?.isSelfReported;
-  const needsMasterData = editable || (active && !!ticket?.pendingReevaluation);
-  const master = useApiResource(getPublicMasterData, needsMasterData);
-
+  const master = useApiResource(getPublicMasterData, active);
   if (resource.result.status === "error" && reviewerErrorIs(resource.result.error, "NOT_FOUND")) {
     return <ReviewerNotFound record="ticket" />;
   }
   if (resource.result.status === "loading") return <ReviewerTicketLoading />;
   if (resource.result.status === "error") {
+    if (reviewerErrorIs(resource.result.error, "SEPARATION_OF_DUTIES_VIOLATION")) {
+      return <ReviewerSelfReportedAccessDenied ticketNumber={ticketNumber} />;
+    }
     return (
       <PageFrame wide>
         <BackButton href="/reviewer" label="กลับคิวตรวจสอบ" />
@@ -94,8 +94,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
     );
   }
   if (!ticket) return <ReviewerTicketLoading />;
-
-  const disabled = !editable;
+  const disabled = !active;
   const data = master.result.status === "ready" ? master.result.value : undefined;
   const locationText = [ticket.location.locationName, ticket.location.detailNote]
     .filter(Boolean)
@@ -182,8 +181,6 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
         </div>
       </header>
 
-      {ticket.isSelfReported && <SoDGuardBanner />}
-
       {!active && (
         <Alert role="status" data-tone="success">
           <CheckCircle2 aria-hidden="true" />
@@ -194,20 +191,19 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
           </AlertDescription>
         </Alert>
       )}
-
       <TicketLifecycle status={ticket.status} />
 
-      {active && needsMasterData && master.result.status === "error" && (
+      {active && master.result.status === "error" && (
         <ReviewerError message={reviewerErrorMessage(master.result.error)} retry={master.reload} />
       )}
-      {active && needsMasterData && master.result.status === "loading" && (
+      {active && master.result.status === "loading" && (
         <Skeleton role="status" aria-label="กำลังโหลดข้อมูลอ้างอิง" className="h-24 rounded-lg" />
       )}
-      {active && (data || (disabled && !ticket.pendingReevaluation)) && (
+      {active && data && (
         <TicketReevaluationPanel
           key={`${ticket.pendingReevaluation?.id ?? ticket.id}:${ticket.pendingReevaluation?.status ?? "none"}:${ticket.reevaluationRevision}`}
           ticket={ticket}
-          departments={data?.departments ?? []}
+          departments={data.departments}
           disabled={disabled}
           reload={resource.reload}
         />
@@ -309,11 +305,11 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
         <div className="grid min-w-0 content-start gap-5">
           <DepartmentAssignmentProgress departments={ticket.departments} />
 
-          {active && (data || disabled) && (
+          {active && data && (
             <DepartmentManager
               key={ticket.departments.map(({ departmentId }) => departmentId).join(",")}
               assignments={ticket.departments}
-              departments={data?.departments ?? []}
+              departments={data.departments}
               disabled={disabled}
               onFinal={resource.reload}
               save={async (ids) => {

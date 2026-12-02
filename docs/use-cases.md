@@ -154,8 +154,8 @@
 
 ### `UC-REV-001` — Review Pending Report
 * **Preconditions:** Report is `PENDING_REVIEW`; Actor holds `REVIEWER`; Actor is **not** `report.reporter_id` (`BR-ROLE-004`).
-* **Main Flow:** Open Report → Display current `version`, `updated_at`, Description, Images, Location, latest AI recommendation & status, and candidate Active Tickets → Reviewer inspects/overrides Category, Severity, Departments, Title/Summary, and Matching → Reviewer proceeds to `UC-REV-002`, `UC-REV-003`, or `UC-REV-004`.
-* **Alternatives:** Self-review blocked (`403`); Report updated concurrently forces refresh (`409 STALE_REPORT_VERSION`).
+* **Main Flow:** The Reviewer Queue shows eligible pending Reports and Tickets and their counts. Open an eligible Report → Display current `version`, `updated_at`, Description, Images, Location, latest AI recommendation & status, and candidate Active Tickets → Reviewer inspects/overrides Category, Severity, Departments, Title/Summary, and Matching → Reviewer proceeds to `UC-REV-002`, `UC-REV-003`, or `UC-REV-004`.
+* **Alternatives:** Direct operational URLs and self-review mutations for the caller’s own pending Report or confirmed Ticket return `403 SEPARATION_OF_DUTIES_VIOLATION`. The caller can use `/my-reports` or public Ticket detail. A concurrent Report update forces refresh (`409 STALE_REPORT_VERSION`).
 
 ### `UC-REV-002` — Confirm Report into Existing Ticket
 * **Preconditions:** Report is `PENDING_REVIEW` at expected `version`; target Ticket is **Active**; Reviewer is **neither** the Reporter of the pending Report **nor** a Confirmed Reporter of the target Ticket (`BR-ROLE-004` two-level Separation of Duties); Reviewer provides verified `reportTitle`, active `categoryId`, `severity`, and `≥ 1` active `departmentIds`.
@@ -209,7 +209,7 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 
 ## 9. Department & Ticket Operation Use Cases
 
-* **`UC-DEP-001` — View Department Work Dashboard:** Authenticated `DEPARTMENT_STAFF` (single Department) sees Active Tickets assigned to their Department, filterable/searchable; operational buttons disabled on any Ticket where the staff user is a Reporter (`BR-ROLE-005`).
+* **`UC-DEP-001` — View Department Work Dashboard:** Authenticated `DEPARTMENT_STAFF` (single Department) sees searchable, filterable Active and Resolved Tickets assigned to their Department. Lists and summary counters omit Tickets where the caller is a Confirmed Reporter. Direct workspace URLs for those assigned Tickets return `403 SEPARATION_OF_DUTIES_VIOLATION` (`BR-ROLE-005`). The caller can use public Ticket detail and access the private thread as an eligible Reporter.
 * **`UC-TKT-001` — Start Ticket Work:** Ticket is `CONFIRMED`; Responsible Department Staff (not Reporter) starts work → Ticket transitions to `IN_PROGRESS` → Public Activity + Audit recorded.
 * **`UC-TKT-002` — Request Information During Work:** Reviewer or Responsible Department Staff requests clarification from `CONFIRMED` or `IN_PROGRESS` → creates Thread request (`UC-THR-001`), transitions Ticket to `WAITING_INFORMATION`, emails Reporters.
 * **`UC-TKT-003` — Resume Work:** Ticket is `WAITING_INFORMATION`; Responsible Department Staff (not Reporter) resumes work → Ticket transitions to `IN_PROGRESS` → Public Activity + Audit recorded.
