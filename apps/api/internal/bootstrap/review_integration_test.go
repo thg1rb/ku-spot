@@ -1419,9 +1419,9 @@ func TestMergeTicketsPostgres(t *testing.T) {
 	}
 	activityID := uuid.NewString()
 	if err := db.DB(ctx).Exec(`
-		INSERT INTO public_activity_events (id, ticket_id, type, actor_id, actor_role, summary, created_at)
-		VALUES (?, ?, 'PROGRESS_UPDATED', ?, 'REVIEWER', 'Evidence attached', now())
-	`, activityID, srcTkt.TicketID, reviewerID).Error; err != nil {
+		INSERT INTO public_activity_events (id, ticket_id, type, actor_id, actor_role, department_id, summary, created_at)
+		VALUES (?, ?, 'DEPARTMENT_ACTION', ?, 'DEPARTMENT_STAFF', ?, 'Evidence attached', now())
+	`, activityID, srcTkt.TicketID, reviewerID, departments[0]).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.DB(ctx).Exec(`

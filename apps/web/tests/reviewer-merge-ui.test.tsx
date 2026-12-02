@@ -227,7 +227,7 @@ it("pre-fills source ticket, applies AI merge preview, warns on auto-resolve, an
   open(<ReviewerMergeScreen initialSource={sourceTicket.ticketNumber} />);
 
   const sourceSlot = await screen.findByRole("region", { name: "เคสต้นทาง (จะถูกลบ)" });
-  expect(within(sourceSlot).getByText(sourceTicket.ticketNumber)).toBeTruthy();
+  expect(await within(sourceSlot).findByText(sourceTicket.ticketNumber)).toBeTruthy();
 
   // Select target ticket from picker
   const picker = screen.getByRole("region", { name: "เลือกเคสที่เปิดอยู่" });
