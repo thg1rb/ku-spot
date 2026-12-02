@@ -127,6 +127,24 @@ function mapSuggestionToForm(
   };
 }
 
+function isPairConflictError(cause: unknown) {
+  return (
+    reviewerErrorIs(cause, "TICKET_IS_FINAL") ||
+    reviewerErrorIs(cause, "SEPARATION_OF_DUTIES_VIOLATION") ||
+    reviewerErrorIs(cause, "NOT_FOUND")
+  );
+}
+
+function isBlockingPreviewError(cause: unknown) {
+  return (
+    isPairConflictError(cause) ||
+    reviewerErrorIs(cause, "UNAUTHENTICATED") ||
+    reviewerErrorIs(cause, "FORBIDDEN") ||
+    reviewerErrorIs(cause, "ADMIN_NON_OPERATIONAL") ||
+    reviewerErrorIs(cause, "VALIDATION_ERROR")
+  );
+}
+
 function SelectedSlotCard({
   role,
   ticket,
@@ -398,13 +416,21 @@ export function LiveReviewerMerge({
     status: "ready" | "error";
     data?: MergeTicketsPreview;
     error?: string;
+    aiUnavailable?: boolean;
   }>();
   const [previewNonce, setPreviewNonce] = useState(0);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pairConflictError, setPairConflictError] = useState("");
   const [submitError, setSubmitError] = useState("");
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
+  const conflictSeqRef = useRef(0);
+  const latestContextRef = useRef<{
+    source?: ReviewerTicketSummary;
+    target?: ReviewerTicketSummary;
+    masterData?: PublicMasterData;
+  }>({});
 
   const loadPrefill = useCallback(
     async (signal: AbortSignal) => {
@@ -473,23 +499,58 @@ export function LiveReviewerMerge({
   const dirty = activeEdit?.dirty ?? false;
   const aiApplied = activeEdit?.aiApplied ?? false;
 
+  const sourceId = source?.id ?? "";
+  const targetId = target?.id ?? "";
+  const hasMasterData = Boolean(masterData);
+
   useEffect(() => {
-    if (!pairKey || !source || !target || !masterData) return;
+    latestContextRef.current = { source, target, masterData };
+  }, [source, target, masterData]);
+
+  const handlePairConflict = useCallback(
+    (cause: unknown, srcTicket?: ReviewerTicketSummary, tgtTicket?: ReviewerTicketSummary) => {
+      setPairConflictError(reviewerErrorMessage(cause));
+      setRefreshKey((k) => k + 1);
+      const seq = ++conflictSeqRef.current;
+      const revalidateSlot = async (ticket?: ReviewerTicketSummary) => {
+        if (!ticket) return null;
+        try {
+          const fresh = await getReviewerTicket(ticket.ticketNumber);
+          return isActiveTicket(fresh.status) ? fresh : null;
+        } catch {
+          return null;
+        }
+      };
+      void Promise.all([revalidateSlot(srcTicket), revalidateSlot(tgtTicket)]).then(
+        ([freshSrc, freshTgt]) => {
+          if (conflictSeqRef.current !== seq) return;
+          if (srcTicket) setManualSource(freshSrc);
+          if (tgtTicket) setManualTarget(freshTgt);
+        },
+      );
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!pairKey || !sourceId || !targetId || !hasMasterData) return;
 
     const controller = new AbortController();
     void previewMergeTickets(
-      { sourceTicketId: source.id, targetTicketId: target.id },
+      { sourceTicketId: sourceId, targetTicketId: targetId },
       controller.signal,
     )
       .then((data) => {
         if (controller.signal.aborted) return;
+        const { source: src, target: tgt, masterData: md } = latestContextRef.current;
         setPreviewState({ key: pairKey, nonce: previewNonce, status: "ready", data });
+        if (!src || !tgt || !md) return;
         setFormEdit((prev) =>
           prev?.pairKey === pairKey && prev.dirty
             ? prev
             : {
                 pairKey,
-                state: mapSuggestionToForm(data, source, target, masterData),
+                state: mapSuggestionToForm(data, src, tgt, md),
                 dirty: false,
                 aiApplied: true,
               },
@@ -497,16 +558,22 @@ export function LiveReviewerMerge({
       })
       .catch((cause) => {
         if (controller.signal.aborted) return;
+        const blocking = isBlockingPreviewError(cause);
         setPreviewState({
           key: pairKey,
           nonce: previewNonce,
           status: "error",
           error: reviewerErrorMessage(cause),
+          aiUnavailable: !blocking,
         });
+        if (isPairConflictError(cause)) {
+          const { source: src, target: tgt } = latestContextRef.current;
+          handlePairConflict(cause, src, tgt);
+        }
       });
 
     return () => controller.abort();
-  }, [pairKey, source, target, masterData, previewNonce]);
+  }, [pairKey, sourceId, targetId, hasMasterData, previewNonce, handlePairConflict]);
 
   const currentPreview =
     previewState?.key === pairKey && previewState?.nonce === previewNonce
@@ -514,6 +581,7 @@ export function LiveReviewerMerge({
       : readyPair
         ? { key: pairKey, nonce: previewNonce, status: "loading" as const }
         : { key: "", nonce: previewNonce, status: "idle" as const };
+  const blockingPreviewError = currentPreview.status === "error" && !currentPreview.aiUnavailable;
 
   function applyAISuggestion(suggestion: MergeTicketsPreview) {
     if (!masterData || !source || !target || !pairKey) return;
@@ -537,6 +605,8 @@ export function LiveReviewerMerge({
   }
 
   function pickTicket(picked: ReviewerTicketSummary) {
+    conflictSeqRef.current += 1;
+    setPairConflictError("");
     setSubmitError("");
     if (activeSlot === "source") {
       if (target?.id === picked.id) return;
@@ -551,6 +621,8 @@ export function LiveReviewerMerge({
 
   function swapPair() {
     if (!source || !target) return;
+    conflictSeqRef.current += 1;
+    setPairConflictError("");
     setManualSource(target);
     setManualTarget(source);
     setSubmitError("");
@@ -615,12 +687,8 @@ export function LiveReviewerMerge({
       router.push(`/reviewer/tickets/${result.targetTicketNumber}`);
     } catch (cause) {
       setSubmitError(reviewerErrorMessage(cause));
-      if (
-        reviewerErrorIs(cause, "TICKET_IS_FINAL") ||
-        reviewerErrorIs(cause, "SEPARATION_OF_DUTIES_VIOLATION") ||
-        reviewerErrorIs(cause, "NOT_FOUND")
-      ) {
-        setRefreshKey((k) => k + 1);
+      if (isPairConflictError(cause)) {
+        handlePairConflict(cause, source, target);
       }
     } finally {
       writing.current = false;
@@ -669,6 +737,7 @@ export function LiveReviewerMerge({
       </header>
 
       {prefillError && <ErrorNotice message={prefillError} />}
+      {pairConflictError && <ErrorNotice message={pairConflictError} />}
 
       {master.result.status === "error" && (
         <ReviewerError message={reviewerErrorMessage(master.result.error)} retry={master.reload} />
@@ -682,6 +751,8 @@ export function LiveReviewerMerge({
             activeSlot={activeSlot === "source"}
             onActivate={() => setManualSlot("source")}
             onClear={() => {
+              conflictSeqRef.current += 1;
+              setPairConflictError("");
               setManualSource(null);
               setManualSlot("source");
             }}
@@ -704,6 +775,8 @@ export function LiveReviewerMerge({
             activeSlot={activeSlot === "target"}
             onActivate={() => setManualSlot("target")}
             onClear={() => {
+              conflictSeqRef.current += 1;
+              setPairConflictError("");
               setManualTarget(null);
               setManualSlot("target");
             }}
@@ -751,25 +824,31 @@ export function LiveReviewerMerge({
                   </Alert>
                 )}
 
-                {currentPreview.status === "error" && (
-                  <Alert data-tone="warning">
-                    <Bot aria-hidden="true" />
-                    <AlertTitle>AI ไม่พร้อมใช้งานชั่วคราว — สามารถรวมเคสด้วยตนเองได้ตามปกติ</AlertTitle>
-                    <AlertDescription className="grid gap-2">
-                      <span>{currentPreview.error}</span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="justify-self-start"
-                        onClick={() => setPreviewNonce((n) => n + 1)}
-                      >
-                        <RefreshCw aria-hidden="true" />
-                        ลองขอคำแนะนำจาก AI อีกครั้ง
-                      </Button>
-                    </AlertDescription>
-                  </Alert>
-                )}
+                {currentPreview.status === "error" &&
+                  (currentPreview.aiUnavailable ? (
+                    <Alert data-tone="warning">
+                      <Bot aria-hidden="true" />
+                      <AlertTitle>AI ไม่พร้อมใช้งานชั่วคราว — สามารถรวมเคสด้วยตนเองได้ตามปกติ</AlertTitle>
+                      <AlertDescription className="grid gap-2">
+                        <span>{currentPreview.error}</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="justify-self-start"
+                          onClick={() => {
+                            setPairConflictError("");
+                            setPreviewNonce((n) => n + 1);
+                          }}
+                        >
+                          <RefreshCw aria-hidden="true" />
+                          ลองขอคำแนะนำจาก AI อีกครั้ง
+                        </Button>
+                      </AlertDescription>
+                    </Alert>
+                  ) : (
+                    currentPreview.error && <ErrorNotice message={currentPreview.error} />
+                  ))}
 
                 {currentPreview.status === "ready" && currentPreview.data && (
                   <section
@@ -918,7 +997,7 @@ export function LiveReviewerMerge({
                   </p>
                   <Button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || blockingPreviewError}
                     onClick={() => {
                       if (validateBeforeConfirm()) setConfirmOpen(true);
                     }}

@@ -105,6 +105,7 @@ func (r *Repository) TransferConfirmedReports(ctx context.Context, sourceID, tar
 		UPDATE reports
 		SET requested_target_ticket_id = ?
 		WHERE requested_target_ticket_id = ?
+		  AND status IN ('DRAFT', 'PENDING_REVIEW')
 	`, targetID, sourceID).Error; err != nil {
 		return 0, err
 	}
@@ -140,14 +141,35 @@ func (r *Repository) OutdateTicketReevaluations(ctx context.Context, ticketIDs .
 	`, ticketIDs).Error
 }
 
-func (r *Repository) DeleteSourceTicket(ctx context.Context, sourceID, targetID string) error {
+func (r *Repository) DeleteSourceTicket(ctx context.Context, sourceID, targetID string) ([]string, error) {
 	db := r.db.DB(ctx)
+	var keys []string
+	if err := db.Table("activity_evidence_images aei").
+		Joins("JOIN public_activity_events pae ON pae.id = aei.activity_event_id").
+		Where("pae.ticket_id = ?", sourceID).
+		Order("aei.created_at, aei.id").
+		Pluck("aei.storage_key", &keys).Error; err != nil {
+		return nil, err
+	}
+	// Mark unsent outbox rows terminally failed before reparenting so DeliverNext will not send stale links to the deleted source ticket.
+	if err := db.Exec(`
+		UPDATE email_notification_logs
+		SET status = 'FAILED',
+		    retry_count = GREATEST(retry_count, 3),
+		    last_error = 'source ticket merged and deleted'
+		WHERE ticket_id = ? AND status <> 'SENT'
+	`, sourceID).Error; err != nil {
+		return nil, err
+	}
 	if err := db.Exec(`
 		UPDATE email_notification_logs
 		SET ticket_id = ?
 		WHERE ticket_id = ?
 	`, targetID, sourceID).Error; err != nil {
-		return err
+		return nil, err
 	}
-	return db.Exec(`DELETE FROM tickets WHERE id = ?`, sourceID).Error
+	if err := db.Exec(`DELETE FROM tickets WHERE id = ?`, sourceID).Error; err != nil {
+		return nil, err
+	}
+	return keys, nil
 }

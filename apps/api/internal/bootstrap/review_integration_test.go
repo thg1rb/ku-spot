@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -23,6 +24,7 @@ import (
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	notificationDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/adapters/outbound/postgres"
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/application"
+	notification "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	reportDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/adapters/outbound/postgres"
 	reports "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
 	reportDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
@@ -1330,7 +1332,8 @@ func TestMergeTicketsPostgres(t *testing.T) {
 		},
 	}
 
-	_, reportSvc, reviewSvc, err := registerReports(app, db, auth, storage.NewMemory(), master, audit, nil, analyzer, nil, clock)
+	memStore := storage.NewMemory()
+	_, reportSvc, reviewSvc, err := registerReports(app, db, auth, memStore, master, audit, nil, analyzer, nil, clock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1378,6 +1381,56 @@ func TestMergeTicketsPostgres(t *testing.T) {
 		}
 	}
 
+	// Pending vs terminal requested_target_ticket_id hints
+	rPendingHint := createReport(repBCookie, "Pending hint", "Still waiting review")
+	rRejectedHint := createReport(repBCookie, "Rejected hint", "Should stay null after source delete")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	send(t, app, "POST", "/api/v1/reviewer/reports/"+rRejectedHint+"/reject", `{"expectedVersion":1,"reason":"Not valid"}`, reviewerCookie).want(t, 200, "REJECTED")
+	if err := db.DB(ctx).Exec("UPDATE reports SET requested_target_ticket_id = ? WHERE id IN (?, ?)", srcTkt.TicketID, rPendingHint, rRejectedHint).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Mark target's own confirm notification SENT, then seed PENDING (dead link if sent) + SENT logs on source, plus activity evidence object in memStore.
+	if err := db.DB(ctx).Exec("UPDATE email_notification_logs SET status = 'SENT', sent_at = now() WHERE ticket_id = ?", tgtTkt.TicketID).Error; err != nil {
+		t.Fatal(err)
+	}
+	srcPendingEmailID := uuid.NewString()
+	srcSentEmailID := uuid.NewString()
+	for _, row := range []struct {
+		id, status string
+		sentAt     string
+	}{
+		{srcPendingEmailID, "PENDING", "NULL"},
+		{srcSentEmailID, "SENT", "now()"},
+	} {
+		q := fmt.Sprintf(`
+			INSERT INTO email_notification_logs (id, event_type, ticket_id, report_id, recipient_user_id, recipient_email, subject, body_preview, status, sent_at, created_at)
+			VALUES (?, 'WAITING_INFORMATION', ?, ?, ?, 'rep_a@ku.th', 'Need info', 'Please reply', ?, %s, now())
+		`, row.sentAt)
+		if err := db.DB(ctx).Exec(q, row.id, srcTkt.TicketID, r1, repAID, row.status).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	const evidenceKey = "activity/source-proof.png"
+	if err := memStore.Put(ctx, evidenceKey, "image/png", buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	activityID := uuid.NewString()
+	if err := db.DB(ctx).Exec(`
+		INSERT INTO public_activity_events (id, ticket_id, type, actor_id, actor_role, summary, created_at)
+		VALUES (?, ?, 'PROGRESS_UPDATED', ?, 'REVIEWER', 'Evidence attached', now())
+	`, activityID, srcTkt.TicketID, reviewerID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB(ctx).Exec(`
+		INSERT INTO activity_evidence_images (id, activity_event_id, uploaded_by, storage_key, file_name, mime_type, size_bytes, sort_order, expires_at, created_at)
+		VALUES (?, ?, ?, ?, 'proof.png', 'image/png', 16, 0, NULL, now())
+	`, uuid.NewString(), activityID, reviewerID, evidenceKey).Error; err != nil {
+		t.Fatal(err)
+	}
+
 	previewBody := fmt.Sprintf(`{"sourceTicketId":%q,"targetTicketId":%q}`, srcTkt.TicketID, tgtTkt.TicketID)
 	send(t, app, "POST", "/api/v1/reviewer/tickets/merge/preview", previewBody, repACookie).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	preview := reviewJSON[review.MergeTicketsPreview](t, send(t, app, "POST", "/api/v1/reviewer/tickets/merge/preview", previewBody, reviewerCookie))
@@ -1406,9 +1459,41 @@ func TestMergeTicketsPostgres(t *testing.T) {
 	if err := db.DB(ctx).Table("tickets").Where("id = ?", srcTkt.TicketID).Count(&srcCount).Error; err != nil || srcCount != 0 {
 		t.Fatalf("expected source ticket row deleted, got count=%d (%v)", srcCount, err)
 	}
+	var pendingTarget, rejectedTarget *string
+	if err := db.DB(ctx).Table("reports").Where("id = ?", rPendingHint).Pluck("requested_target_ticket_id", &pendingTarget).Error; err != nil || pendingTarget == nil || *pendingTarget != tgtTkt.TicketID {
+		t.Fatalf("expected pending hint moved to target %s, got %v (%v)", tgtTkt.TicketID, pendingTarget, err)
+	}
+	if err := db.DB(ctx).Table("reports").Where("id = ?", rRejectedHint).Pluck("requested_target_ticket_id", &rejectedTarget).Error; err != nil || rejectedTarget != nil {
+		t.Fatalf("expected rejected report hint cleared to NULL, got %v (%v)", rejectedTarget, err)
+	}
 	var srcEmailCount int64
 	if err := db.DB(ctx).Table("email_notification_logs").Where("ticket_id = ?", srcTkt.TicketID).Count(&srcEmailCount).Error; err != nil || srcEmailCount != 0 {
 		t.Fatalf("expected email_notification_logs moved off source ticket, got count=%d (%v)", srcEmailCount, err)
+	}
+	var pendingLog struct {
+		TicketID   string
+		Status     string
+		RetryCount int
+		LastError  *string
+	}
+	if err := db.DB(ctx).Table("email_notification_logs").Select("ticket_id, status, retry_count, last_error").Where("id = ?", srcPendingEmailID).Scan(&pendingLog).Error; err != nil {
+		t.Fatal(err)
+	}
+	if pendingLog.TicketID != tgtTkt.TicketID || pendingLog.Status != "FAILED" || pendingLog.RetryCount < 3 || pendingLog.LastError == nil {
+		t.Fatalf("expected unsent source email log terminated on reparent, got %+v", pendingLog)
+	}
+	var sentLogStatus string
+	if err := db.DB(ctx).Table("email_notification_logs").Where("id = ?", srcSentEmailID).Pluck("status", &sentLogStatus).Error; err != nil || sentLogStatus != "SENT" {
+		t.Fatalf("expected historical SENT log preserved, got %q (%v)", sentLogStatus, err)
+	}
+	if delivered, err := (notificationDB.Repository{DB: db}).DeliverNext(ctx, func(context.Context, notification.Delivery) error {
+		t.Fatal("DeliverNext must not dispatch terminated source ticket notification")
+		return nil
+	}); err != nil || delivered {
+		t.Fatalf("expected no deliverable outbox rows for merged source, got delivered=%v err=%v", delivered, err)
+	}
+	if _, err := memStore.Get(ctx, evidenceKey); !errors.Is(err, storage.ErrObjectNotFound) {
+		t.Fatalf("expected cascaded source activity evidence object deleted from storage, got %v", err)
 	}
 	var affCount int64
 	if err := db.DB(ctx).Table("ticket_affected_users").Where("ticket_id = ?", tgtTkt.TicketID).Count(&affCount).Error; err != nil || affCount != 2 {

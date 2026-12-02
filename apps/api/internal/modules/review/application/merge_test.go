@@ -3,9 +3,12 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
@@ -30,6 +33,9 @@ type mergePorts struct {
 	outdatedIDs     []string
 	deletedSourceID string
 	deletedTargetID string
+	deleteKeys      []string
+	deletedObjKeys  []string
+	lastMergerInput MergePreviewInput
 }
 
 func (m *mergePorts) Lock(_ context.Context, id string) (ticket.Ticket, error) {
@@ -93,15 +99,20 @@ func (m *mergePorts) OutdateTicketReevaluations(_ context.Context, ticketIDs ...
 	return nil
 }
 
-func (m *mergePorts) DeleteSourceTicket(_ context.Context, sourceID, targetID string) error {
+func (m *mergePorts) DeleteSourceTicket(_ context.Context, sourceID, targetID string) ([]string, error) {
 	m.deletedSourceID = sourceID
 	m.deletedTargetID = targetID
 	delete(m.ticketsByID, sourceID)
 	delete(m.assignsByID, sourceID)
-	return nil
+	return append([]string(nil), m.deleteKeys...), nil
 }
 
-func (m *mergePorts) MergeTickets(_ context.Context, _ MergePreviewInput) (MergeTicketsPreview, error) {
+func (m *mergePorts) DeleteObjects(_ context.Context, keys []string) {
+	m.deletedObjKeys = append([]string(nil), keys...)
+}
+
+func (m *mergePorts) MergeTickets(_ context.Context, in MergePreviewInput) (MergeTicketsPreview, error) {
+	m.lastMergerInput = in
 	if m.mergerErr != nil {
 		return MergeTicketsPreview{}, m.mergerErr
 	}
@@ -137,7 +148,7 @@ func mergeFixture() (*Service, *mergePorts, identity.User) {
 	s := New(ports, base, ports, base, base, nil, base, NoopHooks{}, NoopHooks{}, func() time.Time {
 		return time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	})
-	s.SetMerger(ports, ports)
+	s.SetMerger(ports, ports, ports)
 	return s, ports, actor
 }
 
@@ -184,6 +195,7 @@ func TestPreviewMergeAuthorizationAndSanitization(t *testing.T) {
 
 func TestMergeTicketsCanonicalLockAndAutoResolve(t *testing.T) {
 	s, ports, actor := mergeFixture()
+	ports.deleteKeys = []string{"activities/deleted-evidence.png"}
 	srcID := ports.previewSource.ID
 	tgtID := ports.previewTarget.ID
 
@@ -214,6 +226,9 @@ func TestMergeTicketsCanonicalLockAndAutoResolve(t *testing.T) {
 		t.Fatalf("expected source deleted (%s -> %s) and target reevaluations outdated, got src=%s tgt=%s outdated=%v",
 			srcID, tgtID, ports.deletedSourceID, ports.deletedTargetID, ports.outdatedIDs)
 	}
+	if !slices.Equal(ports.deletedObjKeys, []string{"activities/deleted-evidence.png"}) {
+		t.Fatalf("expected post-commit evidence object cleanup, got %v", ports.deletedObjKeys)
+	}
 	if ports.ticketsByID[tgtID].CategoryID != "cat-2" || ports.ticketsByID[tgtID].ReevaluationRevision != 2 {
 		t.Fatalf("expected target category and revision updated: %+v", ports.ticketsByID[tgtID])
 	}
@@ -222,5 +237,90 @@ func TestMergeTicketsCanonicalLockAndAutoResolve(t *testing.T) {
 	}
 	if len(ports.entries) < 2 {
 		t.Fatalf("expected audit logs for both tickets, got %d", len(ports.entries))
+	}
+}
+
+func TestPreviewMergeNormalizesAISchemaBounds(t *testing.T) {
+	s, ports, actor := mergeFixture()
+	srcID := ports.previewSource.ID
+	tgtID := ports.previewTarget.ID
+
+	manyDepts := make([]string, 0, 25)
+	for i := range 25 {
+		manyDepts = append(manyDepts, fmt.Sprintf("dept-%02d", i))
+	}
+	ports.previewSource.Summary = strings.Repeat("ก", 4500)
+	ports.previewSource.DepartmentIDs = manyDepts
+	ports.activeCats = []MergePreviewCategory{{
+		ID:          "cat-1",
+		Name:        strings.Repeat("ข", 140),
+		Description: strings.Repeat("ค", 500),
+	}}
+	ports.activeDepts = []ReevaluationDepartment{
+		{ID: "dept-1", Name: strings.Repeat("ง", 130), ResponsibilityScope: "   "},
+		{ID: "dept-2", Name: "อาคาร", ResponsibilityScope: strings.Repeat("จ", 700)},
+	}
+	ports.mergerOut = MergeTicketsPreview{
+		SuggestedTitle:           "Merged",
+		SuggestedSummary:         "Summary",
+		SuggestedSeverity:        "HIGH",
+		RecommendedDepartmentIDs: []string{"dept-1"},
+	}
+
+	if _, err := s.PreviewMerge(t.Context(), actor, PreviewMergeInput{SourceTicketID: srcID, TargetTicketID: tgtID}); err != nil {
+		t.Fatalf("PreviewMerge failed: %v", err)
+	}
+	in := ports.lastMergerInput
+	if utf8.RuneCountInString(in.Source.Summary) != 4000 {
+		t.Fatalf("expected source summary truncated to 4000 runes, got %d", utf8.RuneCountInString(in.Source.Summary))
+	}
+	if len(in.Source.DepartmentIDs) != 20 {
+		t.Fatalf("expected department IDs capped at 20, got %d", len(in.Source.DepartmentIDs))
+	}
+	if utf8.RuneCountInString(in.ActiveCategories[0].Name) != 120 || utf8.RuneCountInString(in.ActiveCategories[0].Description) != 400 {
+		t.Fatalf("expected category name/description bounded, got name=%d desc=%d",
+			utf8.RuneCountInString(in.ActiveCategories[0].Name), utf8.RuneCountInString(in.ActiveCategories[0].Description))
+	}
+	if in.ActiveDepts[0].ResponsibilityScope != in.ActiveDepts[0].Name || utf8.RuneCountInString(in.ActiveDepts[0].Name) != 120 {
+		t.Fatalf("expected blank scope fallback to truncated name, got %+v", in.ActiveDepts[0])
+	}
+	if utf8.RuneCountInString(in.ActiveDepts[1].ResponsibilityScope) != 600 {
+		t.Fatalf("expected responsibility scope capped at 600 runes, got %d", utf8.RuneCountInString(in.ActiveDepts[1].ResponsibilityScope))
+	}
+}
+
+func TestMergeTicketsLockAndSoDPrecedenceBeforeInactiveRefs(t *testing.T) {
+	s, ports, actor := mergeFixture()
+	srcID := ports.previewSource.ID
+	tgtID := ports.previewTarget.ID
+
+	ports.inactive = "inactive-ref"
+	ports.reportersByID[srcID] = []string{actor.ID}
+	if _, err := s.MergeTickets(t.Context(), actor, MergeTicketsInput{
+		SourceTicketID: srcID,
+		TargetTicketID: tgtID,
+		Title:          "Title",
+		Summary:        "Summary",
+		CategoryID:     "inactive-ref",
+		Severity:       "HIGH",
+		DepartmentIDs:  []string{"inactive-ref"},
+	}); !errors.Is(err, domain.ErrSoD) {
+		t.Fatalf("expected ErrSoD before inactive category/department error, got %v", err)
+	}
+
+	ports.reportersByID[srcID] = []string{"reporter-a"}
+	src := ports.ticketsByID[srcID]
+	src.Status = ticket.Resolved
+	ports.ticketsByID[srcID] = src
+	if _, err := s.MergeTickets(t.Context(), actor, MergeTicketsInput{
+		SourceTicketID: srcID,
+		TargetTicketID: tgtID,
+		Title:          "Title",
+		Summary:        "Summary",
+		CategoryID:     "inactive-ref",
+		Severity:       "HIGH",
+		DepartmentIDs:  []string{"inactive-ref"},
+	}); !errors.Is(err, ticket.ErrFinal) {
+		t.Fatalf("expected ErrFinal before inactive category/department error, got %v", err)
 	}
 }

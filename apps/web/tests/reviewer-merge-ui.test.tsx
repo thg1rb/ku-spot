@@ -326,3 +326,50 @@ it("allows manual merge when AI preview returns 503 SERVICE_UNAVAILABLE and show
     ),
   );
 });
+
+it("does not mask 409 TICKET_IS_FINAL preview error as AI unavailable and clears stale selections", async () => {
+  let previewCalls = 0;
+  installFetch((path) => {
+    if (path.startsWith("/api/v1/reviewer/tickets?")) {
+      return Response.json({
+        items: [sourceTicket, targetTicket],
+        pagination: { page: 1, pageSize: 25, totalItems: 2, totalPages: 1 },
+      });
+    }
+    if (path === "/api/v1/reviewer/tickets/merge/preview") {
+      previewCalls++;
+      return fail(409, "TICKET_IS_FINAL");
+    }
+    if (path === "/api/v1/reviewer/tickets/" + sourceTicket.ticketNumber) {
+      return Response.json({ ...sourceTicket, status: "RESOLVED" });
+    }
+    if (path === "/api/v1/reviewer/tickets/" + targetTicket.ticketNumber) {
+      return Response.json(targetTicket);
+    }
+    return fail(404, "NOT_FOUND");
+  });
+
+  open(<ReviewerMergeScreen />);
+
+  const picker = await screen.findByRole("region", { name: "เลือกเคสที่เปิดอยู่" });
+  const pickButtons = await within(picker).findAllByRole("button", { name: "ตั้งเป็นต้นทาง" });
+  fireEvent.click(pickButtons[0]);
+  const targetButtons = await within(picker).findAllByRole("button", { name: "ตั้งเป็นปลายทาง" });
+  fireEvent.click(targetButtons[0]);
+
+  expect(await screen.findByText("เรื่องนี้แก้ไขเสร็จแล้ว กรุณาตรวจสอบสถานะล่าสุด")).toBeTruthy();
+  expect(screen.queryByText("AI ไม่พร้อมใช้งานชั่วคราว — สามารถรวมเคสด้วยตนเองได้ตามปกติ")).toBeNull();
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("region", { name: "เคสต้นทาง (จะถูกลบ)" })).queryByText(
+        sourceTicket.ticketNumber,
+      ),
+    ).toBeNull(),
+  );
+  expect(
+    within(screen.getByRole("region", { name: "เคสปลายทาง (เคสหลักที่จะคงอยู่)" })).getByText(
+      targetTicket.ticketNumber,
+    ),
+  ).toBeTruthy();
+  expect(previewCalls).toBe(1);
+});

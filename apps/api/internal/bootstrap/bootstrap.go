@@ -224,7 +224,7 @@ func registerReports(
 	if m, ok := analyzer.(review.TicketMerger); ok {
 		merger = m
 	}
-	reviewService.SetMerger(reviewRepo, merger)
+	reviewService.SetMerger(reviewRepo, merger, service)
 	reviewHTTP.Register(api, reviewService, auth)
 	return service, reportService, reviewService, nil
 }

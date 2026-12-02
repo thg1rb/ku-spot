@@ -66,24 +66,25 @@ func (NoopHooks) OnMajorEvent(context.Context, MajorEvent)                      
 const maxConcurrentHooks = 32
 
 type Service struct {
-	tickets     TicketStore
-	reports     ReportStore
-	queries     QueryStore
-	refs        References
-	tx          reports.TxManager
-	numbers     reports.Numbering
-	audit       reports.AuditRecorder
-	reevaluate  ReevaluationHook
-	reevalStore ReevaluationStore
-	summarizer  TicketSummarizer
-	mergeStore  MergeStore
-	merger      TicketMerger
-	notify      NotificationHook
-	embedder    TicketEmbedHook
-	matcher     ActiveTicketMatcher
-	now         func() time.Time
-	hookSem     chan struct{}
-	hooksWG     sync.WaitGroup
+	tickets       TicketStore
+	reports       ReportStore
+	queries       QueryStore
+	refs          References
+	tx            reports.TxManager
+	numbers       reports.Numbering
+	audit         reports.AuditRecorder
+	reevaluate    ReevaluationHook
+	reevalStore   ReevaluationStore
+	summarizer    TicketSummarizer
+	mergeStore    MergeStore
+	merger        TicketMerger
+	objectDeleter ObjectDeleter
+	notify        NotificationHook
+	embedder      TicketEmbedHook
+	matcher       ActiveTicketMatcher
+	now           func() time.Time
+	hookSem       chan struct{}
+	hooksWG       sync.WaitGroup
 }
 
 func New(tickets TicketStore, reportsRepo ReportStore, queries QueryStore, refs References, tx reports.TxManager,
