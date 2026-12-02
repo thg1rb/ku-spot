@@ -156,6 +156,37 @@ export type ApplyTicketReevaluationInput = {
   departmentIds?: string[];
 };
 
+export type MergeTicketsPreview = {
+  suggestedTitle: string;
+  suggestedSummary: string;
+  suggestedCategoryId: string | null;
+  suggestedSeverity: Severity;
+  recommendedDepartmentIds: string[];
+  keywords: string[];
+  rationale: string | null;
+  modelVersion: string | null;
+};
+
+export type MergeTicketsInput = {
+  sourceTicketId: string;
+  targetTicketId: string;
+  title: string;
+  summary: string;
+  categoryId: string;
+  severity: Severity;
+  departmentIds: string[];
+};
+
+export type MergeTicketsResult = {
+  sourceTicketId: string;
+  sourceTicketNumber: string;
+  targetTicketId: string;
+  targetTicketNumber: string;
+  targetStatus: TicketStatus;
+  movedReportCount: number;
+  movedAffectedCount: number;
+};
+
 export function triggerTicketReevaluation(ticketId: string) {
   return apiFetch<TicketAIReevaluation>(
     "/reviewer/tickets/" + encodeURIComponent(ticketId) + "/reevaluate",
@@ -177,4 +208,19 @@ export function applyTicketReevaluation(
     "POST",
     input,
   );
+}
+
+export function previewMergeTickets(
+  input: { sourceTicketId: string; targetTicketId: string },
+  signal?: AbortSignal,
+) {
+  return apiFetch<MergeTicketsPreview>("/reviewer/tickets/merge/preview", {
+    method: "POST",
+    body: JSON.stringify(input),
+    signal,
+  });
+}
+
+export function mergeTickets(input: MergeTicketsInput) {
+  return mutate<MergeTicketsResult>("tickets/merge", "POST", input);
 }

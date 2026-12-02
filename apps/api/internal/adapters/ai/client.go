@@ -201,6 +201,27 @@ type SummarizeTicketResponse struct {
 	Keywords               []string                   `json:"keywords"`
 }
 
+type MergeTicketSource struct {
+	TicketID        *string  `json:"ticket_id,omitempty"`
+	Title           string   `json:"title"`
+	Description     string   `json:"description"`
+	LocationName    *string  `json:"location_name,omitempty"`
+	CategoryName    *string  `json:"category_name,omitempty"`
+	Severity        *string  `json:"severity,omitempty"`
+	DepartmentCodes []string `json:"department_codes,omitempty"`
+}
+
+type MergeTicketsRequest struct {
+	Domain       string             `json:"domain"`
+	Language     string             `json:"language"`
+	TargetTicket MergeTicketSource  `json:"target_ticket"`
+	SourceTicket MergeTicketSource  `json:"source_ticket"`
+	Categories   []CategoryOption   `json:"categories,omitempty"`
+	Departments  []DepartmentOption `json:"departments,omitempty"`
+}
+
+type MergeTicketsResponse = SummarizeTicketResponse
+
 type Client struct {
 	healthHTTP     *http.Client
 	triageHTTP     *http.Client
@@ -344,14 +365,28 @@ func (c *Client) SummarizeTicket(ctx context.Context, input SummarizeTicketReque
 	if input.Language == "" {
 		input.Language = "th"
 	}
+	return c.postTicketSynthesis(ctx, "/v1/triage/summarize-ticket", input)
+}
+
+func (c *Client) MergeTickets(ctx context.Context, input MergeTicketsRequest) (MergeTicketsResponse, error) {
+	if input.Domain == "" {
+		input.Domain = "campus_facilities"
+	}
+	if input.Language == "" {
+		input.Language = "th"
+	}
+	return c.postTicketSynthesis(ctx, "/v1/triage/merge-tickets", input)
+}
+
+func (c *Client) postTicketSynthesis(ctx context.Context, path string, input any) (SummarizeTicketResponse, error) {
 	var out SummarizeTicketResponse
-	if err := c.postJSON(ctx, "/v1/triage/summarize-ticket", input, &out); err != nil {
+	if err := c.postJSON(ctx, path, input, &out); err != nil {
 		return SummarizeTicketResponse{}, err
 	}
 	out.TicketTitle = strings.TrimSpace(out.TicketTitle)
 	out.TicketDescription = strings.TrimSpace(out.TicketDescription)
 	if out.TicketTitle == "" || out.TicketDescription == "" {
-		return SummarizeTicketResponse{}, fmt.Errorf("%w: empty summarize-ticket output", ErrUnavailable)
+		return SummarizeTicketResponse{}, fmt.Errorf("%w: empty %s output", ErrUnavailable, path)
 	}
 	return out, nil
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -23,6 +24,7 @@ import (
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	notificationDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/adapters/outbound/postgres"
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/application"
+	notification "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	reportDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/adapters/outbound/postgres"
 	reports "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
 	reportDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
@@ -1094,6 +1096,7 @@ type stubReevalAnalyzer struct {
 	analyze   func(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error)
 	embed     func(ctx context.Context, input tickets.TicketEmbeddingInput, summaryWeight, reportsWeight float64) (reportDomain.Embedding, error)
 	summarize func(ctx context.Context, input review.ReevaluationInput) (review.ReevaluationOutput, error)
+	merge     func(ctx context.Context, input review.MergePreviewInput) (review.MergeTicketsPreview, error)
 }
 
 func (s stubReevalAnalyzer) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
@@ -1106,6 +1109,13 @@ func (s stubReevalAnalyzer) EmbedTicket(ctx context.Context, input tickets.Ticke
 
 func (s stubReevalAnalyzer) SummarizeTicket(ctx context.Context, input review.ReevaluationInput) (review.ReevaluationOutput, error) {
 	return s.summarize(ctx, input)
+}
+
+func (s stubReevalAnalyzer) MergeTickets(ctx context.Context, input review.MergePreviewInput) (review.MergeTicketsPreview, error) {
+	if s.merge != nil {
+		return s.merge(ctx, input)
+	}
+	return review.MergeTicketsPreview{}, nil
 }
 
 func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
@@ -1275,4 +1285,219 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 	if detailFinal.PendingReevaluation != nil || detailFinal.Title != "Updated: Broken light & exposed wire" || detailFinal.Severity != "CRITICAL" {
 		t.Fatalf("unexpected final ticket after apply: %+v", detailFinal)
 	}
+}
+
+func TestMergeTicketsPostgres(t *testing.T) {
+	db := testDatabase(t)
+	ctx := t.Context()
+	clock := func() time.Time { return time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC) }
+	app := platform.NewServer(nil, nil)
+	const origin = "http://localhost:3000"
+	settings := config.Auth{AppBaseURL: origin, BootstrapAdminEmails: []string{"admin@ku.th"}}
+	auth, _, master, audit := registerIdentity(app, db, settings, provider{accounts: map[string]identity.ExternalIdentity{
+		"rep_a":    account("rep_a@ku.th", "rep_a"),
+		"rep_b":    account("rep_b@ku.th", "rep_b"),
+		"reviewer": account("reviewer@ku.th", "reviewer"),
+	}}, clock)
+
+	var categories, departments []string
+	if err := db.DB(ctx).Table("categories").Order("id").Pluck("id", &categories).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB(ctx).Table("departments").Order("id").Pluck("id", &departments).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	analyzer := stubReevalAnalyzer{
+		analyze: func(_ context.Context, _ reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+			return reports.AnalyzeOutput{RequestID: "req-1", Provider: "mock", Model: "gemini-2.5-flash"}, nil
+		},
+		embed: func(_ context.Context, _ tickets.TicketEmbeddingInput, _, _ float64) (reportDomain.Embedding, error) {
+			return reportDomain.Embedding{Model: "gemini-embedding-001", Dimensions: 2, TextVersion: "v1", Values: []float64{1, 0}}, nil
+		},
+		merge: func(_ context.Context, in review.MergePreviewInput) (review.MergeTicketsPreview, error) {
+			cat := categories[0]
+			rat := "รวมท่อน้ำแตกกับน้ำท่วมทางเดิน"
+			mod := "gemini-2.5-flash"
+			return review.MergeTicketsPreview{
+				SuggestedTitle:           "Merged: " + in.Target.Title,
+				SuggestedSummary:         in.Target.Summary + " + " + in.Source.Summary,
+				SuggestedCategoryID:      &cat,
+				SuggestedSeverity:        "CRITICAL",
+				RecommendedDepartmentIDs: []string{departments[0], departments[1]},
+				Keywords:                 []string{"ท่อน้ำแตก"},
+				Rationale:                &rat,
+				ModelVersion:             &mod,
+			}, nil
+		},
+	}
+
+	memStore := storage.NewMemory()
+	_, reportSvc, reviewSvc, err := registerReports(app, db, auth, memStore, master, audit, nil, analyzer, nil, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, repACookie := login(t, app, "rep_a", "/")
+	_, repBCookie := login(t, app, "rep_b", "/")
+	_, reviewerCookie := login(t, app, "reviewer", "/")
+	repAID, _ := me(t, app, repACookie)
+	repBID, _ := me(t, app, repBCookie)
+	reviewerID, _ := me(t, app, reviewerCookie)
+	for _, uid := range []string{reviewerID, repAID} {
+		if err := db.DB(ctx).Exec("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') ON CONFLICT DO NOTHING", uid).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var buf bytes.Buffer
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	_ = png.Encode(&buf, img)
+	createReport := func(cookie *http.Cookie, title, desc string) string {
+		up := mediaUpload(t, app, cookie, origin, buf.Bytes())
+		up.want(t, 201, "imageId")
+		imgID := reviewJSON[struct{ ImageID string }](t, up).ImageID
+		body := fmt.Sprintf(`{"title":%q,"description":%q,"locationName":"Gate","lat":13.85,"lng":100.56,"imageIds":[%q]}`, title, desc, imgID)
+		res := send(t, app, "POST", "/api/v1/reports", body, cookie)
+		res.want(t, 201, "PENDING_REVIEW")
+		return reviewJSON[struct{ ID string }](t, res).ID
+	}
+
+	r1 := createReport(repACookie, "Source pipe leak", "Leak at gate")
+	r2 := createReport(repBCookie, "Target pipe burst", "Burst at gate")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	srcConfirm := fmt.Sprintf(`{"expectedVersion":1,"title":"Source leak","summary":"Leak at gate","categoryId":%q,"severity":"MEDIUM","departmentIds":[%q],"reportTitle":"Source leak"}`, categories[0], departments[0])
+	tgtConfirm := fmt.Sprintf(`{"expectedVersion":1,"title":"Target burst","summary":"Burst at gate","categoryId":%q,"severity":"HIGH","departmentIds":[%q],"reportTitle":"Target burst"}`, categories[0], departments[0])
+	srcTkt := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r1+"/confirm-new", srcConfirm, reviewerCookie))
+	tgtTkt := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r2+"/confirm-new", tgtConfirm, reviewerCookie))
+
+	// repB affected on both (deduped), reviewer affected on source only (transferred).
+	for _, pair := range [][2]string{{srcTkt.TicketID, repBID}, {tgtTkt.TicketID, repBID}, {srcTkt.TicketID, reviewerID}} {
+		if err := db.DB(ctx).Exec("INSERT INTO ticket_affected_users (ticket_id, user_id, created_at) VALUES (?, ?, now())", pair[0], pair[1]).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Pending vs terminal requested_target_ticket_id hints
+	rPendingHint := createReport(repBCookie, "Pending hint", "Still waiting review")
+	rRejectedHint := createReport(repBCookie, "Rejected hint", "Should stay null after source delete")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	send(t, app, "POST", "/api/v1/reviewer/reports/"+rRejectedHint+"/reject", `{"expectedVersion":1,"reason":"Not valid"}`, reviewerCookie).want(t, 200, "REJECTED")
+	if err := db.DB(ctx).Exec("UPDATE reports SET requested_target_ticket_id = ? WHERE id IN (?, ?)", srcTkt.TicketID, rPendingHint, rRejectedHint).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Mark target's own confirm notification SENT, then seed PENDING (dead link if sent) + SENT logs on source, plus activity evidence object in memStore.
+	if err := db.DB(ctx).Exec("UPDATE email_notification_logs SET status = 'SENT', sent_at = now() WHERE ticket_id = ?", tgtTkt.TicketID).Error; err != nil {
+		t.Fatal(err)
+	}
+	srcPendingEmailID := uuid.NewString()
+	srcSentEmailID := uuid.NewString()
+	for _, row := range []struct {
+		id, status string
+		sentAt     string
+	}{
+		{srcPendingEmailID, "PENDING", "NULL"},
+		{srcSentEmailID, "SENT", "now()"},
+	} {
+		q := fmt.Sprintf(`
+			INSERT INTO email_notification_logs (id, event_type, ticket_id, report_id, recipient_user_id, recipient_email, subject, body_preview, status, sent_at, created_at)
+			VALUES (?, 'WAITING_INFORMATION', ?, ?, ?, 'rep_a@ku.th', 'Need info', 'Please reply', ?, %s, now())
+		`, row.sentAt)
+		if err := db.DB(ctx).Exec(q, row.id, srcTkt.TicketID, r1, repAID, row.status).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	const evidenceKey = "activity/source-proof.png"
+	if err := memStore.Put(ctx, evidenceKey, "image/png", buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	activityID := uuid.NewString()
+	if err := db.DB(ctx).Exec(`
+		INSERT INTO public_activity_events (id, ticket_id, type, actor_id, actor_role, department_id, summary, created_at)
+		VALUES (?, ?, 'DEPARTMENT_ACTION', ?, 'DEPARTMENT_STAFF', ?, 'Evidence attached', now())
+	`, activityID, srcTkt.TicketID, reviewerID, departments[0]).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB(ctx).Exec(`
+		INSERT INTO activity_evidence_images (id, activity_event_id, uploaded_by, storage_key, file_name, mime_type, size_bytes, sort_order, expires_at, created_at)
+		VALUES (?, ?, ?, ?, 'proof.png', 'image/png', 16, 0, NULL, now())
+	`, uuid.NewString(), activityID, reviewerID, evidenceKey).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	previewBody := fmt.Sprintf(`{"sourceTicketId":%q,"targetTicketId":%q}`, srcTkt.TicketID, tgtTkt.TicketID)
+	send(t, app, "POST", "/api/v1/reviewer/tickets/merge/preview", previewBody, repACookie).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	preview := reviewJSON[review.MergeTicketsPreview](t, send(t, app, "POST", "/api/v1/reviewer/tickets/merge/preview", previewBody, reviewerCookie))
+	if preview.SuggestedTitle != "Merged: Target burst" || preview.SuggestedSeverity != "CRITICAL" || len(preview.RecommendedDepartmentIDs) != 2 {
+		t.Fatalf("unexpected preview: %+v", preview)
+	}
+
+	mergeBody := fmt.Sprintf(`{"sourceTicketId":%q,"targetTicketId":%q,"title":"Merged burst","summary":"Combined incident","categoryId":%q,"severity":"CRITICAL","departmentIds":[%q,%q]}`,
+		srcTkt.TicketID, tgtTkt.TicketID, categories[0], departments[0], departments[1])
+	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, repACookie).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+
+	res := reviewJSON[review.MergeTicketsResult](t, send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, reviewerCookie))
+	if res.SourceTicketID != srcTkt.TicketID || res.TargetTicketID != tgtTkt.TicketID || res.TargetStatus != "CONFIRMED" || res.MovedReportCount != 1 || res.MovedAffectedCount != 1 {
+		t.Fatalf("unexpected postgres merge result: %+v", res)
+	}
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	tgtDetail := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+tgtTkt.TicketNumber, "", reviewerCookie))
+	if tgtDetail.ConfirmedReportCount != 2 || len(tgtDetail.Reports) != 2 || tgtDetail.Title != "Merged burst" || tgtDetail.Severity != "CRITICAL" || len(tgtDetail.Departments) != 2 {
+		t.Fatalf("unexpected target ticket after merge: %+v", tgtDetail)
+	}
+	send(t, app, "GET", "/api/v1/reviewer/tickets/"+srcTkt.TicketNumber, "", reviewerCookie).want(t, 404, "NOT_FOUND")
+	var srcCount int64
+	if err := db.DB(ctx).Table("tickets").Where("id = ?", srcTkt.TicketID).Count(&srcCount).Error; err != nil || srcCount != 0 {
+		t.Fatalf("expected source ticket row deleted, got count=%d (%v)", srcCount, err)
+	}
+	var pendingTarget, rejectedTarget *string
+	if err := db.DB(ctx).Table("reports").Select("requested_target_ticket_id").Where("id = ?", rPendingHint).Scan(&pendingTarget).Error; err != nil || pendingTarget == nil || *pendingTarget != tgtTkt.TicketID {
+		t.Fatalf("expected pending hint moved to target %s, got %v (%v)", tgtTkt.TicketID, pendingTarget, err)
+	}
+	if err := db.DB(ctx).Table("reports").Select("requested_target_ticket_id").Where("id = ?", rRejectedHint).Scan(&rejectedTarget).Error; err != nil || rejectedTarget != nil {
+		t.Fatalf("expected rejected report hint cleared to NULL, got %v (%v)", rejectedTarget, err)
+	}
+	var srcEmailCount int64
+	if err := db.DB(ctx).Table("email_notification_logs").Where("ticket_id = ?", srcTkt.TicketID).Count(&srcEmailCount).Error; err != nil || srcEmailCount != 0 {
+		t.Fatalf("expected email_notification_logs moved off source ticket, got count=%d (%v)", srcEmailCount, err)
+	}
+	var pendingLog struct {
+		TicketID   string
+		Status     string
+		RetryCount int
+		LastError  *string
+	}
+	if err := db.DB(ctx).Table("email_notification_logs").Select("ticket_id, status, retry_count, last_error").Where("id = ?", srcPendingEmailID).Scan(&pendingLog).Error; err != nil {
+		t.Fatal(err)
+	}
+	if pendingLog.TicketID != tgtTkt.TicketID || pendingLog.Status != "FAILED" || pendingLog.RetryCount < 3 || pendingLog.LastError == nil {
+		t.Fatalf("expected unsent source email log terminated on reparent, got %+v", pendingLog)
+	}
+	var sentLogStatus string
+	if err := db.DB(ctx).Table("email_notification_logs").Select("status").Where("id = ?", srcSentEmailID).Scan(&sentLogStatus).Error; err != nil || sentLogStatus != "SENT" {
+		t.Fatalf("expected historical SENT log preserved, got %q (%v)", sentLogStatus, err)
+	}
+	if delivered, err := (notificationDB.Repository{DB: db}).DeliverNext(ctx, func(context.Context, notification.Delivery) error {
+		t.Fatal("DeliverNext must not dispatch terminated source ticket notification")
+		return nil
+	}); err != nil || delivered {
+		t.Fatalf("expected no deliverable outbox rows for merged source, got delivered=%v err=%v", delivered, err)
+	}
+	if _, err := memStore.Get(ctx, evidenceKey); !errors.Is(err, storage.ErrObjectNotFound) {
+		t.Fatalf("expected cascaded source activity evidence object deleted from storage, got %v", err)
+	}
+	var affCount int64
+	if err := db.DB(ctx).Table("ticket_affected_users").Where("ticket_id = ?", tgtTkt.TicketID).Count(&affCount).Error; err != nil || affCount != 2 {
+		t.Fatalf("expected 2 merged affected users, got %d (%v)", affCount, err)
+	}
+	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, reviewerCookie).want(t, 404, "NOT_FOUND")
 }

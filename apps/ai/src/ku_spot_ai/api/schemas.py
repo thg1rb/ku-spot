@@ -852,7 +852,204 @@ class SummarizeTicketResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# 4. Embed Ticket Only (No LLM call — e.g. after Reviewer edits final Ticket)
+# 4. Merge Two Tickets (Title + Description + Category + Severity + Depts)
+# ---------------------------------------------------------------------------
+
+
+class MergeTicketSource(BaseModel):
+    ticket_id: str | None = Field(default=None, max_length=128)
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=4000)
+    location_name: str | None = Field(default=None, max_length=200)
+    category_name: str | None = Field(default=None, max_length=120)
+    severity: SeverityLevel | None = None
+    department_codes: list[NonBlankCodeItem] = Field(default_factory=list, max_length=20)
+
+    @field_validator("ticket_id", "location_name", "category_name")
+    @classmethod
+    def normalize_optional_fields(cls, value: str | None) -> str | None:
+        return _normalize_optional_text(value)
+
+    @field_validator("title")
+    @classmethod
+    def check_title(cls, value: str) -> str:
+        return _require_non_blank(value, "title")
+
+    @field_validator("description")
+    @classmethod
+    def check_description(cls, value: str) -> str:
+        return _require_non_blank(value, "description")
+
+    @field_validator("department_codes")
+    @classmethod
+    def check_department_codes(cls, values: list[str]) -> list[str]:
+        return [_require_non_blank(item, "department_codes") for item in values]
+
+
+class MergeTicketsRequest(BaseModel):
+    model_config = ConfigDict(
+        allow_inf_nan=False,
+        json_schema_extra={
+            "example": {
+                "domain": "campus_facilities",
+                "language": "th",
+                "target_ticket": {
+                    "ticket_id": "TKT-2026-0041",
+                    "title": "ตู้ไฟหน้าลิฟต์ ศร.3 ชั้น 2 มีกลิ่นไหม้",
+                    "description": "เดินผ่านหน้าลิฟต์ชั้น 2 ได้กลิ่นเหม็นไหม้และมีเสียงช็อตเบา ๆ เป็นระยะ",
+                    "location_name": "อาคารศูนย์เรียนรวม 3 (ศร.3) ชั้น 2",
+                    "category_name": "ไฟฟ้าและแสงสว่าง",
+                    "severity": "HIGH",
+                    "department_codes": ["BUILDINGS_UTILITIES"],
+                },
+                "source_ticket": {
+                    "ticket_id": "TKT-2026-0042",
+                    "title": "ตู้เบรกเกอร์โถงลิฟต์ ศร.3 ชั้น 2 ร้อนผิดปกติและมีประกายไฟ",
+                    "description": "พบตู้เบรกเกอร์ข้างลิฟต์ชั้น 2 ร้อนจัด มีกลิ่นไหม้แรง และเห็นประกายไฟเล็กน้อย",
+                    "location_name": "อาคารศูนย์เรียนรวม 3 (ศร.3) โถงลิฟต์ชั้น 2",
+                    "category_name": "ความปลอดภัยและการจราจร",
+                    "severity": "CRITICAL",
+                    "department_codes": ["SAFETY_SECURITY"],
+                },
+                "categories": [
+                    {
+                        "code": "ELECTRICAL",
+                        "name": "ไฟฟ้าและแสงสว่าง",
+                        "description": "ระบบไฟฟ้า ตู้ควบคุม ไฟส่องสว่าง ปลั๊ก และสายไฟ",
+                    },
+                    {
+                        "code": "BUILDING",
+                        "name": "อาคารและสถานที่",
+                        "description": "โครงสร้างอาคาร ประตู หน้าต่าง ลิฟต์ และเฟอร์นิเจอร์ส่วนกลาง",
+                    },
+                    {
+                        "code": "WATER",
+                        "name": "น้ำและท่อระบายน้ำ",
+                        "description": "ระบบประปา น้ำรั่ว ท่ออุดตัน และน้ำท่วมขัง",
+                    },
+                    {
+                        "code": "INTERNET",
+                        "name": "อินเทอร์เน็ตและอุปกรณ์",
+                        "description": "เครือข่าย Wi-Fi KUWIN สาย LAN และอุปกรณ์ไอทีส่วนกลาง",
+                    },
+                    {
+                        "code": "SAFETY",
+                        "name": "ความปลอดภัยและการจราจร",
+                        "description": "จุดเสี่ยงอันตราย อัคคีภัย สิ่งกีดขวาง และการจราจร",
+                    },
+                ],
+                "departments": [
+                    {
+                        "code": "BUILDINGS_UTILITIES",
+                        "name": "กองอาคารสถานที่และสาธารณูปโภค",
+                        "responsibility_scope": "ซ่อมบำรุงระบบไฟฟ้า ตู้ควบคุมไฟ แสงสว่าง ประปา ท่อระบายน้ำ และโครงสร้างอาคารส่วนกลาง",
+                        "supported_categories": ["ELECTRICAL", "BUILDING", "WATER"],
+                        "location_scope": "อาคารและพื้นที่ส่วนกลาง มก. บางเขน",
+                    },
+                    {
+                        "code": "SAFETY_SECURITY",
+                        "name": "งานรักษาความปลอดภัยและจราจร",
+                        "responsibility_scope": "กั้นพื้นที่อันตราย ระงับเหตุฉุกเฉินเบื้องต้น อัคคีภัย และความปลอดภัยการสัญจรภายในวิทยาเขต",
+                        "supported_categories": ["SAFETY", "ELECTRICAL"],
+                        "location_scope": "ทุกพื้นที่ภายใน มก. บางเขน",
+                    },
+                    {
+                        "code": "OCS_NETWORK",
+                        "name": "สำนักบริการคอมพิวเตอร์ (เครือข่าย)",
+                        "responsibility_scope": "ดูแลระบบอินเทอร์เน็ต Wi-Fi KUWIN เครือข่ายสาย LAN และระบบบัญชีผู้ใช้ไอที",
+                        "supported_categories": ["INTERNET"],
+                        "location_scope": "ทุกอาคารเรียนและหอสมุด มก. บางเขน",
+                    },
+                ],
+                "department_min_confidence": DEFAULT_DEPARTMENT_MIN_CONFIDENCE,
+                "max_recommended_departments": DEFAULT_MAX_RECOMMENDED_DEPARTMENTS,
+                "severity_rubric": {
+                    "LOW": "ผลกระทบจำกัด ไม่กระทบความปลอดภัยหรือการใช้งานหลัก เช่น ความชำรุดเล็กน้อยหรือความสวยงาม",
+                    "MEDIUM": "กระทบความสะดวกหรือการใช้งานบางส่วน แต่ยังมีทางเลือกทดแทน เช่น ไฟบางจุดดับหรืออุปกรณ์บางชิ้นชำรุด",
+                    "HIGH": "กระทบการใช้งานหลักของพื้นที่ส่วนกลางหรือผู้ใช้จำนวนมาก เช่น น้ำไม่ไหล อินเทอร์เน็ตล่มทั้งอาคาร หรือลิฟต์ใช้งานไม่ได้",
+                    "CRITICAL": "มีความเสี่ยงอันตรายต่อความปลอดภัย ชีวิต หรือทรัพย์สินโดยตรง ต้องรับทราบเร่งด่วน เช่น ไฟฟ้าลัดวงจร/ไฟรั่ว โครงสร้างเสี่ยงถล่ม หรือน้ำท่วมขังบริเวณอุปกรณ์ไฟฟ้า",
+                },
+                "severity_weights": {
+                    "safety_risk": 0.4,
+                    "operational_impact": 0.25,
+                    "affected_scope": 0.2,
+                    "urgency": 0.15,
+                },
+                "severity_thresholds": {
+                    "medium": 0.8,
+                    "high": 1.6,
+                    "critical": 2.35,
+                },
+                "safety_override": True,
+            }
+        },
+    )
+
+    domain: str = Field(
+        default="campus_facilities",
+        min_length=1,
+        max_length=80,
+        pattern=DOMAIN_PATTERN,
+    )
+    language: str = Field(
+        default="th",
+        min_length=2,
+        max_length=16,
+        pattern=LANGUAGE_PATTERN,
+    )
+    target_ticket: MergeTicketSource
+    source_ticket: MergeTicketSource
+    categories: list[CategoryOption] = Field(default_factory=list, max_length=50)
+    departments: list[DepartmentOption] = Field(default_factory=list, max_length=50)
+    department_min_confidence: float = Field(
+        default=DEFAULT_DEPARTMENT_MIN_CONFIDENCE, ge=0.0, le=1.0
+    )
+    max_recommended_departments: int = Field(
+        default=DEFAULT_MAX_RECOMMENDED_DEPARTMENTS,
+        ge=1,
+        le=MAX_RECOMMENDED_DEPARTMENTS_LIMIT,
+    )
+    severity_rubric: SeverityRubricInput = Field(default_factory=SeverityRubricInput)
+    severity_weights: SeverityWeightsInput = Field(default_factory=SeverityWeightsInput)
+    severity_thresholds: SeverityThresholdsInput = Field(default_factory=SeverityThresholdsInput)
+    safety_override: bool = True
+
+    @field_validator("categories")
+    @classmethod
+    def check_unique_categories(cls, value: list[CategoryOption]) -> list[CategoryOption]:
+        return _require_unique_option_codes(value, "categories")
+
+    @field_validator("departments")
+    @classmethod
+    def check_unique_departments(cls, value: list[DepartmentOption]) -> list[DepartmentOption]:
+        return _require_unique_option_codes(value, "departments")
+
+    @model_validator(mode="after")
+    def validate_distinct_tickets(self) -> MergeTicketsRequest:
+        if (
+            self.target_ticket.ticket_id is not None
+            and self.source_ticket.ticket_id is not None
+            and self.target_ticket.ticket_id.lower() == self.source_ticket.ticket_id.lower()
+        ):
+            raise ValueError("target_ticket.ticket_id and source_ticket.ticket_id must be distinct")
+        return self
+
+
+class MergeTicketsResponse(BaseModel):
+    request_id: str
+    provider: str
+    model: str
+    latency_ms: int = Field(ge=0)
+    ticket_title: str
+    ticket_description: str
+    classification: ClassificationResult | None = None
+    severity: SeverityResult
+    recommended_departments: list[DepartmentRecommendation] = Field(default_factory=list)
+    keywords: list[str] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# 5. Embed Ticket Only (No LLM call — e.g. after Reviewer edits final Ticket)
 # ---------------------------------------------------------------------------
 
 

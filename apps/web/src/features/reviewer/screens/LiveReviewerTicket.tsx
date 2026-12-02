@@ -9,6 +9,7 @@ import {
   Clock,
   ExternalLink,
   FileText,
+  GitMerge,
   History,
   MapPin,
 } from "lucide-react";
@@ -170,6 +171,14 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
             </dl>
             <div className="grid gap-2 p-4 [&_button]:w-full">
               <LiveRequestInfo ticket={ticket} disabled={disabled} reload={resource.reload} />
+              {active && !disabled && (
+                <Button asChild variant="outline" className="w-full justify-center">
+                  <Link href={`/reviewer/tickets/merge?source=${ticket.ticketNumber}`}>
+                    <GitMerge aria-hidden="true" />
+                    รวมกับเคสอื่น
+                  </Link>
+                </Button>
+              )}
               <Button asChild variant="outline" className="w-full justify-center">
                 <Link href={`/tickets/${ticket.ticketNumber}`}>
                   เปิดรายละเอียดสาธารณะ

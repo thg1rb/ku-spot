@@ -136,6 +136,8 @@ func TestReviewerRequestValidation(t *testing.T) {
 		{"GET", "/tickets/bad", ""},
 		{"POST", "/reports/bad/confirm-new", "{}"},
 		{"POST", "/reports/" + reportID + "/confirm-existing", `{"targetTicketId":"bad"}`},
+		{"POST", "/tickets/merge/preview", `{"sourceTicketId":"bad","targetTicketId":"` + reportID + `"}`},
+		{"POST", "/tickets/merge", `{"sourceTicketId":"` + reportID + `","targetTicketId":"bad","title":"x","summary":"y","categoryId":"` + reportID + `","severity":"HIGH","departmentIds":["` + reportID + `"]}`},
 		{"PUT", "/tickets/" + reportID + "/departments", `{"departmentIds":["bad"]}`},
 	} {
 		t.Run(tc.method+tc.path+tc.body, func(t *testing.T) {

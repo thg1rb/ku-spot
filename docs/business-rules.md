@@ -21,7 +21,7 @@ BR-<DOMAIN>-<NUMBER>
 | `BR-GEN-003` | MVP supports Kasetsart University, Bangkhen Campus only. |
 | `BR-GEN-004` | `Report` and `Ticket` are distinct entities with separate lifecycles. |
 | `BR-GEN-005` | One `CONFIRMED` Report references **exactly one** Ticket. |
-| `BR-GEN-006` | One Ticket must contain **at least one** `CONFIRMED` Report. |
+| `BR-GEN-006` | One Ticket must contain **at least one** `CONFIRMED` Report (when an Active Ticket is merged into another Active Ticket via [ADR 0017](decisions/0017-reviewer-ticket-merge.md), all Confirmed Reports move to Target and the empty Source Ticket is deleted). |
 | `BR-GEN-007` | AI operates strictly as Decision Support; humans hold final decision authority. |
 | `BR-GEN-008` | AI failure must never cause Report submission to fail. |
 
@@ -123,7 +123,11 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-REV-007` | Rejecting a Report requires a non-empty `rejection_reason`. |
 | `BR-REV-008` | Sensitive information (e.g., PII, personal attack, policy violation) is a valid reason to reject a Report. |
 | `BR-REV-009` | Reviewers must never review, confirm, or reject a Report they submitted themselves. Exact pending Report lookup in the Reviewer workspace denies access to the caller’s own Report. |
-| `BR-REV-010` | AI failure must never prevent Reviewers from reviewing, categorizing, matching, confirming, or rejecting Reports manually. |
+| `BR-REV-010` | AI failure must never prevent Reviewers from reviewing, categorizing, matching, confirming, merging, or rejecting Reports/Tickets manually. |
+| `BR-REV-011` | Reviewers may merge one Active Source Ticket into a different Active Target Ticket (`sourceTicketId != targetTicketId`; Final `RESOLVED` Tickets cannot be merged; see [ADR 0017](decisions/0017-reviewer-ticket-merge.md)). |
+| `BR-REV-012` | Reviewers must never merge Tickets when the caller is a Confirmed Reporter of either the Source Ticket or the Target Ticket (`403 SEPARATION_OF_DUTIES_VIOLATION`). |
+| `BR-REV-013` | Merging transfers Confirmed Reports, pending hints, unique `ticket_affected_users`, and `email_notification_logs` from Source to Target, updates Target with Reviewer-verified fields (preserving retained completed Departments and evaluating `BR-DEP-007` Auto-`RESOLVED`), records `MERGE_TICKETS` audit logs for both Tickets, and permanently deletes the Source Ticket. |
+| `BR-REV-014` | AI merge synthesis (`POST /v1/triage/merge-tickets`) is strictly advisory; Reviewers confirm final merged Title, Summary, Category, Severity, and Responsible Departments. |
 
 ---
 
@@ -333,6 +337,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Review / Confirm / Reject Pending Report | No | No | Yes | No | No | **Not Reporter of Report** (`BR-ROLE-004`) + latest `version`; for `confirm-existing`, also **Not Reporter of Target Ticket** |
 | Review Ticket AI Re-evaluation | No | No | Yes | No | No | **Active Ticket** + **Not a Confirmed Reporter of the Ticket** |
 | Add / Remove Responsible Departments on Active Ticket | No | No | Yes | No | No | Active Ticket + **Not Reporter of Ticket** |
+| Merge Two Active Tickets | No | No | Yes | No | No | Both Tickets Active + `source != target` + **Not Reporter of Source or Target Ticket** |
 | Start Work / Resume Work / Record Action / Confirm Dept Completion | No | No | No | Yes | No | Assigned Dept + **Not Reporter of Ticket** (`BR-ROLE-005`) |
 | Request Additional Info (`WAITING_INFORMATION`) | No | No | Yes | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept (if Staff) + **Not Reporter of Ticket** (each opening emails eligible Confirmed Reporters) |
 | Read / Post in Additional Information Thread | No | Own Ticket | Any active Reviewer | Assigned Dept | No | Active non-Admin participant (`BR-THR-002`..`005`); **post only in `WAITING_INFORMATION`**, read-only history in `IN_PROGRESS` when messages exist. Follow-up posts do not queue email or a status event |

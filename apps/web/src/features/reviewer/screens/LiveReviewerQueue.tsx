@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
-import { ArrowRight, Clock, ImageIcon, Layers } from "lucide-react";
+import { ArrowRight, Clock, GitMerge, ImageIcon, Layers } from "lucide-react";
 import { Choice, labelOptions, PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PaginationBar } from "@/components/shared/PaginationBar";
@@ -48,12 +48,14 @@ const aiOptions = [
 export function ReviewerQueueHeader({
   counts,
   tabs,
+  actions,
 }: {
   counts?: {
     pendingCount: number;
     activeTicketCount: number;
   };
   tabs: ReactNode;
+  actions?: ReactNode;
 }) {
   return (
     <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
@@ -67,24 +69,27 @@ export function ReviewerQueueHeader({
               ศูนย์กลางการตรวจสอบ · มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน
             </p>
           </div>
-          <div>{tabs}</div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {tabs}
+            {actions}
+          </div>
         </div>
-        <dl className="grid grid-cols-2 divide-x divide-border border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
-          <div className="grid content-center gap-1 px-4 py-3.5 sm:px-5">
-            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Clock size={14} className="shrink-0" aria-hidden="true" />
+        <dl className="grid divide-y divide-border border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
+          <div className="flex items-center justify-between gap-4 px-5 py-4">
+            <dt className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Clock size={15} className="shrink-0 text-primary" aria-hidden="true" />
               รอตรวจสอบ
             </dt>
-            <dd className="text-3xl font-semibold leading-tight text-foreground tabular-nums">
+            <dd className="text-2xl font-semibold leading-tight text-foreground tabular-nums sm:text-3xl">
               {counts ? counts.pendingCount : "—"}
             </dd>
           </div>
-          <div className="grid content-center gap-1 px-4 py-3.5 sm:px-5">
-            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Layers size={14} className="shrink-0" aria-hidden="true" />
+          <div className="flex items-center justify-between gap-4 px-5 py-4">
+            <dt className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Layers size={15} className="shrink-0 text-primary" aria-hidden="true" />
               เคสที่กำลังดำเนินการ
             </dt>
-            <dd className="text-3xl font-semibold leading-tight text-foreground tabular-nums">
+            <dd className="text-2xl font-semibold leading-tight text-foreground tabular-nums sm:text-3xl">
               {counts ? counts.activeTicketCount : "—"}
             </dd>
           </div>
@@ -243,6 +248,14 @@ export function LiveReviewerQueue() {
               </TabsTrigger>
             </TabsList>
           }
+          actions={
+            <Button asChild variant="outline" size="sm">
+              <Link href="/reviewer/tickets/merge">
+                <GitMerge aria-hidden="true" />
+                รวมเคสซ้ำซ้อน
+              </Link>
+            </Button>
+          }
         />
         <ResultFilters
           query={showTickets ? ticketQuery : queueQuery}
@@ -264,21 +277,27 @@ export function LiveReviewerQueue() {
         >
           {showTickets ? (
             <>
-              <Choice
-                label="สถานะเคส"
-                value={status}
-                options={[{ value: "all", label: "ทั้งหมด (กำลังดำเนินการ)" }, ...ticketStatuses]}
-                onChange={setStatus}
-              />
-              <Choice
-                label="ระดับความรุนแรง"
-                value={severity}
-                options={[allResults, ...labelOptions(severityLabels)]}
-                onChange={setSeverity}
-              />
+              <div className="w-full shrink-0 sm:w-52">
+                <Choice
+                  label="สถานะเคส"
+                  value={status}
+                  options={[{ value: "all", label: "ทั้งหมด (กำลังดำเนินการ)" }, ...ticketStatuses]}
+                  onChange={setStatus}
+                />
+              </div>
+              <div className="w-full shrink-0 sm:w-44">
+                <Choice
+                  label="ระดับความรุนแรง"
+                  value={severity}
+                  options={[allResults, ...labelOptions(severityLabels)]}
+                  onChange={setSeverity}
+                />
+              </div>
             </>
           ) : (
-            <Choice label="สถานะ AI" value={ai} options={aiOptions} onChange={setAi} />
+            <div className="w-full shrink-0 sm:w-52">
+              <Choice label="สถานะ AI" value={ai} options={aiOptions} onChange={setAi} />
+            </div>
           )}
         </ResultFilters>
         <TabsContent value="pending" className="grid gap-4">
