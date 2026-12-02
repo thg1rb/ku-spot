@@ -182,7 +182,6 @@ The API request context defaults to 15 seconds. Media upload uses 25 seconds wit
 | `leaflet` / `react-leaflet` | `^1.9.4` / `^5.0.0` | KU Bangkhen interactive campus map and pin picker |
 | `recharts` | `^3.8.0` | Flat operational/analytics charts |
 | `sonner` | `^2.0.8` | Toast notifications |
-| `next-themes` | `^0.4.6` | Theme provider support (light-mode first) |
 | `jsdom` / `@testing-library/react` / `@testing-library/dom` | `28.1.0` / `16.3.2` / `10.4.1` | Browser DOM and user-facing component tests for the live identity UI |
 | `vitest` | `^5.1.1` | Web unit and component tests |
 | `eslint` / `eslint-config-next` | `^9` / `16.4.6` | Static linting |

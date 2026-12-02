@@ -9,7 +9,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { uploadReportImage } from "@/lib/api/media";
 import { uploadErrorMessage } from "../liveReport";
-import { imageError } from "@/lib/domain/validation";
+import { imageError, inferImageMimeType } from "@/lib/domain/validation";
 import type { ReportImage } from "@/types/domain";
 import { EvidenceGallery } from "./EvidenceGallery";
 
@@ -52,7 +52,7 @@ export function ImageUploader({
       .map((file) =>
         imageError({
           fileName: file.name,
-          mimeType: file.type as ReportImage["mimeType"],
+          mimeType: file.type.trim() ? file.type : inferImageMimeType(file.name),
           sizeBytes: file.size,
         }),
       )

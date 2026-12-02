@@ -64,8 +64,20 @@ it("keeps the highlight across child boundaries and uploads a multi-image drop i
   expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
 });
 
+it("uploads PNG and JPEG drops when the source omits the MIME type", async () => {
+  const { drop, upload, onChange } = setup();
+  const files = ["photo.PNG", "photo.jpg", "photo.JPEG"].map(
+    (name) => new File(["image"], name, { type: "" }),
+  );
+  drop(files);
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+  expect(upload.mock.calls.map(([file]) => file)).toEqual(files);
+});
+
 it.each([
   [new File(["gif"], "image.gif", { type: "image/gif" }), "รองรับเฉพาะไฟล์ .png, .jpg และ .jpeg"],
+  [new File(["gif"], "image.gif", { type: "" }), "รองรับเฉพาะไฟล์ .png, .jpg และ .jpeg"],
+  [new File(["gif"], "fake.png", { type: "image/gif" }), "รองรับเฉพาะไฟล์ .png, .jpg และ .jpeg"],
   [
     new File([new Uint8Array(10 * 1024 * 1024 + 1)], "huge.png", { type: "image/png" }),
     "รูปภาพต้องมีขนาดไม่เกิน 10 MB ต่อไฟล์",

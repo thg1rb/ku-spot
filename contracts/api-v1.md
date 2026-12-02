@@ -92,6 +92,8 @@ submit overrides preserve saved values. A supplied image array replaces attachme
 retain attachments on pending edit and draft submit. Direct submit requires an image array. Submit without
 overrides and cancel accept `{}`. Submitting or editing a `PENDING_REVIEW` report creates a `PENDING` `ai_analysis_runs` record inside the transaction (marking prior runs `isOutdated = true` on edit), dispatches non-blocking async analysis against `apps/ai` (`POST /v1/triage/analyze`) after commit, and exposes the latest run in `latestAiRun` on `GET /api/v1/reports/:id`, submit, and pending-edit responses without exposing raw embedding vectors (`latestAiRun` is `null` on drafts, cancel, and `GET /api/v1/my-reports` list items).
 
+`locationDetailNote` remains an optional, nullable field on Report writes and AI rephrase requests for backwards compatibility. The web form collects landmarks, rooms, and floors in `description` ([ADR 0017](../docs/decisions/0017-retire-report-location-detail-note-ui.md)). The web client sends `null` for new Reports, including Ticket-targeted Reports, and preserves any saved note when editing, submitting, or rephrasing a legacy draft or editing or rephrasing a pending Report. Read responses still expose saved notes as `location.detailNote` for display, and existing location-text search continues to include them.
+
 My Reports accepts `page` (default 1), `pageSize` (25, 50, 100; default 25), exact `status`,
 exact `reportNumber`, and literal case-insensitive substring `q` across number, title, description,
 and location text. It returns `items` ordered by descending update time and ID, `pagination`, and

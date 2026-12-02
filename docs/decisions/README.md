@@ -24,6 +24,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0012-retire-confirmed-report-correction.md](0012-retire-confirmed-report-correction.md) | Retire Confirmed Report correction | Accepted |
 | [0013-email-thread-initial-only-progress-updates-and-inline-evidence-images.md](0013-email-thread-initial-only-progress-updates-and-inline-evidence-images.md) | Opening-only thread emails, department progress, and inline evidence | Accepted |
 | [0014-hide-self-reported-items-in-operational-queues.md](0014-hide-self-reported-items-in-operational-queues.md) | Hide self-reported items in operational queues | Accepted |
+| [0017-retire-report-location-detail-note-ui.md](0017-retire-report-location-detail-note-ui.md) | Retire the separate Report location note input | Accepted |
 
 ## Template
 

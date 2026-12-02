@@ -63,6 +63,7 @@ export function ReportForm({
   const target = liveTarget;
   const blockedTarget =
     targetState === "final" || (!!target && !edit && !isActiveTicket(target.status));
+  const savedLocationNote = existing?.location?.detailNote || undefined;
   const [fields, setFields] = useState<ReportFields>({
     title: existing?.title ?? "",
     description: existing?.description ?? "",
@@ -71,7 +72,7 @@ export function ReportForm({
       const location = existing?.location ?? target?.location;
       if (!location) return null;
       const { locationId, locationName, lat, lng } = location;
-      return { locationId, locationName, lat, lng };
+      return { locationId, locationName, lat, lng, detailNote: savedLocationNote };
     })(),
   });
   const reportId = existing?.id;
@@ -118,7 +119,7 @@ export function ReportForm({
           title: source.title,
           description: source.description,
           locationName: location?.locationName || null,
-          locationDetailNote: null,
+          locationDetailNote: location?.detailNote ?? null,
           lat: point?.lat ?? null,
           lng: point?.lng ?? null,
         },
@@ -159,7 +160,7 @@ export function ReportForm({
         description: fields.description,
         locationId: location?.locationId ?? null,
         locationName: location?.locationName || null,
-        locationDetailNote: null,
+        locationDetailNote: location?.detailNote ?? null,
         lat: point?.lat ?? null,
         lng: point?.lng ?? null,
         imageIds: fields.images.map((image) => image.id),
@@ -337,10 +338,16 @@ export function ReportForm({
                 value={fields.location}
                 error={errors.location}
                 onChange={(location) => {
-                  setFields((current) => ({ ...current, location }));
+                  setFields((current) => ({
+                    ...current,
+                    location: { ...location, detailNote: current.location?.detailNote },
+                  }));
                   setErrors((current) => ({ ...current, location: undefined }));
                 }}
               />
+              {savedLocationNote && (
+                <FieldDescription>หมายเหตุสถานที่เดิมที่บันทึกไว้: {savedLocationNote}</FieldDescription>
+              )}
             </ReportStep>
           </FieldGroup>
           {locationsLoading && <p role="status">กำลังโหลดสถานที่…</p>}

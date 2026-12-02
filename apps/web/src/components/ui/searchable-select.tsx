@@ -102,7 +102,6 @@ export function SearchableSelect({
       <PopoverTrigger
         ref={trigger}
         id={id}
-        role="combobox"
         aria-haspopup="listbox"
         aria-controls={open ? listboxId : undefined}
         aria-invalid={invalid}

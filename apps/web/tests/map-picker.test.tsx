@@ -80,7 +80,7 @@ it("keeps coordinates and the archived selection while searching Thai and Englis
   expect(screen.queryByLabelText("จุดสังเกต ห้อง หรือชั้น (ถ้ามี)")).toBeNull();
   expect(document.querySelector("#place-note, #campus-search")).toBeNull();
   expect(screen.getByText("พิกัด 13.84760, 100.56960")).toBeTruthy();
-  const trigger = screen.getByRole("combobox", { name: "สถานที่เกิดเหตุ" });
+  const trigger = screen.getByRole("button", { name: "สถานที่เกิดเหตุ" });
   expect(trigger.textContent).toBe("อาคารเดิม");
   fireEvent.click(trigger);
   const search = screen.getByPlaceholderText("ค้นหาชื่ออาคารหรือสถานที่ในวิทยาเขต…");

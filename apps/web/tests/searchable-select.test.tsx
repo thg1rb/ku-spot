@@ -25,13 +25,17 @@ it("filters bilingual labels and selects a sole match before restoring focus", a
       error="เลือกสถานที่"
     />,
   );
-  const trigger = screen.getByRole("combobox", { name: "สถานที่" });
+  const trigger = screen.getByRole("button", { name: "สถานที่" });
+  expect(trigger.getAttribute("aria-haspopup")).toBe("listbox");
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
   expect(trigger.getAttribute("aria-invalid")).toBe("true");
   expect(document.getElementById(trigger.getAttribute("aria-describedby")!)?.textContent).toBe(
     "เลือกสถานที่",
   );
   fireEvent.click(trigger);
   const input = screen.getByRole("combobox", { name: "ค้นหาตัวเลือก…" });
+  expect(trigger.getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getAllByRole("combobox")).toEqual([input]);
   expect(document.activeElement).toBe(input);
   fireEvent.change(input, { target: { value: " ศร.3 " } });
   expect(screen.getAllByRole("option")).toHaveLength(1);
@@ -41,6 +45,7 @@ it("filters bilingual labels and selects a sole match before restoring focus", a
   fireEvent.keyDown(input, { key: "Enter" });
   expect(onChange).toHaveBeenCalledWith("engineering");
   await waitFor(() => expect(document.activeElement).toBe(trigger));
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(trigger);
   expect(screen.getByRole<HTMLInputElement>("combobox", { name: "ค้นหาตัวเลือก…" }).value).toBe("");
 });
@@ -48,7 +53,7 @@ it("filters bilingual labels and selects a sole match before restoring focus", a
 it("tracks the active option, shows an empty result and closes on Escape", async () => {
   const onChange = vi.fn();
   render(<Choice label="สถานที่" value="" options={options} onChange={onChange} searchable />);
-  const trigger = screen.getByRole("combobox", { name: "สถานที่" });
+  const trigger = screen.getByRole("button", { name: "สถานที่" });
   fireEvent.keyDown(trigger, { key: "ArrowDown" });
   const search = screen.getByRole("combobox", { name: "ค้นหาตัวเลือก…" });
   const key = (value: string) => fireEvent.keyDown(search, { key: value });
@@ -86,7 +91,7 @@ it("uses the threshold or explicit override and keeps modal options in the dialo
     </>,
   );
   const dialog = screen.getByRole("dialog");
-  fireEvent.click(within(dialog).getByRole("combobox", { name: "ใหญ่" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "ใหญ่" }));
   expect(within(dialog).getAllByRole("option")).toHaveLength(8);
   expect(screen.getByLabelText("เล็ก").getAttribute("data-slot")).toBe("select-trigger");
   expect(screen.getByLabelText("ปิดการค้นหา").getAttribute("data-slot")).toBe("select-trigger");
