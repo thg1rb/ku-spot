@@ -167,6 +167,11 @@ it("confirms before posting once and immediately shows the read-only receipt", a
   vi.stubGlobal("fetch", fetch);
   const { rerender } = render(<LiveFeedbackPanel ticket={ticket} />);
   expect(screen.getByText("กรุณาประเมินให้ครบทั้ง 4 ด้าน")).toBeTruthy();
+  const trigger = screen.getByRole<HTMLButtonElement>("button", { name: "บันทึกผลการประเมิน" });
+  expect(trigger.type).toBe("button");
+  fireEvent.click(trigger);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
   fillFeedback();
   const confirmation = openConfirmation();
   expect(fetch).not.toHaveBeenCalled();
@@ -182,6 +187,24 @@ it("confirms before posting once and immediately shows the read-only receipt", a
   expect(screen.getByText("ยังไม่มีการประเมิน")).toBeTruthy();
   expect(screen.queryByText("ผลการประเมินของคุณ")).toBeNull();
   expect(screen.getByText("ประเมินแล้ว 0/4 ด้าน")).toBeTruthy();
+});
+
+it("prevents native form submission and opens confirmation only for valid feedback", () => {
+  stubResizeObserver();
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  render(<LiveFeedbackPanel ticket={ticket} />);
+  const trigger = screen.getByRole<HTMLButtonElement>("button", { name: "บันทึกผลการประเมิน" });
+  const form = trigger.form!;
+
+  expect(fireEvent.submit(form)).toBe(false);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+
+  fillFeedback();
+  expect(fireEvent.submit(form)).toBe(false);
+  expect(screen.getByRole("alertdialog", { name: "ยืนยันการส่งผลการประเมิน" })).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 it("shows the owner's read-only receipt and only the summary to guests", () => {
@@ -268,6 +291,12 @@ it("requires operational reasons, clears hidden chips and nudges overall-only co
   expect(screen.getByText("เลือกอย่างน้อย 1 สาเหตุ")).toBeTruthy();
   expect(screen.getByText("กรุณาเลือกอย่างน้อย 1 สาเหตุในแต่ละด้านที่ไม่พอใจ")).toBeTruthy();
   expect(screen.getByRole("link", { name: "แจ้งปัญหาใหม่" })).toBeTruthy();
+  const reasonGroup = screen.getByRole("group", { name: /^สาเหตุ / });
+  for (const chip of within(reasonGroup).getAllByRole("button")) {
+    expect([...chip.classList]).toEqual(
+      expect.arrayContaining(["min-h-11", "min-w-11", "sm:min-h-9", "sm:min-w-0"]),
+    );
+  }
   const other = screen.getByRole("button", { name: "อื่นๆ" });
   fireEvent.click(other);
   expect(other.getAttribute("aria-pressed")).toBe("true");

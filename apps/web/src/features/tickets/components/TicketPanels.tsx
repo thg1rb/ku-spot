@@ -258,7 +258,7 @@ function ReasonChips({
               type="button"
               aria-pressed={pressed}
               className={cn(
-                "inline-flex min-h-9 max-w-full cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-left text-xs leading-snug transition-colors sm:text-[13px]",
+                "inline-flex min-h-11 min-w-11 max-w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3 py-1.5 text-left text-xs leading-snug transition-colors sm:min-h-9 sm:min-w-0 sm:text-[13px]",
                 pressed
                   ? "border-[var(--color-danger)] bg-[var(--color-danger-bg)] font-medium text-[var(--color-danger)]"
                   : "border-border bg-card text-foreground hover:border-foreground/40 hover:bg-muted/50",
@@ -328,7 +328,10 @@ function FeedbackForm({
   }
 
   return (
-    <AlertDialog open={confirming} onOpenChange={setConfirming}>
+    <AlertDialog
+      open={confirming}
+      onOpenChange={(open) => setConfirming(open && Boolean(input) && !action.pending)}
+    >
       <form
         className="grid min-w-0 gap-4 border-t pt-5"
         onSubmit={(event) => {
@@ -460,7 +463,7 @@ function FeedbackForm({
           {error && <ErrorNotice message={error} />}
           <AlertDialogTrigger asChild>
             <Button
-              type="submit"
+              type="button"
               className="min-h-11 justify-self-start"
               disabled={action.pending || !input}
             >
