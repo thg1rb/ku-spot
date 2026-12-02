@@ -18,13 +18,14 @@ import type {
 import { analyzeReport, reevaluateTicket } from "../ai/mockAiService";
 import { brandEmailSubject } from "../brand";
 import { issueNumber } from "../domain/numbers";
-import { feedbackKeys } from "../domain/analytics";
+import { normalizeFeedback } from "../domain/analytics";
 import {
   canOperateAsDepartmentOnTicket,
   canPostTicketThread,
   canReviewOrManageTicket,
   canReviewReport,
-  canSubmitOrEditFeedback,
+  canSubmitFeedback,
+  feedbackAlreadySubmittedMessage,
   canToggleAffected,
   isExclusiveAdmin,
   isReporterOfTicket,
@@ -102,7 +103,13 @@ export type StoreAction =
   | { type: "operation"; id: string; complete: boolean; note: string; evidence: ReportImage[] }
   | { type: "thread"; id: string; body: string }
   | { type: "affected"; id: string }
-  | { type: "feedback"; id: string; ratings: FeedbackSubmission["ratings"]; comment?: string }
+  | {
+      type: "feedback";
+      id: string;
+      ratings: FeedbackSubmission["ratings"];
+      reasons?: Partial<FeedbackSubmission["reasons"]>;
+      comment?: string | null;
+    }
   | { type: "user"; id: string; roles: Role[]; departmentId: string | null; isActive: boolean }
   | { type: "master"; collection: "categories"; item: Category }
   | { type: "master"; collection: "departments"; item: Department }
@@ -630,24 +637,23 @@ export function applyAction(
       state.affected = state.affected.filter((row) => !matches(row));
     else state.affected.push({ ticketId: ticket.id, userId: actor.id, createdAt: now });
   } else if (action.type === "feedback") {
-    allow(canSubmitOrEditFeedback(actor, ticket, state.reports));
-    requireRule(
-      feedbackKeys.every((key) => [1, 2, 3, 4, 5].includes(action.ratings[key])),
-      "INVALID_RATINGS",
-      "กรุณาให้คะแนน 1–5 ดาวครบทุกด้าน",
-    );
-    const old = state.feedbacks.find(
+    allow(canSubmitFeedback(actor, ticket, state.reports));
+    const submitted = state.feedbacks.some(
       (row) => row.ticketId === ticket.id && row.reporterId === actor.id,
     );
-    put(state.feedbacks, {
-      id: old?.id ?? uid(),
+    requireRule(!submitted, "FEEDBACK_ALREADY_SUBMITTED", feedbackAlreadySubmittedMessage);
+    const input = normalizeFeedback(action.ratings, action.reasons, action.comment);
+    requireRule(input, "VALIDATION_ERROR", "กรุณาประเมินให้ครบและเลือกสาเหตุในด้านที่ไม่พอใจ");
+    const id = uid();
+    state.feedbacks.push({
+      id,
       ticketId: ticket.id,
       reporterId: actor.id,
-      ratings: action.ratings,
-      comment: action.comment?.trim(),
-      createdAt: old?.createdAt ?? now,
+      ...input,
+      createdAt: now,
       updatedAt: now,
     });
+    audit("TICKET", ticket.id, "SUBMIT_FEEDBACK", { feedbackId: id });
   } else if (action.type === "thread") {
     requireRule(
       ticket.status === "WAITING_INFORMATION",

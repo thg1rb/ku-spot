@@ -161,16 +161,20 @@ export function canToggleAffected(
 }
 
 /** BR-FBK-001..004 */
-export function canSubmitOrEditFeedback(
+export const feedbackAlreadySubmittedMessage = "คุณได้ส่งผลการประเมินสำหรับเรื่องนี้ไปแล้ว ไม่สามารถแก้ไขได้";
+
+export function canSubmitFeedback(
   user: User | null,
   ticket: Ticket,
   reports: Report[],
+  hasSubmitted = false,
 ): { allowed: boolean; reason?: string } {
   if (!user?.isActive) return { allowed: false, reason: "กรุณาเข้าสู่ระบบ" };
   if (isExclusiveAdmin(user) || ticket.status !== "RESOLVED")
-    return { allowed: false, reason: "ให้คะแนนได้เฉพาะ Ticket ที่แก้ไขเสร็จแล้ว (RESOLVED)" };
+    return { allowed: false, reason: "ประเมินผลการแก้ไขได้เฉพาะ Ticket ที่แก้ไขเสร็จแล้ว (RESOLVED)" };
   if (!isReporterOfTicket(user.id, ticket.id, reports)) {
-    return { allowed: false, reason: "เฉพาะผู้แจ้งที่มีรายงานยืนยันแล้วใน Ticket นี้เท่านั้นที่ให้คะแนนได้" };
+    return { allowed: false, reason: "เฉพาะผู้แจ้งที่มีรายงานยืนยันแล้วใน Ticket นี้เท่านั้นที่ประเมินผลการแก้ไขได้" };
   }
+  if (hasSubmitted) return { allowed: false, reason: feedbackAlreadySubmittedMessage };
   return { allowed: true };
 }

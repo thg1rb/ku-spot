@@ -1,3 +1,5 @@
+import type { FeedbackVerdict } from "../../types/domain";
+import { feedbackKeys } from "../domain/analytics";
 import type { PrototypeState } from "../../data/seed";
 import {
   bangkokYear,
@@ -19,6 +21,7 @@ function legacyNumber(id: string) {
 }
 
 export function migrateRecordNumbers(saved: PrototypeState): PrototypeState {
+  saved = migrateFeedback(saved);
   if (saved.numberSequences) return saved;
   const numberSequences: NumberSequences = { RPT: {}, TKT: {} };
   const ids = new Map<string, string>();
@@ -127,4 +130,32 @@ export function migrateRecordNumbers(saved: PrototypeState): PrototypeState {
       },
     })),
   };
+}
+
+export function migrateFeedback(saved: PrototypeState): PrototypeState {
+  let changed = false;
+  const feedbacks = saved.feedbacks.map((item) => {
+    if (item.reasons && !feedbackKeys.some((key) => typeof item.ratings[key] === "number"))
+      return item;
+    changed = true;
+    const verdict = (value: number | FeedbackVerdict): FeedbackVerdict =>
+      typeof value === "number" ? (value >= 4 ? "SATISFIED" : "DISSATISFIED") : value;
+    const ratings = {
+      speed: verdict(item.ratings.speed),
+      quality: verdict(item.ratings.quality),
+      communication: verdict(item.ratings.communication),
+      overall: verdict(item.ratings.overall),
+    };
+    return {
+      ...item,
+      ratings,
+      comment: item.comment ?? null,
+      reasons: item.reasons ?? {
+        speed: ratings.speed === "DISSATISFIED" ? ["OTHER" as const] : [],
+        quality: ratings.quality === "DISSATISFIED" ? ["OTHER" as const] : [],
+        communication: ratings.communication === "DISSATISFIED" ? ["OTHER" as const] : [],
+      },
+    };
+  });
+  return changed ? { ...saved, feedbacks } : saved;
 }

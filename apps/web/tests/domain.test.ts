@@ -1,14 +1,15 @@
+import { applyAction } from "@/lib/store/mutations";
 import { describe, expect, it } from "vitest";
 import { createSeed } from "../src/data/seed";
 import { analyzeReport, rankSimilarActiveTickets } from "../src/lib/ai/mockAiService";
-import { aggregateFeedback, summarize } from "../src/lib/domain/analytics";
+import { aggregateFeedback, normalizeFeedback, summarize } from "../src/lib/domain/analytics";
 import {
   canAccessTicketThread,
   canOperateAsDepartmentOnTicket,
   canPostTicketThread,
   canReviewOrManageTicket,
   canReviewReport,
-  canSubmitOrEditFeedback,
+  canSubmitFeedback,
   canToggleAffected,
   canViewTicketThread,
   isActiveTicket,
@@ -189,12 +190,12 @@ describe("Freeze 1 permissions, validation and retention", () => {
       expect(canAccessTicketThread(user, waiting, seed.reports)).toBe(false);
     }
     expect(canToggleAffected(staff, seed.tickets[5]).allowed).toBe(false);
-    expect(
-      canSubmitOrEditFeedback(findUser("usr-rep1"), seed.tickets[5], seed.reports).allowed,
-    ).toBe(true);
-    expect(
-      canSubmitOrEditFeedback(findUser("usr-dept-it"), seed.tickets[5], seed.reports).allowed,
-    ).toBe(false);
+    expect(canSubmitFeedback(findUser("usr-rep1"), seed.tickets[5], seed.reports).allowed).toBe(
+      true,
+    );
+    expect(canSubmitFeedback(findUser("usr-dept-it"), seed.tickets[5], seed.reports).allowed).toBe(
+      false,
+    );
   });
 
   it("checks report imagery, campus bounds and username uniqueness", () => {
@@ -355,6 +356,63 @@ it("keeps analytics counts distinct and formats Thai Buddhist Era dates", () => 
     activeCount: 9,
     resolvedCount: 1,
   });
-  expect(aggregateFeedback(seed.feedbacks).average).toBe(4.5);
+  expect(aggregateFeedback(seed.feedbacks)).toMatchObject({
+    count: 1,
+    satisfiedCount: 1,
+    satisfactionRate: 100,
+    dissatisfactionReasons: [
+      { dimension: "communication", reasonCode: "LACK_OF_UPDATES", count: 1 },
+    ],
+  });
   expect(formatThaiDateTime(timestamp)).toBe("23 พ.ย. 2569, 16:00 น.");
+});
+
+it("validates and normalizes verdict reasons and counts Unicode code points", () => {
+  const ratings = {
+    speed: "DISSATISFIED",
+    quality: "SATISFIED",
+    communication: "SATISFIED",
+    overall: "SATISFIED",
+  } as const;
+  expect(normalizeFeedback(ratings)).toBeNull();
+  expect(normalizeFeedback(ratings, { speed: ["OTHER"], quality: ["OTHER"] })).toBeNull();
+  expect(
+    normalizeFeedback(ratings, { speed: ["OTHER", "SLOW_START", "OTHER"] }, " \u0085 "),
+  ).toEqual({
+    ratings,
+    reasons: { speed: ["SLOW_START", "OTHER"], quality: [], communication: [] },
+    comment: null,
+  });
+  expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "🙂".repeat(2000))).not.toBeNull();
+  expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "🙂".repeat(2001))).toBeNull();
+  expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "comment\0")).toBeNull();
+});
+
+it("allows one immutable prototype submission per confirmed reporter and ticket", () => {
+  const seed = createSeed();
+  const ticket = seed.tickets[5];
+  const user = seed.users.find((item) => item.id === "usr-rep1")!;
+  const initial = { ...seed, currentUserId: user.id };
+  const action = {
+    type: "feedback",
+    id: ticket.id,
+    ratings: {
+      speed: "SATISFIED",
+      quality: "DISSATISFIED",
+      communication: "SATISFIED",
+      overall: "SATISFIED",
+    },
+    reasons: { quality: ["NOT_FIXED"] },
+    comment: "Original comment",
+  } as const;
+  const { state } = applyAction(initial, { ...action, reasons: { quality: ["NOT_FIXED"] } });
+  const own = state.feedbacks.find(
+    (item) => item.ticketId === ticket.id && item.reporterId === user.id,
+  );
+  expect(own).toMatchObject({ comment: "Original comment", reasons: { quality: ["NOT_FIXED"] } });
+  expect(canSubmitFeedback(user, ticket, state.reports, true).allowed).toBe(false);
+  expect(() =>
+    applyAction(state, { ...action, reasons: { quality: ["OTHER"] }, comment: "New comment" }),
+  ).toThrow(expect.objectContaining({ code: "FEEDBACK_ALREADY_SUBMITTED" }));
+  expect(state.feedbacks.find((item) => item.id === own?.id)).toEqual(own);
 });

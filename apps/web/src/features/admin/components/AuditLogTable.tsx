@@ -36,6 +36,8 @@ const actionLabels: Record<string, string> = {
   EDIT_PENDING: "แก้ไขรายงานที่รอตรวจสอบ",
   SUBMIT: "ส่งรายงาน",
   CANCEL: "ยกเลิกรายงาน",
+  SUBMIT_FEEDBACK: "ส่งผลการประเมินการแก้ไข",
+  UPDATE_FEEDBACK: "แก้ไขผลการประเมินการแก้ไข",
   CORRECT_CONFIRMED: "แก้ไขรายงานที่ยืนยันแล้ว",
   REJECT: "ปฏิเสธรายงาน",
   CONFIRM: "ยืนยันรายงาน",

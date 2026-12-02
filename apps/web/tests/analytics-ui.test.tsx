@@ -22,10 +22,18 @@ const summary = {
   reportCount: 5,
   affectedUserCount: 8,
 };
+const satisfied = { satisfiedCount: 1, dissatisfiedCount: 0, satisfactionRate: 100 };
 const satisfaction = {
   count: 1,
-  average: 4,
-  dimensions: { speed: 3, quality: 5, communication: 4, overall: 4 },
+  satisfiedCount: 1,
+  satisfactionRate: 100,
+  dimensions: {
+    speed: { satisfiedCount: 0, dissatisfiedCount: 1, satisfactionRate: 0 },
+    quality: satisfied,
+    communication: satisfied,
+    overall: satisfied,
+  },
+  dissatisfactionReasons: [{ dimension: "speed", reasonCode: "SLOW_REVIEW", count: 1 }],
 };
 
 it("loads assigned ticket metrics for a department session", async () => {
@@ -67,7 +75,10 @@ it("loads assigned ticket metrics for a department session", async () => {
   expect(screen.getByRole("link", { name: "TKT-2026-00001 · Lighting" }).getAttribute("href")).toBe(
     "/department/tickets/TKT-2026-00001",
   );
-  expect(screen.getByText("4.0 / 5.0")).toBeTruthy();
+  expect(screen.getByText("100% พอใจ")).toBeTruthy();
+  expect(screen.getByText("ผลการประเมินแยกตามด้าน")).toBeTruthy();
+  expect(screen.getByText("พอใจ 1 จาก 1 ผู้ประเมิน")).toBeTruthy();
+  expect(screen.getByText("รอตรวจสอบเรื่องนาน")).toBeTruthy();
 });
 
 it("filters live admin analytics and opens the live audit history tab", async () => {
@@ -91,7 +102,19 @@ it("filters live admin analytics and opens the live audit history tab", async ()
       satisfaction,
       timeMetrics: {},
       breakdowns: { statuses: [], categories: [], severities: [], locations: [] },
-      departmentPerformance: [],
+      departmentPerformance: [
+        {
+          departmentId: "facilities",
+          departmentName: "Facilities",
+          ticketCount: 1,
+          resolvedCount: 1,
+          activeCount: 0,
+          reportCount: 1,
+          avgResolutionTimeMs: null,
+          satisfactionRate: 100,
+          feedbackCount: 1,
+        },
+      ],
       retention: { expiredDraftCount: 2, expiredCancelledCount: 3 },
     });
   });
@@ -103,6 +126,8 @@ it("filters live admin analytics and opens the live audit history tab", async ()
   );
   expect(await screen.findByText("Breakdown charts")).toBeTruthy();
   expect(screen.getByText("รายงานที่เก็บครบ 30 วัน")).toBeTruthy();
+  expect(screen.getByText("100% (1)")).toBeTruthy();
+  expect(screen.getByText("รอตรวจสอบเรื่องนาน")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("ค้นหาหน่วยงาน"), { target: { value: "Gate & Road" } });
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(

@@ -15,6 +15,45 @@ export type AIAnalysisStatus = "PENDING" | "COMPLETED" | "FAILED";
 export type AIMatchDecision = "MATCHED" | "NO_MATCH";
 
 export type FeedbackDimensionKey = "speed" | "quality" | "communication" | "overall";
+export type FeedbackVerdict = "SATISFIED" | "DISSATISFIED";
+export type FeedbackOperationalDimensionKey = Exclude<FeedbackDimensionKey, "overall">;
+export type FeedbackSpeedReason = "SLOW_REVIEW" | "SLOW_START" | "SLOW_RESOLUTION" | "OTHER";
+export type FeedbackQualityReason =
+  "NOT_FIXED" | "UNTIDY_OR_UNSAFE" | "WRONG_LOCATION_OR_SCOPE" | "RECURRING_ISSUE" | "OTHER";
+export type FeedbackCommunicationReason =
+  | "LACK_OF_UPDATES"
+  | "UNCLEAR_SUMMARY"
+  | "INSUFFICIENT_EVIDENCE"
+  | "UNCLEAR_THREAD_COMMUNICATION"
+  | "OTHER";
+export type FeedbackReasons = {
+  speed: FeedbackSpeedReason[];
+  quality: FeedbackQualityReason[];
+  communication: FeedbackCommunicationReason[];
+};
+export type FeedbackReasonCode = FeedbackReasons[FeedbackOperationalDimensionKey][number];
+
+export type FeedbackDimensionAggregate = {
+  satisfiedCount: number;
+  dissatisfiedCount: number;
+  satisfactionRate: number | null;
+};
+export type FeedbackAggregate = {
+  count: number;
+  satisfiedCount: number;
+  satisfactionRate: number | null;
+  dimensions: Record<FeedbackDimensionKey, FeedbackDimensionAggregate>;
+};
+export type DissatisfactionReasonCount = {
+  [Key in FeedbackOperationalDimensionKey]: {
+    dimension: Key;
+    reasonCode: FeedbackReasons[Key][number];
+    count: number;
+  };
+}[FeedbackOperationalDimensionKey];
+export type AnalyticsSatisfaction = FeedbackAggregate & {
+  dissatisfactionReasons: DissatisfactionReasonCount[];
+};
 
 export const majorEmailEventTypes = [
   "CONFIRMED_NEW_TICKET",
@@ -230,8 +269,9 @@ export interface FeedbackSubmission {
   id: string;
   ticketId: string;
   reporterId: string;
-  ratings: Record<FeedbackDimensionKey, 1 | 2 | 3 | 4 | 5>;
-  comment?: string;
+  ratings: Record<FeedbackDimensionKey, FeedbackVerdict>;
+  reasons: FeedbackReasons;
+  comment: string | null;
   createdAt: string;
   updatedAt: string;
 }

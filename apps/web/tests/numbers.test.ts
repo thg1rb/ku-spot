@@ -184,3 +184,46 @@ it("keeps private reports scoped to their owner and the reviewer workspace", () 
   expect(canReadReport(user("usr-rev1"), report)).toBe(true);
   expect(canReadReport(null, { ...report, status: "CONFIRMED" })).toBe(true);
 });
+
+it.each([true, false])(
+  "upgrades and persists stored legacy feedback with record numbers present=%s",
+  async (hasNumbers) => {
+    const seed = setup();
+    const old = seed.feedbacks[0];
+    const legacy = {
+      ...seed,
+      numberSequences: hasNumbers ? seed.numberSequences : undefined,
+      feedbacks: [
+        {
+          ...old,
+          reasons: undefined,
+          ratings: { speed: 3, quality: 4, communication: 2, overall: 5 },
+        },
+      ],
+    } as unknown as ReturnType<typeof setup>;
+    const db = await openPrototypeDatabase(new IDBFactory());
+    await commitPrototype(
+      db,
+      () => legacy,
+      (state) => ({ state }),
+    );
+    const { state } = await commitPrototype(
+      db,
+      () => seed,
+      (saved) => ({ state: migrateRecordNumbers(saved) }),
+    );
+    expect(state.feedbacks[0]).toEqual({
+      ...old,
+      ratings: {
+        speed: "DISSATISFIED",
+        quality: "SATISFIED",
+        communication: "DISSATISFIED",
+        overall: "SATISFIED",
+      },
+      reasons: { speed: ["OTHER"], quality: [], communication: ["OTHER"] },
+    });
+    expect((await readStoredPrototype(db))?.feedbacks).toEqual(state.feedbacks);
+    expect(migrateRecordNumbers(state)).toBe(state);
+    db.close();
+  },
+);

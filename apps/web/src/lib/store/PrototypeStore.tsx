@@ -21,7 +21,7 @@ import type { User } from "../../types/domain";
 import { DomainError, isUniversityEmail } from "../domain/validation";
 import { applyAction, currentUser, type StoreAction } from "./mutations";
 import { migrateTicketLifecycle } from "./migrateTicketLifecycle";
-import { migrateRecordNumbers } from "./migrateRecordNumbers";
+import { migrateFeedback, migrateRecordNumbers } from "./migrateRecordNumbers";
 import { commitPrototype, openPrototypeDatabase, readStoredPrototype } from "./prototypeDatabase";
 
 const storageKey = "kuspot_proto_v1";
@@ -109,7 +109,7 @@ export function readPrototypeSnapshot(storage?: SnapshotStorage): PrototypeState
       if (Array.isArray(saved.reports) && Array.isArray(saved.users) && saved.demoConfig) {
         const lifecycle =
           schemaVersion === currentSchemaVersion ? saved : migrateTicketLifecycle(saved);
-        const upgraded = migrateGoogleUsers(lifecycle);
+        const upgraded = migrateFeedback(migrateGoogleUsers(lifecycle));
         if (fromLegacy) {
           const report = upgraded.reports.find(
             (item) => item.id === demoRejectionReportId || /^RPT-\d{4}-0*18$/.test(item.id),
@@ -163,11 +163,11 @@ function createStore() {
           const db = await open();
           const saved = await readStoredPrototype(db);
           const snapshot =
-            saved && migrateGoogleUsers(saved) === saved
+            saved && migrateFeedback(migrateGoogleUsers(saved)) === saved
               ? saved
               : (
                   await commitPrototype(db, initial, (previous) => ({
-                    state: migrateGoogleUsers(previous),
+                    state: migrateFeedback(migrateGoogleUsers(previous)),
                   }))
                 ).state;
           if (active && version === generation) publish(snapshot);
@@ -194,7 +194,7 @@ function createStore() {
       try {
         const db = await open();
         const { state: next, data } = await commitPrototype(db, initial, (previous) =>
-          applyAction(migrateGoogleUsers(previous), action),
+          applyAction(migrateFeedback(migrateGoogleUsers(previous)), action),
         );
         generation++;
         publish(next);

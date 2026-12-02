@@ -1,10 +1,9 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { BarChart3, Star } from "lucide-react";
+import { BarChart3 } from "lucide-react";
 import { toast } from "sonner";
 import { CampusHeading } from "@/components/shared/CampusHeading";
-import { Badge } from "@/components/ui/badge";
 import { matchesSearch, ResultFilters } from "@/components/shared/ResultFilters";
 import { AdminTable } from "../components/AdminTable";
 import { AdminBreakdowns } from "../components/AdminBreakdowns";
@@ -17,7 +16,14 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { Choice } from "@/components/shared/Controls";
 import { MetricGrid } from "@/components/shared/Metrics";
 import { severityLabels, ticketStatusLabels } from "@/components/shared/Badges";
-import { aggregateFeedback, summarize } from "@/lib/domain/analytics";
+import { DissatisfactionReasons } from "@/components/shared/DissatisfactionReasons";
+import {
+  aggregateFeedback,
+  feedbackSummary,
+  formatSatisfactionRate,
+  formatSatisfactionSample,
+  summarize,
+} from "@/lib/domain/analytics";
 import { expiredReports } from "@/lib/domain/retention";
 import { formatDuration } from "@/lib/format";
 import { usePrototype } from "@/lib/store/PrototypeStore";
@@ -100,6 +106,7 @@ function LiveOverview() {
               { label: "แก้ไขเสร็จแล้ว", value: data.summary.resolvedCount },
               { label: "จำนวนรายงานที่ยืนยัน", value: data.summary.reportCount },
               { label: "จำนวนผู้ได้รับผลกระทบ", value: data.summary.affectedUserCount },
+              { label: "ความพึงพอใจโดยรวม", value: formatSatisfactionSample(data.satisfaction) },
             ]}
           />
           <section className="grid gap-3">
@@ -126,6 +133,7 @@ function LiveOverview() {
             <h2>ความพึงพอใจ</h2>
             <FeedbackScores summary={data.satisfaction} />
           </section>
+          <DissatisfactionReasons reasons={data.satisfaction.dissatisfactionReasons} />
           <AdminBreakdowns
             statuses={data.breakdowns.statuses.map(({ status, count }) => ({
               id: status,
@@ -182,7 +190,11 @@ function LiveOverview() {
                   <TableCell>{row.resolvedCount}</TableCell>
                   <TableCell>{row.activeCount}</TableCell>
                   <TableCell>{formatDuration(row.avgResolutionTimeMs)}</TableCell>
-                  <TableCell>{row.avgSatisfaction?.toFixed(1) ?? "—"}</TableCell>
+                  <TableCell>
+                    {row.feedbackCount
+                      ? `${formatSatisfactionRate(row.satisfactionRate)} (${row.feedbackCount})`
+                      : "—"}
+                  </TableCell>
                   <TableCell>{row.reportCount}</TableCell>
                 </TableRow>
               ))}
@@ -219,6 +231,7 @@ function PrototypeAnalytics() {
   );
   const confirmed = reports.filter((item) => item.status === "CONFIRMED");
   const stats = summarize(tickets, reports, state.affected, now);
+  const satisfaction = aggregateFeedback(state.feedbacks.filter((row) => ids.has(row.ticketId)));
   const expired = expiredReports(state.reports, now);
   const categoryByTicket = new Map(tickets.map((ticket) => [ticket.id, ticket.categoryId]));
   const rowsByCategory = state.categories.map((category) => ({
@@ -282,6 +295,7 @@ function PrototypeAnalytics() {
               { label: "แก้ไขเสร็จแล้ว", value: stats.resolvedCount },
               { label: "จำนวนรายงานที่ยืนยัน", value: stats.reportCount },
               { label: "จำนวนผู้ได้รับผลกระทบ", value: stats.affectedUserCount },
+              { label: "ความพึงพอใจโดยรวม", value: formatSatisfactionSample(satisfaction) },
             ]}
           />
           <section className="grid gap-3">
@@ -295,6 +309,11 @@ function PrototypeAnalytics() {
               ]}
             />
           </section>
+          <section className="campus-panel grid gap-3 p-4">
+            <h2>ความพึงพอใจ</h2>
+            <FeedbackScores summary={satisfaction} />
+          </section>
+          <DissatisfactionReasons reasons={satisfaction.dissatisfactionReasons} />
           <AdminBreakdowns
             statuses={Object.entries(ticketStatusLabels).map(([id, label]) => ({
               id,
@@ -339,7 +358,7 @@ function PrototypeAnalytics() {
                 );
                 const selectedIds = new Set(selected.map((item) => item.id));
                 const details = summarize(selected, confirmed, state.affected, now);
-                const feedback = aggregateFeedback(
+                const feedback = feedbackSummary(
                   state.feedbacks.filter((row) => selectedIds.has(row.ticketId)),
                 );
                 return (
@@ -354,10 +373,9 @@ function PrototypeAnalytics() {
                       {formatDuration(details.resolutionTime)}
                     </TableCell>
                     <TableCell>
-                      <Badge variant="outline" data-tone="warning" className="tabular-nums">
-                        <Star aria-hidden="true" />
-                        {feedback.average?.toFixed(1) ?? "—"}
-                      </Badge>
+                      {feedback.count
+                        ? `${formatSatisfactionRate(feedback.satisfactionRate)} (${feedback.count})`
+                        : "—"}
                     </TableCell>
                     <TableCell className="tabular-nums">{details.reportCount}</TableCell>
                   </TableRow>

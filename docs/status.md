@@ -34,10 +34,10 @@
 | Private Additional Info Thread (`UC-THR-001`..`002`) | Live API | Audited private messages, Ticket-level SoD and lifecycle | N/A | Applied in verification | Verified with PostgreSQL, OpenAPI, and Vitest |
 | Mark Affected (`UC-AFF-001`) | Live API | Idempotent Active Ticket engagement with a separate affected count | N/A | `ticket_affected_users` applied | PostgreSQL and Vitest tests pass |
 | Ticket-targeted Report (`UC-RPT-005`) | Live API | Validates the advisory Active Ticket hint on submission | No-op triage hook | Existing Report hint column and FK | Vitest verifies the live UUID is submitted, and PostgreSQL tests verify backend validation |
-| Multi-Dimensional Feedback (`UC-FBK-001`..`002`) | Live API | Resolved Ticket ratings, aggregate and caller-owned submission | N/A | Applied in verification | Verified with PostgreSQL, OpenAPI, and Vitest |
+| Multi-Dimensional Feedback (`UC-FBK-001`) | Live API | Submit-once binary verdict cards, progressive reason pills, confirmation, optional comment, public CSAT and private receipt | N/A | Goose migration converts legacy scores and backfills OTHER | PostgreSQL and Vitest cover immutability, receipts, migration, and privacy. See [ADR 0015](decisions/0015-binary-feedback-and-dissatisfaction-reasons.md) and [ADR 0016](decisions/0016-immutable-feedback-submission.md) |
 | Major Event Email Notifications (`UC-NOT-001`) | N/A | Transactional snapshot outbox, opening-only private thread mail, department progress mail, inline evidence on progress and resolution, and configurable SMTP with local Mailpit | N/A | Applied in verification | PostgreSQL coverage includes recipient eligibility, ordered completion evidence, snapshots, and retries |
 | 30-Day Retention Purge (`BR-RET-001`..`002`) | N/A | Startup and daily maintenance with audited post-commit object deletion | N/A | Partial retention indexes applied | PostgreSQL cutoff, status preservation, FK cascade, and object cleanup tests pass |
-| System & Department Analytics (`UC-ADM-005`, `UC-DEP-004`) | Live API | Department-scoped and administrator reads with distinct metrics | N/A | Applied in verification | Verified with PostgreSQL, OpenAPI, and Vitest |
+| System & Department Analytics (`UC-ADM-005`, `UC-DEP-004`) | Live API | Department-scoped and administrator reads with distinct metrics, overall CSAT and anonymous dissatisfaction reasons | N/A | Applied in verification | Verified with PostgreSQL, OpenAPI, and Vitest |
 
 ---
 

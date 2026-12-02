@@ -1,23 +1,22 @@
-import type { FeedbackDimensionKey, FeedbackSubmission } from "@/types/domain";
+import type { FeedbackAggregate, FeedbackReasons, FeedbackSubmission } from "@/types/domain";
 import { apiFetch } from "./client";
 
-export type FeedbackInput = { ratings: FeedbackSubmission["ratings"]; comment?: string | null };
-export type TicketFeedback = Required<FeedbackInput> & {
+export type { FeedbackAggregate } from "@/types/domain";
+export type FeedbackInput = {
+  ratings: FeedbackSubmission["ratings"];
+  reasons?: Partial<FeedbackReasons>;
+  comment?: string | null;
+};
+export type TicketFeedback = Pick<FeedbackSubmission, "ratings" | "reasons" | "comment"> & {
   id: string;
   ticketId: string;
   createdAt: string;
   updatedAt: string;
 };
 
-export type FeedbackAggregate = {
-  count: number;
-  average: number | null;
-  dimensions: Record<FeedbackDimensionKey, number | null>;
-};
-
-export function upsertTicketFeedback(ticketId: string, input: FeedbackInput) {
+export function submitTicketFeedback(ticketId: string, input: FeedbackInput) {
   return apiFetch<{ submission: TicketFeedback; aggregate: FeedbackAggregate }>(
     `/tickets/${encodeURIComponent(ticketId)}/feedback`,
-    { method: "PUT", body: JSON.stringify(input) },
+    { method: "POST", body: JSON.stringify(input) },
   );
 }

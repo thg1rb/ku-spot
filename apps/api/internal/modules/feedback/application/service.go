@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	audit "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
@@ -18,7 +19,7 @@ type Store interface {
 	IsConfirmedReporter(context.Context, string, string) (bool, error)
 	Own(context.Context, string, string) (*domain.Submission, error)
 	Aggregate(context.Context, string) (domain.Aggregate, error)
-	Upsert(context.Context, string, string, domain.Input) (domain.Submission, error)
+	Create(context.Context, string, string, domain.Input) (domain.Submission, error)
 }
 
 type Service struct {
@@ -34,16 +35,14 @@ type Result struct {
 }
 
 var (
-	ErrValidation = apperror.New(422, "VALIDATION_ERROR", "Provide four ratings between 1 and 5 and a comment of at most 2000 characters.")
-	ErrTransition = apperror.New(409, "TRANSITION_FORBIDDEN", "Feedback requires a resolved Ticket.")
+	ErrAlreadySubmitted = apperror.New(409, "FEEDBACK_ALREADY_SUBMITTED", "Feedback has already been submitted for this Ticket and cannot be edited.")
+	ErrValidation       = apperror.New(422, "VALIDATION_ERROR", "Provide four satisfaction verdicts, valid reasons for each dissatisfied operational dimension, and an optional comment of up to 2000 characters.")
+	ErrTransition       = apperror.New(409, "TRANSITION_FORBIDDEN", "Feedback requires a resolved Ticket.")
 )
 
 func (s Service) Write(ctx context.Context, id string, actor identity.User, in domain.Input) (Result, error) {
 	var result Result
 	in = in.Normalized()
-	if !in.Valid() {
-		return result, ErrValidation
-	}
 	err := s.Store.WithTx(ctx, func(tx context.Context) error {
 		t, err := s.Store.Lock(tx, id)
 		if err != nil {
@@ -63,15 +62,20 @@ func (s Service) Write(ctx context.Context, id string, actor identity.User, in d
 		if err != nil {
 			return err
 		}
-		result.Submission, err = s.Store.Upsert(tx, id, actor.ID, in)
+		if prior != nil {
+			return ErrAlreadySubmitted
+		}
+		if !in.Valid() {
+			return ErrValidation
+		}
+		result.Submission, err = s.Store.Create(tx, id, actor.ID, in)
+		if errors.Is(err, domain.ErrAlreadySubmitted) {
+			return ErrAlreadySubmitted
+		}
 		if err != nil {
 			return err
 		}
-		action := "SUBMIT_FEEDBACK"
-		if prior != nil {
-			action = "UPDATE_FEEDBACK"
-		}
-		entry := audit.Entry{EntityType: "TICKET", EntityID: id, Action: action, ActorType: "USER", ActorUserID: &actor.ID,
+		entry := audit.Entry{EntityType: "TICKET", EntityID: id, Action: "SUBMIT_FEEDBACK", ActorType: "USER", ActorUserID: &actor.ID,
 			DepartmentID: actor.DepartmentID, Details: map[string]any{"feedbackId": result.Submission.ID}}
 		for _, role := range actor.Roles {
 			entry.ActorRoles = append(entry.ActorRoles, string(role))
@@ -95,11 +99,12 @@ func (s Service) Public(ctx context.Context, id string, actor *identity.User) (d
 		if err != nil || actor == nil || !actor.IsActive || slices.Contains(actor.Roles, identity.Administrator) {
 			return err
 		}
-		canSubmit, err = s.Store.IsConfirmedReporter(tx, id, actor.ID)
-		if err != nil || !canSubmit {
+		eligible, err := s.Store.IsConfirmedReporter(tx, id, actor.ID)
+		if err != nil || !eligible {
 			return err
 		}
 		own, err = s.Store.Own(tx, id, actor.ID)
+		canSubmit = err == nil && own == nil
 		return err
 	})
 	return aggregate, canSubmit, own, err
