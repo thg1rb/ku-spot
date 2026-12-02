@@ -235,3 +235,58 @@ func TestClientEmbedTicket(t *testing.T) {
 		t.Fatalf("unexpected response: %+v", res)
 	}
 }
+
+func TestClientSummarizeTicket(t *testing.T) {
+	var gotKey string
+	var gotBody SummarizeTicketRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/triage/summarize-ticket" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		gotKey = r.Header.Get("X-API-Key")
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"request_id": "req-sum-1",
+			"provider": "gemini",
+			"model": "gemini-2.5-flash",
+			"latency_ms": 120,
+			"ticket_title": "ไฟทางเดินดับและสายไฟเปลือย หน้าอาคาร 1",
+			"ticket_description": "รวมรายงานไฟดับและพบสายไฟชำรุดเพิ่มเติม",
+			"classification": null,
+			"severity": {
+				"level": "CRITICAL",
+				"risk_score": 2.6,
+				"factors": {"safety_risk": 3, "operational_impact": 2, "affected_scope": 2, "urgency": 3},
+				"safety_override_triggered": true,
+				"confidence": 0.92,
+				"reason": "พบสายไฟเปลือยเสี่ยงอันตรายต่อผู้สัญจร"
+			},
+			"recommended_departments": [
+				{"department_code": "dept-1", "department_name": "ซ่อมบำรุง", "confidence": 0.9, "reason": "ดูแลระบบไฟฟ้า"}
+			],
+			"keywords": ["ไฟดับ", "สายไฟ"]
+		}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "secret-key")
+	sev := "HIGH"
+	res, err := client.SummarizeTicket(t.Context(), SummarizeTicketRequest{
+		CurrentTicket: &CurrentTicketInput{Title: "ไฟดับ", Description: "ไฟดับ", Severity: &sev, DepartmentCodes: []string{"dept-1"}},
+		Reports:       []TicketReportSource{{Title: "สายไฟเปลือย", Description: "เห็นสายไฟหลุด"}},
+		Departments:   []DepartmentOption{{Code: "dept-1", Name: "ซ่อมบำรุง", ResponsibilityScope: "ไฟฟ้า"}},
+	})
+	if err != nil {
+		t.Fatalf("SummarizeTicket failed: %v", err)
+	}
+	if gotKey != "secret-key" || gotBody.Domain != "campus_facilities" || gotBody.Language != "th" || len(gotBody.Reports) != 1 {
+		t.Fatalf("unexpected request: key=%q body=%+v", gotKey, gotBody)
+	}
+	if res.Severity.Level != "CRITICAL" || len(res.RecommendedDepartments) != 1 || res.Model != "gemini-2.5-flash" {
+		t.Fatalf("unexpected response: %+v", res)
+	}
+}

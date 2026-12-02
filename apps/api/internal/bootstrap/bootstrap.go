@@ -50,6 +50,7 @@ import (
 	ticketHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/inbound/http"
 	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
 	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
+	ticketDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/numbering"
@@ -131,6 +132,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 		return nil, errors.Join(err, db.Close())
 	}
 	ticketService, activityService := registerTicketOperations(app, db, handler, objects, auditService, hook, time.Now)
+	notificationService.SetEvidenceReader(activityEvidenceReader{activityService})
 	repo := ticketDB.New(db)
 	threadService := threads.Service{Store: threadsDB.Repository{Repository: repo, Connection: db}, Audit: auditService, Notifications: notificationService, Now: time.Now}
 	feedbackService := feedback.Service{Store: feedbackDB.Repository{Repository: repo, Connection: db}, Audit: auditService}
@@ -150,7 +152,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	}
 	return &Application{
 		Server: app, Database: db, review: reviewService, tickets: ticketService, notifications: notificationService,
-		maintenance: maintenance{interval: interval, media: mediaService, activity: activityService, identity: identityService, reports: reportService},
+		maintenance: maintenance{interval: interval, media: mediaService, activity: activityService, identity: identityService, reports: reportService, review: reviewService},
 	}, nil
 }
 
@@ -210,6 +212,11 @@ func registerReports(
 	if embedder, ok := analyzer.(tickets.TicketEmbedder); ok && embedder != nil {
 		reviewService.SetTicketEmbedder(tickets.NewEmbeddingUpdater(ticketRepo, embedder, clock))
 	}
+	var summarizer review.TicketSummarizer
+	if s, ok := analyzer.(review.TicketSummarizer); ok {
+		summarizer = s
+	}
+	reviewService.SetReevaluation(reviewRepo, summarizer)
 	reviewHTTP.Register(api, reviewService, auth)
 	return service, reportService, reviewService, nil
 }
@@ -432,6 +439,73 @@ func (a reportAI) EmbedTicket(ctx context.Context, input tickets.TicketEmbedding
 	}, nil
 }
 
+func (a reportAI) SummarizeTicket(ctx context.Context, input review.ReevaluationInput) (review.ReevaluationOutput, error) {
+	if a.client == nil {
+		return review.ReevaluationOutput{}, errors.New("AI client is not configured")
+	}
+	sev := string(input.TicketSeverity)
+	reportsIn := make([]ai.TicketReportSource, 0, len(input.Reports))
+	for _, rep := range input.Reports {
+		id := rep.ReportID
+		reportsIn = append(reportsIn, ai.TicketReportSource{
+			ReportID:     &id,
+			Title:        rep.Title,
+			Description:  rep.Description,
+			LocationName: rep.LocationName,
+		})
+	}
+	deptsIn := make([]ai.DepartmentOption, 0, len(input.ActiveDepartments))
+	for _, dept := range input.ActiveDepartments {
+		deptsIn = append(deptsIn, ai.DepartmentOption{
+			Code:                dept.ID,
+			Name:                dept.Name,
+			ResponsibilityScope: dept.ResponsibilityScope,
+		})
+	}
+	var currentTicket *ai.CurrentTicketInput
+	if input.TicketTitle != "" && input.TicketSummary != "" {
+		currentTicket = &ai.CurrentTicketInput{
+			Title:           input.TicketTitle,
+			Description:     input.TicketSummary,
+			Severity:        &sev,
+			DepartmentCodes: input.AssignedDepartmentIDs,
+		}
+	}
+	res, err := a.client.SummarizeTicket(ctx, ai.SummarizeTicketRequest{
+		Domain:           "campus_facilities",
+		Language:         "th",
+		LocationName:     input.LocationName,
+		CategoryName:     input.CategoryName,
+		CurrentTicket:    currentTicket,
+		Reports:          reportsIn,
+		Departments:      deptsIn,
+		IncludeEmbedding: false,
+	})
+	if err != nil {
+		return review.ReevaluationOutput{}, err
+	}
+	recDepts := make([]string, 0, len(res.RecommendedDepartments))
+	for _, rec := range res.RecommendedDepartments {
+		recDepts = append(recDepts, rec.DepartmentCode)
+	}
+	var rationale *string
+	if r := strings.TrimSpace(res.Severity.Reason); r != "" {
+		rationale = &r
+	}
+	var model *string
+	if m := strings.TrimSpace(res.Model); m != "" {
+		model = &m
+	}
+	return review.ReevaluationOutput{
+		SuggestedTitle:           res.TicketTitle,
+		SuggestedSummary:         res.TicketDescription,
+		SuggestedSeverity:        ticketDomain.Severity(res.Severity.Level),
+		RecommendedDepartmentIDs: recDepts,
+		Rationale:                rationale,
+		ModelVersion:             model,
+	}, nil
+}
+
 type reportVisibility struct {
 	reports interface {
 		Find(context.Context, string, bool) (reportDomain.Report, error)
@@ -478,4 +552,10 @@ func (m reportMedia) ReadByReportID(ctx context.Context, reportID string, maxTot
 type emailHooks struct{ *notifications.Service }
 
 func (h emailHooks) OnMajorEvent(context.Context, review.MajorEvent) { h.Wake() }
-func (h emailHooks) OnResolved(context.Context, string)              { h.Wake() }
+
+type activityEvidenceReader struct{ *media.ActivityService }
+
+func (r activityEvidenceReader) ReadBoundActivityImage(ctx context.Context, id string) ([]byte, string, error) {
+	content, err := r.ActivityService.ReadBoundActivityImage(ctx, id)
+	return content.Data, content.MIMEType, err
+}

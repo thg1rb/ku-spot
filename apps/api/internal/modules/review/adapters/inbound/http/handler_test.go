@@ -110,7 +110,7 @@ func TestReviewerMiddleware(t *testing.T) {
 		{"reporter", identity.Reporter, true, "GET", "/queue", "", 403, "FORBIDDEN"},
 		{"admin", identity.Administrator, true, "GET", "/queue", "", 403, "ADMIN_NON_OPERATIONAL"},
 		{"reviewer", identity.Reviewer, true, "GET", "/queue", "", 200, ""},
-		{"write origin", identity.Reviewer, true, "PATCH", "/reports/" + reportID + "/correction", "https://invalid.example", 403, "FORBIDDEN"},
+		{"write origin", identity.Reviewer, true, "POST", "/reports/" + reportID + "/reject", "https://invalid.example", 403, "FORBIDDEN"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			server, cookie := testServer(tc.role)
@@ -137,16 +137,16 @@ func TestReviewerRequestValidation(t *testing.T) {
 		{"POST", "/reports/bad/confirm-new", "{}"},
 		{"POST", "/reports/" + reportID + "/confirm-existing", `{"targetTicketId":"bad"}`},
 		{"PUT", "/tickets/" + reportID + "/departments", `{"departmentIds":["bad"]}`},
-		{"PATCH", "/reports/" + reportID + "/correction", "{"},
-		{"PATCH", "/reports/" + reportID + "/correction", `null`},
-		{"PATCH", "/reports/" + reportID + "/correction", `{"reportTitle":null}`},
-		{"PATCH", "/reports/" + reportID + "/correction", `{"reportTitle":42}`},
-		{"PATCH", "/reports/" + reportID + "/correction", `{"unexpected":true}`},
 	} {
 		t.Run(tc.method+tc.path+tc.body, func(t *testing.T) {
 			request(t, server, cookie, tc.method, prefix+tc.path, tc.body, origin, 400, "INVALID_REQUEST")
 		})
 	}
+}
+
+func TestRetiredCorrectionRoute(t *testing.T) {
+	server, cookie := testServer(identity.Reviewer)
+	request(t, server, cookie, http.MethodPatch, prefix+"/reports/"+reportID+"/correction", "{}", origin, http.StatusNotFound, "NOT_FOUND")
 }
 
 func TestReviewerErrorMapping(t *testing.T) {
@@ -162,7 +162,7 @@ func TestReviewerErrorMapping(t *testing.T) {
 		{report.ErrTransition, 409, "TRANSITION_FORBIDDEN"}, {domain.StaleVersion{Expected: 1, Current: 2}, 409, "STALE_REPORT_VERSION"},
 		{domain.ErrReasonRequired, 422, "REJECTION_REASON_REQUIRED"}, {ticket.ErrDepartmentRequired, 422, "DEPARTMENT_REQUIRED"},
 		{domain.ErrDepartmentUnavailable, 422, "DEPARTMENT_UNAVAILABLE"}, {domain.ErrCategoryUnavailable, 422, "CATEGORY_UNAVAILABLE"},
-		{report.ErrLocationUnavailable, 422, "LOCATION_UNAVAILABLE"}, {domain.ErrInvalid, 422, "VALIDATION_ERROR"},
+		{domain.ErrInvalid, 422, "VALIDATION_ERROR"},
 		{report.ErrInvalid, 422, "VALIDATION_ERROR"}, {errors.New("unknown"), 500, "INTERNAL_ERROR"},
 		{context.DeadlineExceeded, 503, "SERVICE_UNAVAILABLE"},
 	} {

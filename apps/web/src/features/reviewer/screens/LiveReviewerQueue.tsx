@@ -68,6 +68,11 @@ function TicketRow({ ticket }: { ticket: ReviewerTicketSummary }) {
           </span>
           <StatusBadge status={ticket.status} />
           <SeverityBadge level={ticket.severity} />
+          {ticket.pendingReevaluation?.status === "COMPLETED" && (
+            <Badge variant="outline" data-tone="indigo">
+              รอทบทวน AI
+            </Badge>
+          )}
         </div>
         <h2 className="font-semibold">{ticket.title}</h2>
         <p className="line-clamp-2 text-sm">{ticket.summary}</p>

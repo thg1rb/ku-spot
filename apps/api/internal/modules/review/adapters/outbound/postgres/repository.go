@@ -232,14 +232,15 @@ const ticketColumns = `t.*, c.name AS category_name,
 	 JOIN report_images i ON i.report_id = r.id WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED'
 	 ORDER BY r.submitted_at, r.id, i.sort_order, i.id LIMIT 1) AS thumbnail_url`
 
-func summary(row ticketRow, assignments map[string][]app.TicketDepartment) app.TicketSummary {
+func summary(row ticketRow, assignments map[string][]app.TicketDepartment, reevals map[string]*app.TicketAIReevaluation) app.TicketSummary {
 	departments := assignments[row.ID]
 	if departments == nil {
 		departments = []app.TicketDepartment{}
 	}
 	return app.TicketSummary{ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
 		Status: row.Status, Severity: row.Severity, CategoryID: row.CategoryID, CategoryName: row.CategoryName, Location: row.location(), Departments: departments,
-		ConfirmedReportCount: row.ConfirmedReportCount, IsSelfReported: row.IsSelfReported, ThumbnailURL: row.ThumbnailURL, ConfirmedAt: row.ConfirmedAt.UTC()}
+		ConfirmedReportCount: row.ConfirmedReportCount, IsSelfReported: row.IsSelfReported, ThumbnailURL: row.ThumbnailURL, ConfirmedAt: row.ConfirmedAt.UTC(),
+		PendingReevaluation: reevals[row.ID]}
 }
 
 type assignmentRow struct {
@@ -312,9 +313,13 @@ func (r *Repository) Tickets(ctx context.Context, actor string, filter app.Ticke
 	if err != nil {
 		return nil, 0, err
 	}
+	reevals, err := r.pendingReevaluations(ctx, ids)
+	if err != nil {
+		return nil, 0, err
+	}
 	items := make([]app.TicketSummary, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, summary(row, assignments))
+		items = append(items, summary(row, assignments, reevals))
 	}
 	return items, total, nil
 }
@@ -329,6 +334,10 @@ func (r *Repository) Ticket(ctx context.Context, actor, number string) (app.Tick
 		return app.TicketDetail{}, err
 	}
 	assignments, err := r.assignments(ctx, []string{row.ID})
+	if err != nil {
+		return app.TicketDetail{}, err
+	}
+	reevals, err := r.pendingReevaluations(ctx, []string{row.ID})
 	if err != nil {
 		return app.TicketDetail{}, err
 	}
@@ -369,6 +378,6 @@ func (r *Repository) Ticket(ctx context.Context, actor, number string) (app.Tick
 			NewStatus: event.NewStatus, CreatedAt: event.CreatedAt.UTC(), EvidenceImages: images,
 		})
 	}
-	return app.TicketDetail{TicketSummary: summary(row, assignments), Reports: entries, PublicActivities: activities,
+	return app.TicketDetail{TicketSummary: summary(row, assignments, reevals), Reports: entries, PublicActivities: activities,
 		ReevaluationRevision: row.ReevaluationRevision, ResolvedAt: utcTime(row.ResolvedAt), ResolutionSummary: row.ResolutionSummary}, err
 }

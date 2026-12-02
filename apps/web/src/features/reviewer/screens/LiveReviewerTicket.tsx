@@ -9,7 +9,6 @@ import { BackButton } from "@/components/shared/BackButton";
 import { SeverityBadge, StatusBadge, ticketStatusLabels } from "@/components/shared/Badges";
 import { CampusHeading } from "@/components/shared/CampusHeading";
 import { PageFrame } from "@/components/shared/Controls";
-import { SoDGuardBanner } from "@/components/shared/SoDGuardBanner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -20,16 +19,13 @@ import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
 import { ReportLoading } from "@/features/reports/components/ReporterAccess";
 import { DepartmentAssignmentProgress } from "@/features/tickets/components/TicketPanels";
 import { getPublicMasterData } from "@/lib/api/masterdata";
-import {
-  correctConfirmedReport,
-  getReviewerTicket,
-  updateTicketDepartments,
-} from "@/lib/api/reviewer";
+import { getReviewerTicket, updateTicketDepartments } from "@/lib/api/reviewer";
 import { asReportImage } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { formatThaiDateTime } from "@/lib/format";
-import { CorrectReport, DepartmentManager } from "../components/TicketReviewControls";
+import { DepartmentManager } from "../components/TicketReviewControls";
+import { TicketReevaluationPanel } from "../components/TicketReevaluationPanel";
 import {
   ReviewerError,
   ReviewerNotFound,
@@ -52,8 +48,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
   );
   const ticket = resource.result.status === "ready" ? resource.result.value : undefined;
   const active = !!ticket && isActiveTicket(ticket.status);
-  const editable = active && !ticket?.isSelfReported;
-  const master = useApiResource(getPublicMasterData, editable);
+  const master = useApiResource(getPublicMasterData, active);
   if (resource.result.status === "error" && reviewerErrorIs(resource.result.error, "NOT_FOUND")) {
     return <ReviewerNotFound record="ticket" />;
   }
@@ -73,7 +68,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
     );
   }
   if (!ticket) return <ReportLoading />;
-  const disabled = !editable;
+  const disabled = !active;
   const data = master.result.status === "ready" ? master.result.value : undefined;
   const locationText = [ticket.location.locationName, ticket.location.detailNote]
     .filter(Boolean)
@@ -101,7 +96,6 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
         meta={`ยืนยันเมื่อ ${formatThaiDateTime(ticket.confirmedAt)} · ${ticket.confirmedReportCount} รายงานที่ยืนยันแล้ว`}
       />
 
-      {ticket.isSelfReported && <SoDGuardBanner />}
       <div>
         <LiveRequestInfo ticket={ticket} disabled={disabled} reload={resource.reload} />
       </div>
@@ -110,16 +104,25 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
           <CheckCircle2 aria-hidden="true" />
           <AlertTitle>เรื่องนี้อยู่ในสถานะสิ้นสุดแล้ว</AlertTitle>
           <AlertDescription>
-            การแก้ไขรายงานและหน่วยงานที่รับผิดชอบถูกล็อกแล้ว
+            การจัดการหน่วยงานที่รับผิดชอบถูกล็อกแล้ว
             {ticket.resolvedAt ? ` · แก้ไขเสร็จเมื่อ ${formatThaiDateTime(ticket.resolvedAt)}` : ""}
           </AlertDescription>
         </Alert>
       )}
-      {active && !ticket.isSelfReported && master.result.status === "error" && (
+      {active && master.result.status === "error" && (
         <ReviewerError message={reviewerErrorMessage(master.result.error)} retry={master.reload} />
       )}
-      {active && !ticket.isSelfReported && master.result.status === "loading" && (
+      {active && master.result.status === "loading" && (
         <Skeleton role="status" aria-label="กำลังโหลดข้อมูลอ้างอิง" className="h-24" />
+      )}
+      {active && data && (
+        <TicketReevaluationPanel
+          key={`${ticket.pendingReevaluation?.id ?? ticket.id}:${ticket.pendingReevaluation?.status ?? "none"}:${ticket.reevaluationRevision}`}
+          ticket={ticket}
+          departments={data.departments}
+          disabled={disabled}
+          reload={resource.reload}
+        />
       )}
 
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
@@ -217,12 +220,16 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
               </Badge>
             </div>
             <div className="grid min-w-0 gap-3">
-              {ticket.reports.map((report) => (
-                <article
-                  key={report.id}
-                  className="grid min-w-0 gap-3 rounded-xl border border-border bg-muted/20 p-4"
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
+              {ticket.reports.map((report) => {
+                const reportLocation = [report.location.locationName, report.location.detailNote]
+                  .map((part) => part?.trim())
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <article
+                    key={report.id}
+                    className="grid min-w-0 gap-3 rounded-xl border border-border bg-muted/20 p-4"
+                  >
                     <div className="grid min-w-0 gap-1">
                       <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                         <span className="font-mono font-medium text-foreground tabular-nums">
@@ -238,47 +245,30 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
                       <h3 className="text-base font-semibold text-foreground wrap-anywhere">
                         {report.aiGeneratedTitle ?? report.title}
                       </h3>
+                      {reportLocation && (
+                        <p className="text-sm text-muted-foreground wrap-anywhere">
+                          {reportLocation}
+                        </p>
+                      )}
                     </div>
-                    {(data || disabled) && (
-                      <CorrectReport
-                        key={report.version}
-                        report={{ ...report, location: reviewerLocation(report.location) }}
-                        locations={data?.locations ?? []}
-                        onFinal={resource.reload}
-                        disabled={disabled}
-                        save={async (reportTitle, { description, location }) => {
-                          if (!location) return "กรุณาระบุสถานที่";
-                          await correctConfirmedReport(report.id, {
-                            reportTitle:
-                              reportTitle.trim() === (report.aiGeneratedTitle ?? report.title)
-                                ? undefined
-                                : reportTitle,
-                            description,
-                            location: { ...location, detailNote: location.detailNote ?? null },
-                          });
-                          resource.reload();
-                          return undefined;
-                        }}
-                      />
-                    )}
-                  </div>
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground wrap-anywhere">
-                    {report.description}
-                  </p>
-                  <EvidenceGallery images={reviewerImages(report.images)} />
-                </article>
-              ))}
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground wrap-anywhere">
+                      {report.description}
+                    </p>
+                    <EvidenceGallery images={reviewerImages(report.images)} />
+                  </article>
+                );
+              })}
             </div>
           </section>
         </div>
 
         <div className="grid min-w-0 content-start gap-5">
           <DepartmentAssignmentProgress departments={ticket.departments} />
-          {active && (data || disabled) && (
+          {active && data && (
             <DepartmentManager
               key={ticket.departments.map(({ departmentId }) => departmentId).join(",")}
               assignments={ticket.departments}
-              departments={data?.departments ?? []}
+              departments={data.departments}
               disabled={disabled}
               onFinal={resource.reload}
               save={async (ids) => {

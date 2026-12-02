@@ -226,7 +226,7 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
   const action = useActionFeedback();
   const canTransition = ticket.status === "CONFIRMED" || ticket.status === "WAITING_INFORMATION";
   const active = ticket.status !== "RESOLVED";
-  const disabled = ticket.isSelfReported || !active;
+  const disabled = !active;
   async function transition() {
     setError("");
     try {
@@ -272,7 +272,6 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
           <Link href={`/tickets/${ticket.ticketNumber}`}>เปิดรายละเอียดสาธารณะ</Link>
         </Button>
       </CampusHeading>
-      {ticket.isSelfReported && <ErrorNotice message="คุณเป็นผู้แจ้งเรื่องนี้และไม่สามารถดำเนินงานได้" />}
       {error && <ErrorNotice message={error} />}
       <div>
         <LiveRequestInfo ticket={ticket} disabled={disabled} reload={reload} />

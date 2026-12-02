@@ -21,7 +21,7 @@ type SMTPSender struct {
 }
 
 func (s SMTPSender) Send(ctx context.Context, msg Message) error {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	settings := s.Settings
 	message, err := encodeMessage(settings.From, settings.FromName, msg, time.Now())

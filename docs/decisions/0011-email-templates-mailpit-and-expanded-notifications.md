@@ -3,6 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-11-30
 
+[ADR 0013](0013-email-thread-initial-only-progress-updates-and-inline-evidence-images.md) updates the notification triggers and evidence rendering described here.
+
 ## Context
 
 ADR 0010 introduced asynchronous Major Event Email. Reporters also need to learn when their reports are rejected, when a private thread receives a message, and when they can rate a resolution.

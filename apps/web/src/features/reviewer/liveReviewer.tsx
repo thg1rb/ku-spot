@@ -53,13 +53,13 @@ export function ReviewerError({ message, retry }: { message: string; retry: () =
 
 const messages: Record<string, string> = {
   SEPARATION_OF_DUTIES_VIOLATION: "คุณไม่สามารถตรวจสอบรายงานหรือเรื่องที่คุณเป็นผู้แจ้งได้",
+  STALE_REEVALUATION: "ข้อมูลเรื่องเปลี่ยนแปลงระหว่างรอผล AI กรุณาโหลดข้อมูลล่าสุดแล้วลองอีกครั้ง",
   TICKET_IS_FINAL: "เรื่องนี้แก้ไขเสร็จแล้ว กรุณาตรวจสอบสถานะล่าสุด",
   TRANSITION_FORBIDDEN: "สถานะรายงานเปลี่ยนแล้ว กรุณากลับไปตรวจสอบคิวล่าสุด",
   REJECTION_REASON_REQUIRED: "กรุณาระบุเหตุผลที่ปฏิเสธรายงาน",
   DEPARTMENT_REQUIRED: "กรุณาเลือกอย่างน้อยหนึ่งหน่วยงาน",
   DEPARTMENT_UNAVAILABLE: "หน่วยงานที่เลือกไม่พร้อมใช้งาน กรุณาเลือกหน่วยงานอื่น",
   CATEGORY_UNAVAILABLE: "ประเภทปัญหาที่เลือกไม่พร้อมใช้งาน กรุณาเลือกประเภทอื่น",
-  LOCATION_UNAVAILABLE: "สถานที่ที่เลือกไม่พร้อมใช้งาน กรุณาเลือกสถานที่อื่นหรือปักหมุดใหม่",
   VALIDATION_ERROR: "กรุณาตรวจสอบข้อมูลที่กรอก",
   UNAUTHENTICATED: "เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง",
   ADMIN_NON_OPERATIONAL: "บัญชีผู้ดูแลระบบไม่มีสิทธิ์ดำเนินการ",

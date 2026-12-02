@@ -3,8 +3,10 @@ package bootstrap
 import (
 	"bytes"
 	"context"
+
 	"encoding/json"
 	"fmt"
+	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	"image"
 	"image/jpeg"
 	"net/http"
@@ -31,7 +33,13 @@ import (
 
 type resolutionHook struct{ calls atomic.Int32 }
 
-func (h *resolutionHook) OnResolved(context.Context, string) { h.calls.Add(1) }
+func (*resolutionHook) Enqueue(context.Context, notifications.Event) error { return nil }
+
+func (h *resolutionHook) OnMajorEvent(_ context.Context, event notifications.Event) {
+	if event.Type == notifications.Resolved {
+		h.calls.Add(1)
+	}
+}
 
 func TestPhase6MigrationPostgres(t *testing.T) {
 	db, dsn := testDatabaseWithURL(t)

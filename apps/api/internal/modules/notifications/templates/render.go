@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
+	"regexp"
+
+	"github.com/google/uuid"
 	"strings"
 	texttemplate "text/template"
 	"time"
@@ -59,7 +62,15 @@ var commonFunctions = map[string]any{
 	"names": func(names []string) string { return strings.Join(names, " · ") },
 }
 
+var evidenceCIDPattern = regexp.MustCompile(`^evidence-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}@ku-spot\.local$`)
+
 var htmlLayout = template.Must(template.New("email.html.tmpl").Funcs(commonFunctions).Funcs(template.FuncMap{
+	"cidSrc": func(cid string) template.URL {
+		if evidenceCIDPattern.MatchString(cid) {
+			return template.URL("cid:" + cid)
+		}
+		return ""
+	},
 	// html/template removes literal HTML comments. These fixed comments support Word-based Outlook.
 	"outlookOpen": func() template.HTML {
 		return `<!--[if mso]><table role="presentation" width="580" align="center" cellpadding="0" cellspacing="0"><tr><td><![endif]-->`
@@ -102,15 +113,29 @@ type snapshot struct {
 	Departments                                                          []string
 	CompletionNotes                                                      []struct{ Name, Note string }
 	InitialRequest                                                       bool
+	DepartmentName, ActivitySummary                                      string
+	ActivityAt                                                           time.Time
+	EvidenceImages                                                       []domain.EvidenceImage `json:"evidenceImages"`
 }
 
 type view struct {
 	snapshot
 	SecondaryURL, Heading, CTA, Reference, Preheader, Lead string
-	Confirmation, Rejection, Thread, Resolution            bool
+	Confirmation, Rejection, Thread, Progress, Resolution  bool
+	Images                                                 []evidenceView
+	ImageHeading                                           string
+}
+
+type evidenceView struct {
+	FullURL, CID, DepartmentName string
+	Number                       int
 }
 
 func Render(event domain.EventType, subject, preview string, payload []byte) (string, string, error) {
+	return RenderWithImages(event, subject, preview, payload, nil)
+}
+
+func RenderWithImages(event domain.EventType, subject, preview string, payload []byte, inlineCIDs map[string]string) (string, string, error) {
 	var data view
 	if err := json.Unmarshal(payload, &data.snapshot); err != nil {
 		return "", "", err
@@ -164,7 +189,18 @@ func Render(event domain.EventType, subject, preview string, payload []byte) (st
 			if data.TicketNumber == "" || data.Username == "" || roles[data.Role].label == "" || data.Excerpt == "" {
 				return "", "", errors.New("missing thread details")
 			}
+		case domain.DepartmentAction:
+			data.Progress, data.Status, data.CTA = true, "IN_PROGRESS", "ดูรายละเอียดเรื่อง"
+			data.Reference = data.TicketNumber
+			data.Heading = "อัปเดตความคืบหน้าการดำเนินงาน"
+			data.Lead = "หน่วยงานที่รับผิดชอบได้บันทึกความคืบหน้าสำหรับเรื่องที่คุณแจ้ง"
+			data.Preheader = "มีบันทึกความคืบหน้าการดำเนินงานใหม่"
+			data.ImageHeading = "รูปภาพประกอบการดำเนินงาน"
+			if data.TicketNumber == "" || data.DepartmentName == "" || data.ActivitySummary == "" || data.ActivityAt.IsZero() {
+				return "", "", errors.New("missing progress details")
+			}
 		case domain.Resolved:
+			data.ImageHeading = "รูปภาพประกอบการแก้ไข"
 			data.Resolution, data.Status, data.CTA = true, "RESOLVED", "ให้คะแนนการแก้ไข"
 			data.SecondaryURL = preview
 			data.Reference = data.TicketNumber
@@ -185,6 +221,28 @@ func Render(event domain.EventType, subject, preview string, payload []byte) (st
 		link, err := url.Parse(raw)
 		if err != nil || !safeURL(link) {
 			return "", "", errors.New("invalid notification link")
+		}
+	}
+	if data.Progress || data.Resolution {
+		for _, img := range data.EvidenceImages {
+			id, err := uuid.Parse(img.ID)
+			if err != nil || id == uuid.Nil || id.String() != img.ID || img.PreviewURL != "/api/v1/media/activity-images/"+img.ID {
+				return "", "", errors.New("invalid evidence image reference")
+			}
+			fullURL := strings.TrimRight(data.BaseURL, "/") + img.PreviewURL
+			link, err := url.Parse(fullURL)
+			if err != nil || !safeURL(link) || link.Path != img.PreviewURL || link.RawQuery != "" || link.Fragment != "" {
+				return "", "", errors.New("invalid evidence image link")
+			}
+			cid := inlineCIDs[img.ID]
+			if cid != "evidence-"+img.ID+"@ku-spot.local" {
+				cid = ""
+			}
+			image := evidenceView{FullURL: fullURL, CID: cid, Number: len(data.Images) + 1}
+			if data.Resolution {
+				image.DepartmentName = img.DepartmentName
+			}
+			data.Images = append(data.Images, image)
 		}
 	}
 	var plain, rich bytes.Buffer

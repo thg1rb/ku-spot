@@ -15,6 +15,7 @@ var (
 	ErrReasonRequired        = errors.New("rejection reason is required")
 	ErrCategoryUnavailable   = errors.New("category is unavailable")
 	ErrDepartmentUnavailable = errors.New("department is unavailable")
+	ErrStaleReevaluation     = errors.New("ticket re-evaluation is stale")
 )
 
 type StaleVersion struct{ Expected, Current int }

@@ -4,7 +4,6 @@ import (
 	"context"
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	"log/slog"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -37,7 +36,6 @@ type ReportStore interface {
 }
 
 type References interface {
-	IsActiveLocation(context.Context, string) (bool, error)
 	IsActiveDepartment(context.Context, string) (bool, error)
 	IsActiveCategory(context.Context, string) (bool, error)
 }
@@ -68,20 +66,22 @@ func (NoopHooks) OnMajorEvent(context.Context, MajorEvent)                      
 const maxConcurrentHooks = 32
 
 type Service struct {
-	tickets    TicketStore
-	reports    ReportStore
-	queries    QueryStore
-	refs       References
-	tx         reports.TxManager
-	numbers    reports.Numbering
-	audit      reports.AuditRecorder
-	reevaluate ReevaluationHook
-	notify     NotificationHook
-	embedder   TicketEmbedHook
-	matcher    ActiveTicketMatcher
-	now        func() time.Time
-	hookSem    chan struct{}
-	hooksWG    sync.WaitGroup
+	tickets     TicketStore
+	reports     ReportStore
+	queries     QueryStore
+	refs        References
+	tx          reports.TxManager
+	numbers     reports.Numbering
+	audit       reports.AuditRecorder
+	reevaluate  ReevaluationHook
+	reevalStore ReevaluationStore
+	summarizer  TicketSummarizer
+	notify      NotificationHook
+	embedder    TicketEmbedHook
+	matcher     ActiveTicketMatcher
+	now         func() time.Time
+	hookSem     chan struct{}
+	hooksWG     sync.WaitGroup
 }
 
 func New(tickets TicketStore, reportsRepo ReportStore, queries QueryStore, refs References, tx reports.TxManager,
@@ -279,7 +279,10 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 			}
 		}
 	}
-	var t ticket.Ticket
+	var (
+		t        ticket.Ticket
+		reevalID string
+	)
 	event := notifications.ConfirmedNew
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
 		var err error
@@ -349,6 +352,11 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 			if err := s.tickets.SaveState(tx, t); err != nil {
 				return err
 			}
+			run, err := s.createPendingReevaluation(tx, t.ID, reportID, t.ReevaluationRevision, now)
+			if err != nil {
+				return err
+			}
+			reevalID = run.ID
 			activity.Type, activity.Summary = ticket.ReportAttached, "เพิ่มรายงาน "+reportNumber+" ในเรื่องนี้"
 		}
 		r.Status, r.TicketID, r.AIGeneratedTitle = report.Confirmed, &t.ID, &reviewedTitle
@@ -380,7 +388,7 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 		return ConfirmResult{}, err
 	}
 	if target != "" {
-		s.dispatchReevaluation(ctx, t, reportID)
+		s.dispatchReevaluation(ctx, reevalID, t.ID, reportID, t.ReevaluationRevision)
 	}
 	s.dispatchTicketEmbed(ctx, t.ID, reportID)
 	s.dispatchNotification(ctx, MajorEvent{Type: event, TicketID: t.ID, ReportID: reportID})
@@ -438,103 +446,69 @@ func (s *Service) Reject(ctx context.Context, actor identity.User, id string, ex
 	return result, err
 }
 
-type Correction struct {
-	ReportTitle *string
-	Description string
-	Location    report.Location
-}
-
-func reportSnapshot(r report.Report) map[string]any {
-	return map[string]any{"version": r.Version, "reportTitle": r.AIGeneratedTitle, "description": r.Description,
-		"location": ToLocation(r.Location)}
-}
-
-func (s *Service) Correct(ctx context.Context, actor identity.User, id string, in Correction) (ReportResult, error) {
-	if err := authorize(actor); err != nil {
-		return ReportResult{}, err
+func (s *Service) applyDepartmentReplacement(ctx context.Context, actor identity.User, t *ticket.Ticket, desired []string, now time.Time) (bool, error) {
+	ids, err := ticket.DistinctDepartments(desired)
+	if err != nil {
+		return false, err
 	}
-	var result ReportResult
-	var t ticket.Ticket
-	changed := false
-	err := s.tx.WithTx(ctx, func(tx context.Context) error {
-		r, err := s.reports.Find(tx, id, false)
-		if err != nil {
-			return err
+	current, err := s.tickets.Assignments(ctx, t.ID)
+	if err != nil {
+		return false, err
+	}
+	change, err := t.PlanReplacement(current, ids)
+	if err != nil {
+		return false, err
+	}
+	if len(change.Added) == 0 && len(change.Removed) == 0 && !change.AutoResolve {
+		return false, nil
+	}
+	if err := s.validateDepartments(ctx, change.Added); err != nil {
+		return false, err
+	}
+	for _, dept := range change.Added {
+		if err := s.assignment(ctx, t.ID, dept, actor.ID, now); err != nil {
+			return false, err
 		}
-		if r.Status != report.Confirmed || r.TicketID == nil {
-			return report.ErrTransition
+		if err := s.tickets.AppendActivity(ctx, ticket.PublicActivityEvent{TicketID: t.ID, DepartmentID: &dept,
+			Type: ticket.DepartmentAdded, ActorID: &actor.ID, ActorRole: "REVIEWER", Summary: "เพิ่มหน่วยงานที่รับผิดชอบ", CreatedAt: now}); err != nil {
+			return false, err
 		}
-		t, err = s.tickets.Lock(tx, *r.TicketID)
-		if err != nil {
-			return err
+	}
+	if len(change.Removed) > 0 {
+		if err := s.tickets.RemoveAssignments(ctx, t.ID, change.Removed); err != nil {
+			return false, err
 		}
-		if err := t.RequireActive(); err != nil {
-			return err
+	}
+	for _, dept := range change.Removed {
+		if err := s.tickets.AppendActivity(ctx, ticket.PublicActivityEvent{TicketID: t.ID, DepartmentID: &dept,
+			Type: ticket.DepartmentRemoved, ActorID: &actor.ID, ActorRole: "REVIEWER", Summary: "นำหน่วยงานออกจากเรื่องนี้", CreatedAt: now}); err != nil {
+			return false, err
 		}
-		r, err = s.reports.Find(tx, id, true)
-		if err != nil {
-			return err
-		}
-		if r.Status != report.Confirmed || r.TicketID == nil || *r.TicketID != t.ID {
-			return report.ErrTransition
-		}
-		if err := domain.CheckReportSoD(actor.ID, r.ReporterID); err != nil {
-			return err
-		}
-		if err := s.checkTicketSoD(tx, t.ID, actor.ID); err != nil {
-			return err
-		}
-		previous := r
-		previousLocationID := r.Location.ID
-		r.Description, r.Location = in.Description, in.Location
-		if in.ReportTitle != nil {
-			title, err := domain.RequiredText(*in.ReportTitle, 200)
-			if err != nil {
-				return err
-			}
-			r.AIGeneratedTitle = &title
-		}
-		if err := r.ValidateContent(false); err != nil {
-			return err
-		}
-		result = ReportResult{id, r.Status, r.Version}
-		if reflect.DeepEqual(previous.AIGeneratedTitle, r.AIGeneratedTitle) &&
-			previous.Description == r.Description && reflect.DeepEqual(previous.Location, r.Location) {
-			return nil
-		}
-		if r.Location.ID != nil && (previousLocationID == nil || *previousLocationID != *r.Location.ID) {
-			active, err := s.refs.IsActiveLocation(tx, *r.Location.ID)
-			if err != nil {
-				return err
-			}
-			if !active {
-				return report.ErrLocationUnavailable
-			}
-		}
-		now := s.now().UTC()
-		changed = true
-		r.Version++
-		r.UpdatedAt = now
-		t.ReevaluationRevision++
-		t.UpdatedAt = now
-		if err := s.reports.SaveReview(tx, r); err != nil {
-			return err
-		}
-		if err := s.tickets.SaveState(tx, t); err != nil {
-			return err
-		}
-		result = ReportResult{id, r.Status, r.Version}
-		return s.record(tx, actor, "REPORT", id, "CORRECT_CONFIRMED", map[string]any{
-			"reporterId": r.ReporterID, "ticketId": t.ID, "before": reportSnapshot(previous), "after": reportSnapshot(r),
-		})
+	}
+	before := make([]string, 0, len(current))
+	for _, a := range current {
+		before = append(before, a.DepartmentID)
+	}
+	if err := s.record(ctx, actor, "TICKET", t.ID, "UPDATE_DEPARTMENTS", map[string]any{
+		"before": before, "after": ids, "added": append([]string{}, change.Added...), "removed": append([]string{}, change.Removed...),
+	}); err != nil {
+		return false, err
+	}
+	old := t.Status
+	remaining := slices.DeleteFunc(current, func(a ticket.DepartmentAssignment) bool {
+		return !slices.Contains(ids, a.DepartmentID)
 	})
-	if err == nil && changed {
-		s.dispatchReevaluation(ctx, t, id)
-		s.dispatchTicketEmbed(ctx, t.ID, id)
+	if change.AutoResolve && t.ResolveCompleted(remaining, now) {
+		if err := s.tickets.AppendActivity(ctx, ticket.PublicActivityEvent{TicketID: t.ID, Type: ticket.AutoResolved,
+			ActorRole: "SYSTEM", OldStatus: &old, NewStatus: &t.Status, Summary: ticket.DefaultResolutionSummary, CreatedAt: now}); err != nil {
+			return false, err
+		}
+		if err := s.record(ctx, identity.User{}, "TICKET", t.ID, "AUTO_RESOLVED", map[string]any{"oldStatus": old, "newStatus": t.Status}); err != nil {
+			return false, err
+		}
 	}
-	return result, err
+	return true, nil
 }
-
 func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, id string, desired []string) (DepartmentResult, error) {
 	if err := authorize(actor); err != nil {
 		return DepartmentResult{}, err
@@ -545,67 +519,14 @@ func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, i
 		if err != nil {
 			return err
 		}
-		ids, err := ticket.DistinctDepartments(desired)
+		now := s.now().UTC()
+		changed, err := s.applyDepartmentReplacement(tx, actor, &t, desired, now)
 		if err != nil {
 			return err
 		}
-		current, err := s.tickets.Assignments(tx, id)
-		if err != nil {
-			return err
-		}
-		change, err := t.PlanReplacement(current, ids)
-		if err != nil {
-			return err
-		}
-		if len(change.Added) == 0 && len(change.Removed) == 0 && !change.AutoResolve {
+		if !changed {
 			result = DepartmentResult{id, t.Status, t.ResolvedAt}
 			return nil
-		}
-		if err := s.validateDepartments(tx, change.Added); err != nil {
-			return err
-		}
-		now := s.now().UTC()
-		for _, dept := range change.Added {
-			if err := s.assignment(tx, id, dept, actor.ID, now); err != nil {
-				return err
-			}
-			if err := s.tickets.AppendActivity(tx, ticket.PublicActivityEvent{TicketID: id, DepartmentID: &dept,
-				Type: ticket.DepartmentAdded, ActorID: &actor.ID, ActorRole: "REVIEWER", Summary: "เพิ่มหน่วยงานที่รับผิดชอบ", CreatedAt: now}); err != nil {
-				return err
-			}
-		}
-		if len(change.Removed) > 0 {
-			if err := s.tickets.RemoveAssignments(tx, id, change.Removed); err != nil {
-				return err
-			}
-		}
-		for _, dept := range change.Removed {
-			if err := s.tickets.AppendActivity(tx, ticket.PublicActivityEvent{TicketID: id, DepartmentID: &dept,
-				Type: ticket.DepartmentRemoved, ActorID: &actor.ID, ActorRole: "REVIEWER", Summary: "นำหน่วยงานออกจากเรื่องนี้", CreatedAt: now}); err != nil {
-				return err
-			}
-		}
-		before := make([]string, 0, len(current))
-		for _, a := range current {
-			before = append(before, a.DepartmentID)
-		}
-		if err := s.record(tx, actor, "TICKET", id, "UPDATE_DEPARTMENTS", map[string]any{
-			"before": before, "after": ids, "added": append([]string{}, change.Added...), "removed": append([]string{}, change.Removed...),
-		}); err != nil {
-			return err
-		}
-		old := t.Status
-		remaining := slices.DeleteFunc(current, func(a ticket.DepartmentAssignment) bool {
-			return !slices.Contains(ids, a.DepartmentID)
-		})
-		if change.AutoResolve && t.ResolveCompleted(remaining, now) {
-			if err := s.tickets.AppendActivity(tx, ticket.PublicActivityEvent{TicketID: id, Type: ticket.AutoResolved,
-				ActorRole: "SYSTEM", OldStatus: &old, NewStatus: &t.Status, Summary: ticket.DefaultResolutionSummary, CreatedAt: now}); err != nil {
-				return err
-			}
-			if err := s.record(tx, identity.User{}, "TICKET", id, "AUTO_RESOLVED", map[string]any{"oldStatus": old, "newStatus": t.Status}); err != nil {
-				return err
-			}
 		}
 		t.UpdatedAt = now
 		if err := s.tickets.SaveState(tx, t); err != nil {
@@ -623,14 +544,18 @@ func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, i
 	return result, err
 }
 
-func (s *Service) dispatchReevaluation(ctx context.Context, t ticket.Ticket, reportID string) {
-	hook := s.reevaluate
-	if hook == nil {
-		return
+func (s *Service) dispatchReevaluation(ctx context.Context, reevalID, ticketID, reportID string, revision int) {
+	if s.reevaluate != nil {
+		hook := s.reevaluate
+		s.dispatch(ctx, ticketID, reportID, func(ctx context.Context) {
+			hook.OnTicketConfirmedReportChanged(ctx, ticketID, reportID, revision)
+		})
 	}
-	s.dispatch(ctx, t.ID, reportID, func(ctx context.Context) {
-		hook.OnTicketConfirmedReportChanged(ctx, t.ID, reportID, t.ReevaluationRevision)
-	})
+	if s.reevalStore != nil && s.summarizer != nil && reevalID != "" {
+		s.dispatch(ctx, ticketID, reportID, func(ctx context.Context) {
+			s.runReevaluation(ctx, reevalID, ticketID, revision)
+		})
+	}
 }
 
 func (s *Service) dispatchNotification(ctx context.Context, event MajorEvent) {
