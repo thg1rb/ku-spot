@@ -290,3 +290,67 @@ func TestClientSummarizeTicket(t *testing.T) {
 		t.Fatalf("unexpected response: %+v", res)
 	}
 }
+
+func TestClientMergeTickets(t *testing.T) {
+	var gotKey string
+	var gotBody MergeTicketsRequest
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/triage/merge-tickets" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		gotKey = r.Header.Get("X-API-Key")
+		if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"request_id": "req-merge-1",
+			"provider": "gemini",
+			"model": "gemini-2.5-flash",
+			"latency_ms": 145,
+			"ticket_title": "ท่อน้ำแตกและน้ำท่วมขังหน้าอาคาร 1",
+			"ticket_description": "รวมรายละเอียดท่อประปาแตกและน้ำท่วมขังบริเวณทางเดินหน้าอาคาร 1",
+			"classification": {
+				"category_code": "cat-1",
+				"category_name": "ระบบประปา",
+				"confidence": 0.93,
+				"alternatives": [],
+				"reason": "เกี่ยวกับท่อน้ำแตก"
+			},
+			"severity": {
+				"level": "HIGH",
+				"risk_score": 2.1,
+				"factors": {"safety_risk": 2, "operational_impact": 2, "affected_scope": 2, "urgency": 3},
+				"safety_override_triggered": false,
+				"confidence": 0.9,
+				"reason": "น้ำขังกระทบทางสัญจร"
+			},
+			"recommended_departments": [
+				{"department_code": "dept-1", "department_name": "ซ่อมบำรุง", "confidence": 0.94, "reason": "ดูแลระบบประปา"}
+			],
+			"keywords": ["ท่อน้ำแตก", "น้ำท่วมขัง"]
+		}`))
+	}))
+	defer server.Close()
+
+	client := NewClient(server.URL, "secret-key")
+	sev := "MEDIUM"
+	res, err := client.MergeTickets(t.Context(), MergeTicketsRequest{
+		TargetTicket: MergeTicketSource{Title: "ท่อน้ำแตก", Description: "น้ำรั่วหน้าอาคาร 1", Severity: &sev, DepartmentCodes: []string{"dept-1"}},
+		SourceTicket: MergeTicketSource{Title: "น้ำท่วมทางเดิน", Description: "น้ำขังหน้าอาคาร 1", Severity: &sev, DepartmentCodes: []string{"dept-2"}},
+		Categories:   []CategoryOption{{Code: "cat-1", Name: "ระบบประปา", Description: "ท่อน้ำ"}},
+		Departments:  []DepartmentOption{{Code: "dept-1", Name: "ซ่อมบำรุง", ResponsibilityScope: "ประปา"}},
+	})
+	if err != nil {
+		t.Fatalf("MergeTickets failed: %v", err)
+	}
+	if gotKey != "secret-key" || gotBody.Domain != "campus_facilities" || gotBody.Language != "th" ||
+		len(gotBody.Categories) != 1 || len(gotBody.Departments) != 1 {
+		t.Fatalf("unexpected request: key=%q body=%+v", gotKey, gotBody)
+	}
+	if res.Classification == nil || res.Classification.CategoryCode != "cat-1" ||
+		res.Severity.Level != "HIGH" || len(res.RecommendedDepartments) != 1 || len(res.Keywords) != 2 {
+		t.Fatalf("unexpected response: %+v", res)
+	}
+}

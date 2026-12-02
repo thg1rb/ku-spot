@@ -1,4 +1,4 @@
-# 0017 Retire the separate Report location note input
+# 0018 Retire the separate Report location note input
 
 - **Status** Accepted
 - **Date** 2026-12-02

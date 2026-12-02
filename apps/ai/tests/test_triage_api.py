@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from ku_spot_ai.api.schemas import (
     EmbedTicketRequest,
     ImageInput,
+    MergeTicketsRequest,
     ProviderAlternativeCategory,
     ProviderAnalyzeOutput,
     ProviderClassification,
@@ -212,6 +213,13 @@ def test_settings_rejects_non_finite_timeout_and_non_ascii_client_keys() -> None
             {
                 "reports": [{"title": "ไฟดับ", "description": "ไฟทางเดินดับ"}],
                 "include_embedding": False,
+            },
+        ),
+        (
+            "/v1/triage/merge-tickets",
+            {
+                "target_ticket": {"title": "ไฟดับชั้น 2", "description": "ไฟทางเดินชั้น 2 ดับ"},
+                "source_ticket": {"title": "ไฟดับหน้าลิฟต์", "description": "หน้าลิฟต์ชั้น 2 มืด"},
             },
         ),
         (
@@ -2134,6 +2142,7 @@ def test_validation_and_runtime_openapi_parity() -> None:
         "/v1/triage/rephrase",
         "/v1/triage/analyze",
         "/v1/triage/summarize-ticket",
+        "/v1/triage/merge-tickets",
         "/v1/triage/embed-ticket",
     ):
         responses = spec["paths"][post_path]["post"]["responses"]
@@ -2181,12 +2190,19 @@ def test_validation_and_runtime_openapi_parity() -> None:
     )
     assert "summary_embedding" not in schemas["SummarizeTicketResponse"]["properties"]
     assert "summary_embedding" not in schemas["EmbedTicketResponse"]["properties"]
+    assert "MergeTicketSource" in schemas
+    assert "MergeTicketsRequest" in schemas
+    assert "MergeTicketsResponse" in schemas
+    assert "target_ticket" in schemas["MergeTicketsRequest"]["required"]
+    assert "source_ticket" in schemas["MergeTicketsRequest"]["required"]
+    assert "blended_embedding" not in schemas["MergeTicketsResponse"]["properties"]
 
     # Every Swagger request example must be complete and pass Pydantic validation out of the box
     for schema_name, model_cls in (
         ("RephraseRequest", RephraseRequest),
         ("TriageAnalyzeRequest", TriageAnalyzeRequest),
         ("SummarizeTicketRequest", SummarizeTicketRequest),
+        ("MergeTicketsRequest", MergeTicketsRequest),
         ("EmbedTicketRequest", EmbedTicketRequest),
     ):
         example = schemas[schema_name].get("example")
@@ -2210,3 +2226,7 @@ def test_validation_and_runtime_openapi_parity() -> None:
         "required: [request_id, provider, model, latency_ms, ticket_title, ticket_description, severity]"
         in yaml_text
     )
+    assert "/v1/triage/merge-tickets:" in yaml_text
+    assert "MergeTicketSource:" in yaml_text
+    assert "MergeTicketsRequest:" in yaml_text
+    assert "MergeTicketsResponse:" in yaml_text

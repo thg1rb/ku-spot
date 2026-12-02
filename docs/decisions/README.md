@@ -26,7 +26,8 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0014-hide-self-reported-items-in-operational-queues.md](0014-hide-self-reported-items-in-operational-queues.md) | Hide self-reported items in operational queues | Accepted |
 | [0015-binary-feedback-and-dissatisfaction-reasons.md](0015-binary-feedback-and-dissatisfaction-reasons.md) | Binary Feedback and Dissatisfaction Reasons | Accepted |
 | [0016-immutable-feedback-submission.md](0016-immutable-feedback-submission.md) | Immutable Feedback Submission | Accepted |
-| [0017-retire-report-location-detail-note-ui.md](0017-retire-report-location-detail-note-ui.md) | Retire the separate Report location note input | Accepted |
+| [0017-reviewer-ticket-merge.md](0017-reviewer-ticket-merge.md) | Reviewer Ticket Merge | Accepted |
+| [0018-retire-report-location-detail-note-ui.md](0018-retire-report-location-detail-note-ui.md) | Retire the separate Report location note input | Accepted |
 
 ## Template
 

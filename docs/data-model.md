@@ -110,7 +110,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `title` TEXT NOT NULL DEFAULT `''` *(user-authored Report Title; max 200 chars; mandatory on `status != 'DRAFT'`, see [ADR 0008](decisions/0008-reporter-authored-report-title.md))*
   * `description` TEXT NOT NULL DEFAULT `''`
   * `location_id` UUID NULL REFERENCES `campus_locations(id)`
-  * `location_name` TEXT NULL, `location_detail_note` TEXT NULL (retained for historical records and API compatibility after the web input was retired in [ADR 0017](decisions/0017-retire-report-location-detail-note-ui.md))
+  * `location_name` TEXT NULL, `location_detail_note` TEXT NULL (retained for historical records and API compatibility after the web input was retired in [ADR 0018](decisions/0018-retire-report-location-detail-note-ui.md))
   * `lat` DOUBLE PRECISION NULL, `lng` DOUBLE PRECISION NULL *(mandatory on `status != 'DRAFT'`)*
   * `ai_generated_title` TEXT NULL *(optional AI rephrased/suggested Report Title or Reviewer override)*
   * `requested_target_ticket_id` UUID NULL REFERENCES `tickets(id)` *(advisory hint from `UC-RPT-005`)*
@@ -170,7 +170,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `category_id` UUID NOT NULL REFERENCES `categories(id)`
   * `severity` TEXT NOT NULL (`Severity`)
   * `location_id` UUID NULL REFERENCES `campus_locations(id)`, `location_name` TEXT NOT NULL, `location_detail_note` TEXT NULL, `lat` DOUBLE PRECISION NOT NULL, `lng` DOUBLE PRECISION NOT NULL
-    * `location_detail_note` is retained for historical records and API compatibility after the web input was retired in [ADR 0017](decisions/0017-retire-report-location-detail-note-ui.md).
+    * `location_detail_note` is retained for historical records and API compatibility after the web input was retired in [ADR 0018](decisions/0018-retire-report-location-detail-note-ui.md).
   * `confirmed_by` UUID NOT NULL REFERENCES `users(id)`, `confirmed_at` TIMESTAMPTZ NOT NULL
   * `reevaluation_revision` INTEGER NOT NULL DEFAULT 0 *(monotonically incremented whenever a Confirmed Report is attached via `UC-REV-002`, preventing out-of-order/stale AI re-evaluation applies)*
   * `resolved_at` TIMESTAMPTZ NULL, `resolution_summary` TEXT NULL
@@ -271,6 +271,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 | `IN_PROGRESS` | `RESOLVED` | **System** (`UC-TKT-004`) | All assigned departments complete (`UC-DEP-003` completion or `UC-REV-006` removal); set `resolved_at`; sole Final State; email Reporters; open Feedback |
 | `WAITING_INFORMATION` | `IN_PROGRESS` | Assigned Dept Staff (≠ Reporter) | `UC-TKT-003`; audit + public activity |
 | `WAITING_INFORMATION` | `RESOLVED` | **System** (`UC-TKT-004`) | Reviewer removes incomplete department(s) via `UC-REV-006` leaving all remaining assigned departments already complete (`BR-DEP-007`); set `resolved_at`; sole Final State; email Reporters; open Feedback |
+| *(Active)* | *(Deleted)* | Reviewer (`UC-REV-007`) | Source Ticket merged into a distinct Active Target Ticket ([ADR 0017](decisions/0017-reviewer-ticket-merge.md)); moves Confirmed Reports, unique Affected Users, and `email_notification_logs` to Target, audits both Tickets, and deletes the Source Ticket row without marking it `RESOLVED` |
 
 > **Auto-Resolve Invariant (`BR-DEP-007`):** Direct department completion (`UC-DEP-003`) requires `status == 'IN_PROGRESS'`. However, removing an incomplete department (`UC-REV-006`) is allowed on any Active Ticket; whenever all remaining assigned departments are already complete after department replacement, the System immediately auto-transitions the Ticket to `RESOLVED` (including `WAITING_INFORMATION → RESOLVED`, or any active state in pure domain helpers).
 

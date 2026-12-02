@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: KU Spot Pluggable AI Triage API
-  version: 1.3.0
+  version: 1.4.0
   description: |
     Stateless, domain-agnostic multimodal incident AI API for KU Spot and
     other university reporting/helpdesk systems.
@@ -12,11 +12,12 @@ info:
       a configured `X-API-Key` unless local anonymous mode is explicitly enabled
       via `AI_ALLOW_ANONYMOUS=true`.
 
-    Provides 4 composable capabilities:
+    Provides 5 composable capabilities:
     1. POST /v1/triage/rephrase         — Optional report title & description rephrasing
     2. POST /v1/triage/analyze          — Category classification, deterministic severity, multi-department recommendation (BR-AI-010), keyword extraction, and report embedding vector
     3. POST /v1/triage/summarize-ticket — Multi-report ticket title/description/keywords synthesis, optional category classification, deterministic ticket-level severity (BR-AI-013), optional multi-department recommendation (BR-AI-010), and weighted-blend ticket vector
-    4. POST /v1/triage/embed-ticket     — Embed-only weighted-blend ticket vector (no LLM call; used when Reviewer edits final ticket text)
+    4. POST /v1/triage/merge-tickets    — Two-ticket merge title/description/keywords synthesis, optional category classification, deterministic ticket-level severity (BR-AI-013), and optional multi-department recommendation (BR-AI-010)
+    5. POST /v1/triage/embed-ticket     — Embed-only weighted-blend ticket vector (no LLM call; used when Reviewer edits final ticket text)
 paths:
   /healthz:
     get:
@@ -173,6 +174,61 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "422":
           description: Request validation error or embedding-space mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: AI provider unavailable, timed out, or returned incomplete output
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/triage/merge-tickets:
+    post:
+      summary: Synthesize merged ticket title, description, keywords, deterministic severity, and optional category/department recommendations from two tickets
+      description: |
+        Combines key ticket-level details from target_ticket and source_ticket
+        (exactly two tickets) to propose a merged ticket_title,
+        ticket_description, keywords, optional canonical classification (when
+        caller supplies categories), deterministic 4-factor ticket-level
+        severity (thresholds compared against the 4-decimal rounded risk_score
+        with optional safety_override; grounded strictly in physical and
+        operational evidence and never auto-escalated solely from merging two
+        tickets per BR-AI-013), and optional multi-department recommendations
+        (when caller supplies departments, per BR-AI-010 and BR-TKT-011).
+        When categories or departments are omitted (or keywords are empty),
+        the caller keeps the existing ticket values. Does not compute an
+        embedding vector.
+      security:
+        - ClientApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MergeTicketsRequest"
+      responses:
+        "200":
+          description: Advisory merged ticket title, description, optional canonical classification, deterministic ticket-level severity, optional multi-department recommendations, and keywords
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MergeTicketsResponse"
+        "401":
+          description: Missing or invalid X-API-Key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "413":
+          description: Request payload exceeds gateway byte limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Request validation error
           content:
             application/json:
               schema:
@@ -908,6 +964,133 @@ components:
           oneOf:
             - $ref: "#/components/schemas/EmbeddingResult"
             - type: "null"
+    MergeTicketSource:
+      type: object
+      required: [title, description]
+      properties:
+        ticket_id:
+          type: [string, "null"]
+          maxLength: 128
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: "\\S"
+        description:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          pattern: "\\S"
+        location_name:
+          type: [string, "null"]
+          maxLength: 200
+        category_name:
+          type: [string, "null"]
+          maxLength: 120
+        severity:
+          oneOf:
+            - $ref: "#/components/schemas/SeverityLevel"
+            - type: "null"
+          description: Optional current severity level of this ticket as advisory merge context
+        department_codes:
+          type: array
+          maxItems: 20
+          default: []
+          description: Optional currently assigned department codes as advisory merge context
+          items:
+            type: string
+            minLength: 1
+            maxLength: 64
+            pattern: "\\S"
+    MergeTicketsRequest:
+      type: object
+      required: [target_ticket, source_ticket]
+      properties:
+        domain:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: "^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$"
+          default: campus_facilities
+        language:
+          type: string
+          minLength: 2
+          maxLength: 16
+          pattern: "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"
+          default: th
+        target_ticket:
+          $ref: "#/components/schemas/MergeTicketSource"
+        source_ticket:
+          $ref: "#/components/schemas/MergeTicketSource"
+        categories:
+          type: array
+          maxItems: 50
+          default: []
+          description: Optional active candidate categories (duplicate codes are rejected case-insensitively with 422); when non-empty, returns canonical ticket-level classification with confidence, alternatives, and reason
+          items:
+            $ref: "#/components/schemas/CategoryOption"
+        departments:
+          type: array
+          maxItems: 50
+          default: []
+          description: Optional active candidate departments (duplicate codes are rejected case-insensitively with 422); when non-empty, the endpoint recommends 1..max_recommended_departments responsible departments with confidence and per-department reason (BR-AI-010, BR-TKT-011)
+          items:
+            $ref: "#/components/schemas/DepartmentOption"
+        department_min_confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 0.45
+          description: Minimum confidence cutoff for secondary department recommendations (top-1 valid recommendation is always kept as fallback)
+        max_recommended_departments:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 3
+          description: Maximum number of responsible departments returned (1..10)
+        severity_rubric:
+          $ref: "#/components/schemas/SeverityRubricInput"
+        severity_weights:
+          $ref: "#/components/schemas/SeverityWeightsInput"
+        severity_thresholds:
+          $ref: "#/components/schemas/SeverityThresholdsInput"
+        safety_override:
+          type: boolean
+          default: true
+          description: When true, safety_risk == 3 always forces level = CRITICAL
+    MergeTicketsResponse:
+      type: object
+      required: [request_id, provider, model, latency_ms, ticket_title, ticket_description, severity]
+      properties:
+        request_id:
+          type: string
+        provider:
+          type: string
+        model:
+          type: string
+        latency_ms:
+          type: integer
+          minimum: 0
+        ticket_title:
+          type: string
+        ticket_description:
+          type: string
+        classification:
+          oneOf:
+            - $ref: "#/components/schemas/ClassificationResult"
+            - type: "null"
+        severity:
+          $ref: "#/components/schemas/SeverityResult"
+        recommended_departments:
+          type: array
+          default: []
+          items:
+            $ref: "#/components/schemas/DepartmentRecommendation"
+        keywords:
+          type: array
+          default: []
+          items:
+            type: string
     EmbedTicketRequest:
       type: object
       required: [title, description]

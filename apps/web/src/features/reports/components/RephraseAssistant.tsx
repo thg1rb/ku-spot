@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowUp, LoaderCircle, PenLine, RotateCcw } from "lucide-react";
+import { AlertTriangle, ArrowUp, Bot, LoaderCircle, PenLine, RotateCcw } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -73,7 +73,7 @@ export function RephraseAssistant({
             </>
           ) : (
             <>
-              <PenLine aria-hidden="true" />
+              <Bot aria-hidden="true" />
               ให้ AI ช่วยเรียบเรียง
             </>
           )}

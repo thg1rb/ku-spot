@@ -77,7 +77,7 @@ func (r *Repository) Insert(ctx context.Context, t domain.Ticket) error {
 
 func (r *Repository) SaveState(ctx context.Context, t domain.Ticket) error {
 	return r.db.DB(ctx).Table("tickets").Where("id = ?", t.ID).Updates(map[string]any{
-		"title": t.Title, "summary": t.Summary, "severity": t.Severity,
+		"title": t.Title, "summary": t.Summary, "category_id": t.CategoryID, "severity": t.Severity,
 		"status": t.Status, "resolved_at": t.ResolvedAt, "resolution_summary": t.ResolutionSummary,
 		"updated_at": t.UpdatedAt, "reevaluation_revision": t.ReevaluationRevision,
 	}).Error

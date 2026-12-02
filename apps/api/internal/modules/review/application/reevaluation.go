@@ -404,14 +404,9 @@ func (s *Service) recordAIRunAudit(ctx context.Context, reevalID, action string,
 	}
 }
 
-func normalizeReevaluationInput(input ReevaluationInput) ReevaluationInput {
-	input.TicketTitle = truncateRunes(input.TicketTitle, maxReevalTitleRunes)
-	input.TicketSummary = truncateRunes(input.TicketSummary, maxReevalSummaryRune)
-	input.LocationName = truncateOptionalRunes(input.LocationName, maxReevalTitleRunes)
-	input.CategoryName = truncateOptionalRunes(input.CategoryName, maxReevalCategoryRunes)
-
-	assigned := make([]string, 0, min(len(input.AssignedDepartmentIDs), maxReevalAssignedDepts))
-	for _, rawID := range input.AssignedDepartmentIDs {
+func normalizeMergeOrReevalDeptIDs(rawIDs []string) []string {
+	assigned := make([]string, 0, min(len(rawIDs), maxReevalAssignedDepts))
+	for _, rawID := range rawIDs {
 		id := strings.TrimSpace(rawID)
 		if id == "" || utf8.RuneCountInString(id) > 64 || slices.Contains(assigned, id) {
 			continue
@@ -421,7 +416,37 @@ func normalizeReevaluationInput(input ReevaluationInput) ReevaluationInput {
 			break
 		}
 	}
-	input.AssignedDepartmentIDs = assigned
+	return assigned
+}
+
+func normalizeActiveDepartmentsList(rawDepts []ReevaluationDepartment) []ReevaluationDepartment {
+	deptLimit := min(len(rawDepts), maxReevalDepartments)
+	deptsIn := make([]ReevaluationDepartment, 0, deptLimit)
+	for _, dept := range rawDepts[:deptLimit] {
+		id := strings.TrimSpace(dept.ID)
+		name := truncateRunes(dept.Name, maxReevalDeptNameRunes)
+		if id == "" || utf8.RuneCountInString(id) > 64 || name == "" {
+			continue
+		}
+		scope := truncateRunes(dept.ResponsibilityScope, maxReevalDeptScopeRunes)
+		if scope == "" {
+			scope = name
+		}
+		deptsIn = append(deptsIn, ReevaluationDepartment{
+			ID:                  id,
+			Name:                name,
+			ResponsibilityScope: scope,
+		})
+	}
+	return deptsIn
+}
+
+func normalizeReevaluationInput(input ReevaluationInput) ReevaluationInput {
+	input.TicketTitle = truncateRunes(input.TicketTitle, maxReevalTitleRunes)
+	input.TicketSummary = truncateRunes(input.TicketSummary, maxReevalSummaryRune)
+	input.LocationName = truncateOptionalRunes(input.LocationName, maxReevalTitleRunes)
+	input.CategoryName = truncateOptionalRunes(input.CategoryName, maxReevalCategoryRunes)
+	input.AssignedDepartmentIDs = normalizeMergeOrReevalDeptIDs(input.AssignedDepartmentIDs)
 
 	reportLimit := min(len(input.Reports), maxReevalReports)
 	reportsIn := make([]ReevaluationReportInput, 0, reportLimit)
@@ -442,26 +467,7 @@ func normalizeReevaluationInput(input ReevaluationInput) ReevaluationInput {
 		})
 	}
 	input.Reports = reportsIn
-
-	deptLimit := min(len(input.ActiveDepartments), maxReevalDepartments)
-	deptsIn := make([]ReevaluationDepartment, 0, deptLimit)
-	for _, dept := range input.ActiveDepartments[:deptLimit] {
-		id := strings.TrimSpace(dept.ID)
-		name := truncateRunes(dept.Name, maxReevalDeptNameRunes)
-		if id == "" || utf8.RuneCountInString(id) > 64 || name == "" {
-			continue
-		}
-		scope := truncateRunes(dept.ResponsibilityScope, maxReevalDeptScopeRunes)
-		if scope == "" {
-			scope = name
-		}
-		deptsIn = append(deptsIn, ReevaluationDepartment{
-			ID:                  id,
-			Name:                name,
-			ResponsibilityScope: scope,
-		})
-	}
-	input.ActiveDepartments = deptsIn
+	input.ActiveDepartments = normalizeActiveDepartmentsList(input.ActiveDepartments)
 	return input
 }
 
