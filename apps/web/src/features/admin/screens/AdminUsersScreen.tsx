@@ -18,23 +18,15 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { CampusHeading } from "@/components/shared/CampusHeading";
 import { PaginationBar } from "@/components/shared/PaginationBar";
-import { allResults, matchesSearch, ResultFilters } from "@/components/shared/ResultFilters";
+import { allResults, ResultFilters } from "@/components/shared/ResultFilters";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { usePagination } from "@/hooks/usePagination";
-import {
-  AccountStatus,
-  accountStats,
-  adminContext,
-  AdminTable,
-  matchesStatus,
-  statusOptions,
-} from "../components/AdminTable";
+import { AccountStatus, adminContext, AdminTable, statusOptions } from "../components/AdminTable";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Choice, ErrorNotice, labelOptions, namedOptions } from "@/components/shared/Controls";
 import { MultiChoice } from "@/components/shared/FormControls";
 import { RoleBadge, roleLabels } from "@/features/auth";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { identityErrorMessage } from "@/features/auth/authErrors";
 import {
@@ -46,11 +38,11 @@ import {
 } from "@/lib/api/identity";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { AdminRequestStatus } from "../components/AdminRequestStatus";
-import type { Department, Role, User } from "@/types/domain";
+import type { Department, Role } from "@/types/domain";
 
 const noDepartment = { value: "none", label: "ไม่สังกัดหน่วยงาน" };
 
-type Account = Profile | User;
+type Account = Profile;
 type SaveUser = (
   person: Account,
   changes: Required<UserUpdate>,
@@ -146,14 +138,13 @@ function UserDialog({
 }
 
 export default function AdminUsersScreen() {
-  const { state, dispatch } = usePrototype();
   const { session, refresh } = useLiveSession();
-  const live = session.status === "authenticated";
+  const authorized = session.status === "authenticated";
   const [query, setQuery] = useState("");
   const [role, setRole] = useState("all");
   const [status, setStatus] = useState("all");
   const debouncedQuery = useDebouncedValue(query.trim().replace(/^@/, ""));
-  const pager = usePagination(JSON.stringify([live ? debouncedQuery : query, role, status]));
+  const pager = usePagination(JSON.stringify([debouncedQuery, role, status]));
   const { requestedPage, size, setPage } = pager;
   const fetchUsers = useCallback(
     async (signal: AbortSignal) => {
@@ -174,42 +165,22 @@ export default function AdminUsersScreen() {
     },
     [debouncedQuery, role, status, requestedPage, size, setPage],
   );
-  const usersRequest = useApiResource(fetchUsers, live);
-  const departmentRequest = useApiResource(listAdminDepartments, live);
-  const users = state?.users ?? [];
-  const departmentItems = live
-    ? departmentRequest.result.status === "ready"
-      ? departmentRequest.result.value
-      : []
-    : (state?.departments ?? []);
+  const usersRequest = useApiResource(fetchUsers, authorized);
+  const departmentRequest = useApiResource(listAdminDepartments, authorized);
+  const departmentItems =
+    departmentRequest.result.status === "ready" ? departmentRequest.result.value : [];
   const departments = new Map(departmentItems.map((item) => [item.id, item.name]));
-  const demoPage = pager.current(
-    users.filter(
-      (person) =>
-        matchesStatus(status, person.isActive) &&
-        (role === "all" || person.roles.some((value) => value === role)) &&
-        matchesSearch(
-          query,
-          `@${person.username}`,
-          person.realName,
-          person.roles.map((value) => roleLabels[value]).join(" "),
-          departments.get(person.departmentId ?? ""),
-        ),
-    ),
-  );
   const remote = usersRequest.result;
   const remotePage = remote.status === "ready" ? remote.value : usersRequest.previousValue;
-  const stale = live && remote.status !== "ready";
-  const page =
-    live && remotePage
-      ? {
-          items: remotePage.items,
-          controls: pager.controls(remotePage.pagination.totalItems, remotePage.pagination.page),
-        }
-      : demoPage;
+  const stale = remote.status !== "ready";
+  const page = remotePage
+    ? {
+        items: remotePage.items,
+        controls: pager.controls(remotePage.pagination.totalItems, remotePage.pagination.page),
+      }
+    : undefined;
 
   const save: SaveUser = async (person, changes) => {
-    if (!live) return dispatch({ type: "user", id: person.id, ...changes });
     const patch: UserUpdate = {};
     if (
       changes.roles.length !== person.roles.length ||
@@ -232,15 +203,10 @@ export default function AdminUsersScreen() {
 
   return (
     <>
-      <CampusHeading
-        title="จัดการผู้ใช้และสิทธิ์"
-        context={adminContext}
-        stats={live ? undefined : accountStats(users)}
-        icon={Users}
-      />
+      <CampusHeading title="จัดการผู้ใช้และสิทธิ์" context={adminContext} icon={Users} />
       <ResultFilters
         label="ค้นหาผู้ใช้"
-        placeholder={live ? "ค้นหาชื่อผู้ใช้ ชื่อจริง หรืออีเมล…" : "ค้นหาชื่อผู้ใช้ ชื่อจริง หรือหน่วยงาน…"}
+        placeholder={"ค้นหาชื่อผู้ใช้ ชื่อจริง หรืออีเมล…"}
         query={query}
         onQuery={setQuery}
         onClear={() => {
@@ -270,12 +236,12 @@ export default function AdminUsersScreen() {
           />
         </div>
       </ResultFilters>
-      {live && remote.status !== "ready" && (
+      {remote.status !== "ready" && (
         <AdminRequestStatus request={remote} retry={usersRequest.reload} />
       )}
-      {(!live || remotePage) && (
+      {page && (
         <div className="grid gap-4" aria-busy={usersRequest.isRefreshing}>
-          {live && departmentRequest.result.status !== "ready" && (
+          {departmentRequest.result.status !== "ready" && (
             <AdminRequestStatus
               request={departmentRequest.result}
               retry={departmentRequest.reload}
@@ -297,14 +263,10 @@ export default function AdminUsersScreen() {
                     </Avatar>
                     <div className="grid min-w-0 gap-0.5 whitespace-normal [overflow-wrap:anywhere]">
                       <span>@{person.username}</span>
-                      {live && (
-                        <>
-                          <span className="text-sm font-normal">{person.realName}</span>
-                          <span className="text-xs font-normal text-muted-foreground">
-                            {person.email}
-                          </span>
-                        </>
-                      )}
+                      <span className="text-sm font-normal">{person.realName}</span>
+                      <span className="text-xs font-normal text-muted-foreground">
+                        {person.email}
+                      </span>
                     </div>
                   </div>
                 </TableCell>
@@ -322,7 +284,7 @@ export default function AdminUsersScreen() {
                   <AccountStatus active={person.isActive} />
                 </TableCell>
                 <TableCell>
-                  {(!live || departmentRequest.result.status === "ready") && (
+                  {departmentRequest.result.status === "ready" && (
                     <UserDialog
                       person={person}
                       departments={departmentItems}

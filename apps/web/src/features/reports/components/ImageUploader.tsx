@@ -8,35 +8,15 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { uploadReportImage } from "@/lib/api/media";
 import { uploadErrorMessage } from "../liveReport";
-import { demoImage } from "@/data/seed";
 import { imageError } from "@/lib/domain/validation";
 import type { ReportImage } from "@/types/domain";
 import { EvidenceGallery } from "./EvidenceGallery";
-
-async function compactImage(file: File) {
-  const bitmap = await createImageBitmap(file);
-  try {
-    const scale = Math.min(1, 960 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("Canvas unavailable");
-    context.fillStyle = "#FFFFFF";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL("image/jpeg", 0.69);
-  } finally {
-    bitmap.close();
-  }
-}
 
 export function ImageUploader({
   images,
   onChange,
   error,
   optional = false,
-  live = false,
   disabled = false,
   onBusyChange,
   upload = uploadReportImage,
@@ -46,7 +26,6 @@ export function ImageUploader({
   onChange: (images: ReportImage[]) => void;
   error?: string;
   optional?: boolean;
-  live?: boolean;
   disabled?: boolean;
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -106,43 +85,27 @@ export function ImageUploader({
           const request = new AbortController();
           controller.current = request;
           try {
-            if (live) {
-              const results = await Promise.allSettled(
-                files.map((file) => upload(file, request.signal)),
-              );
-              if (request.signal.aborted) return;
-              const additions: ReportImage[] = [];
-              for (const result of results) {
-                if (result.status === "rejected") {
-                  setLocalError(uploadErrorMessage(result.reason));
-                  continue;
-                }
-                const { imageId, previewUrl, fileName, mimeType, sizeBytes } = result.value;
-                additions.push({
-                  id: imageId,
-                  url: previewUrl,
-                  fileName,
-                  mimeType,
-                  sizeBytes,
-                  alt: fileName,
-                });
-              }
-              if (additions.length) onChange([...images, ...additions]);
-              return;
-            }
-            const additions = await Promise.all(
-              files.map(async (file) => ({
-                id: crypto.randomUUID(),
-                fileName: file.name,
-                mimeType: file.type as ReportImage["mimeType"],
-                sizeBytes: file.size,
-                url: await compactImage(file),
-                alt: file.name,
-              })),
+            const results = await Promise.allSettled(
+              files.map((file) => upload(file, request.signal)),
             );
-            if (!request.signal.aborted) onChange([...images, ...additions]);
-          } catch {
-            setLocalError("ไม่สามารถเปิดรูปภาพนี้ได้ กรุณาเลือกไฟล์ภาพใหม่");
+            if (request.signal.aborted) return;
+            const additions: ReportImage[] = [];
+            for (const result of results) {
+              if (result.status === "rejected") {
+                setLocalError(uploadErrorMessage(result.reason));
+                continue;
+              }
+              const { imageId, previewUrl, fileName, mimeType, sizeBytes } = result.value;
+              additions.push({
+                id: imageId,
+                url: previewUrl,
+                fileName,
+                mimeType,
+                sizeBytes,
+                alt: fileName,
+              });
+            }
+            if (additions.length) onChange([...images, ...additions]);
           } finally {
             if (!request.signal.aborted) {
               setBusy(false);
@@ -168,22 +131,6 @@ export function ImageUploader({
         >
           <ImagePlus aria-hidden="true" /> เลือกรูปภาพ
         </Button>
-        {!live && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy || disabled || images.length >= 5}
-            onClick={() => {
-              setLocalError("");
-              onChange([
-                ...images,
-                { ...demoImage("walkway-light", "ภาพตัวอย่างเสาไฟทางเดิน"), id: crypto.randomUUID() },
-              ]);
-            }}
-          >
-            เพิ่มรูปตัวอย่างจำลอง
-          </Button>
-        )}
       </div>
       {busy && (
         <p role="status" className="text-sm text-muted-foreground">

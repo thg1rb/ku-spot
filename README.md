@@ -69,7 +69,7 @@ Migrations are an explicit operation separate from application startup. Never us
 
 ## Repository layout
 
-- `apps/web/` — Next.js App Router frontend (currently contains the migrated UI prototype backed by an in-browser prototype store; see [docs/status.md](docs/status.md) for API integration progress).
+- `apps/web/` — Next.js App Router frontend backed by the Go API.
 - `apps/api/` — Go modular monolith API. `cmd/server` owns lifecycle, `internal/bootstrap` wires constructors, `internal/platform` holds HTTP/DB infrastructure, `internal/adapters` holds external integration boundaries, and `internal/modules` hosts domain modules.
 - `apps/ai/` — Python FastAPI Pluggable AI Triage Gateway (`src/ku_spot_ai/`: `api/`, `application/`, `prompts/`, `providers/`, `scoring/`), `pytest` test suite (`apps/ai/tests/`), and evaluation scripts (`apps/ai/evaluation/`).
 - `contracts/` — Cross-service contracts (`contracts/api-v1.md`, `contracts/ai-triage.v1.yaml`, and `contracts/ai-gateway.md`).
@@ -90,7 +90,7 @@ Start with [AGENTS.md](AGENTS.md) if you are an AI coding agent or contributor l
 | [docs/data-model.md](docs/data-model.md) | Canonical enums, record numbering, database schema, state machines, and metric formulas. |
 | [docs/design-system.md](docs/design-system.md) | Visual direction, Tailwind v4 tokens, typography, role-based layouts, and anti-slop rules. |
 | [contracts/README.md](contracts/README.md) | Cross-service contracts ([API v1](contracts/api-v1.md) and [AI Gateway](contracts/ai-gateway.md)). |
-| [docs/status.md](docs/status.md) | Current implementation status, known prototype gaps, and vertical-slice roadmap. |
+| [docs/status.md](docs/status.md) | Current implementation status and vertical-slice roadmap. |
 | [docs/testing.md](docs/testing.md) | Testing strategy, mandatory domain test matrix, and AI evaluation criteria. |
 | [docs/decisions/README.md](docs/decisions/README.md) | Architecture Decision Records (starting with [0001-bootstrap.md](docs/decisions/0001-bootstrap.md)). |
 | [docs/verification.md](docs/verification.md) | Bootstrap verification baseline and release review findings. |

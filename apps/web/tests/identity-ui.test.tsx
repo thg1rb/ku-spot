@@ -16,10 +16,6 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/login",
 }));
 
-vi.mock("@/lib/store/PrototypeStore", () => ({
-  usePrototype: () => ({ state: null, user: null, dispatch: vi.fn() }),
-}));
-
 const user: Profile = {
   id: "id",
   username: "campus_user",
@@ -53,10 +49,12 @@ function errorResponse(status: number, code: string) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
-it("renders the browser login handoff and a readable OAuth failure", () => {
+it("renders only the Google login handoff and a readable OAuth failure in development", () => {
+  vi.stubEnv("NODE_ENV", "development");
   vi.stubGlobal(
     "matchMedia",
     vi.fn(() => ({
@@ -78,6 +76,7 @@ it("renders the browser login handoff and a readable OAuth failure", () => {
     screen.getByRole("link", { name: "เข้าสู่ระบบด้วยบัญชี Google (@ku.th)" }).getAttribute("href"),
   ).toBe("/login/start?next=%2Fsettings%2Fprofile");
   expect(screen.getByRole("alert").textContent).toContain("ที่ยืนยันอีเมลแล้ว");
+  expect(screen.queryByRole("link", { name: /บัญชีจำลอง/ })).toBeNull();
 });
 
 it("loads a live profile, shows a username conflict, and adopts the updated profile", async () => {
@@ -98,12 +97,20 @@ it("loads a live profile, shows a username conflict, and adopts the updated prof
     </LiveSessionProvider>,
   );
   expect(await screen.findByText(user.email)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "ดูโปรไฟล์สาธารณะ" }).getAttribute("href")).toBe(
+    "/u/campus_user",
+  );
   fireEvent.change(screen.getByRole("textbox", { name: "ชื่อผู้ใช้สาธารณะ" }), {
     target: { value: "updated_name" },
   });
   fireEvent.click(screen.getByRole("button", { name: "บันทึกชื่อผู้ใช้" }));
   expect((await screen.findByRole("alert")).textContent).toContain("ถูกใช้แล้ว");
   fireEvent.click(screen.getByRole("button", { name: "บันทึกชื่อผู้ใช้" }));
+  await waitFor(() =>
+    expect(screen.getByRole("link", { name: "ดูโปรไฟล์สาธารณะ" }).getAttribute("href")).toBe(
+      "/u/updated_name",
+    ),
+  );
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "บันทึกชื่อผู้ใช้" }).disabled).toBe(true);
 });
@@ -374,4 +381,53 @@ it("refreshes when the tab becomes visible without a broadcast channel", async (
   act(() => document.dispatchEvent(new Event("visibilitychange")));
   await screen.findByText("guest");
   expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it.each([true, false])(
+  "keeps staff profile settings available with master data success=%s",
+  async (available) => {
+    const staff = { ...user, roles: ["DEPARTMENT_STAFF"], departmentId: "grounds" };
+    const fetch = vi.fn(async (path: string) => {
+      if (path === "/api/v1/me") return Response.json(staff);
+      expect(path).toBe("/api/v1/public/master-data");
+      return available
+        ? Response.json({
+            categories: [],
+            departments: [{ id: "grounds", name: "Campus Grounds" }],
+            locations: [],
+          })
+        : errorResponse(503, "SERVICE_UNAVAILABLE");
+    });
+    vi.stubGlobal("fetch", fetch);
+    render(
+      <LiveSessionProvider>
+        <ProfileSettingsScreen />
+      </LiveSessionProvider>,
+    );
+    expect(await screen.findByRole("link", { name: "ดูโปรไฟล์สาธารณะ" })).toBeTruthy();
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith("/api/v1/public/master-data", expect.anything()),
+    );
+    if (available)
+      expect(
+        (await screen.findByText(/Campus Grounds/))
+          .closest("section")
+          ?.getAttribute("aria-labelledby"),
+      ).toBe("private-account-heading");
+    else expect(screen.queryByText(/หน่วยงานปฏิบัติงาน/)).toBeNull();
+    expect(screen.getByRole("textbox", { name: "ชื่อผู้ใช้สาธารณะ" })).toBeTruthy();
+  },
+);
+
+it("omits the public profile link and department lookup for an administrator", async () => {
+  const fetch = vi.fn(async () => Response.json(admin));
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <LiveSessionProvider>
+      <ProfileSettingsScreen />
+    </LiveSessionProvider>,
+  );
+  await screen.findByText(admin.email);
+  expect(screen.queryByRole("link", { name: "ดูโปรไฟล์สาธารณะ" })).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

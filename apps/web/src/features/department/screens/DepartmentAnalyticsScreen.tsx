@@ -19,7 +19,7 @@ import {
   severityLabels,
   ticketStatusLabels,
 } from "@/components/shared/Badges";
-import { AccessNotice, PageFrame } from "@/components/shared/Controls";
+import { PageFrame } from "@/components/shared/Controls";
 import { matchesSearch } from "@/components/shared/ResultFilters";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,15 +32,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { useLiveSession } from "@/features/auth/LiveSession";
 import { ReportLoadError } from "@/features/reports/components/ReporterAccess";
 import { FeedbackScores } from "@/features/tickets/components/TicketPanels";
 import { getDepartmentAnalytics, type DepartmentAnalytics } from "@/lib/api/analytics";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { aggregateFeedback, summarize } from "@/lib/domain/analytics";
-import { isActiveTicket, isExclusiveAdmin } from "@/lib/domain/permissions";
+import { isActiveTicket } from "@/lib/domain/permissions";
 import { formatDuration, formatThaiDateTime } from "@/lib/format";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import { cn } from "@/lib/utils";
 import { DepartmentAccess } from "../liveDepartment";
 
@@ -63,9 +60,6 @@ function DepartmentAnalyticsLoading() {
 }
 
 export default function DepartmentAnalyticsScreen() {
-  const { session } = useLiveSession();
-  const { demoAvailable } = usePrototype();
-  if (session.status === "guest" && demoAvailable) return <PrototypeDepartmentAnalytics />;
   return (
     <DepartmentAccess path="/department/analytics">
       <LiveDepartmentAnalytics />
@@ -78,49 +72,6 @@ function LiveDepartmentAnalytics() {
   if (result.status === "loading") return <DepartmentAnalyticsLoading />;
   if (result.status === "error") return <ReportLoadError error={result.error} reload={reload} />;
   return <DepartmentOverview data={result.value} />;
-}
-
-function PrototypeDepartmentAnalytics() {
-  const { state, user } = usePrototype();
-  if (
-    !state ||
-    !user?.roles.includes("DEPARTMENT_STAFF") ||
-    !user.departmentId ||
-    isExclusiveAdmin(user)
-  )
-    return <AccessNotice loggedIn={!!user} path="/department/analytics" />;
-  const name = state.departments.find((item) => item.id === user.departmentId)?.name;
-  const tickets = state.tickets.filter((item) =>
-    item.departments.some((dept) => dept.departmentId === user.departmentId),
-  );
-  const ids = new Set(tickets.map((item) => item.id));
-  const stats = summarize(
-    tickets,
-    state.reports.filter((item) => item.ticketId && ids.has(item.ticketId)),
-    state.affected,
-  );
-  const feedback = aggregateFeedback(state.feedbacks.filter((item) => ids.has(item.ticketId)));
-  return (
-    <DepartmentOverview
-      data={{
-        departmentId: user.departmentId,
-        departmentName: name ?? "",
-        summary: { ...stats, avgResolutionTimeMs: stats.resolutionTime },
-        satisfaction: {
-          ...feedback,
-          dimensions: Object.fromEntries(
-            feedback.dimensions.map(({ key, average }) => [key, average]),
-          ) as DepartmentAnalytics["satisfaction"]["dimensions"],
-        },
-        tickets: tickets.map((ticket) => ({
-          ...ticket,
-          confirmedReportCount: state.reports.filter(
-            (item) => item.ticketId === ticket.id && item.status === "CONFIRMED",
-          ).length,
-        })),
-      }}
-    />
-  );
 }
 
 const statusOrder = [

@@ -4,27 +4,18 @@ import type { ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Option } from "@/components/shared/Controls";
-import { createSeed } from "@/data/seed";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import { AIRecommendationStrip } from "@/features/reviewer/components/AIRecommendationStrip";
 import ReviewerQueueScreen from "@/features/reviewer/screens/ReviewerQueueScreen";
 import ReviewerReportScreen from "@/features/reviewer/screens/ReviewerReportScreen";
 import ReviewerTicketScreen from "@/features/reviewer/screens/ReviewerTicketScreen";
 import type { ReviewerQueueItem, ReviewerTicketDetail } from "@/lib/api/reviewer";
-import { isActiveTicket } from "@/lib/domain/permissions";
 import type { AIAnalysisRun, Role } from "@/types/domain";
 
-const { push, prototype } = vi.hoisted(() => ({
+const { push } = vi.hoisted(() => ({
   push: vi.fn(),
-  prototype: {
-    state: null as object | null,
-    user: null as object | null,
-    demoAvailable: false,
-    dispatch: vi.fn(),
-  },
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-vi.mock("@/lib/store/PrototypeStore", () => ({ usePrototype: () => prototype }));
 vi.mock("@/features/map", () => ({ CampusMap: () => null, CampusMapPicker: () => null }));
 vi.mock("@/components/shared/Controls", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/shared/Controls")>()),
@@ -215,10 +206,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   push.mockReset();
-  prototype.state = null;
-  prototype.user = null;
-  prototype.demoAvailable = false;
-  prototype.dispatch.mockClear();
 });
 
 it("uses the live queue, debounced search, and ticket tab with caller-eligible counts", async () => {
@@ -271,37 +258,6 @@ it("uses the live queue, debounced search, and ticket tab with caller-eligible c
   expect(queueRequests()).toHaveLength(baseline);
   activate(/^รอตรวจสอบ/);
   expect((screen.getByRole("searchbox") as HTMLInputElement).value).toBe("student");
-  expect(prototype.dispatch).not.toHaveBeenCalled();
-});
-
-it("filters self-reported items and counts in the prototype queue", async () => {
-  const state = createSeed();
-  const reviewerId = "usr-multi-rev";
-  const pending = state.reports.filter((item) => item.status === "PENDING_REVIEW");
-  const ownPending = pending.find((item) => item.reporterId === reviewerId)!;
-  const active = state.tickets.filter((item) => isActiveTicket(item.status));
-  const ownTicketId = state.reports.find(
-    (item) => item.reporterId === reviewerId && item.status === "CONFIRMED",
-  )!.ticketId;
-  const ownTicket = active.find((item) => item.id === ownTicketId)!;
-  const eligiblePending = pending.find((item) => item.reporterId !== reviewerId)!;
-  const eligibleTicket = active.find((item) => item.id !== ownTicketId)!;
-  prototype.state = state;
-  prototype.user = state.users.find((item) => item.id === reviewerId)!;
-  prototype.demoAvailable = true;
-  installFetch(() => fail(404, "NOT_FOUND"), null);
-  open(<ReviewerQueueScreen />);
-
-  await screen.findByRole("link", { name: new RegExp(eligiblePending.reportNumber!) });
-  expect(screen.queryByRole("link", { name: new RegExp(ownPending.reportNumber!) })).toBeNull();
-  const stats = within(screen.getByRole("banner"));
-  expect(stats.getAllByRole("definition").map((value) => value.textContent)).toEqual([
-    String(pending.length - 1),
-    String(active.length - 1),
-  ]);
-  activate(/^เคสปัญหา/);
-  expect(screen.getByRole("link", { name: new RegExp(eligibleTicket.ticketNumber) })).toBeTruthy();
-  expect(screen.queryByRole("link", { name: new RegExp(ownTicket.ticketNumber) })).toBeNull();
 });
 
 it.each(["REPORTER", "ADMINISTRATOR"] as const)(
@@ -313,18 +269,6 @@ it.each(["REPORTER", "ADMINISTRATOR"] as const)(
     expect(fetch).toHaveBeenCalledTimes(1);
   },
 );
-
-it("retains the Reviewer prototype for development guests", async () => {
-  prototype.demoAvailable = true;
-  prototype.user = { id: "guest-reviewer", roles: ["REVIEWER"] };
-  prototype.state = { reports: [], tickets: [], users: [], categories: [], aiRuns: [] };
-  const fetch = installFetch(() => fail(404, "NOT_FOUND"), null);
-  open(<ReviewerQueueScreen />);
-  expect(await screen.findByRole("heading", { name: "คิวตรวจสอบรายงาน" })).toBeTruthy();
-  expect(screen.getByText("ศูนย์กลางการตรวจสอบ · มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน")).toBeTruthy();
-  expect(screen.getByText("เคสที่กำลังดำเนินการ")).toBeTruthy();
-  expect(fetch).toHaveBeenCalledTimes(1);
-});
 
 it("denies a live self-reported pending report without loading workspace data", async () => {
   const fetch = installFetch(() => fail(403, "SEPARATION_OF_DUTIES_VIOLATION"));
@@ -357,36 +301,6 @@ it("denies a live self-reported ticket and links to its public detail", async ()
     "/tickets/" + ticket.ticketNumber,
   );
   expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/v1/me", ticketURL]);
-});
-
-it("denies self-reported workspace details in prototype mode", async () => {
-  const state = createSeed();
-  const reviewerId = "usr-multi-rev";
-  const ownPending = state.reports.find(
-    (item) => item.reporterId === reviewerId && item.status === "PENDING_REVIEW",
-  )!;
-  const ownReport = state.reports.find(
-    (item) => item.reporterId === reviewerId && item.status === "CONFIRMED",
-  )!;
-  const ownTicket = state.tickets.find((item) => item.id === ownReport.ticketId)!;
-  prototype.state = state;
-  prototype.user = state.users.find((item) => item.id === reviewerId)!;
-  prototype.demoAvailable = true;
-  installFetch(() => fail(404, "NOT_FOUND"), null);
-
-  open(<ReviewerReportScreen reportNumber={ownPending.reportNumber!} />);
-  await screen.findByText("คุณไม่สามารถเข้าดูหรือตรวจสอบรายงานที่คุณเป็นผู้แจ้งได้");
-  expect(screen.queryByText(ownPending.description)).toBeNull();
-  expect(screen.getByRole("link", { name: "ไปที่รายงานของฉัน" }).getAttribute("href")).toBe(
-    "/my-reports",
-  );
-  cleanup();
-  open(<ReviewerTicketScreen ticketNumber={ownTicket.ticketNumber} />);
-  await screen.findByText("คุณไม่สามารถเข้าดูหรือจัดการเรื่องที่คุณเป็นผู้แจ้งในหน้าผู้ตรวจสอบได้");
-  expect(screen.queryByText(ownTicket.title)).toBeNull();
-  expect(screen.getByRole("link", { name: "เปิดรายละเอียดสาธารณะ" }).getAttribute("href")).toBe(
-    "/tickets/" + ownTicket.ticketNumber,
-  );
 });
 
 it("reloads stale report evidence and submits a new decision with the refreshed version", async () => {
@@ -1414,69 +1328,73 @@ it("paginates active target tickets 5 per page directly with the API and shows s
   expect(within(allSection).queryByText("Active Campus Ticket #1")).toBeNull();
 });
 
-it("renders pending ticket AI reevaluation, confirms auto-resolution on apply, and supports retry/dismiss", async () => {
-  const apply = vi.fn();
-  const reevaluate = vi.fn();
-  const pendingTicket: ReviewerTicketDetail = {
-    ...ticket,
-    reevaluationRevision: 2,
-    pendingReevaluation: {
-      id: "reeval-1",
-      ticketId: ticket.id,
-      triggeredByReportId: report.id,
-      ticketRevision: 2,
-      status: "COMPLETED",
-      isOutdated: false,
-      suggestedTitle: "Urgent exposed wiring at North gate",
-      suggestedSummary: "Synthesized summary across 2 reports",
-      suggestedSeverity: "CRITICAL",
-      recommendedDepartmentIds: [department.id],
-      rationale: "พบสายไฟเปลือยเพิ่มเติม",
-      modelVersion: "gemini-2.5-flash",
-      errorMessage: null,
-      isReviewed: false,
-      createdAt: stamp,
-    },
-  };
-  let current: ReviewerTicketDetail = pendingTicket;
-  installFetch((path, options) => {
-    if (path === ticketURL) return Response.json(current);
-    if (path === workspace + "/tickets/" + ticket.id + "/reevaluations/reeval-1/apply") {
-      apply(JSON.parse(String(options.body)));
-      current = {
-        ...ticket,
-        title: "Urgent exposed wiring at North gate",
-        summary: "Synthesized summary across 2 reports",
-        severity: "CRITICAL",
-        status: "RESOLVED",
-        resolvedAt: stamp,
-        pendingReevaluation: null,
-      };
-      return Response.json({ ticketId: ticket.id, status: "RESOLVED", resolvedAt: stamp });
+it.each([false, true])(
+  "reloads after applying a ticket AI reevaluation with a stale conflict=%s",
+  async (stale) => {
+    const apply = vi.fn();
+    const pendingTicket: ReviewerTicketDetail = {
+      ...ticket,
+      reevaluationRevision: 2,
+      pendingReevaluation: {
+        id: "reeval-1",
+        ticketId: ticket.id,
+        triggeredByReportId: report.id,
+        ticketRevision: 2,
+        status: "COMPLETED",
+        isOutdated: false,
+        suggestedTitle: "Urgent exposed wiring at North gate",
+        suggestedSummary: "Synthesized summary across 2 reports",
+        suggestedSeverity: "CRITICAL",
+        recommendedDepartmentIds: [department.id],
+        rationale: "พบสายไฟเปลือยเพิ่มเติม",
+        modelVersion: "gemini-2.5-flash",
+        errorMessage: null,
+        isReviewed: false,
+        createdAt: stamp,
+      },
+    };
+    let current: ReviewerTicketDetail = pendingTicket;
+    installFetch((path, options) => {
+      if (path === ticketURL) return Response.json(current);
+      if (path === workspace + "/tickets/" + ticket.id + "/reevaluations/reeval-1/apply") {
+        apply(JSON.parse(String(options.body)));
+        if (stale) {
+          current = { ...ticket, title: "Updated on server", pendingReevaluation: null };
+          return fail(409, "STALE_REEVALUATION");
+        }
+        current = {
+          ...ticket,
+          title: "Urgent exposed wiring at North gate",
+          summary: "Synthesized summary across 2 reports",
+          severity: "CRITICAL",
+          status: "RESOLVED",
+          resolvedAt: stamp,
+          pendingReevaluation: null,
+        };
+        return Response.json({ ticketId: ticket.id, status: "RESOLVED", resolvedAt: stamp });
+      }
+      return fail(404, "NOT_FOUND");
+    });
+
+    open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+
+    expect(await screen.findByText("ข้อเสนอแนะอัปเดตเรื่องจาก AI")).toBeTruthy();
+    expect(screen.getByText("Urgent exposed wiring at North gate")).toBeTruthy();
+    expect(screen.getByText(/พบสายไฟเปลือยเพิ่มเติม/)).toBeTruthy();
+
+    // Apply recommends only completed department -> opens auto-resolve confirmation dialog
+    fireEvent.click(screen.getByRole("button", { name: "นำข้อเสนอแนะไปใช้" }));
+    expect(apply).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "ยืนยันบันทึกและปิดเรื่อง" }));
+    await waitFor(() => expect(apply).toHaveBeenCalledWith({ action: "apply" }));
+    if (stale) {
+      expect(await screen.findByRole("heading", { name: "Updated on server" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "นำข้อเสนอแนะไปใช้" })).toBeNull();
+    } else {
+      expect(await screen.findByText("เรื่องนี้อยู่ในสถานะสิ้นสุดแล้ว")).toBeTruthy();
     }
-    if (path === workspace + "/tickets/" + ticket.id + "/reevaluate") {
-      reevaluate();
-      return Response.json(
-        { ...pendingTicket.pendingReevaluation, status: "PENDING" },
-        { status: 202 },
-      );
-    }
-    return fail(404, "NOT_FOUND");
-  });
-
-  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
-
-  expect(await screen.findByText("ข้อเสนอแนะอัปเดตเรื่องจาก AI")).toBeTruthy();
-  expect(screen.getByText("Urgent exposed wiring at North gate")).toBeTruthy();
-  expect(screen.getByText(/พบสายไฟเปลือยเพิ่มเติม/)).toBeTruthy();
-
-  // Apply recommends only completed department -> opens auto-resolve confirmation dialog
-  fireEvent.click(screen.getByRole("button", { name: "นำข้อเสนอแนะไปใช้" }));
-  expect(apply).not.toHaveBeenCalled();
-  fireEvent.click(await screen.findByRole("button", { name: "ยืนยันบันทึกและปิดเรื่อง" }));
-  await waitFor(() => expect(apply).toHaveBeenCalledWith({ action: "apply" }));
-  expect(await screen.findByText("เรื่องนี้อยู่ในสถานะสิ้นสุดแล้ว")).toBeTruthy();
-});
+  },
+);
 
 it("handles failed ticket AI reevaluation retry and dismiss", async () => {
   const apply = vi.fn();
