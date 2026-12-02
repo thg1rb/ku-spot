@@ -60,9 +60,10 @@ func (r *Repository) LoadMergePreview(ctx context.Context, sourceID, targetID st
 		return app.MergeTicketContext{}, app.MergeTicketContext{}, nil, nil, err
 	}
 	for _, row := range deptRows {
-		if row.TicketID == sourceID {
+		switch row.TicketID {
+		case sourceID:
 			source.DepartmentIDs = append(source.DepartmentIDs, row.DepartmentID)
-		} else if row.TicketID == targetID {
+		case targetID:
 			target.DepartmentIDs = append(target.DepartmentIDs, row.DepartmentID)
 		}
 	}

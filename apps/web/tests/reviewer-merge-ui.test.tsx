@@ -11,18 +11,11 @@ import ReviewerTicketScreen from "@/features/reviewer/screens/ReviewerTicketScre
 import type { ReviewerTicketDetail } from "@/lib/api/reviewer";
 import type { Role } from "@/types/domain";
 
-const { push, prototype } = vi.hoisted(() => ({
+const { push } = vi.hoisted(() => ({
   push: vi.fn(),
-  prototype: {
-    state: null as object | null,
-    user: null as object | null,
-    demoAvailable: false,
-    dispatch: vi.fn(),
-  },
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
-vi.mock("@/lib/store/PrototypeStore", () => ({ usePrototype: () => prototype }));
 vi.mock("@/features/map", () => ({ CampusMap: () => null, CampusMapPicker: () => null }));
 vi.mock("@/components/shared/Controls", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/components/shared/Controls")>()),
@@ -154,10 +147,6 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   push.mockReset();
-  prototype.state = null;
-  prototype.user = null;
-  prototype.demoAvailable = false;
-  prototype.dispatch.mockClear();
 });
 
 it("links to the merge screen from Reviewer queue and ticket detail", async () => {
@@ -195,15 +184,6 @@ it.each(["REPORTER", "ADMINISTRATOR"] as const)(
     expect(await screen.findByText("คุณไม่มีสิทธิ์เข้าถึงหน้านี้")).toBeTruthy();
   },
 );
-
-it("shows a live-only notice for prototype development guests", async () => {
-  prototype.demoAvailable = true;
-  prototype.user = { id: "guest-reviewer", roles: ["REVIEWER"] };
-  prototype.state = { reports: [], tickets: [], users: [], categories: [], aiRuns: [] };
-  installFetch(() => fail(404, "NOT_FOUND"), null);
-  open(<ReviewerMergeScreen />);
-  expect(await screen.findByText("การรวมเคสซ้ำซ้อนใช้งานได้ในโหมดเชื่อมต่อเซิร์ฟเวอร์จริง")).toBeTruthy();
-});
 
 it("pre-fills source ticket, applies AI merge preview, warns on auto-resolve, and submits merge", async () => {
   const submitSpy = vi.fn();
