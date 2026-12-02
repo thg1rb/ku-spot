@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { CampusMap } from "@/features/map";
-import { ReportLoading, ReportLoadError } from "@/features/reports/components/ReporterAccess";
+import { ReportLoadError } from "@/features/reports/components/ReporterAccess";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { queryString } from "@/lib/api/client";
 import { getPublicMasterData, type PublicMasterData } from "@/lib/api/masterdata";
@@ -17,12 +17,12 @@ import {
 import { useApiResource } from "@/lib/api/useApiResource";
 import type { Severity } from "@/types/domain";
 import { Info, List, ListFilter, Map, Plus, Search } from "lucide-react";
-import { CampusHeading } from "@/components/shared/CampusHeading";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
   SheetContent,
@@ -141,6 +141,36 @@ function FilterFields({
 const emptyMaster: PublicMasterData = { categories: [], departments: [], locations: [] };
 const availableStatuses = Object.keys(ticketStatusLabels);
 
+function FeedLoading({ map }: { map: boolean }) {
+  if (map) {
+    return (
+      <div role="status" className="campus-panel p-3">
+        <span className="sr-only">กำลังโหลดแผนที่ปัญหา…</span>
+        <Skeleton className="h-[420px] w-full rounded-md" />
+      </div>
+    );
+  }
+  return (
+    <div role="status" className={ticketGrid}>
+      <span className="sr-only">กำลังโหลดรายการปัญหา…</span>
+      {Array.from({ length: 10 }, (_, index) => (
+        <div key={index} className="grid overflow-hidden rounded-lg border border-border bg-card">
+          <Skeleton className="aspect-[16/10] w-full rounded-none" />
+          <div className="grid gap-2.5 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+            </div>
+            <Skeleton className="h-5 w-full" />
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-4 w-1/2" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "map" }) {
   const map = mode === "map";
   const [selectedNumber, setSelectedNumber] = useState<string>();
@@ -227,29 +257,36 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
 
   return (
     <PageFrame wide>
-      <CampusHeading
-        title={map ? "แผนที่ปัญหาวิทยาเขตบางเขน" : "รายการปัญหาในมหาวิทยาลัย"}
-        context="มหาวิทยาลัยเกษตรศาสตร์ · วิทยาเขตบางเขน"
-      >
-        <Button variant="outline" asChild>
-          <Link href={(map ? "/feed" : "/map") + queryString({ ...filterQuery, q: query.trim() })}>
-            {map ? <List aria-hidden="true" /> : <Map aria-hidden="true" />}
-            {map ? "รายการปัญหา" : "แผนที่ปัญหา"}
-          </Link>
-        </Button>
-        {!isExclusiveAdmin(user) && (
-          <Button asChild>
-            <Link href={user ? "/reports/new" : loginLink("/reports/new")}>
-              <Plus aria-hidden="true" /> แจ้งปัญหา
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
+        <div className="grid gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
+            {map ? "แผนที่ปัญหาวิทยาเขตบางเขน" : "รายการปัญหาในมหาวิทยาลัย"}
+          </h1>
+          <p className="text-sm text-muted-foreground">มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" asChild>
+            <Link
+              href={(map ? "/feed" : "/map") + queryString({ ...filterQuery, q: query.trim() })}
+            >
+              {map ? <List aria-hidden="true" /> : <Map aria-hidden="true" />}
+              {map ? "รายการปัญหา" : "แผนที่ปัญหา"}
             </Link>
           </Button>
-        )}
-      </CampusHeading>
+          {!isExclusiveAdmin(user) && (
+            <Button asChild>
+              <Link href={user ? "/reports/new" : loginLink("/reports/new")}>
+                <Plus aria-hidden="true" /> แจ้งปัญหา
+              </Link>
+            </Button>
+          )}
+        </div>
+      </header>
       <section className="campus-panel grid gap-4 p-3 sm:p-4" aria-label="ค้นหาและกรองรายการ">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
           <div className="relative w-full min-w-0 sm:flex-1">
             <Search
-              size={19}
+              size={18}
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
             />
@@ -295,7 +332,7 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
           </Sheet>
         </div>
         {desktopFilters && (
-          <div className="hidden gap-4 md:grid">
+          <div className="hidden gap-4 border-t border-border pt-4 md:grid">
             <FilterFields state={state} value={filters} onChange={update} />
             <Button variant="outline" className="justify-self-start" onClick={clear}>
               ล้างตัวกรอง
@@ -306,12 +343,12 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
       {master.result.status === "error" && (
         <ReportLoadError error={master.result.error} reload={master.reload} />
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-base font-semibold text-foreground">
           {count || query ? "ผลการค้นหา" : "เรื่องที่เปิดอยู่"}{" "}
-          <span className="text-sm text-muted-foreground">({total})</span>
+          <span className="text-sm font-normal text-muted-foreground tabular-nums">({total})</span>
         </h2>
-        <p className="text-sm text-muted-foreground">เรียงตามเวลาที่ยืนยันล่าสุด</p>
+        <p className="text-xs text-muted-foreground">เรียงตามเวลาที่ยืนยันล่าสุด</p>
       </div>
       {mapTruncated && (
         <Alert>
@@ -331,7 +368,7 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
       ) : enabled &&
         result.status === "loading" &&
         !(map ? markers.previousValue : feed.previousValue) ? (
-        <ReportLoading />
+        <FeedLoading map={map} />
       ) : enabled && result.status === "error" ? (
         <div className="grid justify-items-start gap-2">
           <ReportLoadError error={result.error} reload={reload} />
@@ -353,10 +390,12 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
           <div aria-live="polite">
             {selected && (
               <section
-                className="grid gap-2 rounded-lg border p-4"
+                className="grid gap-2 rounded-md border border-border bg-muted/40 p-4"
                 aria-labelledby="map-ticket-title"
               >
-                <span className="text-sm text-muted-foreground">{selected.ticketNumber}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {selected.ticketNumber}
+                </span>
                 <h3 id="map-ticket-title" className="font-semibold">
                   {selected.title}
                 </h3>

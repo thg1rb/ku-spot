@@ -2,9 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useState } from "react";
-import { ClipboardCheck, LockKeyhole } from "lucide-react";
-import { CampusHeading } from "@/components/shared/CampusHeading";
+import { useCallback, useState, type ReactNode } from "react";
+import { ArrowRight, ClipboardCheck, Clock, ImageIcon, Layers, LockKeyhole } from "lucide-react";
 import { Choice, labelOptions, PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PaginationBar } from "@/components/shared/PaginationBar";
@@ -46,50 +45,129 @@ const aiOptions = [
   { value: "FAILED", label: "วิเคราะห์ไม่สำเร็จ" },
 ];
 
+export function ReviewerQueueHeader({
+  counts,
+  tabs,
+}: {
+  counts?: {
+    pendingCount: number;
+    activeTicketCount: number;
+    reviewableCount: number;
+  };
+  tabs: ReactNode;
+}) {
+  return (
+    <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
+      <div className="grid lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid content-between gap-4 p-5 sm:p-6">
+          <div className="grid gap-1">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
+              คิวตรวจสอบรายงาน
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              ศูนย์กลางการตรวจสอบ · มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน
+            </p>
+          </div>
+          <div>{tabs}</div>
+        </div>
+        <dl className="grid grid-rows-[auto_1fr] border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
+          <div className="flex items-baseline justify-between gap-3 px-4 py-3.5 sm:grid sm:gap-1">
+            <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Clock size={14} className="shrink-0" aria-hidden="true" />
+              รอตรวจสอบ
+            </dt>
+            <dd className="text-3xl font-semibold leading-tight text-foreground tabular-nums">
+              {counts ? counts.pendingCount : "—"}
+            </dd>
+          </div>
+          <div className="grid grid-cols-2 divide-x divide-border border-t border-border">
+            <div className="grid content-center gap-1 px-4 py-3">
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <ClipboardCheck size={14} className="shrink-0" aria-hidden="true" />
+                รายงานที่ตรวจสอบได้
+              </dt>
+              <dd className="text-xl font-semibold text-foreground tabular-nums">
+                {counts ? counts.reviewableCount : "—"}
+              </dd>
+            </div>
+            <div className="grid content-center gap-1 px-4 py-3">
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Layers size={14} className="shrink-0" aria-hidden="true" />
+                เคสที่กำลังดำเนินการ
+              </dt>
+              <dd className="text-xl font-semibold text-foreground tabular-nums">
+                {counts ? counts.activeTicketCount : "—"}
+              </dd>
+            </div>
+          </div>
+        </dl>
+      </div>
+    </header>
+  );
+}
+
+function ReviewerListSkeleton({ label }: { label: string }) {
+  return (
+    <div role="status" aria-label={label} className="grid gap-3">
+      <span className="sr-only">{label}</span>
+      {Array.from({ length: 3 }, (_, index) => (
+        <Skeleton key={index} className="h-36 w-full rounded-lg" />
+      ))}
+    </div>
+  );
+}
+
 function TicketRow({ ticket }: { ticket: ReviewerTicketSummary }) {
   return (
-    <li className="campus-panel grid min-w-0 gap-3 p-4 sm:grid-cols-[9rem_minmax(0,1fr)]">
-      {ticket.thumbnailUrl && (
-        <div className="relative aspect-video overflow-hidden rounded-lg bg-muted sm:aspect-[4/3]">
+    <li className="campus-panel campus-result grid min-w-0 gap-4 p-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:p-4 lg:grid-cols-[10rem_minmax(0,1fr)_auto] lg:items-center">
+      <div className="relative grid aspect-[16/9] w-full place-items-center overflow-hidden rounded-md border border-border bg-muted text-muted-foreground sm:aspect-[4/3]">
+        {ticket.thumbnailUrl ? (
           <Image
             src={ticket.thumbnailUrl}
             alt=""
             unoptimized
             fill
-            sizes="(min-width: 640px) 144px, 100vw"
+            sizes="(min-width: 1024px) 160px, (min-width: 640px) 144px, 100vw"
             className="object-cover"
           />
-        </div>
-      )}
-      <div className="grid min-w-0 content-start gap-2">
+        ) : (
+          <ImageIcon size={22} className="text-muted-foreground/40" aria-hidden="true" />
+        )}
+      </div>
+      <div className="grid min-w-0 content-start gap-2 [overflow-wrap:anywhere]">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm text-muted-foreground tabular-nums" translate="no">
+          <span className="text-xs font-medium text-muted-foreground tabular-nums" translate="no">
             {ticket.ticketNumber}
           </span>
           <StatusBadge status={ticket.status} />
           <SeverityBadge level={ticket.severity} />
           {ticket.isSelfReported && (
             <Badge variant="outline">
-              <LockKeyhole aria-hidden="true" /> เรื่องที่คุณแจ้ง
+              <LockKeyhole aria-hidden="true" /> เคสที่คุณแจ้ง
             </Badge>
           )}
           {ticket.pendingReevaluation?.status === "COMPLETED" && (
-            <Badge variant="outline" data-tone="indigo">
+            <Badge variant="outline" data-tone="info">
               รอทบทวน AI
             </Badge>
           )}
         </div>
-        <h2 className="font-semibold">{ticket.title}</h2>
-        <p className="line-clamp-2 text-sm">{ticket.summary}</p>
-        <p className="text-sm text-muted-foreground">
+        <h2 className="line-clamp-2 text-[15px] font-semibold leading-snug text-foreground">
+          {ticket.title}
+        </h2>
+        <p className="line-clamp-2 text-sm text-muted-foreground">{ticket.summary}</p>
+        <p className="text-xs text-muted-foreground tabular-nums">
           {ticket.location.locationName} · {ticket.confirmedReportCount} รายงาน ·{" "}
           {formatThaiDateTime(ticket.confirmedAt)}
         </p>
         {!!ticket.departments.length && (
-          <ul className="flex flex-wrap gap-2">
+          <ul className="flex flex-wrap gap-1.5">
             {ticket.departments.map((dept) => (
               <li key={dept.departmentId}>
-                <Badge variant="outline">
+                <Badge
+                  variant="secondary"
+                  className="rounded-sm border border-border bg-muted px-2 py-0.5 text-muted-foreground"
+                >
                   {dept.name}
                   {dept.isCompleted ? " · เสร็จแล้ว" : ""}
                 </Badge>
@@ -97,9 +175,12 @@ function TicketRow({ ticket }: { ticket: ReviewerTicketSummary }) {
             ))}
           </ul>
         )}
-        <Button asChild variant="outline" className="justify-self-start">
+      </div>
+      <div className="flex shrink-0 items-center lg:justify-end">
+        <Button asChild variant="outline">
           <Link href={`/reviewer/tickets/${ticket.ticketNumber}`}>
-            เปิดเรื่อง {ticket.ticketNumber}
+            จัดการเคส {ticket.ticketNumber}
+            <ArrowRight aria-hidden="true" />
           </Link>
         </Button>
       </div>
@@ -169,79 +250,73 @@ export function LiveReviewerQueue() {
 
   return (
     <PageFrame wide>
-      <CampusHeading
-        title="คิวตรวจสอบรายงาน"
-        icon={ClipboardCheck}
-        stats={
-          counts && [
-            { label: "รอตรวจสอบ", value: counts.pendingCount },
-            { label: "เรื่องที่เปิดอยู่", value: counts.activeTicketCount },
-            { label: "รายงานที่ตรวจสอบได้", value: counts.reviewableCount },
-          ]
-        }
-      />
-      <ResultFilters
-        query={showTickets ? ticketQuery : queueQuery}
-        onQuery={showTickets ? setTicketQuery : setQueueQuery}
-        label={showTickets ? "ค้นหาเรื่อง" : "ค้นหารายงาน"}
-        placeholder={
-          showTickets ? "เลขเรื่อง หัวข้อ สถานที่ หรือชื่อผู้แจ้ง" : "เลขรายงาน หัวข้อ สถานที่ หรือชื่อผู้แจ้ง"
-        }
-        onClear={() => {
-          if (showTickets) {
-            setTicketQuery("");
-            setStatus("all");
-            setSeverity("all");
-          } else {
-            setQueueQuery("");
-            setAi("all");
-            setReviewability("all");
+      <Tabs value={tab} onValueChange={setTab} className="grid min-w-0 gap-5">
+        <ReviewerQueueHeader
+          counts={counts}
+          tabs={
+            <TabsList aria-label="มุมมองคิวตรวจสอบ">
+              <TabsTrigger value="pending" count={counts?.pendingCount}>
+                รอตรวจสอบ
+              </TabsTrigger>
+              <TabsTrigger value="tickets" count={counts?.activeTicketCount}>
+                เคสปัญหา
+              </TabsTrigger>
+            </TabsList>
           }
-        }}
-      >
-        {showTickets ? (
-          <>
-            <Choice
-              label="สถานะเรื่อง"
-              value={status}
-              options={[{ value: "all", label: "ทั้งหมด (เรื่องที่เปิดอยู่)" }, ...ticketStatuses]}
-              onChange={setStatus}
-            />
-            <Choice
-              label="ระดับความรุนแรง"
-              value={severity}
-              options={[allResults, ...labelOptions(severityLabels)]}
-              onChange={setSeverity}
-            />
-          </>
-        ) : (
-          <>
-            <Choice label="สถานะ AI" value={ai} options={aiOptions} onChange={setAi} />
-            <Choice
-              label="สิทธิ์ตรวจสอบ"
-              value={reviewability}
-              options={[
-                allResults,
-                { value: "allowed", label: "ตรวจสอบได้" },
-                { value: "blocked", label: "รายงานของคุณ" },
-              ]}
-              onChange={setReviewability}
-            />
-          </>
-        )}
-      </ResultFilters>
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList aria-label="มุมมองคิวตรวจสอบ">
-          <TabsTrigger value="pending" count={counts?.pendingCount}>
-            รอตรวจสอบ
-          </TabsTrigger>
-          <TabsTrigger value="tickets" count={counts?.activeTicketCount}>
-            เรื่อง
-          </TabsTrigger>
-        </TabsList>
+        />
+        <ResultFilters
+          query={showTickets ? ticketQuery : queueQuery}
+          onQuery={showTickets ? setTicketQuery : setQueueQuery}
+          label={showTickets ? "ค้นหาเคสปัญหา" : "ค้นหารายงาน"}
+          placeholder={
+            showTickets ? "รหัสเคส หัวข้อ สถานที่ หรือชื่อผู้แจ้ง" : "รหัสรายงาน หัวข้อ สถานที่ หรือชื่อผู้แจ้ง"
+          }
+          onClear={() => {
+            if (showTickets) {
+              setTicketQuery("");
+              setStatus("all");
+              setSeverity("all");
+            } else {
+              setQueueQuery("");
+              setAi("all");
+              setReviewability("all");
+            }
+          }}
+        >
+          {showTickets ? (
+            <>
+              <Choice
+                label="สถานะเคส"
+                value={status}
+                options={[{ value: "all", label: "ทั้งหมด (กำลังดำเนินการ)" }, ...ticketStatuses]}
+                onChange={setStatus}
+              />
+              <Choice
+                label="ระดับความรุนแรง"
+                value={severity}
+                options={[allResults, ...labelOptions(severityLabels)]}
+                onChange={setSeverity}
+              />
+            </>
+          ) : (
+            <>
+              <Choice label="สถานะ AI" value={ai} options={aiOptions} onChange={setAi} />
+              <Choice
+                label="สิทธิ์ตรวจสอบ"
+                value={reviewability}
+                options={[
+                  allResults,
+                  { value: "allowed", label: "ตรวจสอบได้" },
+                  { value: "blocked", label: "รายงานของคุณ" },
+                ]}
+                onChange={setReviewability}
+              />
+            </>
+          )}
+        </ResultFilters>
         <TabsContent value="pending" className="grid gap-4">
           {queue.result.status === "loading" && !queuePageData && (
-            <Skeleton role="status" aria-label="กำลังโหลดรายงาน" className="h-24" />
+            <ReviewerListSkeleton label="กำลังโหลดรายงาน" />
           )}
           {queue.result.status === "error" && (
             <ReviewerError
@@ -274,7 +349,7 @@ export function LiveReviewerQueue() {
                             variant="outline"
                             data-tone={
                               report.latestAiRun.status === "COMPLETED"
-                                ? "indigo"
+                                ? "success"
                                 : report.latestAiRun.status === "FAILED"
                                   ? "warning"
                                   : "info"
@@ -295,20 +370,20 @@ export function LiveReviewerQueue() {
                       {report.requestedTargetTicketNumber && (
                         <Badge variant="outline">
                           ผู้แจ้งระบุ{" "}
-                          <span className="font-mono tabular-nums">
-                            {report.requestedTargetTicketNumber}
-                          </span>
+                          <span className="tabular-nums">{report.requestedTargetTicketNumber}</span>
                         </Badge>
                       )}
                     </>
                   }
-                >
-                  <Button asChild variant="outline" className="justify-self-start">
-                    <Link href={`/reviewer/reports/${report.reportNumber}`}>
-                      เปิดรายงาน {report.reportNumber}
-                    </Link>
-                  </Button>
-                </ReportListCard>
+                  aside={
+                    <Button asChild variant={report.isSelfReported ? "outline" : "default"}>
+                      <Link href={`/reviewer/reports/${report.reportNumber}`}>
+                        เปิดรายงาน {report.reportNumber}
+                        <ArrowRight aria-hidden="true" />
+                      </Link>
+                    </Button>
+                  }
+                />
               ))}
             </ul>
           )}
@@ -321,7 +396,7 @@ export function LiveReviewerQueue() {
         </TabsContent>
         <TabsContent value="tickets" className="grid gap-4">
           {tickets.result.status === "loading" && !ticketsPageData && (
-            <Skeleton role="status" aria-label="กำลังโหลดเรื่อง" className="h-24" />
+            <ReviewerListSkeleton label="กำลังโหลดเคสปัญหา" />
           )}
           {tickets.result.status === "error" && (
             <ReviewerError
@@ -330,7 +405,7 @@ export function LiveReviewerQueue() {
             />
           )}
           {tickets.result.status === "ready" && ticketsPageData?.items.length === 0 && (
-            <EmptyState title="ไม่พบเรื่องที่ตรงกับตัวกรอง" />
+            <EmptyState title="ไม่พบเคสปัญหาที่ตรงกับตัวกรอง" />
           )}
           {!!ticketsPageData?.items.length && (
             <ul className="grid gap-3">

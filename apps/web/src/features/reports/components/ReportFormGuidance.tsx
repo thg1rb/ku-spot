@@ -3,7 +3,7 @@ import {
   CheckCircle2,
   Circle,
   ClipboardCheck,
-  Sparkles,
+  ScanSearch,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
@@ -33,7 +33,7 @@ export function ReportStep({
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
-          className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-sm font-semibold tabular-nums text-primary-foreground"
+          className="grid size-8 shrink-0 place-items-center rounded-md bg-primary text-sm font-semibold tabular-nums text-primary-foreground"
         >
           {number}
         </span>
@@ -56,7 +56,7 @@ export function ReportStep({
 
 const guide = [
   {
-    icon: Sparkles,
+    icon: ScanSearch,
     title: "AI วิเคราะห์รายงาน",
     text: "ใช้รายละเอียด รูปภาพ และหมุดเพื่อเสนอประเภทปัญหา ความรุนแรง และหน่วยงาน",
   },
@@ -107,7 +107,7 @@ export function ReportFormGuidance({
               <li
                 key={item.label}
                 data-tone={item.ready ? "success" : "neutral"}
-                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-3 py-2 text-sm transition-colors"
+                className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-sm transition-colors"
               >
                 <Marker size={17} className="shrink-0" aria-hidden="true" />
                 <span>{item.label}</span>
@@ -126,7 +126,7 @@ export function ReportFormGuidance({
           <ol className="grid gap-3">
             {guide.map(({ icon: Icon, title, text }) => (
               <li key={title} className="flex items-start gap-3">
-                <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--color-brand-soft)] text-primary">
+                <span className="grid size-8 shrink-0 place-items-center rounded-md border border-border bg-muted text-foreground">
                   <Icon size={16} aria-hidden="true" />
                 </span>
                 <div className="min-w-0">

@@ -29,7 +29,7 @@ export function EvidenceGallery({
                 type="button"
                 variant="ghost"
                 aria-label={`ดูรูปภาพที่ ${index + 1}`}
-                className="relative aspect-[4/3] w-full overflow-hidden rounded-xl p-0"
+                className="relative aspect-[4/3] w-full overflow-hidden rounded-md border border-border p-0"
               >
                 <Image
                   unoptimized
@@ -51,7 +51,7 @@ export function EvidenceGallery({
                   </span>
                 </DialogDescription>
               </DialogHeader>
-              <div className="relative aspect-[4/3] max-h-[65dvh] rounded-xl bg-muted">
+              <div className="relative aspect-[4/3] max-h-[65dvh] rounded-md border border-border bg-muted">
                 <Image
                   unoptimized
                   src={image.url}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { AlertCircle, Check, Clock, RefreshCw, Sparkles, X } from "lucide-react";
+import { AlertCircle, Bot, Check, Clock, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { SeverityBadge, severityLabels } from "@/components/shared/Badges";
 import { Choice, ErrorNotice, labelOptions, namedOptions } from "@/components/shared/Controls";
@@ -154,11 +154,11 @@ export function TicketReevaluationPanel({
     return (
       <section
         aria-labelledby={headingId}
-        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/25 px-4 py-3"
+        className="campus-panel flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"
       >
         <div className="grid gap-0.5">
           <h2 id={headingId} className="flex items-center gap-1.5 text-sm font-semibold">
-            <Sparkles size={15} className="shrink-0 text-primary" aria-hidden="true" />
+            <Bot size={15} className="shrink-0 text-primary" aria-hidden="true" />
             วิเคราะห์และสรุปเรื่องด้วย AI
           </h2>
           <p className="text-xs text-muted-foreground">
@@ -243,15 +243,15 @@ export function TicketReevaluationPanel({
   return (
     <section
       aria-labelledby={headingId}
-      className="campus-panel grid min-w-0 gap-3.5 border-(--color-indigo-border) p-4 sm:p-5"
+      className="campus-panel grid min-w-0 gap-4 border-l-4 border-l-primary p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id={headingId} className="flex items-center gap-2 text-sm font-semibold">
-            <Sparkles size={16} className="shrink-0 text-primary" aria-hidden="true" />
+            <Bot size={16} className="shrink-0 text-primary" aria-hidden="true" />
             ข้อเสนอแนะอัปเดตเรื่องจาก AI
           </h2>
-          <Badge variant="outline" data-tone="indigo" className="tabular-nums">
+          <Badge variant="outline" data-tone="neutral" className="tabular-nums">
             รอบทบทวน #{run.ticketRevision}
           </Badge>
         </div>
@@ -268,7 +268,7 @@ export function TicketReevaluationPanel({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <div className="grid min-w-0 content-start gap-2 rounded-xl border border-border bg-muted/25 p-3.5 text-sm wrap-anywhere">
+        <div className="grid min-w-0 content-start gap-2 rounded-lg border border-border bg-muted/35 p-3.5 text-sm wrap-anywhere">
           <h3 className="text-xs font-semibold text-muted-foreground">ข้อมูลปัจจุบัน</h3>
           <p className="font-semibold text-foreground">{ticket.title}</p>
           <p className="whitespace-pre-wrap text-muted-foreground">{ticket.summary}</p>
@@ -278,11 +278,8 @@ export function TicketReevaluationPanel({
           <p className="text-xs text-muted-foreground">หน่วยงาน: {currentDeptList}</p>
         </div>
 
-        <div
-          data-tone="indigo"
-          className="grid min-w-0 content-start gap-2 rounded-xl border border-(--color-indigo-border) p-3.5 text-sm wrap-anywhere"
-        >
-          <h3 className="text-xs font-semibold text-muted-foreground">ข้อเสนอแนะจาก AI</h3>
+        <div className="grid min-w-0 content-start gap-2 rounded-lg border border-[var(--color-brand-border)] bg-[var(--color-brand-soft)]/35 p-3.5 text-sm wrap-anywhere">
+          <h3 className="text-xs font-semibold text-primary">ข้อเสนอแนะจาก AI</h3>
           <p className="font-semibold text-foreground">{run.suggestedTitle ?? ticket.title}</p>
           <p className="whitespace-pre-wrap text-foreground/90">
             {run.suggestedSummary ?? ticket.summary}
@@ -292,7 +289,7 @@ export function TicketReevaluationPanel({
           </div>
           <p className="text-xs text-muted-foreground">หน่วยงานที่แนะนำ: {suggestedDeptList}</p>
           {run.rationale && (
-            <p className="border-t border-(--color-indigo-border)/60 pt-2 text-xs text-muted-foreground">
+            <p className="border-t border-[var(--color-brand-border)]/70 pt-2 text-xs text-muted-foreground">
               เหตุผล: {run.rationale}
             </p>
           )}
@@ -328,7 +325,7 @@ export function TicketReevaluationPanel({
       </div>
 
       {editing && (
-        <div className="grid min-w-0 gap-3 rounded-xl border border-border bg-muted/20 p-3.5">
+        <div className="grid min-w-0 gap-3 rounded-lg border border-border bg-muted/25 p-3.5">
           <TextField
             label="ชื่อเรื่อง"
             required

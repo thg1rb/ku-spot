@@ -1,6 +1,8 @@
 import Link from "next/link";
-import { ArrowLeft, ChevronRight } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ArrowLeft } from "lucide-react";
+
+const linkClass =
+  "group/back inline-flex min-h-11 items-center gap-1.5 rounded-md pr-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-primary focus-visible:outline-[1.5px] focus-visible:outline-offset-2 focus-visible:outline-primary";
 
 export function BackButton({
   href,
@@ -11,36 +13,44 @@ export function BackButton({
   label: string;
   breadcrumb?: { parent: string; current: string };
 }) {
-  return (
-    <nav
-      aria-label={breadcrumb ? "เส้นทางและการย้อนกลับ" : "ย้อนกลับ"}
-      className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2"
-    >
-      <Button asChild variant="outline" className="group/back min-h-11">
-        <Link href={href}>
+  if (!breadcrumb) {
+    return (
+      <nav aria-label="ย้อนกลับ" className="-mb-2 flex min-w-0 items-center">
+        <Link href={href} className={linkClass}>
           <ArrowLeft
+            size={15}
             aria-hidden="true"
-            className="transition-transform duration-150 motion-safe:group-hover/back:-translate-x-0.5"
+            className="shrink-0 transition-transform duration-150 motion-safe:group-hover/back:-translate-x-0.5"
           />
-          {label}
+          <span>{label}</span>
         </Link>
-      </Button>
-      {breadcrumb && (
-        <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-sm text-muted-foreground">
-          <li>{breadcrumb.parent}</li>
-          <li
-            aria-current="page"
-            className="flex min-w-0 items-start gap-1.5 font-semibold text-foreground [overflow-wrap:anywhere]"
-          >
-            <ChevronRight
-              size={16}
+      </nav>
+    );
+  }
+
+  return (
+    <nav aria-label="เส้นทางและการย้อนกลับ" className="-mb-2 flex min-w-0 items-center">
+      <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-sm">
+        <li>
+          <Link href={href} aria-label={label} className={linkClass}>
+            <ArrowLeft
+              size={15}
               aria-hidden="true"
-              className="mt-0.5 shrink-0 text-muted-foreground"
+              className="shrink-0 transition-transform duration-150 motion-safe:group-hover/back:-translate-x-0.5"
             />
-            <span className="min-w-0">{breadcrumb.current}</span>
-          </li>
-        </ol>
-      )}
+            <span>{breadcrumb.parent}</span>
+          </Link>
+        </li>
+        <li aria-hidden="true" className="select-none text-muted-foreground/55">
+          /
+        </li>
+        <li
+          aria-current="page"
+          className="min-w-0 font-medium text-foreground tabular-nums [overflow-wrap:anywhere]"
+        >
+          {breadcrumb.current}
+        </li>
+      </ol>
     </nav>
   );
 }

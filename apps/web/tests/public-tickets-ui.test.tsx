@@ -138,6 +138,22 @@ afterEach(() => {
   navigation.query = "";
 });
 
+it("renders feed loading skeleton and full ticket card metadata on /feed", async () => {
+  const pending = Promise.withResolvers<Response>();
+  fetchWith(() => pending.promise as unknown as Response);
+  open(<PublicFeedScreen />);
+  expect(screen.getByRole("heading", { name: "รายการปัญหาในมหาวิทยาลัย" })).toBeTruthy();
+  expect(screen.getByText("มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /แจ้งปัญหา/ }).getAttribute("href")).toMatch(/^\/login\?/);
+  expect(screen.getByRole("status").textContent).toContain("กำลังโหลดรายการปัญหา");
+  pending.resolve(Response.json({ items: [ticket], pagination }));
+  await screen.findByRole("link", { name: ticket.title });
+  expect(screen.getByText(ticket.ticketNumber)).toBeTruthy();
+  expect(screen.getByText(ticket.categoryName)).toBeTruthy();
+  expect(screen.getByText(location.locationName)).toBeTruthy();
+  expect(screen.getByText(/1 รายงาน · 0 ผู้ได้รับผลกระทบ/)).toBeTruthy();
+});
+
 it("shows the guest Feed, carries filters to the Map, and previews a live marker", async () => {
   const fetch = fetchWith((path) =>
     Response.json(
@@ -188,8 +204,11 @@ it("shows a truncation notice on the map when results exceed the 500-marker cap"
 });
 
 it("renders guest ticket evidence, confirmed report details, and the current public profile", async () => {
+  const pendingTicket = Promise.withResolvers<Response>();
+  let holdTicket = true;
   fetchWith((path) => {
-    if (path === ticketURL) return Response.json(ticket);
+    if (path === ticketURL)
+      return holdTicket ? (pendingTicket.promise as unknown as Response) : Response.json(ticket);
     if (path.includes("/reports/")) return Response.json(report);
     return Response.json({
       username: report.reporterUsername,
@@ -199,7 +218,12 @@ it("renders guest ticket evidence, confirmed report details, and the current pub
     });
   });
   const detail = open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
+  expect(screen.getByText("กำลังโหลดรายละเอียดเรื่อง…")).toBeTruthy();
+  holdTicket = false;
+  pendingTicket.resolve(Response.json(ticket));
   await screen.findByText("Inspected gate");
+  expect(screen.getByRole("heading", { name: ticket.title })).toBeTruthy();
+  expect(screen.getByText(ticket.categoryName)).toBeTruthy();
   const evidence = screen
     .getAllByRole("img")
     .find((item) => item.getAttribute("src") === image.previewUrl);
@@ -208,10 +232,28 @@ it("renders guest ticket evidence, confirmed report details, and the current pub
     /^\/login\?/,
   );
   detail.unmount();
+  const pendingReport = Promise.withResolvers<Response>();
+  let holdReport = true;
+  fetchWith((path) => {
+    if (path === ticketURL) return Response.json(ticket);
+    if (path.includes("/reports/"))
+      return holdReport ? (pendingReport.promise as unknown as Response) : Response.json(report);
+    return Response.json({
+      username: report.reporterUsername,
+      items: [report],
+      pagination,
+      confirmedReportCount: 1,
+    });
+  });
   const detailReport = open(<PublicReportDetailScreen reportNumber={report.reportNumber} />);
+  expect(screen.getByText("กำลังโหลดรายละเอียดรายงาน…")).toBeTruthy();
+  holdReport = false;
+  pendingReport.resolve(Response.json(report));
   expect((await screen.findByRole("link", { name: "@new_name" })).getAttribute("href")).toBe(
     "/u/new_name",
   );
+  expect(screen.getByRole("heading", { name: report.title })).toBeTruthy();
+  expect(screen.getAllByText(report.reportNumber).length).toBeGreaterThanOrEqual(2);
   detailReport.unmount();
   open(<PublicProfileScreen username="NEW_NAME" />);
   await screen.findByRole("heading", { name: "@new_name" });

@@ -6,6 +6,7 @@ import { HandHeart } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useLiveSession } from "@/features/auth/LiveSession";
+import { cn } from "@/lib/utils";
 import { loginLink } from "@/components/shared/Controls";
 import { ApiError } from "@/lib/api/client";
 import { markTicketAffected, unmarkTicketAffected, type Affected } from "@/lib/api/publicTickets";
@@ -19,6 +20,7 @@ export function AffectedToggleButton({
   signedIn,
   onChange,
   onConflict,
+  className,
 }: {
   active: boolean;
   marked: boolean;
@@ -28,6 +30,7 @@ export function AffectedToggleButton({
   signedIn: boolean;
   onChange: (result: Affected) => void;
   onConflict: () => void;
+  className?: string;
 }) {
   const { refresh } = useLiveSession();
   const [pending, setPending] = useState(false);
@@ -51,13 +54,13 @@ export function AffectedToggleButton({
   );
   if (active && !signedIn)
     return (
-      <Button asChild>
+      <Button asChild className={className}>
         <Link href={loginLink(`/tickets/${ticketNumber}`)}>{content}</Link>
       </Button>
     );
   return (
     <Button
-      className="transition-[scale]"
+      className={cn(className)}
       disabled={!active || pending}
       aria-pressed={marked}
       variant={marked ? "default" : "outline"}

@@ -1,9 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { FileText, Plus } from "lucide-react";
+import {
+  ArrowRight,
+  Ban,
+  CheckCircle2,
+  Clock,
+  FileEdit,
+  FileText,
+  Plus,
+  Slash,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,12 +37,28 @@ import { useApiResource } from "@/lib/api/useApiResource";
 import { cancelPendingReport, listMyReports } from "@/lib/api/reports";
 import type { ReportStatus } from "@/types/domain";
 import { asReport, reportErrorMessage } from "../liveReport";
-import { ReporterAccess, ReportLoading, ReportLoadError } from "../components/ReporterAccess";
-import { CampusHeading } from "@/components/shared/CampusHeading";
+import { ReporterAccess, ReportLoadError } from "../components/ReporterAccess";
 import { allResults, matchesSearch, ResultFilters } from "@/components/shared/ResultFilters";
 import { PaginationBar } from "@/components/shared/PaginationBar";
 import { usePagination } from "@/hooks/usePagination";
 import { ReportListCard, reportListTitle } from "../components/ReportListCard";
+
+function MyReportsLoading() {
+  return (
+    <PageFrame wide>
+      <div role="status" className="grid gap-5">
+        <span className="sr-only">กำลังโหลดรายงานของฉัน…</span>
+        <Skeleton className="h-44 w-full rounded-lg" />
+        <Skeleton className="h-20 w-full rounded-lg" />
+        <div className="grid gap-3">
+          {Array.from({ length: 3 }, (_, index) => (
+            <Skeleton key={index} className="h-36 w-full rounded-lg" />
+          ))}
+        </div>
+      </div>
+    </PageFrame>
+  );
+}
 
 function ReportList({
   live,
@@ -70,7 +97,7 @@ function ReportList({
   if (live && !response) {
     if (resource.result.status === "error")
       return <ReportLoadError error={resource.result.error} reload={resource.reload} />;
-    return <ReportLoading />;
+    return <MyReportsLoading />;
   }
   if (
     live &&
@@ -141,33 +168,133 @@ function ReportList({
       cancellingRef.current = false;
     }
   }
+  const stats: {
+    key: "all" | ReportStatus;
+    label: string;
+    value: number;
+    icon: typeof FileText;
+    dot: string;
+  }[] = [
+    { key: "all", label: "ทั้งหมด", value: counts.total, icon: FileText, dot: "bg-primary" },
+    {
+      key: "PENDING_REVIEW",
+      label: "รอตรวจสอบ",
+      value: counts.pendingReview,
+      icon: Clock,
+      dot: "bg-[var(--color-warning)]",
+    },
+    {
+      key: "CONFIRMED",
+      label: "ยืนยันแล้ว",
+      value: counts.confirmed,
+      icon: CheckCircle2,
+      dot: "bg-[var(--color-success)]",
+    },
+    {
+      key: "DRAFT",
+      label: "ฉบับร่าง",
+      value: counts.draft,
+      icon: FileEdit,
+      dot: "bg-[var(--color-border-strong)]",
+    },
+    ...(live
+      ? [
+          {
+            key: "REJECTED" as const,
+            label: "ปฏิเสธ",
+            value: counts.rejected,
+            icon: Ban,
+            dot: "bg-[var(--color-danger)]",
+          },
+          {
+            key: "CANCELLED" as const,
+            label: "ยกเลิก",
+            value: counts.cancelled,
+            icon: Slash,
+            dot: "bg-muted-foreground/40",
+          },
+        ]
+      : []),
+  ];
+
+  const shareTotal = Math.max(
+    1,
+    counts.confirmed + counts.pendingReview + counts.draft + counts.rejected + counts.cancelled,
+  );
+  const segments = [
+    { key: "confirmed", count: counts.confirmed, color: "bg-[var(--color-success)]" },
+    { key: "pending", count: counts.pendingReview, color: "bg-[var(--color-warning)]" },
+    { key: "draft", count: counts.draft, color: "bg-[var(--color-border-strong)]" },
+    { key: "rejected", count: counts.rejected, color: "bg-[var(--color-danger)]" },
+    { key: "cancelled", count: counts.cancelled, color: "bg-muted-foreground/30" },
+  ].filter((segment) => segment.count > 0);
+
   return (
     <PageFrame wide>
-      <CampusHeading
-        title="รายงานของฉัน"
-        context="มหาวิทยาลัยเกษตรศาสตร์ · วิทยาเขตบางเขน"
-        icon={FileText}
-        stats={[
-          { label: "ทั้งหมด", value: counts.total },
-          { label: "รอตรวจสอบ", value: counts.pendingReview },
-          { label: "ยืนยันแล้ว", value: counts.confirmed },
-          { label: "ฉบับร่าง", value: counts.draft },
-          ...(live
-            ? [
-                { label: "ปฏิเสธ", value: counts.rejected },
-                { label: "ยกเลิก", value: counts.cancelled },
-              ]
-            : []),
-        ]}
-      >
-        {canWrite && (
-          <Button asChild>
-            <Link href="/reports/new">
-              <Plus aria-hidden="true" /> แจ้งปัญหา
-            </Link>
-          </Button>
-        )}
-      </CampusHeading>
+      <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
+          <div className="grid min-w-0 gap-1.5">
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
+              รายงานของฉัน
+            </h1>
+            <p className="text-sm text-muted-foreground">มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน</p>
+            {counts.total > 0 && (
+              <div
+                aria-hidden="true"
+                className="mt-1.5 flex h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-muted"
+              >
+                {segments.map((segment) => (
+                  <span
+                    key={segment.key}
+                    className={segment.color}
+                    style={{ width: `${(segment.count / shareTotal) * 100}%` }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+          {canWrite && (
+            <Button asChild>
+              <Link href="/reports/new">
+                <Plus aria-hidden="true" /> แจ้งปัญหา
+              </Link>
+            </Button>
+          )}
+        </div>
+
+        <nav
+          aria-label="กรองตามสถานะจากสรุป"
+          className={cn(
+            "grid grid-cols-2 divide-x divide-y divide-border border-t border-border bg-muted/35 sm:grid-cols-3",
+            live ? "lg:grid-cols-6 lg:divide-y-0" : "sm:grid-cols-4 sm:divide-y-0",
+          )}
+        >
+          {stats.map(({ key, label, value, icon: Icon, dot }) => {
+            const active = filter === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilter(active && key !== "all" ? "all" : key)}
+                className={cn(
+                  "flex min-h-14 cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left transition-colors sm:grid sm:gap-1 focus-visible:outline-[1.5px] focus-visible:-outline-offset-2 focus-visible:outline-primary",
+                  active
+                    ? "border-t-2 border-t-primary bg-card text-foreground"
+                    : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
+                )}
+              >
+                <span className="flex items-center gap-1.5 text-xs font-medium">
+                  <span className={cn("size-2 shrink-0 rounded-full", dot)} aria-hidden="true" />
+                  <Icon size={13} className="shrink-0" aria-hidden="true" />
+                  <span>{label}</span>
+                </span>
+                <span className="text-xl font-semibold text-foreground tabular-nums">{value}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </header>
       <ResultFilters
         label="ค้นหารายงาน"
         placeholder="ค้นหาเลขรายงาน หัวข้อ หรือสถานที่…"
@@ -207,18 +334,30 @@ function ReportList({
       )}
       {page.items.length === 0 && <EmptyState title="ไม่พบรายงานที่ตรงกับตัวกรอง" />}
       <ul className="grid gap-3">
-        {page.items.map((report) => (
-          <ReportListCard key={report.id} report={report}>
-            {report.status === "DRAFT" && canWrite && (
-              <>
-                <p className="text-sm text-muted-foreground">ฉบับร่างเก็บไว้ 30 วันนับจากวันที่สร้าง</p>
-                <Button asChild variant="outline" className="justify-self-start">
-                  <Link href={`/reports/new?draftId=${report.id}`}>แก้ไขต่อ</Link>
-                </Button>
-              </>
-            )}
-            {report.status === "PENDING_REVIEW" && canWrite && (
-              <div className="flex flex-wrap gap-2">
+        {page.items.map((report) => {
+          const liveTicketNumber =
+            live &&
+            report.status === "CONFIRMED" &&
+            "ticketNumber" in report &&
+            typeof report.ticketNumber === "string"
+              ? report.ticketNumber
+              : null;
+          const prototypeTicket =
+            !live && report.status === "CONFIRMED"
+              ? state?.tickets.find((ticket) => ticket.id === report.ticketId)
+              : undefined;
+
+          const linkedTicketNumber = liveTicketNumber ?? prototypeTicket?.ticketNumber ?? null;
+          const aside =
+            report.status === "DRAFT" && canWrite ? (
+              <Button asChild variant="outline">
+                <Link href={`/reports/new?draftId=${report.id}`}>
+                  แก้ไขต่อ
+                  <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
+            ) : report.status === "PENDING_REVIEW" && canWrite ? (
+              <div className="flex flex-wrap items-center gap-2">
                 <Button asChild variant="outline">
                   <Link href={`/my-reports/${report.reportNumber}/edit`}>แก้ไขรายงาน</Link>
                 </Button>
@@ -244,36 +383,33 @@ function ReportList({
                   </AlertDialogContent>
                 </AlertDialog>
               </div>
-            )}
-            {live &&
-              report.status === "CONFIRMED" &&
-              "ticketNumber" in report &&
-              typeof report.ticketNumber === "string" && (
-                <Button asChild variant="outline" className="justify-self-start">
-                  <Link href={`/tickets/${report.ticketNumber}`}>ดูเรื่อง {report.ticketNumber}</Link>
-                </Button>
+            ) : linkedTicketNumber ? (
+              <Button asChild variant="outline">
+                <Link href={`/tickets/${linkedTicketNumber}`}>
+                  ดูเรื่อง {linkedTicketNumber}
+                  <ArrowRight aria-hidden="true" />
+                </Link>
+              </Button>
+            ) : undefined;
+
+          return (
+            <ReportListCard key={report.id} report={report} statusAccent aside={aside}>
+              {report.status === "DRAFT" && canWrite && (
+                <p className="text-xs text-muted-foreground">ฉบับร่างเก็บไว้ 30 วันนับจากวันที่สร้าง</p>
               )}
-            {!live &&
-              report.status === "CONFIRMED" &&
-              state?.tickets
-                .filter((ticket) => ticket.id === report.ticketId)
-                .map((ticket) => (
-                  <Button key={ticket.id} asChild variant="outline" className="justify-self-start">
-                    <Link href={`/tickets/${ticket.ticketNumber}`}>
-                      ดูเรื่อง {ticket.ticketNumber}
-                    </Link>
-                  </Button>
-                ))}
-            {report.rejectionReason && (
-              <p className="whitespace-pre-wrap">เหตุผลการปฏิเสธ · {report.rejectionReason}</p>
-            )}
-            {report.status === "CANCELLED" && (
-              <p className="text-sm text-muted-foreground">
-                ยกเลิกเมื่อ {formatThaiDateTime(report.cancelledAt)} · เก็บประวัติไว้ 30 วัน
-              </p>
-            )}
-          </ReportListCard>
-        ))}
+              {report.rejectionReason && (
+                <p className="rounded-md border border-[var(--color-danger-border)] border-l-2 border-l-[var(--color-danger)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs whitespace-pre-wrap text-[var(--color-danger)]">
+                  เหตุผลการปฏิเสธ · {report.rejectionReason}
+                </p>
+              )}
+              {report.status === "CANCELLED" && (
+                <p className="text-xs text-muted-foreground">
+                  ยกเลิกเมื่อ {formatThaiDateTime(report.cancelledAt)} · เก็บประวัติไว้ 30 วัน
+                </p>
+              )}
+            </ReportListCard>
+          );
+        })}
       </ul>
       <PaginationBar {...page.controls} disabled={resource.isRefreshing} />
     </PageFrame>

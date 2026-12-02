@@ -7,7 +7,7 @@ import type { ReportPreview as Preview } from "@/lib/api/publicTickets";
 export function ReportPreview({ report, username }: { report: Preview; username?: string }) {
   const image = report.thumbnailUrl;
   return (
-    <Card className="min-w-0 gap-0 border py-0 ring-0">
+    <Card className="min-w-0 gap-0 border border-border py-0 transition-colors hover:border-[var(--color-border-strong)]">
       <CardContent className="flex items-center gap-3 p-3">
         {image && (
           <Image
@@ -16,17 +16,19 @@ export function ReportPreview({ report, username }: { report: Preview; username?
             alt=""
             width={80}
             height={64}
-            className="h-16 w-20 shrink-0 rounded-md object-cover"
+            className="h-16 w-20 shrink-0 rounded-md border border-border object-cover"
           />
         )}
         <div className="min-w-0">
           <Link
             href={`/reports/${report.reportNumber}`}
-            className="inline-flex min-h-11 items-center font-medium hover:underline"
+            className="inline-flex min-h-11 items-center text-[15px] font-semibold leading-snug text-foreground hover:text-primary"
           >
-            {report.aiGeneratedTitle || report.title || report.reportNumber}
+            <span className="line-clamp-2">
+              {report.aiGeneratedTitle || report.title || report.reportNumber}
+            </span>
           </Link>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground tabular-nums">
             {username ? `@${username} · ` : ""}
             {formatThaiDateTime(report.submittedAt)}
           </p>
