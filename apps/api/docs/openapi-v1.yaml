@@ -3149,7 +3149,7 @@ components:
       properties:
         locationId: {"type": "string", "format": "uuid", "nullable": true}
         locationName: {"type": "string"}
-        detailNote: {"type": "string", "nullable": true}
+        detailNote: {"type": "string", "nullable": true, "description": "Saved location note retained on read responses for backwards compatibility."}
         lat: {"type": "number", "format": "double"}
         lng: {"type": "number", "format": "double"}
     PublicDepartmentProgress:
@@ -3433,7 +3433,7 @@ components:
       properties:
         locationId: {"type": "string", "format": "uuid", "nullable": true}
         locationName: {"type": "string", "minLength": 1, "maxLength": 200}
-        detailNote: {"type": "string", "maxLength": 255, "nullable": true}
+        detailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Saved location note retained on read responses for backwards compatibility."}
         lat: {"type": "number", "minimum": 13.839, "maximum": 13.858}
         lng: {"type": "number", "minimum": 100.557, "maximum": 100.58}
     TicketDepartmentAssignment:
@@ -4486,7 +4486,7 @@ components:
       properties:
         locationId: {"type": "string", "format": "uuid", "nullable": true}
         locationName: {"type": "string", "maxLength": 200, "nullable": true}
-        detailNote: {"type": "string", "maxLength": 255, "nullable": true}
+        detailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Saved location note retained on read responses for backwards compatibility."}
         lat: {"type": "number", "format": "double", "minimum": 13.839, "maximum": 13.858, "nullable": true}
         lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58, "nullable": true}
       nullable: true
@@ -4622,7 +4622,7 @@ components:
         description: {"type": "string", "maxLength": 5000}
         locationId: {"type": "string", "format": "uuid", "nullable": true}
         locationName: {"type": "string", "maxLength": 200, "nullable": true}
-        locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true}
+        locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Optional location note retained for backwards compatibility. The web form sends null for new reports and preserves saved notes when editing legacy reports."}
         lat: {"type": "number", "format": "double", "minimum": 13.839, "maximum": 13.858, "nullable": true}
         lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58, "nullable": true}
         imageIds: {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}
@@ -4634,7 +4634,7 @@ components:
         description: {"type": "string", "maxLength": 5000}
         locationId: {"type": "string", "format": "uuid", "nullable": true}
         locationName: {"type": "string", "maxLength": 200, "nullable": true}
-        locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true}
+        locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Optional location note retained for backwards compatibility. The web form sends null for new reports and preserves saved notes when editing legacy reports."}
         lat: {"type": "number", "format": "double", "minimum": 13.839, "maximum": 13.858, "nullable": true}
         lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58, "nullable": true}
         imageIds: {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}
@@ -4648,7 +4648,7 @@ components:
         description: {"type": "string", "maxLength": 5000, "minLength": 1}
         locationId: {"type": "string", "format": "uuid", "nullable": true}
         locationName: {"type": "string", "maxLength": 200, "minLength": 1}
-        locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true}
+        locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Optional location note retained for backwards compatibility. The web form sends null for new reports and preserves saved notes when editing legacy reports."}
         lat: {"type": "number", "format": "double", "minimum": 13.839, "maximum": 13.858}
         lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58}
         imageIds: {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}, "minItems": 1}
@@ -4662,7 +4662,7 @@ components:
         description: {"type": "string", "maxLength": 5000, "minLength": 1}
         locationId: {"type": "string", "format": "uuid", "nullable": true}
         locationName: {"type": "string", "maxLength": 200, "minLength": 1}
-        locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true}
+        locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Optional location note retained for backwards compatibility. The web form sends null for new reports and preserves saved notes when editing legacy reports."}
         lat: {"type": "number", "format": "double", "minimum": 13.839, "maximum": 13.858}
         lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58}
         imageIds: {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}, "minItems": 1}
@@ -4677,7 +4677,7 @@ components:
         title: {"type": "string", "minLength": 1, "maxLength": 200}
         description: {"type": "string", "minLength": 1, "maxLength": 4000}
         locationName: {"type": "string", "maxLength": 200, "nullable": true}
-        locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true}
+        locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Optional location note retained for backwards compatibility. The web form sends null for new reports and preserves saved notes when editing legacy reports."}
         lat: {"type": "number", "format": "double", "minimum": 13.839, "maximum": 13.858, "nullable": true}
         lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58, "nullable": true}
     RephraseReportResponse:

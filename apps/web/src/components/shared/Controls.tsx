@@ -14,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { EmptyState } from "./EmptyState";
 import { authLink, publicFeedPath, signInPath } from "@/features/auth";
 import { googleSignInLabel } from "@/features/auth/authRoutes";
@@ -33,6 +34,9 @@ export function Choice({
   disabled,
   placeholder = "กรุณาเลือก",
   error,
+  searchable,
+  searchPlaceholder,
+  emptyMessage,
 }: {
   label: string;
   value: string;
@@ -41,30 +45,49 @@ export function Choice({
   disabled?: boolean;
   placeholder?: string;
   error?: string;
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  emptyMessage?: string;
 }) {
   const id = useId();
   return (
     <Field className="min-w-0" data-invalid={!!error}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Select value={value} onValueChange={onChange} disabled={disabled}>
-        <SelectTrigger
+      {(searchable ?? options.length >= 8) ? (
+        <SearchableSelect
           id={id}
-          className="w-full min-w-0"
-          aria-invalid={!!error}
-          aria-describedby={error ? id + "-error" : undefined}
-        >
-          <SelectValue placeholder={placeholder} />
-        </SelectTrigger>
-        <SelectContent position="popper">
-          <SelectGroup>
-            {options.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+          label={label}
+          value={value}
+          options={options}
+          onChange={onChange}
+          disabled={disabled}
+          invalid={!!error}
+          describedBy={error ? id + "-error" : undefined}
+          placeholder={placeholder}
+          searchPlaceholder={searchPlaceholder}
+          emptyMessage={emptyMessage}
+        />
+      ) : (
+        <Select value={value} onValueChange={onChange} disabled={disabled}>
+          <SelectTrigger
+            id={id}
+            className="w-full min-w-0"
+            aria-invalid={!!error}
+            aria-describedby={error ? id + "-error" : undefined}
+          >
+            <SelectValue placeholder={placeholder} />
+          </SelectTrigger>
+          <SelectContent position="popper">
+            <SelectGroup>
+              {options.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      )}
       {error && <FieldError id={id + "-error"}>{error}</FieldError>}
     </Field>
   );

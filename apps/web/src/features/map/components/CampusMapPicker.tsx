@@ -2,9 +2,6 @@
 
 import { MapPin } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { useState } from "react";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { Choice, namedOptions } from "@/components/shared/Controls";
 import { CampusMap } from "./CampusMap";
 import { inCampus } from "@/lib/domain/validation";
@@ -54,35 +51,29 @@ export function CampusMapPicker({
   onChange: (value: ReportLocation) => void;
   error?: string;
 }) {
-  const [query, setQuery] = useState("");
-  const options = locations.filter(
-    (item) => (item.isActive && item.name.includes(query.trim())) || item.id === value?.locationId,
+  const options = namedOptions(
+    locations.filter((item) => item.isActive || item.id === value?.locationId),
   );
-  const label = value?.locationName ?? "";
+  if (value?.locationId && !options.some((option) => option.value === value.locationId)) {
+    options.push({ value: value.locationId, label: value.locationName });
+  }
+
   function pick(point: { lat: number; lng: number }) {
     const nearest = nearestActiveLocation(point, locations);
     onChange({
       locationId: nearest ? nearest.id : null,
       locationName: nearest ? nearest.name : PIN_PLACEHOLDER_NAME,
-      detailNote: value?.detailNote,
       lat: point.lat,
       lng: point.lng,
     });
   }
   return (
     <div className="grid gap-3">
-      <Field>
-        <FieldLabel htmlFor="campus-search">ค้นหาสถานที่ในวิทยาเขต</FieldLabel>
-        <Input
-          type="search"
-          id="campus-search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      </Field>
       <Choice
         label="สถานที่เกิดเหตุ"
-        options={namedOptions(options)}
+        searchable
+        searchPlaceholder="ค้นหาชื่ออาคารหรือสถานที่ในวิทยาเขต…"
+        options={options}
         value={value?.locationId ?? ""}
         onChange={(id) => {
           const item = locations.find((location) => location.id === id);
@@ -92,41 +83,24 @@ export function CampusMapPicker({
               locationName: item.name,
               lat: item.lat,
               lng: item.lng,
-              detailNote: value?.detailNote,
             });
         }}
         error={error}
       />
       <CampusMap point={value && inCampus(value) ? value : undefined} onPoint={pick} />
-      <Field>
-        <FieldLabel htmlFor="place-note">จุดสังเกต ห้อง หรือชั้น (ถ้ามี)</FieldLabel>
-        <Input
-          id="place-note"
-          value={value?.detailNote ?? ""}
-          onChange={(event) =>
-            onChange({
-              locationId: value?.locationId ?? null,
-              locationName: label,
-              lat: value?.lat ?? 0,
-              lng: value?.lng ?? 0,
-              detailNote: event.target.value,
-            })
-          }
-        />
-        <FieldDescription aria-live="polite">
-          {value && inCampus(value) ? (
-            <Badge
-              variant="outline"
-              data-tone="success"
-              className="max-w-full whitespace-normal tabular-nums"
-            >
-              <MapPin aria-hidden="true" /> พิกัด {value.lat.toFixed(5)}, {value.lng.toFixed(5)}
-            </Badge>
-          ) : (
-            "เลือกสถานที่หรือปักหมุดในแผนที่"
-          )}
-        </FieldDescription>
-      </Field>
+      <p aria-live="polite" className="text-sm text-muted-foreground">
+        {value && inCampus(value) ? (
+          <Badge
+            variant="outline"
+            data-tone="success"
+            className="max-w-full whitespace-normal tabular-nums"
+          >
+            <MapPin aria-hidden="true" /> พิกัด {value.lat.toFixed(5)}, {value.lng.toFixed(5)}
+          </Badge>
+        ) : (
+          "เลือกสถานที่หรือปักหมุดในแผนที่"
+        )}
+      </p>
     </div>
   );
 }

@@ -246,12 +246,15 @@ it("renders guest ticket evidence, confirmed report details, and the current pub
   const detailReport = open(<PublicReportDetailScreen reportNumber={report.reportNumber} />);
   expect(screen.getByText("กำลังโหลดรายละเอียดรายงาน…")).toBeTruthy();
   holdReport = false;
-  pendingReport.resolve(Response.json(report));
+  pendingReport.resolve(
+    Response.json({ ...report, location: { ...report.location, detailNote: "หน้าลิฟต์" } }),
+  );
   expect((await screen.findByRole("link", { name: "@new_name" })).getAttribute("href")).toBe(
     "/u/new_name",
   );
   expect(screen.getByRole("heading", { name: report.title })).toBeTruthy();
   expect(screen.getAllByText(report.reportNumber).length).toBeGreaterThanOrEqual(2);
+  expect(screen.getByText(/หน้าลิฟต์/)).toBeTruthy();
   detailReport.unmount();
   open(<PublicProfileScreen username="NEW_NAME" />);
   await screen.findByRole("heading", { name: "@new_name" });

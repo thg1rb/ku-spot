@@ -27,6 +27,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0015-binary-feedback-and-dissatisfaction-reasons.md](0015-binary-feedback-and-dissatisfaction-reasons.md) | Binary Feedback and Dissatisfaction Reasons | Accepted |
 | [0016-immutable-feedback-submission.md](0016-immutable-feedback-submission.md) | Immutable Feedback Submission | Accepted |
 | [0017-reviewer-ticket-merge.md](0017-reviewer-ticket-merge.md) | Reviewer Ticket Merge | Accepted |
+| [0018-retire-report-location-detail-note-ui.md](0018-retire-report-location-detail-note-ui.md) | Retire the separate Report location note input | Accepted |
 
 ## Template
 

@@ -40,7 +40,7 @@ const timestamp = "2026-11-28T00:00:00Z";
 const location = {
   locationId: "location-id",
   locationName: "Campus Gate",
-  detailNote: null,
+  detailNote: "หน้าลิฟต์",
   lat: 13.85,
   lng: 100.56,
 };
@@ -150,6 +150,7 @@ it("stages an original image in development and saves its returned ID on a new d
     expect(JSON.parse(options.body as string)).toMatchObject({
       imageIds: ["image-id"],
       locationId: "location-id",
+      locationDetailNote: null,
       title: "Draft title",
       description: "Draft notes",
     });
@@ -186,6 +187,7 @@ it("loads, updates, and submits a saved live draft with server attachment IDs", 
       imageIds: ["image-id"],
       title: "Broken walkway",
       locationName: "Campus Gate",
+      locationDetailNote: "หน้าลิฟต์",
     });
     return Response.json(path.endsWith("/draft") ? draft : pending);
   });
@@ -193,11 +195,12 @@ it("loads, updates, and submits a saved live draft with server attachment IDs", 
   await screen.findByRole("button", { name: "Campus Gate" });
   expect(screen.getByDisplayValue("Broken walkway")).toBeTruthy();
   expect(screen.getByDisplayValue("Broken walkway near gate")).toBeTruthy();
+  expect(screen.getByText("หมายเหตุสถานที่เดิมที่บันทึกไว้: หน้าลิฟต์")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "บันทึกฉบับร่าง" }));
   await waitFor(() => expect(mocks.replace).toHaveBeenCalledTimes(1));
   first.unmount();
   open(<CreateReportScreen draftId="report-id" />);
-  await screen.findByRole("button", { name: "Campus Gate" });
+  fireEvent.click(await screen.findByRole("button", { name: "Campus Gate" }));
   fireEvent.click(screen.getByRole("button", { name: "ส่งรายงาน" }));
   await waitFor(() => expect(mocks.replace).toHaveBeenCalledTimes(2));
   expect(fetch).toHaveBeenCalledWith(
@@ -269,16 +272,63 @@ it("renders the create report loading skeleton for target ticket and flat header
   ).toBeTruthy();
 });
 
+it.each([undefined, "TKT-2026-00001"])(
+  "submits a new report without a location note (target %s)",
+  async (targetId) => {
+    installFetch((path, options) => {
+      if (path.startsWith("/api/v1/public/tickets/")) {
+        return Response.json({ id: "ticket-id", status: "IN_PROGRESS", location });
+      }
+      if (path === "/api/v1/media/report-images") {
+        return Response.json(
+          { ...image, imageId: image.id, expiresAt: timestamp },
+          { status: 201 },
+        );
+      }
+      expect(path).toBe("/api/v1/reports");
+      const body = JSON.parse(options.body as string);
+      expect(body.requestedTargetTicketId).toBe(targetId ? "ticket-id" : undefined);
+      expect(body).toMatchObject({
+        locationName: "Campus Gate",
+        locationDetailNote: null,
+        imageIds: [image.id],
+      });
+      return Response.json(pending, { status: 201 });
+    });
+    open(<CreateReportScreen targetId={targetId} />);
+    const picker = await screen.findByRole("button", { name: "Campus Gate" });
+    if (!targetId) fireEvent.click(picker);
+    expect(screen.queryByText(/หมายเหตุสถานที่เดิมที่บันทึกไว้/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("หัวข้อรายงาน"), { target: { value: "Ticket report" } });
+    fireEvent.change(screen.getByLabelText("รายละเอียดปัญหา"), {
+      target: { value: "Ticket details" },
+    });
+    fireEvent.change(screen.getByLabelText("รูปภาพประกอบ"), {
+      target: { files: [new File(["original"], "original.png", { type: "image/png" })] },
+    });
+    await screen.findByText("แนบแล้ว 1 / 5 ภาพ");
+    fireEvent.click(screen.getByRole("button", { name: "ส่งรายงาน" }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/my-reports"));
+  },
+);
+
 it("looks up a pending edit by report number, reports transition errors, and saves an incremented version", async () => {
   let attempts = 0;
   installFetch((path, options) => {
     if (path === "/api/v1/my-reports?reportNumber=" + number) return list([pending]);
+    if (path === "/api/v1/media/report-images") {
+      return Response.json(
+        { ...image, imageId: "new-image-id", expiresAt: timestamp },
+        { status: 201 },
+      );
+    }
     expect(path).toBe(reportURL);
     if (options.method !== "PATCH") return Response.json(pending);
     expect(JSON.parse(options.body as string)).toMatchObject({
       title: "Updated title",
       description: "Updated",
-      imageIds: [image.id],
+      locationDetailNote: "หน้าลิฟต์",
+      imageIds: [image.id, "new-image-id"],
     });
     if (++attempts === 1)
       return Response.json({ error: { code: "TRANSITION_FORBIDDEN" } }, { status: 409 });
@@ -292,12 +342,33 @@ it("looks up a pending edit by report number, reports transition errors, and sav
   open(<EditPendingReportScreen reportNumber={number} />);
   await screen.findByText(number + " · เวอร์ชัน 1");
   await screen.findByRole("button", { name: "Campus Gate" });
+  expect(screen.getByText("หมายเหตุสถานที่เดิมที่บันทึกไว้: หน้าลิฟต์")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("หัวข้อรายงาน"), { target: { value: "Updated title" } });
   fireEvent.change(screen.getByLabelText("รายละเอียดปัญหา"), { target: { value: "Updated" } });
+  fireEvent.change(screen.getByLabelText("รูปภาพประกอบ"), {
+    target: { files: [new File(["another photo"], "another.png", { type: "image/png" })] },
+  });
+  await screen.findByText("แนบแล้ว 2 / 5 ภาพ");
   fireEvent.click(screen.getByRole("button", { name: "บันทึกการแก้ไข" }));
   expect(await screen.findByText(/สถานะรายงานเปลี่ยนแล้ว/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "บันทึกการแก้ไข" }));
   await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith("/my-reports"));
+});
+
+it("includes the saved location note when rephrasing a pending report", async () => {
+  installFetch((path, options) => {
+    if (path === "/api/v1/my-reports?reportNumber=" + number) return list([pending]);
+    if (path === reportURL) return Response.json(pending);
+    expect(path).toBe("/api/v1/reports/rephrase");
+    expect(JSON.parse(options.body as string)).toMatchObject({
+      locationName: "Campus Gate",
+      locationDetailNote: "หน้าลิฟต์",
+    });
+    return Response.json({ title: "Damaged walkway", description: "Walkway damage near the gate" });
+  });
+  open(<EditPendingReportScreen reportNumber={number} />);
+  fireEvent.click(await screen.findByRole("button", { name: /ให้ AI ช่วยเรียบเรียง/ }));
+  expect(await screen.findByDisplayValue("Damaged walkway")).toBeTruthy();
 });
 
 it("uses server counts, debounced search and pagination, then refreshes after cancellation", async () => {
@@ -407,6 +478,7 @@ it("shows loading state during AI rephrase, re-sends original raw text on retry,
       title: "ไฟดับ",
       description: "ทางเดินมืดมาก",
       locationName: "Campus Gate",
+      locationDetailNote: null,
       lat: 13.85,
       lng: 100.56,
     });

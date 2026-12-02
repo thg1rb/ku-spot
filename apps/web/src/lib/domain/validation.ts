@@ -27,12 +27,16 @@ export function validLocation(location: ReportLocation | null): location is Repo
   return !!location?.locationName.trim() && inCampus(location);
 }
 
-export function imageError(image: Pick<ReportImage, "fileName" | "mimeType" | "sizeBytes">) {
-  const mime = image.fileName.toLowerCase().match(/\.png$/)
-    ? "image/png"
-    : image.fileName.toLowerCase().match(/\.jpe?g$/)
-      ? "image/jpeg"
-      : null;
+export function inferImageMimeType(fileName: string): ReportImage["mimeType"] | null {
+  if (/\.png$/i.test(fileName)) return "image/png";
+  if (/\.jpe?g$/i.test(fileName)) return "image/jpeg";
+  return null;
+}
+
+export function imageError(
+  image: Pick<ReportImage, "fileName" | "sizeBytes"> & { mimeType: string | null },
+) {
+  const mime = inferImageMimeType(image.fileName);
   if (!mime || image.mimeType !== mime) return "รองรับเฉพาะไฟล์ .png, .jpg และ .jpeg";
   if (
     !Number.isFinite(image.sizeBytes) ||

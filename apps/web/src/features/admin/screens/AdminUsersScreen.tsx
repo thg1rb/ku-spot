@@ -83,55 +83,59 @@ function UserDialog({
           <UserCog aria-hidden="true" /> แก้ไขสิทธิ์
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>แก้ไขสิทธิ์ @{person.username}</DialogTitle>
-          <DialogDescription>กำหนดบทบาท สถานะบัญชี และหน่วยงานที่สังกัด</DialogDescription>
-        </DialogHeader>
-        <MultiChoice
-          legend="บทบาท"
-          options={labelOptions(roleLabels)}
-          selected={roles}
-          onChange={setRoles}
-        />
-        <Choice
-          label="หน่วยงานที่สังกัด"
-          options={[
-            noDepartment,
-            ...namedOptions(
-              departments.filter((item) => item.isActive || item.id === person.departmentId),
-            ),
-          ]}
-          value={departmentId}
-          onChange={setDepartmentId}
-        />
-        <Label className="min-h-11">
-          <Switch checked={isActive} onCheckedChange={setActive} /> เปิดใช้งานบัญชี
-        </Label>
-        {error && <ErrorNotice message={error} />}
-        <DialogFooter>
-          <Button
-            disabled={disabled || action.pending}
-            onClick={() => {
-              void action.run(
-                () =>
-                  save(person, {
-                    roles: roles as Role[],
-                    departmentId: departmentId === "none" ? null : departmentId,
-                    isActive,
-                  }),
-                (result) => {
-                  if (result.ok) {
-                    setOpen(false);
-                    toast.success("บันทึกสิทธิ์ผู้ใช้แล้ว");
-                  } else setError(result.message);
-                },
-              );
-            }}
-          >
-            <ActionLabel pending={action.pending}>บันทึกสิทธิ์</ActionLabel>
-          </Button>
-        </DialogFooter>
+      <DialogContent>
+        <div className="-m-4 grid max-h-[85dvh] gap-4 overflow-y-auto rounded-lg p-4">
+          <DialogHeader>
+            <DialogTitle>แก้ไขสิทธิ์ @{person.username}</DialogTitle>
+            <DialogDescription>กำหนดบทบาท สถานะบัญชี และหน่วยงานที่สังกัด</DialogDescription>
+          </DialogHeader>
+          <MultiChoice
+            legend="บทบาท"
+            options={labelOptions(roleLabels)}
+            selected={roles}
+            onChange={setRoles}
+          />
+          <Choice
+            label="หน่วยงานที่สังกัด"
+            searchable
+            searchPlaceholder="ค้นหาหน่วยงาน…"
+            options={[
+              noDepartment,
+              ...namedOptions(
+                departments.filter((item) => item.isActive || item.id === person.departmentId),
+              ),
+            ]}
+            value={departmentId}
+            onChange={setDepartmentId}
+          />
+          <Label className="min-h-11">
+            <Switch checked={isActive} onCheckedChange={setActive} /> เปิดใช้งานบัญชี
+          </Label>
+          {error && <ErrorNotice message={error} />}
+          <DialogFooter>
+            <Button
+              disabled={disabled || action.pending}
+              onClick={() => {
+                void action.run(
+                  () =>
+                    save(person, {
+                      roles: roles as Role[],
+                      departmentId: departmentId === "none" ? null : departmentId,
+                      isActive,
+                    }),
+                  (result) => {
+                    if (result.ok) {
+                      setOpen(false);
+                      toast.success("บันทึกสิทธิ์ผู้ใช้แล้ว");
+                    } else setError(result.message);
+                  },
+                );
+              }}
+            >
+              <ActionLabel pending={action.pending}>บันทึกสิทธิ์</ActionLabel>
+            </Button>
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );

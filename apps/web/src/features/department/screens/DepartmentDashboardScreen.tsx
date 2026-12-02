@@ -327,6 +327,8 @@ function Dashboard() {
           <div className="w-full sm:w-48">
             <Choice
               label="ประเภทปัญหา"
+              searchable
+              searchPlaceholder="ค้นหาประเภทปัญหา…"
               value={category}
               onChange={(value) => {
                 setCategory(value);
@@ -338,6 +340,8 @@ function Dashboard() {
           <div className="w-full sm:w-48">
             <Choice
               label="สถานที่"
+              searchable
+              searchPlaceholder="ค้นหาสถานที่…"
               value={location}
               onChange={(value) => {
                 setLocation(value);
