@@ -50,7 +50,7 @@ GitHub Actions runs automatically on Pull Requests targeting `develop` or `main`
    - **Unit & Contract Tests (`apps/ai/tests/`):** FastAPI `TestClient` + mocked JEV provider verifying request/response schemas against [contracts/ai-gateway.md](../contracts/ai-gateway.md), invalid model output rejection, and timeout/error handling.
    - **Offline Evaluation (`apps/ai/evaluation/`):** Golden benchmark suite measuring AI quality metrics (see Section 4).
 3. **`apps/web` (Next.js / TypeScript):**
-   - **Unit Tests (`apps/web/tests/`):** Domain helpers, formatting, numbering, pagination, and state guards.
+   - **Unit Tests (`apps/web/tests/`):** Client validation, formatting, pagination, API-backed screens, and access guards.
    - **E2E Tests (Playwright):** Critical end-to-end user journeys, responsive layouts (including 5-card desktop grid), and error/fallback banners.
 
 ---

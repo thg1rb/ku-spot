@@ -1,12 +1,4 @@
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Circle,
-  ClipboardCheck,
-  ScanSearch,
-  Wrench,
-  type LucideIcon,
-} from "lucide-react";
+import { AlertTriangle, CheckCircle2, Circle, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -54,31 +46,7 @@ export function ReportStep({
   );
 }
 
-const guide = [
-  {
-    icon: ScanSearch,
-    title: "AI วิเคราะห์รายงาน",
-    text: "ใช้รายละเอียด รูปภาพ และหมุดเพื่อเสนอประเภทปัญหา ความรุนแรง และหน่วยงาน",
-  },
-  {
-    icon: ClipboardCheck,
-    title: "ผู้ตรวจสอบจัดกลุ่มเรื่อง",
-    text: "ตรวจสอบข้อมูลและยืนยันว่าจะรวมกับเรื่องเดิมหรือเปิดเรื่องใหม่",
-  },
-  {
-    icon: Wrench,
-    title: "หน่วยงานดำเนินการ",
-    text: "หน่วยงานที่รับผิดชอบแก้ไขปัญหา ระบบส่งอีเมลแจ้งผู้รายงานเมื่อมีเหตุการณ์สำคัญ",
-  },
-];
-
-export function ReportFormGuidance({
-  fields,
-  live = false,
-}: {
-  fields: ReportFields;
-  live?: boolean;
-}) {
+export function ReportFormGuidance({ fields }: { fields: ReportFields }) {
   const errors = reportErrors(fields);
   const checklist = [
     { label: "หัวข้อและรายละเอียดปัญหา", ready: !errors.title && !errors.description },
@@ -120,24 +88,6 @@ export function ReportFormGuidance({
           })}
         </ul>
       </section>
-      {!live && (
-        <section className="campus-panel grid gap-3 p-4 sm:p-5">
-          <h2 className="text-base font-semibold">ขั้นตอนหลังส่งรายงาน</h2>
-          <ol className="grid gap-3">
-            {guide.map(({ icon: Icon, title, text }) => (
-              <li key={title} className="flex items-start gap-3">
-                <span className="grid size-8 shrink-0 place-items-center rounded-md border border-border bg-muted text-foreground">
-                  <Icon size={16} aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium">{title}</p>
-                  <p className="text-sm text-muted-foreground">{text}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
       <Alert data-tone="warning">
         <AlertTriangle aria-hidden="true" />
         <AlertTitle>เหตุฉุกเฉินในวิทยาเขต</AlertTitle>

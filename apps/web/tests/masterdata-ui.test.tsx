@@ -7,15 +7,8 @@ import { MasterDataScreen } from "@/features/admin/components/MasterDataScreen";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import type { Profile } from "@/lib/api/identity";
 
-const prototype = vi.hoisted(() => ({
-  state: null as object | null,
-  user: null as object | null,
-  demoAvailable: false,
-  dispatch: vi.fn(),
-}));
 const campusMap = vi.hoisted(() => vi.fn(() => null));
 
-vi.mock("@/lib/store/PrototypeStore", () => ({ usePrototype: () => prototype }));
 vi.mock("@/features/map", () => ({ CampusMap: campusMap }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/admin/categories",
@@ -63,10 +56,6 @@ function open(collection: "categories" | "departments" | "locations") {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  prototype.state = null;
-  prototype.user = null;
-  prototype.demoAvailable = false;
-  prototype.dispatch.mockReset();
   campusMap.mockClear();
 });
 
@@ -126,7 +115,6 @@ it("creates, edits, and toggles live categories with targeted PATCH bodies and r
   expect((await toggle.findByRole("alert")).textContent).toContain("ไม่มีสิทธิ์");
   fireEvent.click(toggle.getByRole("button", { name: "ยืนยันปิดใช้งาน" }));
   await screen.findByRole("button", { name: "เปิดใช้งาน New category" });
-  expect(prototype.dispatch).not.toHaveBeenCalled();
 });
 
 it("renders department staff and keeps the previous rows while debounced server search refreshes", async () => {
@@ -173,33 +161,6 @@ it("renders department staff and keeps the previous rows while debounced server 
   await screen.findByText("ไม่พบหน่วยงานที่ตรงกับตัวกรอง");
   expect(pageSize.disabled).toBe(false);
   expect(create.disabled).toBe(false);
-});
-
-it("loads and edits the development guest prototype through its store", async () => {
-  prototype.demoAvailable = true;
-  prototype.user = admin;
-  prototype.state = {
-    categories: [{ id: "cat-bldg", name: "Demo", description: "", isActive: true }],
-  };
-  prototype.dispatch.mockResolvedValue({ ok: true });
-  const fetch = vi.fn(async () => error(401, "UNAUTHENTICATED"));
-  vi.stubGlobal("fetch", fetch);
-  open("categories");
-  fireEvent.click(await screen.findByRole("button", { name: "แก้ไข Demo" }));
-  const edit = within(screen.getByRole("dialog"));
-  fireEvent.change(edit.getByRole("textbox", { name: "ชื่อประเภทปัญหา" }), {
-    target: { value: "Demo update" },
-  });
-  fireEvent.click(edit.getByRole("button", { name: "บันทึกประเภทปัญหา" }));
-  await waitFor(() =>
-    expect(prototype.dispatch).toHaveBeenCalledWith({
-      type: "master",
-      collection: "categories",
-      item: { id: "cat-bldg", name: "Demo update", isActive: true, description: "" },
-    }),
-  );
-  expect(fetch).toHaveBeenCalledTimes(1);
-  expect(fetch).toHaveBeenCalledWith("/api/v1/me", expect.anything());
 });
 
 it("filters locations by type and active status and explains campus coordinate errors", async () => {

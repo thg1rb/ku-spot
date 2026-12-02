@@ -30,7 +30,6 @@ import { Choice, ErrorNotice, labelOptions, PageFrame } from "@/components/share
 import { EmptyState } from "@/components/shared/EmptyState";
 import { reportStatusLabels } from "@/components/shared/Badges";
 import { formatThaiDateTime } from "@/lib/format";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import { useCallback, useRef, useState } from "react";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useApiResource } from "@/lib/api/useApiResource";
@@ -38,10 +37,10 @@ import { cancelPendingReport, listMyReports } from "@/lib/api/reports";
 import type { ReportStatus } from "@/types/domain";
 import { asReport, reportErrorMessage } from "../liveReport";
 import { ReporterAccess, ReportLoadError } from "../components/ReporterAccess";
-import { allResults, matchesSearch, ResultFilters } from "@/components/shared/ResultFilters";
+import { allResults, ResultFilters } from "@/components/shared/ResultFilters";
 import { PaginationBar } from "@/components/shared/PaginationBar";
 import { usePagination } from "@/hooks/usePagination";
-import { ReportListCard, reportListTitle } from "../components/ReportListCard";
+import { ReportListCard } from "../components/ReportListCard";
 
 function MyReportsLoading() {
   return (
@@ -60,20 +59,11 @@ function MyReportsLoading() {
   );
 }
 
-function ReportList({
-  live,
-  userId,
-  canWrite,
-}: {
-  live: boolean;
-  userId: string;
-  canWrite: boolean;
-}) {
-  const { state, dispatch } = usePrototype();
+function ReportList({ canWrite }: { canWrite: boolean }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const debounced = useDebouncedValue(query.trim());
-  const pagination = usePagination(JSON.stringify([filter, live ? debounced : query]));
+  const pagination = usePagination(JSON.stringify([filter, debounced]));
   const { requestedPage, size, setPage } = pagination;
   const [cancelling, setCancelling] = useState<string>();
   const cancellingRef = useRef(false);
@@ -91,57 +81,29 @@ function ReportList({
       ),
     [requestedPage, size, debounced, filter],
   );
-  const resource = useApiResource(load, live);
+  const resource = useApiResource(load);
   const response =
     resource.result.status === "ready" ? resource.result.value : resource.previousValue;
-  if (live && !response) {
+  if (!response) {
     if (resource.result.status === "error")
       return <ReportLoadError error={resource.result.error} reload={resource.reload} />;
     return <MyReportsLoading />;
   }
   if (
-    live &&
     resource.result.status === "ready" &&
     requestedPage > Math.max(1, resource.result.value.pagination.totalPages)
   ) {
     setPage(Math.max(1, resource.result.value.pagination.totalPages));
   }
 
-  const mine = live ? [] : (state?.reports.filter((item) => item.reporterId === userId) ?? []);
-  const filtered = mine
-    .filter(
-      (item) =>
-        (filter === "all" || filter === item.status) &&
-        matchesSearch(
-          query,
-          item.reportNumber,
-          reportListTitle(item),
-          item.description,
-          item.location?.locationName,
-          item.location?.detailNote,
-        ),
-    )
-    .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  const page = response
-    ? {
-        items: response.items.map(asReport),
-        controls: {
-          ...pagination.controls(response.pagination.totalItems, response.pagination.page),
-          size: response.pagination.pageSize,
-        },
-      }
-    : pagination.current(filtered);
-
-  const statusCount = (status: ReportStatus) =>
-    mine.filter((report) => report.status === status).length;
-  const counts = response?.counts ?? {
-    total: mine.length,
-    draft: statusCount("DRAFT"),
-    pendingReview: statusCount("PENDING_REVIEW"),
-    confirmed: statusCount("CONFIRMED"),
-    rejected: statusCount("REJECTED"),
-    cancelled: statusCount("CANCELLED"),
+  const page = {
+    items: response.items.map(asReport),
+    controls: {
+      ...pagination.controls(response.pagination.totalItems, response.pagination.page),
+      size: response.pagination.pageSize,
+    },
   };
+  const counts = response.counts;
 
   async function cancel(id: string) {
     if (cancellingRef.current) return;
@@ -149,16 +111,8 @@ function ReportList({
     setCancelling(id);
     cancellingRef.current = true;
     try {
-      if (live) {
-        await cancelPendingReport(id);
-        resource.reload();
-      } else {
-        const result = await dispatch({ type: "cancelReport", id });
-        if (!result.ok) {
-          toast.error(result.message);
-          return;
-        }
-      }
+      await cancelPendingReport(id);
+      resource.reload();
       toast.success("ยกเลิกรายงานแล้ว");
     } catch (cause) {
       setError(reportErrorMessage(cause));
@@ -197,24 +151,21 @@ function ReportList({
       icon: FileEdit,
       dot: "bg-[var(--color-border-strong)]",
     },
-    ...(live
-      ? [
-          {
-            key: "REJECTED" as const,
-            label: "ปฏิเสธ",
-            value: counts.rejected,
-            icon: Ban,
-            dot: "bg-[var(--color-danger)]",
-          },
-          {
-            key: "CANCELLED" as const,
-            label: "ยกเลิก",
-            value: counts.cancelled,
-            icon: Slash,
-            dot: "bg-muted-foreground/40",
-          },
-        ]
-      : []),
+
+    {
+      key: "REJECTED" as const,
+      label: "ปฏิเสธ",
+      value: counts.rejected,
+      icon: Ban,
+      dot: "bg-[var(--color-danger)]",
+    },
+    {
+      key: "CANCELLED" as const,
+      label: "ยกเลิก",
+      value: counts.cancelled,
+      icon: Slash,
+      dot: "bg-muted-foreground/40",
+    },
   ];
 
   const shareTotal = Math.max(
@@ -266,7 +217,7 @@ function ReportList({
           aria-label="กรองตามสถานะจากสรุป"
           className={cn(
             "grid grid-cols-2 divide-x divide-y divide-border border-t border-border bg-muted/35 sm:grid-cols-3",
-            live ? "lg:grid-cols-6 lg:divide-y-0" : "sm:grid-cols-4 sm:divide-y-0",
+            "lg:grid-cols-6 lg:divide-y-0",
           )}
         >
           {stats.map(({ key, label, value, icon: Icon, dot }) => {
@@ -319,12 +270,12 @@ function ReportList({
         </div>
       </ResultFilters>
       {error && <ErrorNotice message={error} />}
-      {live && resource.isRefreshing && (
+      {resource.isRefreshing && (
         <p role="status" className="text-sm text-muted-foreground">
           กำลังอัปเดตรายงาน…
         </p>
       )}
-      {live && resource.result.status === "error" && (
+      {resource.result.status === "error" && (
         <div className="grid gap-2">
           <ErrorNotice message={reportErrorMessage(resource.result.error)} />
           <Button variant="outline" className="justify-self-start" onClick={resource.reload}>
@@ -335,19 +286,12 @@ function ReportList({
       {page.items.length === 0 && <EmptyState title="ไม่พบรายงานที่ตรงกับตัวกรอง" />}
       <ul className="grid gap-3">
         {page.items.map((report) => {
-          const liveTicketNumber =
-            live &&
+          const linkedTicketNumber =
             report.status === "CONFIRMED" &&
             "ticketNumber" in report &&
             typeof report.ticketNumber === "string"
               ? report.ticketNumber
               : null;
-          const prototypeTicket =
-            !live && report.status === "CONFIRMED"
-              ? state?.tickets.find((ticket) => ticket.id === report.ticketId)
-              : undefined;
-
-          const linkedTicketNumber = liveTicketNumber ?? prototypeTicket?.ticketNumber ?? null;
           const aside =
             report.status === "DRAFT" && canWrite ? (
               <Button asChild variant="outline">
@@ -419,7 +363,7 @@ function ReportList({
 export default function MyReportsScreen() {
   return (
     <ReporterAccess path="/my-reports">
-      {(access) => <ReportList key={`${access.live}:${access.userId}`} {...access} />}
+      {(access) => <ReportList key={access.userId} canWrite={access.canWrite} />}
     </ReporterAccess>
   );
 }

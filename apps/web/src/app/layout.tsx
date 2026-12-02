@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Noto_Sans_Thai } from "next/font/google";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import { AppShell } from "@/components/shared/AppShell";
-import { PrototypeStoreProvider } from "@/lib/store/PrototypeStore";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { platformName, platformTagline } from "@/lib/brand";
@@ -25,12 +24,10 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="th" dir="ltr" className={notoSansThai.variable}>
       <body>
         <LiveSessionProvider>
-          <PrototypeStoreProvider>
-            <TooltipProvider>
-              <AppShell>{children}</AppShell>
-              <Toaster />
-            </TooltipProvider>
-          </PrototypeStoreProvider>
+          <TooltipProvider>
+            <AppShell>{children}</AppShell>
+            <Toaster />
+          </TooltipProvider>
         </LiveSessionProvider>
       </body>
     </html>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import { BackButton } from "@/components/shared/BackButton";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,7 +9,6 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { ApiError } from "@/lib/api/client";
 import { getReport, listMyReports } from "@/lib/api/reports";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import type { Report } from "@/types/domain";
 import { ReportForm } from "../components/ReportForm";
 import { ReporterAccess, ReportLoadError } from "../components/ReporterAccess";
@@ -37,7 +36,7 @@ function EditReportLoading() {
   );
 }
 
-function EditForm({ original, live }: { original?: Report; live?: boolean }) {
+function EditForm({ original }: { original?: Report }) {
   if (!original)
     return (
       <PageFrame>
@@ -57,32 +56,15 @@ function EditForm({ original, live }: { original?: Report; live?: boolean }) {
           <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
             แก้ไขรายงานที่รอตรวจสอบ
           </h1>
-          <p className="text-sm text-muted-foreground">
-            {live
-              ? "ผู้ตรวจสอบจะเห็นข้อมูลรายงานเวอร์ชันล่าสุด"
-              : "หลังบันทึก ระบบ AI จะวิเคราะห์ข้อมูลล่าสุดและส่งผลให้ผู้ตรวจสอบพิจารณาอีกครั้ง"}
-          </p>
+          <p className="text-sm text-muted-foreground">ผู้ตรวจสอบจะเห็นข้อมูลรายงานเวอร์ชันล่าสุด</p>
         </div>
         <Badge variant="outline" data-tone="info" className="tabular-nums">
           {original.reportNumber} · เวอร์ชัน {original.version}
         </Badge>
       </header>
-      <ReportForm existing={original} edit live={live} />
+      <ReportForm existing={original} edit />
     </PageFrame>
   );
-}
-
-function DemoEditForm({ reportNumber }: { reportNumber: string }) {
-  const { state, user } = usePrototype();
-  const [original] = useState(() =>
-    state?.reports.find(
-      (item) =>
-        item.reportNumber === reportNumber &&
-        item.reporterId === user?.id &&
-        item.status === "PENDING_REVIEW",
-    ),
-  );
-  return <EditForm original={original} />;
 }
 
 function LiveEditForm({ reportNumber, userId }: { reportNumber: string; userId: string }) {
@@ -105,7 +87,6 @@ function LiveEditForm({ reportNumber, userId }: { reportNumber: string; userId: 
   const report = result.value;
   return (
     <EditForm
-      live
       original={
         report?.status === "PENDING_REVIEW" && report.reporterId === userId
           ? asReport(report)
@@ -118,17 +99,13 @@ function LiveEditForm({ reportNumber, userId }: { reportNumber: string; userId: 
 export default function EditPendingReportScreen({ reportNumber }: { reportNumber: string }) {
   return (
     <ReporterAccess write path={`/my-reports/${encodeURIComponent(reportNumber)}/edit`}>
-      {({ live, userId }) =>
-        live ? (
-          <LiveEditForm
-            key={`${userId}:${reportNumber}`}
-            reportNumber={reportNumber}
-            userId={userId}
-          />
-        ) : (
-          <DemoEditForm key={`${userId}:${reportNumber}`} reportNumber={reportNumber} />
-        )
-      }
+      {({ userId }) => (
+        <LiveEditForm
+          key={`${userId}:${reportNumber}`}
+          reportNumber={reportNumber}
+          userId={userId}
+        />
+      )}
     </ReporterAccess>
   );
 }

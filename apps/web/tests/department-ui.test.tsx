@@ -9,9 +9,6 @@ import DepartmentTicketScreen from "@/features/department/screens/DepartmentTick
 import type { DepartmentTicket } from "@/lib/api/department";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@/lib/store/PrototypeStore", () => ({
-  usePrototype: () => ({ state: null, user: null }),
-}));
 
 const stamp = "2026-11-29T08:00:00Z";
 const department = {

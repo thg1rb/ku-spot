@@ -1,18 +1,4 @@
-import type { Report, ReportImage, ReportLocation, Severity, User } from "../../types/domain";
-
-export class DomainError extends Error {
-  constructor(
-    public readonly code: string,
-    message: string,
-  ) {
-    super(message);
-    this.name = "DomainError";
-  }
-}
-
-export function requireRule(condition: unknown, code: string, message: string): asserts condition {
-  if (!condition) throw new DomainError(code, message);
-}
+import type { Report, ReportImage, ReportLocation, Severity } from "../../types/domain";
 
 const severities: readonly Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
 
@@ -81,39 +67,6 @@ export function reportErrors(
   };
 }
 
-export function validateReport(fields: ReportFields, draft = false) {
-  const error = Object.values(reportErrors(fields, draft)).find(Boolean);
-  requireRule(!error, "INVALID_REPORT", error ?? "");
-}
-
-export function usernameError(username: string, users: User[], selfId: string) {
+export function usernameError(username: string) {
   if (!/^[a-zA-Z0-9_]{3,30}$/.test(username)) return "ใช้ตัวอักษรอังกฤษ ตัวเลข หรือขีดล่าง 3–30 ตัว";
-  if (
-    users.some(
-      (user) => user.id !== selfId && user.username.toLowerCase() === username.toLowerCase(),
-    )
-  ) {
-    return "ชื่อผู้ใช้นี้ถูกใช้แล้ว";
-  }
-}
-
-export function isUniversityEmail(email: string) {
-  return /^[^@\s]+@ku\.th$/i.test(email);
-}
-
-export function isEligibleGoogleAccount(user: User) {
-  return (
-    user.authProvider === "GOOGLE" &&
-    typeof user.providerSubjectId === "string" &&
-    !!user.providerSubjectId.trim() &&
-    user.hostedDomain === "ku.th" &&
-    user.emailVerified === true &&
-    isUniversityEmail(user.email)
-  );
-}
-
-export function requiredText(value: string, message = "กรุณากรอกเหตุผล") {
-  const trimmed = value.trim();
-  requireRule(trimmed, "REQUIRED_TEXT", message);
-  return trimmed;
 }

@@ -11,20 +11,16 @@ import { ReportLoading } from "@/features/reports/components/ReporterAccess";
 import { ApiError } from "@/lib/api/client";
 import type { ReportImageAttachment } from "@/lib/api/reports";
 import type { ReviewerLocation } from "@/lib/api/reviewer";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 
 export function ReviewerAccess({
   path,
-  live,
-  prototype,
+  children,
 }: {
   path: string;
-  live: (userId: string) => ReactNode;
-  prototype: ReactNode;
+  children: (userId: string) => ReactNode;
 }) {
   const { session, refresh } = useLiveSession();
-  const { demoAvailable, state } = usePrototype();
-  if (session.status === "loading" || (demoAvailable && !state)) return <ReportLoading />;
+  if (session.status === "loading") return <ReportLoading />;
   if (session.status === "unavailable") {
     return (
       <PageFrame>
@@ -32,12 +28,11 @@ export function ReviewerAccess({
       </PageFrame>
     );
   }
-  if (session.status === "guest" && demoAvailable) return prototype;
   const actor = session.user;
   if (!actor?.roles.includes("REVIEWER") || actor.roles.includes("ADMINISTRATOR")) {
     return <AccessNotice loggedIn={!!actor} path={path} />;
   }
-  return live(actor.id);
+  return children(actor.id);
 }
 
 export function ReviewerError({ message, retry }: { message: string; retry: () => void }) {

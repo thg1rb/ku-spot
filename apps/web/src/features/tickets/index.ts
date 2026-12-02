@@ -1,3 +1,8 @@
-export { DepartmentProgress, PublicActivityTimeline } from "./components/TicketPanels";
-export { TicketStatusActions } from "./components/TicketStatusActions";
-export { PrivateThread } from "./components/PrivateThread";
+export {
+  DepartmentAssignmentProgress,
+  PublicActivityTimeline,
+  FeedbackScores,
+  LiveFeedbackPanel,
+} from "./components/TicketPanels";
+export { LiveRequestInfo } from "./components/TicketStatusActions";
+export { LivePrivateThread } from "./components/PrivateThread";

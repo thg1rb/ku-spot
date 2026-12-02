@@ -17,18 +17,6 @@ export const statusOptions = [
   { value: "active", label: "เปิดใช้งาน" },
   { value: "inactive", label: "ปิดใช้งาน" },
 ];
-export const matchesStatus = (status: string, active: boolean) =>
-  status === "all" || (status === "active") === active;
-
-export function accountStats(items: { isActive: boolean }[]) {
-  const active = items.filter((item) => item.isActive).length;
-  return [
-    { label: "ทั้งหมด", value: items.length },
-    { label: "เปิดใช้งาน", value: active },
-    { label: "ปิดใช้งาน", value: items.length - active },
-  ];
-}
-
 export function AccountStatus({ active }: { active: boolean }) {
   const Icon = active ? CheckCircle2 : Ban;
   return (

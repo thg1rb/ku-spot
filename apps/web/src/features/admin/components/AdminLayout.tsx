@@ -5,13 +5,11 @@ import { usePathname } from "next/navigation";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { Button } from "@/components/ui/button";
 import { AccessNotice, ErrorNotice, PageFrame } from "@/components/shared/Controls";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import { isExclusiveAdmin } from "@/lib/domain/permissions";
 
 export function AdminLayout({ children }: { children: ReactNode }) {
-  const { user: demoUser } = usePrototype();
   const { session, refresh } = useLiveSession();
-  const user = session.user ?? demoUser;
+  const user = session.user;
   const path = usePathname();
   if (session.status === "loading")
     return (
