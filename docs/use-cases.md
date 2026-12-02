@@ -1,13 +1,13 @@
 # KU Spot — Use Case Specification (Requirement Freeze 1)
 
-> **Source of Truth:** Derived from **Requirement Freeze 1 (V4)** and linked to [docs/business-rules.md](business-rules.md) (`BR-*`). All 40 active Use Cases below define the expected end-to-end behavior across Web, Go API, and Python AI Gateway (`UC-TKT-005` was retired with the removal of `CANNOT_RESOLVE`).
+> **Source of Truth:** Derived from **Requirement Freeze 1 (V4)** and linked to [docs/business-rules.md](business-rules.md) (`BR-*`). The active Use Cases below define the expected end-to-end behavior across Web, Go API, and Python AI Gateway (`UC-TKT-005` was retired with the removal of `CANNOT_RESOLVE`).
 
 ---
 
 ## 1. Actors
 
 * **Public Visitor** — Unauthenticated reader browsing Public Feed, Ticket Detail, Public Report Detail, Campus Map, Public Activity Timeline, and Public Reporter Profiles.
-* **Reporter** — Authenticated campus user who creates/edits/cancels Reports, participates in private Threads for their confirmed Tickets, toggles Mark Affected, and submits/edits Feedback.
+* **Reporter** — Authenticated campus user who creates/edits/cancels Reports, participates in private Threads for their confirmed Tickets, toggles Mark Affected, and submits Feedback and views their receipt.
 * **Reviewer** — Central triage officer who verifies Reports, overrides AI recommendations, controls Ticket matching and Responsible Department assignments, views linked Confirmed Reports, and requests additional information.
 * **Department Staff** — Staff belonging to at most one Department who operates on assigned Active Tickets, records actions/evidence, confirms department completion, and views Department Analytics.
 * **Administrator** — Exclusive system administration role managing Users, Roles, Permissions, Categories, Departments, Locations, and System-wide Analytics (never operates on Tickets).
@@ -55,7 +55,7 @@
 | `UC-TKT-004` | Auto Resolve Ticket | System | `BR-STA-005`, `BR-STA-009`, `BR-DEP-003`, `BR-DEP-007` |
 | `UC-AFF-001` | Mark / Unmark Affected | Authenticated User | `BR-AFF-001`..`007` |
 | `UC-FBK-001` | Submit Multi-dimensional Feedback | Reporter | `BR-FBK-001`..`009` |
-| `UC-FBK-002` | Edit Feedback | Reporter | `BR-FBK-003`..`008` |
+| `UC-FBK-002` | Edit Feedback (Retired) | — | [ADR 0016](decisions/0016-immutable-feedback-submission.md) |
 | `UC-NOT-001` | Send Major Event Email | System | `BR-NOT-001`..`005` |
 | `UC-ADM-001` | Manage Users / Roles / Permissions | Administrator | `BR-ROLE-001`..`003`, `BR-ROLE-007` |
 | `UC-ADM-002` | Manage Categories | Administrator | Soft-disable preserves history |
@@ -185,7 +185,7 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 * **Main Flow:**
   1. Reviewer opens `/reviewer/tickets/merge`, selects Source Ticket and Target Ticket, and optionally requests AI merge synthesis (`POST /api/v1/reviewer/tickets/merge/preview` → `apps/ai` `POST /v1/triage/merge-tickets`).
   2. Reviewer reviews/overrides merged Title, Summary, Category, Severity, and Responsible Departments (`≥ 1` active Department).
-  3. System locks both Ticket rows in sorted UUID order (`FOR UPDATE`), verifies both remain Active, moves Confirmed Reports, retargets pending `requested_target_ticket_id` hints and `email_notification_logs`, merges `ticket_affected_users` idempotently, updates Target fields & Departments (preserving completed retained Departments and evaluating `BR-DEP-007` Auto-`RESOLVED`), appends a `REPORT_ATTACHED` activity on Target, permanently deletes the Source Ticket row (cascading Source assignments, activities, thread messages, feedback, reevaluations, and `ticket_embeddings`), writes `MERGE_TICKETS` audit entries for both Tickets, and refreshes Target `ticket_embeddings` post-commit (`ADR 0015`).
+  3. System locks both Ticket rows in sorted UUID order (`FOR UPDATE`), verifies both remain Active, moves Confirmed Reports, retargets pending `requested_target_ticket_id` hints and `email_notification_logs`, merges `ticket_affected_users` idempotently, updates Target fields & Departments (preserving completed retained Departments and evaluating `BR-DEP-007` Auto-`RESOLVED`), appends a `REPORT_ATTACHED` activity on Target, permanently deletes the Source Ticket row (cascading Source assignments, activities, thread messages, feedback, reevaluations, and `ticket_embeddings`), writes `MERGE_TICKETS` audit entries for both Tickets, and refreshes Target `ticket_embeddings` post-commit (`ADR 0017`).
 * **Alternative:** AI preview outage returns `503` without blocking manual editing and merge submission; if either Ticket became `RESOLVED`, reject with `409 TICKET_IS_FINAL`.
 
 ---
@@ -230,8 +230,8 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 ## 10. Affected User, Feedback & Notification Use Cases
 
 * **`UC-AFF-001` — Mark / Unmark Affected:** Authenticated non-Admin user toggles affected status on an **Active Ticket** (unique per `(ticket_id, user_id)`). Final Tickets (`RESOLVED`) freeze historical count. Affected-only users do not receive Major Event Emails.
-* **`UC-FBK-001` — Submit Multi-dimensional Feedback:** Reporter with a `CONFIRMED` Report in a **`RESOLVED`** Ticket submits 1–5 star ratings per dimension (one Feedback Set per Reporter per Ticket) → System recalculates per-dimension averages and overall Ticket aggregate average.
-* **`UC-FBK-002` — Edit Feedback:** Reporter updates their existing Feedback Set → System saves and recalculates averages.
+* **`UC-FBK-001` — Submit Multi-dimensional Feedback:** Reporter with a `CONFIRMED` Report in a **`RESOLVED`** Ticket submits four binary verdicts, selects at least one reason per dissatisfied operational dimension, and may add a comment → Reporter confirms the permanent submission → System saves one immutable Feedback Set per Reporter per Ticket, recalculates satisfaction rates and reasons, and shows the caller a read-only receipt.
+* **`UC-FBK-002` — Edit Feedback (Retired):** [ADR 0016](decisions/0016-immutable-feedback-submission.md) retires editing. Historical `UPDATE_FEEDBACK` audit entries remain available.
 * **`UC-NOT-001` — Send Major Event Email (System):** Queues a private content snapshot at commit and sends multipart email asynchronously for confirmations, rejection, each opening request into `WAITING_INFORMATION`, department progress updates, and auto-resolution. Recipients follow `BR-NOT-004` and `BR-NOT-005`. Delivery failures leave the triggering action committed.
 
 ---
@@ -242,8 +242,8 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 * **`UC-ADM-002` — Manage Categories:** Add, edit, or soft-disable Categories (disabled categories cannot be assigned to new Reports/Tickets but remain readable on historical records).
 * **`UC-ADM-003` — Manage Departments:** Add, edit, or soft-disable Departments; define responsibility scope; manage staff assignment (max 1 department per user).
 * **`UC-ADM-004` — Manage Campus Locations:** Add, edit, or soft-disable KU Bangkhen master locations (Buildings, Common Areas, Roads, Activity Plazas, Service Points, Landmarks) with coordinates.
-* **`UC-ADM-005` — View System Analytics:** System-wide dashboard separating Tickets, Reports, Affected Users, Review Time, Resolution Time, Total Lead Time, Satisfaction, and per-Department Performance.
-* **`UC-DEP-004` — View Department Analytics:** Department Staff view Ticket Count, Active/Resolved breakdown, Average Resolution Time, Average Satisfaction, and linked Report Count scoped strictly to their own Department.
+* **`UC-ADM-005` — View System Analytics:** System-wide dashboard separating Tickets, Reports, Affected Users, Review Time, Resolution Time, Total Lead Time, Overall Satisfaction with sample counts, anonymous dissatisfaction reasons for the selected period, and per-Department Performance.
+* **`UC-DEP-004` — View Department Analytics:** Department Staff view Ticket Count, Active/Resolved breakdown, Average Resolution Time, Overall Satisfaction with sample counts, anonymous dissatisfaction reasons, and linked Report Count scoped strictly to their own Department.
 
 ---
 

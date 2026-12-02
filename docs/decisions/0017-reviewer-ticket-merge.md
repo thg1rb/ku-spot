@@ -1,4 +1,4 @@
-# 0015: Reviewer Ticket Merge
+# 0017: Reviewer Ticket Merge
 
 - **Status:** Accepted
 - **Date:** 2026-12-02

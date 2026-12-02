@@ -54,6 +54,7 @@ erDiagram
   tickets ||--o{ public_activity_events : "public timeline"
   tickets ||--o{ feedback_submissions : "rated on RESOLVED"
   users ||--o{ feedback_submissions : submits
+  feedback_submissions ||--o{ feedback_dissatisfaction_reasons : includes
   tickets o|--o{ email_notification_logs : triggers
   reports o|--o{ email_notification_logs : references
 ```
@@ -225,10 +226,18 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 * **`feedback_submissions`** (`BR-FBK-001`..`009`)
   * `id` UUID PK, `ticket_id` UUID NOT NULL REFERENCES `tickets(id)` ON DELETE CASCADE
   * `reporter_id` UUID NOT NULL REFERENCES `users(id)`
-  * `speed_rating`, `quality_rating`, `communication_rating`, `overall_rating` SMALLINT NOT NULL with per-column checks from 1 to 5.
+  * `speed_satisfied`, `quality_satisfied`, `communication_satisfied`, `overall_satisfied` BOOLEAN NOT NULL. The API maps these to the `FeedbackVerdict` enum (`SATISFIED`, `DISSATISFIED`).
   * `comment` TEXT NULL
   * `created_at` TIMESTAMPTZ NOT NULL, `updated_at` TIMESTAMPTZ NOT NULL
   * `UNIQUE (ticket_id, reporter_id)` (`BR-FBK-003`)
+
+* **`feedback_dissatisfaction_reasons`**
+  * `feedback_id` UUID FK to feedback submissions with cascading delete, `dimension` TEXT, and `reason_code` TEXT form the primary key.
+  * Checked dimension/code pairs define the `FeedbackReasonCode` enum by dimension.
+    * `speed` — `SLOW_REVIEW`, `SLOW_START`, `SLOW_RESOLUTION`, `OTHER`
+    * `quality` — `NOT_FIXED`, `UNTIDY_OR_UNSAFE`, `WRONG_LOCATION_OR_SCOPE`, `RECURRING_ISSUE`, `OTHER`
+    * `communication` — `LACK_OF_UPDATES`, `UNCLEAR_SUMMARY`, `INSUFFICIENT_EVIDENCE`, `UNCLEAR_THREAD_COMMUNICATION`, `OTHER`
+  * An index covers `(dimension, reason_code)`. The write transaction inserts reasons with their immutable verdicts.
 * **`email_notification_logs`** & **`audit_logs`**
   * `email_notification_logs`: `id`, `event_type` (`MajorEmailEventType`), `ticket_id`, `report_id`, `recipient_user_id`, `recipient_email`, `subject`, `body_preview` (non-sensitive URL), `payload` (private JSONB snapshot with optional ordered public evidence metadata, default `{}`), `status` (`PENDING` | `SENT` | `FAILED`), `retry_count`, `last_error`, `last_attempt_at`, `sent_at`, `created_at`.
   * `REPORT_REJECTED` requires a Report reference and a null Ticket reference. All other events require a Ticket reference. Thread payloads may contain a bounded excerpt and public author metadata.
@@ -261,7 +270,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 | `IN_PROGRESS` | `RESOLVED` | **System** (`UC-TKT-004`) | All assigned departments complete (`UC-DEP-003` completion or `UC-REV-006` removal); set `resolved_at`; sole Final State; email Reporters; open Feedback |
 | `WAITING_INFORMATION` | `IN_PROGRESS` | Assigned Dept Staff (≠ Reporter) | `UC-TKT-003`; audit + public activity |
 | `WAITING_INFORMATION` | `RESOLVED` | **System** (`UC-TKT-004`) | Reviewer removes incomplete department(s) via `UC-REV-006` leaving all remaining assigned departments already complete (`BR-DEP-007`); set `resolved_at`; sole Final State; email Reporters; open Feedback |
-| *(Active)* | *(Deleted)* | Reviewer (`UC-REV-007`) | Source Ticket merged into a distinct Active Target Ticket ([ADR 0015](decisions/0015-reviewer-ticket-merge.md)); moves Confirmed Reports, unique Affected Users, and `email_notification_logs` to Target, audits both Tickets, and deletes the Source Ticket row without marking it `RESOLVED` |
+| *(Active)* | *(Deleted)* | Reviewer (`UC-REV-007`) | Source Ticket merged into a distinct Active Target Ticket ([ADR 0017](decisions/0017-reviewer-ticket-merge.md)); moves Confirmed Reports, unique Affected Users, and `email_notification_logs` to Target, audits both Tickets, and deletes the Source Ticket row without marking it `RESOLVED` |
 
 > **Auto-Resolve Invariant (`BR-DEP-007`):** Direct department completion (`UC-DEP-003`) requires `status == 'IN_PROGRESS'`. However, removing an incomplete department (`UC-REV-006`) is allowed on any Active Ticket; whenever all remaining assigned departments are already complete after department replacement, the System immediately auto-transitions the Ticket to `RESOLVED` (including `WAITING_INFORMATION → RESOLVED`, or any active state in pure domain helpers).
 
@@ -276,4 +285,5 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 * **Resolution Time:** `tickets.resolved_at - tickets.confirmed_at` (for `RESOLVED` tickets)
 * **Total Lead Time:** `tickets.resolved_at - MIN(confirmed_reports.submitted_at)` (for `RESOLVED` tickets)
 * **Ticket Aging:** `NOW() - tickets.confirmed_at` (for Active Tickets only)
-* **Average Satisfaction:** Per-dimension mean and overall mean across `feedback_submissions` for `RESOLVED` tickets.
+* **Satisfaction Rate** equals 100 × satisfied feedback sets ÷ all feedback sets for each dimension. The headline uses the overall dimension. Empty samples have zero counts and null rates.
+* **Top Dissatisfaction Reasons** count reason rows for scoped resolved tickets by dimension and code, ordered by frequency descending and then dimension and code ascending.

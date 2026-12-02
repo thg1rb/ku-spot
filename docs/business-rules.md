@@ -21,7 +21,7 @@ BR-<DOMAIN>-<NUMBER>
 | `BR-GEN-003` | MVP supports Kasetsart University, Bangkhen Campus only. |
 | `BR-GEN-004` | `Report` and `Ticket` are distinct entities with separate lifecycles. |
 | `BR-GEN-005` | One `CONFIRMED` Report references **exactly one** Ticket. |
-| `BR-GEN-006` | One Ticket must contain **at least one** `CONFIRMED` Report (when an Active Ticket is merged into another Active Ticket via [ADR 0015](decisions/0015-reviewer-ticket-merge.md), all Confirmed Reports move to Target and the empty Source Ticket is deleted). |
+| `BR-GEN-006` | One Ticket must contain **at least one** `CONFIRMED` Report (when an Active Ticket is merged into another Active Ticket via [ADR 0017](decisions/0017-reviewer-ticket-merge.md), all Confirmed Reports move to Target and the empty Source Ticket is deleted). |
 | `BR-GEN-007` | AI operates strictly as Decision Support; humans hold final decision authority. |
 | `BR-GEN-008` | AI failure must never cause Report submission to fail. |
 
@@ -124,7 +124,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-REV-008` | Sensitive information (e.g., PII, personal attack, policy violation) is a valid reason to reject a Report. |
 | `BR-REV-009` | Reviewers must never review, confirm, or reject a Report they submitted themselves. Exact pending Report lookup in the Reviewer workspace denies access to the caller’s own Report. |
 | `BR-REV-010` | AI failure must never prevent Reviewers from reviewing, categorizing, matching, confirming, merging, or rejecting Reports/Tickets manually. |
-| `BR-REV-011` | Reviewers may merge one Active Source Ticket into a different Active Target Ticket (`sourceTicketId != targetTicketId`; Final `RESOLVED` Tickets cannot be merged; see [ADR 0015](decisions/0015-reviewer-ticket-merge.md)). |
+| `BR-REV-011` | Reviewers may merge one Active Source Ticket into a different Active Target Ticket (`sourceTicketId != targetTicketId`; Final `RESOLVED` Tickets cannot be merged; see [ADR 0017](decisions/0017-reviewer-ticket-merge.md)). |
 | `BR-REV-012` | Reviewers must never merge Tickets when the caller is a Confirmed Reporter of either the Source Ticket or the Target Ticket (`403 SEPARATION_OF_DUTIES_VIOLATION`). |
 | `BR-REV-013` | Merging transfers Confirmed Reports, pending hints, unique `ticket_affected_users`, and `email_notification_logs` from Source to Target, updates Target with Reviewer-verified fields (preserving retained completed Departments and evaluating `BR-DEP-007` Auto-`RESOLVED`), records `MERGE_TICKETS` audit logs for both Tickets, and permanently deletes the Source Ticket. |
 | `BR-REV-014` | AI merge synthesis (`POST /v1/triage/merge-tickets`) is strictly advisory; Reviewers confirm final merged Title, Summary, Category, Severity, and Responsible Departments. |
@@ -270,14 +270,14 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Rule ID | Business Rule |
 | --- | --- |
 | `BR-FBK-001` | Feedback is allowed **only** when Ticket status is `RESOLVED`. |
-| `BR-FBK-002` | Only Reporters who have a `CONFIRMED` Report in the Ticket may submit/edit Feedback. |
+| `BR-FBK-002` | Only Reporters who have a `CONFIRMED` Report in the Ticket may submit one Feedback Set and view their own receipt. |
 | `BR-FBK-003` | One Feedback Set per Reporter per Ticket. |
-| `BR-FBK-004` | Reporters may edit their submitted Feedback later. |
-| `BR-FBK-005` | Feedback uses multi-dimensional ratings. |
-| `BR-FBK-006` | Each dimension accepts integer ratings from `1` to `5` stars. |
-| `BR-FBK-007` | System computes the average rating per dimension across participating Reporters. |
-| `BR-FBK-008` | System computes an aggregate overall average rating for the Ticket. |
-| `BR-FBK-009` | Ratings use the four dimensions `speed`, `quality`, `communication`, and `overall`. Public Ticket Detail displays only summary statistics. |
+| `BR-FBK-004` | Submitted Feedback is immutable. Repeat submissions return `409 FEEDBACK_ALREADY_SUBMITTED`. |
+| `BR-FBK-005` | Feedback requires one `SATISFIED` or `DISSATISFIED` verdict for each of speed, quality, communication, and overall. |
+| `BR-FBK-006` | Dissatisfied operational dimensions require at least one dimension-specific reason. Satisfied dimensions have no reasons. Overall has no reason field. The shared comment is optional even for OTHER, trims to null when blank, and allows up to 2,000 Unicode characters without NUL. |
+| `BR-FBK-007` | Per-dimension satisfaction rate is satisfied submissions divided by all submissions, multiplied by 100. Report the satisfied and dissatisfied counts and use null rates for empty samples. |
+| `BR-FBK-008` | Headline satisfaction uses the overall dimension’s rate and satisfied count. |
+| `BR-FBK-009` | Public Ticket Detail displays only feedback summary statistics. An eligible caller may read their own submission with no-store caching. Department and Admin Analytics expose anonymous reason counts. Individual feedback comments and reporter identities stay out of public and analytics responses, outbox payloads, and audit details. |
 
 ---
 
@@ -342,7 +342,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Request Additional Info (`WAITING_INFORMATION`) | No | No | Yes | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept (if Staff) + **Not Reporter of Ticket** (each opening emails eligible Confirmed Reporters) |
 | Read / Post in Additional Information Thread | No | Own Ticket | Any active Reviewer | Assigned Dept | No | Active non-Admin participant (`BR-THR-002`..`005`); **post only in `WAITING_INFORMATION`**, read-only history in `IN_PROGRESS` when messages exist. Follow-up posts do not queue email or a status event |
 | Mark / Unmark Affected | No | Yes | Yes* | Yes* | No | Active Ticket only; Admin excluded (`BR-ROLE-007`) |
-| Submit / Edit Feedback | No | Own Ticket | — | — | No | `RESOLVED` Ticket + Reporter with Confirmed Report (`BR-FBK-001`..`002`) |
+| Submit Feedback | No | Own Ticket | — | — | No | `RESOLVED` Ticket + Reporter with Confirmed Report and no prior Feedback (`BR-FBK-001`..`004`) |
 | View Department Analytics | No | No | No | Own Dept | Yes | Scoped to user's single Department |
 | Manage Users, Roles, Categories, Departments, Locations, System Analytics | No | No | No | No | Yes | Exclusive Admin role (`BR-ROLE-002`) |
 

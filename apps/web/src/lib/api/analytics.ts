@@ -1,6 +1,7 @@
 import type { Severity, TicketStatus } from "@/types/domain";
 import { apiFetch, queryString } from "./client";
-import type { FeedbackAggregate } from "./feedback";
+import type { AnalyticsSatisfaction } from "@/types/domain";
+export type { AnalyticsSatisfaction } from "@/types/domain";
 
 type Summary = {
   ticketCount: number;
@@ -14,7 +15,7 @@ export type DepartmentAnalytics = {
   departmentId: string;
   departmentName: string;
   summary: Summary & { avgResolutionTimeMs: number | null };
-  satisfaction: FeedbackAggregate;
+  satisfaction: AnalyticsSatisfaction;
   tickets: {
     id: string;
     ticketNumber: string;
@@ -39,7 +40,7 @@ export type AdminAnalytics = {
     avgTotalLeadTimeMs: number | null;
     avgAgingMs: number | null;
   };
-  satisfaction: FeedbackAggregate;
+  satisfaction: AnalyticsSatisfaction;
   breakdowns: {
     statuses: { status: TicketStatus; count: number }[];
     categories: { id: string; name: string; ticketCount: number; reportCount: number }[];
@@ -50,7 +51,8 @@ export type AdminAnalytics = {
     departmentId: string;
     departmentName: string;
     avgResolutionTimeMs: number | null;
-    avgSatisfaction: number | null;
+    satisfactionRate: number | null;
+    feedbackCount: number;
   })[];
   retention: { expiredDraftCount: number; expiredCancelledCount: number };
 };
