@@ -1460,10 +1460,10 @@ func TestMergeTicketsPostgres(t *testing.T) {
 		t.Fatalf("expected source ticket row deleted, got count=%d (%v)", srcCount, err)
 	}
 	var pendingTarget, rejectedTarget *string
-	if err := db.DB(ctx).Table("reports").Where("id = ?", rPendingHint).Pluck("requested_target_ticket_id", &pendingTarget).Error; err != nil || pendingTarget == nil || *pendingTarget != tgtTkt.TicketID {
+	if err := db.DB(ctx).Table("reports").Select("requested_target_ticket_id").Where("id = ?", rPendingHint).Scan(&pendingTarget).Error; err != nil || pendingTarget == nil || *pendingTarget != tgtTkt.TicketID {
 		t.Fatalf("expected pending hint moved to target %s, got %v (%v)", tgtTkt.TicketID, pendingTarget, err)
 	}
-	if err := db.DB(ctx).Table("reports").Where("id = ?", rRejectedHint).Pluck("requested_target_ticket_id", &rejectedTarget).Error; err != nil || rejectedTarget != nil {
+	if err := db.DB(ctx).Table("reports").Select("requested_target_ticket_id").Where("id = ?", rRejectedHint).Scan(&rejectedTarget).Error; err != nil || rejectedTarget != nil {
 		t.Fatalf("expected rejected report hint cleared to NULL, got %v (%v)", rejectedTarget, err)
 	}
 	var srcEmailCount int64
@@ -1483,7 +1483,7 @@ func TestMergeTicketsPostgres(t *testing.T) {
 		t.Fatalf("expected unsent source email log terminated on reparent, got %+v", pendingLog)
 	}
 	var sentLogStatus string
-	if err := db.DB(ctx).Table("email_notification_logs").Where("id = ?", srcSentEmailID).Pluck("status", &sentLogStatus).Error; err != nil || sentLogStatus != "SENT" {
+	if err := db.DB(ctx).Table("email_notification_logs").Select("status").Where("id = ?", srcSentEmailID).Scan(&sentLogStatus).Error; err != nil || sentLogStatus != "SENT" {
 		t.Fatalf("expected historical SENT log preserved, got %q (%v)", sentLogStatus, err)
 	}
 	if delivered, err := (notificationDB.Repository{DB: db}).DeliverNext(ctx, func(context.Context, notification.Delivery) error {
