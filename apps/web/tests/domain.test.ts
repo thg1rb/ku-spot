@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { feedbackDimensions, feedbackKeys } from "@/lib/domain/analytics";
+import { feedbackDimensions, feedbackKeys, normalizeFeedback } from "@/lib/domain/analytics";
 import { isActiveTicket, isExclusiveAdmin } from "@/lib/domain/permissions";
 import {
   campusBounds,
@@ -76,4 +76,25 @@ it("validates username shape and exposes the four feedback dimensions", () => {
   }
   expect(feedbackKeys).toEqual(["speed", "quality", "communication", "overall"]);
   expect(feedbackKeys.every((key) => feedbackDimensions[key].length > 0)).toBe(true);
+});
+
+it("validates and normalizes verdict reasons and counts Unicode code points", () => {
+  const ratings = {
+    speed: "DISSATISFIED",
+    quality: "SATISFIED",
+    communication: "SATISFIED",
+    overall: "SATISFIED",
+  } as const;
+  expect(normalizeFeedback(ratings)).toBeNull();
+  expect(normalizeFeedback(ratings, { speed: ["OTHER"], quality: ["OTHER"] })).toBeNull();
+  expect(
+    normalizeFeedback(ratings, { speed: ["OTHER", "SLOW_START", "OTHER"] }, " \u0085 "),
+  ).toEqual({
+    ratings,
+    reasons: { speed: ["SLOW_START", "OTHER"], quality: [], communication: [] },
+    comment: null,
+  });
+  expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "🙂".repeat(2000))).not.toBeNull();
+  expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "🙂".repeat(2001))).toBeNull();
+  expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "comment\0")).toBeNull();
 });

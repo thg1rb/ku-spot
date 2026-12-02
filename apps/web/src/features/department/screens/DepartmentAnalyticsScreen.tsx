@@ -9,7 +9,7 @@ import {
   FileText,
   Layers,
   Search,
-  Star,
+  ThumbsUp,
   Users,
 } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
@@ -36,6 +36,8 @@ import { ReportLoadError } from "@/features/reports/components/ReporterAccess";
 import { FeedbackScores } from "@/features/tickets/components/TicketPanels";
 import { getDepartmentAnalytics, type DepartmentAnalytics } from "@/lib/api/analytics";
 import { useApiResource } from "@/lib/api/useApiResource";
+import { DissatisfactionReasons } from "@/components/shared/DissatisfactionReasons";
+import { formatSatisfactionSample } from "@/lib/domain/analytics";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { formatDuration, formatThaiDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -184,11 +186,11 @@ function DepartmentOverview({ data }: { data: DepartmentAnalytics }) {
               </div>
               <div className="grid content-center gap-1 px-4 py-3">
                 <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Star size={14} className="shrink-0" aria-hidden="true" />
-                  ความพึงพอใจเฉลี่ย
+                  <ThumbsUp size={14} className="shrink-0" aria-hidden="true" />
+                  ความพึงพอใจโดยรวม
                 </dt>
                 <dd className="text-base font-semibold text-foreground tabular-nums">
-                  {satisfaction.average?.toFixed(1) ?? "—"}
+                  {formatSatisfactionSample(satisfaction)}
                 </dd>
               </div>
             </div>
@@ -269,13 +271,15 @@ function DepartmentOverview({ data }: { data: DepartmentAnalytics }) {
 
         <section className="campus-panel grid min-w-0 content-start overflow-hidden">
           <div className="border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
-            <h2 className="text-base font-semibold text-foreground">คะแนนประเมินแยกตามด้าน</h2>
+            <h2 className="text-base font-semibold text-foreground">ผลการประเมินแยกตามด้าน</h2>
           </div>
           <div className="grid gap-3 p-4 sm:p-5">
             <FeedbackScores summary={satisfaction} />
           </div>
         </section>
       </div>
+
+      <DissatisfactionReasons reasons={satisfaction.dissatisfactionReasons} />
 
       <section className="campus-panel min-w-0 overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/35 px-4 py-3 sm:px-5">

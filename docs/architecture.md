@@ -52,7 +52,7 @@ internal/modules/<module-name>/
 | `review` | Incoming queue, optimistic-lock Confirm (Existing/New Ticket), Reject with reason, Ticket AI re-evaluation approval (`UC-REV-001`..`004`, `UC-AI-003`). | Coordinates `reports` + `tickets` |
 | `tickets` | Public Feed/Search/Filter/Map, Ticket Detail, Status transitions (`Start`, `Resume`), Multi-Department management & completion, Auto-`RESOLVED`, Public Activity Timeline, `Mark Affected` (`UC-PUB-*`, `UC-MAP-001`, `UC-DEP-001`..`003`, `UC-TKT-001`..`004`, `UC-REV-006`, `UC-AFF-001`). | `tickets`, `ticket_department_assignments`, `ticket_ai_reevaluations`, `ticket_affected_users`, `public_activity_events` |
 | `threads` | Private Additional Information Thread (`UC-THR-001`, `UC-THR-002`) with strict participant authorization. | `thread_messages` |
-| `feedback` | Multi-dimensional Feedback submission, editing, and aggregate calculation (`UC-FBK-001`, `UC-FBK-002`). | `feedback_submissions` |
+| `feedback` | Immutable feedback submission, private receipt, and aggregate calculation (`UC-FBK-001`). | `feedback_submissions`, `feedback_dissatisfaction_reasons` |
 | `analytics` | System-wide and Department-scoped KPI & time-metric read models (`UC-ADM-005`, `UC-DEP-004`). | Read-only SQL queries across core tables |
 | `audit` | Append-only audit log writer & query port (`BR-AUD-003`..`009`). | `audit_logs` |
 | `notifications` | Major Event Email formatting, recipient resolution (Reporters only), delivery log (`UC-NOT-001`). | `email_notification_logs` |

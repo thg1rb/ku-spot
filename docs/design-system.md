@@ -119,7 +119,7 @@ Separate interface density by primary workflow context:
   2. Ticket title (max 2 lines) + Location name.
   3. Metadata footer: Status badge, Category, Responsible Department chip(s), Report count, Affected count, and confirmed timestamp.
 * **Create / Edit Report Form:** Thumb-friendly mobile layout supporting `Save Draft` (`DRAFT`) and `Submit` (`PENDING_REVIEW`), 1–5 photo upload with client-side size/format checks (≤10 MB, PNG/JPG/JPEG), and interactive KU Bangkhen map pin selector.
-* **Ticket Detail View:** Displays core Ticket fields, Responsible Departments + per-department completion state, linked Confirmed Reports (thumbnail + AI-generated Report Title), Public Activity Timeline, `Mark Affected` toggle (Active Tickets only), **Private Additional Information Thread** (visible only to authorized participants with an explicit "Private — Not Public" header), and **Multi-Dimensional Feedback** panel (`RESOLVED` Tickets, Reporters of the Ticket only).
+* **Ticket Detail View:** Displays core Ticket fields, Responsible Departments + per-department completion state, linked Confirmed Reports (thumbnail + AI-generated Report Title), Public Activity Timeline, `Mark Affected` toggle (Active Tickets only), **Private Additional Information Thread** (visible only to authorized participants with an explicit "Private — Not Public" header), and **Resolution Feedback** summary on resolved Tickets. Eligible Reporters get two verdict choices per dimension with 44 px targets, structured verdict cards with distinct semantic states, and progressively revealed pill reason chips.
 
 ### 4.2 Reviewer Workbench (Desktop-First, Split Pane)
 
@@ -134,11 +134,11 @@ Separate interface density by primary workflow context:
 
 * Lists Active Tickets assigned to the staff member's single Department with filters by Status, Severity, Category, and Aging.
 * Ticket operational screen provides state-valid actions only: `Start Work` (`CONFIRMED → IN_PROGRESS`), `Request Information` (`WAITING_INFORMATION`), `Resume Work` (`WAITING_INFORMATION → IN_PROGRESS`), `Record Operational Action + Evidence`, and `Confirm Department Completion` (with live indicator of other assigned departments' completion status).
-* Includes Department-scoped Analytics view (`UC-DEP-004`).
+* Includes Department-scoped Analytics (`UC-DEP-004`) with overall satisfaction and an anonymous reason breakdown, shared with Admin Analytics.
 
 ### 4.4 Administrator Dashboard (Desktop-First, Analytical)
 
-* Separates KPI cards explicitly per `BR-ANL-001`: **Tickets**, **Reports**, **Affected Users**, **Average Review Time**, **Average Resolution Time**, **Average Total Lead Time**, and **Average Satisfaction**.
+* Separates KPI cards explicitly per `BR-ANL-001`: **Tickets**, **Reports**, **Affected Users**, **Average Review Time**, **Average Resolution Time**, **Average Total Lead Time**, and **Overall Satisfaction Rate** with sample counts.
 * Uses clean, flat Bar/Line charts (no 3D effects or neon glow).
 * Provides Master Data CRUD tables for Users/Roles (enforcing Exclusive Admin and max-1-Department validation), Categories (with soft-disable), Departments, and Campus Locations.
 
@@ -153,7 +153,7 @@ Every screen must implement all non-happy-path states:
 3. **AI Unavailable / Fallback Banner:** Non-blocking neutral/amber banner explaining that AI analysis is currently unavailable while allowing submission and manual review to proceed (`BR-GEN-008`, `BR-AI-020`).
 4. **Version Conflict (`409 STALE_REPORT_VERSION`):** On Reviewer screens, if a Reporter edits a `PENDING_REVIEW` report while open, disable confirmation actions and show a clear banner with a **"Load Latest Version"** action (`BR-RPT-012`).
 5. **Separation of Duties Guard:** When a Reviewer or Department Staff views a Report/Ticket they reported themselves, disable/hide operational decision controls and explain the Separation of Duties restriction clearly (`BR-ROLE-004`, `BR-ROLE-005`).
-6. **Final Ticket Lock:** On `RESOLVED` tickets, disable adding reports, toggling `Mark Affected`, and modifying departments, while clearly displaying the resolution summary and Multi-Dimensional Feedback panel (for Ticket Reporters).
+6. **Final Ticket Lock:** On `RESOLVED` tickets, disable adding reports, toggling `Mark Affected`, and modifying departments, while clearly displaying the resolution summary and resolution feedback panel for eligible Reporters. Dissatisfied operational dimensions require a reason before saving. Show optional comment guidance for OTHER and overall-only dissatisfaction, and offer new-report guidance for persistent issues. Ask for confirmation before the one-time submission and show a read-only receipt afterward.
 
 ---
 

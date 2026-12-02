@@ -15,7 +15,7 @@ const metrics = `,
   SELECT r.* FROM reports r JOIN scoped_tickets t ON t.id=r.ticket_id WHERE r.status='CONFIRMED'
  ),
  scoped_feedback AS (
-  SELECT f.*, (speed_rating+quality_rating+communication_rating+overall_rating)/4.0 AS score
+  SELECT f.id, f.ticket_id, f.speed_satisfied, f.quality_satisfied, f.communication_satisfied, f.overall_satisfied
   FROM feedback_submissions f JOIN scoped_tickets t ON t.id=f.ticket_id WHERE t.status='RESOLVED'
  ),
  ticket_metrics AS (
@@ -25,10 +25,31 @@ const metrics = `,
    avg(extract(epoch FROM now()-confirmed_at)*1000) FILTER (WHERE status<>'RESOLVED') AS aging_ms
   FROM scoped_tickets
  ),
- satisfaction AS (
-  SELECT jsonb_build_object('count',count(*),'average',avg(score),'dimensions',jsonb_build_object(
-   'speed',avg(speed_rating),'quality',avg(quality_rating),'communication',avg(communication_rating),'overall',avg(overall_rating))) AS value
+ satisfaction_counts AS (
+  SELECT count(*) AS total,
+   count(*) FILTER (WHERE speed_satisfied) AS speed,
+   count(*) FILTER (WHERE quality_satisfied) AS quality,
+   count(*) FILTER (WHERE communication_satisfied) AS communication,
+   count(*) FILTER (WHERE overall_satisfied) AS overall
   FROM scoped_feedback
+ ),
+ reason_counts AS (
+  SELECT r.dimension,r.reason_code,count(*) AS count
+  FROM feedback_dissatisfaction_reasons r JOIN scoped_feedback f ON f.id=r.feedback_id
+  GROUP BY r.dimension,r.reason_code
+ ),
+ satisfaction AS (
+  SELECT jsonb_build_object(
+   'count',total,'satisfiedCount',overall,'satisfactionRate',100.0*overall/NULLIF(total,0),
+   'dimensions',(SELECT jsonb_object_agg(dimension,jsonb_build_object(
+    'satisfiedCount',satisfied,'dissatisfiedCount',total-satisfied,
+    'satisfactionRate',100.0*satisfied/NULLIF(total,0)))
+    FROM (VALUES ('speed',speed),('quality',quality),('communication',communication),('overall',overall))
+     AS dimensions(dimension,satisfied)),
+   'dissatisfactionReasons',COALESCE((SELECT jsonb_agg(jsonb_build_object(
+    'dimension',dimension,'reasonCode',reason_code,'count',count)
+    ORDER BY count DESC,dimension COLLATE "C",reason_code COLLATE "C") FROM reason_counts),'[]'::jsonb)
+  ) AS value FROM satisfaction_counts
  ),
  summary AS (
   SELECT jsonb_build_object(
@@ -73,12 +94,13 @@ func (r Repository) Admin(ctx context.Context, days int, f domain.Filter) (json.
  ),
  first_reports AS (SELECT ticket_id,min(submitted_at) AS first_submit FROM confirmed_reports GROUP BY ticket_id),
  report_counts AS (SELECT ticket_id,count(*) AS count FROM confirmed_reports GROUP BY ticket_id),
- feedback_counts AS (SELECT ticket_id,count(*) AS count,sum(score) AS score FROM scoped_feedback GROUP BY ticket_id),
+ feedback_counts AS (SELECT ticket_id,count(*) AS count,count(*) FILTER (WHERE overall_satisfied) AS satisfied FROM scoped_feedback GROUP BY ticket_id),
  department_rows AS (
   SELECT d.id,d.name,count(t.id) AS total,count(t.id) FILTER (WHERE t.status='RESOLVED') AS resolved,
    count(t.id) FILTER (WHERE t.status<>'RESOLVED') AS active,
    avg(extract(epoch FROM t.resolved_at-t.confirmed_at)*1000) FILTER (WHERE t.status='RESOLVED') AS resolution_ms,
-   sum(f.score)/NULLIF(sum(f.count),0) AS satisfaction,COALESCE(sum(p.count),0) AS reports
+   100.0*sum(f.satisfied)/NULLIF(sum(f.count),0) AS satisfaction,
+   COALESCE(sum(f.count),0) AS feedback_count,COALESCE(sum(p.count),0) AS reports
   FROM departments d CROSS JOIN filters params
   LEFT JOIN ticket_department_assignments a ON a.department_id=d.id
   LEFT JOIN scoped_tickets t ON t.id=a.ticket_id
@@ -118,7 +140,7 @@ func (r Repository) Admin(ctx context.Context, days int, f domain.Filter) (json.
   ),
   'departmentPerformance',COALESCE((SELECT jsonb_agg(jsonb_build_object(
    'departmentId',id,'departmentName',name,'ticketCount',total,'resolvedCount',resolved,'activeCount',active,
-   'avgResolutionTimeMs',resolution_ms,'avgSatisfaction',satisfaction,'reportCount',reports
+   'avgResolutionTimeMs',resolution_ms,'satisfactionRate',satisfaction,'feedbackCount',feedback_count,'reportCount',reports
   ) ORDER BY name,id) FROM department_rows),'[]'::jsonb),
   'retention',(SELECT jsonb_build_object(
    'expiredDraftCount',count(*) FILTER (WHERE status='DRAFT' AND created_at<=now()-interval '30 days'),
