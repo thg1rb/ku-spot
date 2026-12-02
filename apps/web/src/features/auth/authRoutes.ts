@@ -3,11 +3,10 @@ import type { User } from "@/types/domain";
 
 export const publicFeedPath = "/feed";
 export const signInPath = "/login";
-export const accountChooserPath = "/login/select-account";
 export const googleSignInLabel = "เข้าสู่ระบบด้วยบัญชี Google (@ku.th)";
 
 export function isAuthPortal(path: string) {
-  return path === signInPath || path === accountChooserPath;
+  return path === signInPath;
 }
 
 export function safeReturnPath(next: string | undefined) {
@@ -29,7 +28,7 @@ export function safeReturnPath(next: string | undefined) {
   return candidate.pathname + candidate.search + candidate.hash;
 }
 
-export function authLink(path: typeof signInPath | typeof accountChooserPath, next?: string) {
+export function authLink(path: typeof signInPath, next?: string) {
   const returnPath = safeReturnPath(next);
   return returnPath ? `${path}?next=${encodeURIComponent(returnPath)}` : path;
 }

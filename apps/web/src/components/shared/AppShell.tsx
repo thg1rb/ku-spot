@@ -43,19 +43,14 @@ import {
 } from "@/components/ui/sheet";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
-import { Skeleton } from "@/components/ui/skeleton";
-import { DemoSimulationBar } from "@/features/demo/components/DemoSimulationBar";
 import { publicFeedPath, signInPath } from "@/features/auth";
-import { googleSignInLabel } from "@/features/auth/authRoutes";
+import { googleSignInLabel, isAuthPortal } from "@/features/auth/authRoutes";
 import { GoogleMark } from "@/features/auth/components/GoogleMark";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import { platformName } from "@/lib/brand";
 import { isExclusiveAdmin } from "@/lib/domain/permissions";
 import type { User } from "@/types/domain";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { identityErrorMessage } from "@/features/auth/authErrors";
-import { PageFrame } from "./Controls";
-import { getRouteMode } from "./routeMode";
 
 type NavUser = Pick<User, "username" | "roles">;
 
@@ -75,12 +70,12 @@ const reportLink = { href: "/reports/new", label: "แจ้งปัญหา",
 const profileLink = { href: "/settings/profile", label: "ตั้งค่าโปรไฟล์", icon: UserCog };
 const activeClass = "bg-[var(--color-brand-soft)] text-primary font-medium";
 
-function workspaceLinks(user: NavUser | null, live: boolean): NavLink[] {
+function workspaceLinks(user: NavUser | null): NavLink[] {
   if (!user || isExclusiveAdmin(user)) return [];
   const links: NavLink[] = [{ href: "/my-reports", label: "รายงานของฉัน", icon: FileText }];
-  if (user.roles.includes("REVIEWER") && !user.roles.includes("ADMINISTRATOR"))
+  if (user.roles.includes("REVIEWER"))
     links.push({ href: "/reviewer", label: "คิวตรวจสอบ", icon: ClipboardCheck });
-  if (live && user.roles.includes("DEPARTMENT_STAFF")) {
+  if (user.roles.includes("DEPARTMENT_STAFF")) {
     links.push({ href: "/department", label: "งานหน่วยงาน", icon: Wrench });
     links.push({ href: "/department/analytics", label: "สถิติหน่วยงาน", icon: BarChart3 });
   }
@@ -127,12 +122,8 @@ function MobileNav({
   user,
   path,
   logout,
-  live,
-  demoAvailable,
 }: {
   user: NavUser | null;
-  live: boolean;
-  demoAvailable: boolean;
   path: string;
   logout: () => void;
 }) {
@@ -170,10 +161,10 @@ function MobileNav({
             </section>
           ) : (
             <div className="grid gap-1">
-              {workspaceLinks(user, live).map((link) => (
+              {workspaceLinks(user).map((link) => (
                 <NavAction key={link.href} link={link} path={path} mobile />
               ))}
-              {(demoAvailable || user?.roles.includes("REPORTER")) && (
+              {user?.roles.includes("REPORTER") && (
                 <NavAction link={reportLink} path={path} mobile />
               )}
             </div>
@@ -207,22 +198,11 @@ function MobileNav({
 function TopNav({ user }: { user: NavUser | null }) {
   const path = usePathname();
   const router = useRouter();
-  const { dispatch, demoAvailable } = usePrototype();
-  const { session, signOut } = useLiveSession();
-  const live = session.status === "authenticated";
+  const { signOut } = useLiveSession();
   const admin = isExclusiveAdmin(user);
   const logout = async () => {
     try {
-      if (session.user) {
-        if (process.env.NODE_ENV === "development") await dispatch({ type: "login", userId: null });
-        await signOut();
-      } else {
-        const result = await dispatch({ type: "login", userId: null });
-        if (!result.ok) {
-          toast.error(result.message);
-          return;
-        }
-      }
+      await signOut();
       router.push(publicFeedPath);
     } catch (error) {
       toast.error(identityErrorMessage(error));
@@ -243,7 +223,7 @@ function TopNav({ user }: { user: NavUser | null }) {
           </span>
         </Link>
         <nav aria-label="เมนูหลัก" className="hidden items-center gap-1 lg:flex">
-          {[...publicLinks, ...workspaceLinks(user, live)].map((link) => (
+          {[...publicLinks, ...workspaceLinks(user)].map((link) => (
             <NavAction key={link.href} link={link} path={path} />
           ))}
           {admin ? (
@@ -271,9 +251,7 @@ function TopNav({ user }: { user: NavUser | null }) {
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (
-            (demoAvailable || user?.roles.includes("REPORTER")) && (
-              <NavAction link={reportLink} path={path} />
-            )
+            user?.roles.includes("REPORTER") && <NavAction link={reportLink} path={path} />
           )}
         </nav>
         <div className="flex min-w-0 items-center gap-1">
@@ -312,13 +290,7 @@ function TopNav({ user }: { user: NavUser | null }) {
             </Button>
           )}
           <div className="lg:hidden">
-            <MobileNav
-              user={user}
-              path={path}
-              logout={logout}
-              live={live}
-              demoAvailable={demoAvailable}
-            />
+            <MobileNav user={user} path={path} logout={logout} />
           </div>
         </div>
       </div>
@@ -327,36 +299,9 @@ function TopNav({ user }: { user: NavUser | null }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { user, state, demoAvailable } = usePrototype();
   const { session } = useLiveSession();
   const path = usePathname();
-  const mode = getRouteMode(path);
-  const publicRoute =
-    path === "/" ||
-    /^\/(feed|map|tickets|u)(\/|$)/.test(path) ||
-    (path.startsWith("/reports/") && path.replace(/\/+$/, "") !== "/reports/new");
-  const protectedRoute = /^\/(department|reviewer|admin|settings\/profile)(\/|$)/.test(path);
-  const portal = mode === "login" || mode === "demo-login";
-  const loading = (
-    <div className="mx-auto grid max-w-[1200px] gap-4 px-4 py-10" role="status">
-      <span className="sr-only">กำลังโหลดข้อมูล…</span>
-      <Skeleton className="h-10 w-56" />
-      <Skeleton className="h-44 w-full" />
-    </div>
-  );
-  let content: ReactNode = loading;
-  if (mode === "prototype-only" && !demoAvailable) {
-    if (process.env.NODE_ENV !== "development" || session.status !== "loading") {
-      content = (
-        <PageFrame>
-          <p className="campus-panel p-4">ส่วนนี้อยู่ระหว่างเชื่อมต่อกับระบบจริง</p>
-        </PageFrame>
-      );
-    }
-  } else if (mode === "login" || mode === "live" || state) {
-    content = children;
-  }
-
+  const portal = isAuthPortal(path);
   return (
     <div className="flex min-h-dvh flex-col">
       <a
@@ -365,11 +310,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         ข้ามไปยังเนื้อหา
       </a>
-      {!portal && <TopNav user={session.user ?? (publicRoute || protectedRoute ? null : user)} />}
+      {!portal && <TopNav user={session.user} />}
       <main id="main" tabIndex={-1} className={cn("flex-1", portal && "grid")}>
-        {content}
+        {children}
       </main>
-      {demoAvailable && <DemoSimulationBar compact={portal} />}
     </div>
   );
 }

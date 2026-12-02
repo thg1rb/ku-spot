@@ -32,27 +32,14 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { EvidenceGallery } from "@/features/reports";
-import { aggregateFeedback, feedbackDimensions, feedbackKeys } from "@/lib/domain/analytics";
-import { canSubmitOrEditFeedback } from "@/lib/domain/permissions";
+import { feedbackDimensions, feedbackKeys } from "@/lib/domain/analytics";
 import { asReportImage, type PublicActivity } from "@/lib/api/publicTickets";
 import { formatThaiDateTime } from "@/lib/format";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import type {
   FeedbackSubmission,
   PublicActivityEvent,
-  Ticket,
   TicketDepartmentAssignment,
 } from "@/types/domain";
-
-export function DepartmentProgress({ ticket }: { ticket: Ticket }) {
-  const { state } = usePrototype();
-  const departments = ticket.departments.map((item) => ({
-    ...item,
-    name:
-      state?.departments.find((dept) => dept.id === item.departmentId)?.name ?? item.departmentId,
-  }));
-  return <DepartmentAssignmentProgress departments={departments} />;
-}
 
 export function DepartmentAssignmentProgress({
   departments,
@@ -326,42 +313,6 @@ export function FeedbackScores({ summary }: { summary: FeedbackAggregate }) {
         </dl>
       )}
     </>
-  );
-}
-
-export function FeedbackPanel({ ticket }: { ticket: Ticket }) {
-  const { state, user, dispatch } = usePrototype();
-  if (!state || ticket.status !== "RESOLVED") return null;
-  const items = state.feedbacks.filter((item) => item.ticketId === ticket.id);
-  const { count, average, dimensions } = aggregateFeedback(items);
-  return (
-    <section className="campus-panel grid gap-3 p-4 sm:p-6">
-      <h2>ผลการประเมินการแก้ไข</h2>
-      <FeedbackScores
-        summary={{
-          count,
-          average,
-          dimensions: Object.fromEntries(
-            dimensions.map(({ key, average }) => [key, average]),
-          ) as FeedbackAggregate["dimensions"],
-        }}
-      />
-      {canSubmitOrEditFeedback(user, ticket, state.reports).allowed && (
-        <FeedbackForm
-          key={user?.id}
-          previous={items.find((item) => item.reporterId === user?.id)}
-          onSave={async ({ ratings, comment }) => {
-            const result = await dispatch({
-              type: "feedback",
-              id: ticket.id,
-              ratings,
-              comment: comment ?? "",
-            });
-            return result.ok ? undefined : result.message;
-          }}
-        />
-      )}
-    </section>
   );
 }
 

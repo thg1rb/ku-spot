@@ -20,9 +20,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => navigation,
   useSearchParams: () => new URLSearchParams(navigation.query),
 }));
-vi.mock("@/lib/store/PrototypeStore", () => ({
-  usePrototype: () => ({ state: null, user: null, demoAvailable: false }),
-}));
 vi.mock("@/features/map", () => ({
   CampusMapPicker: () => null,
   CampusMap: ({
@@ -147,7 +144,8 @@ it("renders feed loading skeleton and full ticket card metadata on /feed", async
   expect(screen.getByRole("link", { name: /แจ้งปัญหา/ }).getAttribute("href")).toMatch(/^\/login\?/);
   expect(screen.getByRole("status").textContent).toContain("กำลังโหลดรายการปัญหา");
   pending.resolve(Response.json({ items: [ticket], pagination }));
-  await screen.findByRole("link", { name: ticket.title });
+  const cardLink = await screen.findByRole("link", { name: ticket.title });
+  expect(cardLink.closest(".xl\\:grid-cols-5")).toBeTruthy();
   expect(screen.getByText(ticket.ticketNumber)).toBeTruthy();
   expect(screen.getByText(ticket.categoryName)).toBeTruthy();
   expect(screen.getByText(location.locationName)).toBeTruthy();

@@ -16,16 +16,7 @@ import {
   rephraseReportText,
 } from "@/lib/api/reports";
 import { rephraseErrorMessage, reportErrorMessage } from "../liveReport";
-import {
-  CheckCircle2,
-  FileText,
-  ImagePlus,
-  Info,
-  MapPin,
-  PlusCircle,
-  Save,
-  Send,
-} from "lucide-react";
+import { FileText, ImagePlus, Info, MapPin, Save, Send } from "lucide-react";
 import { toast } from "sonner";
 import { ActionLabel } from "@/components/shared/ActionFeedback";
 import { Button } from "@/components/ui/button";
@@ -34,34 +25,25 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/c
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ErrorNotice } from "@/components/shared/Controls";
-import { ReportStatusBadge } from "@/components/shared/Badges";
 import { CampusMapPicker } from "@/features/map";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { inCampus, reportErrors, validLocation, type ReportFields } from "@/lib/domain/validation";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import type { Report } from "@/types/domain";
 import { ReportFormGuidance, ReportStep } from "./ReportFormGuidance";
 import { ImageUploader } from "./ImageUploader";
 import { RephraseAssistant } from "./RephraseAssistant";
 
-const emptyFields: ReportFields = { title: "", description: "", images: [], location: null };
-
 export function ReportForm({
   existing,
-  targetId,
   liveTarget,
   edit = false,
-  live = false,
 }: {
   existing?: Report;
-  targetId?: string;
   liveTarget?: PublicTicket;
   edit?: boolean;
-  live?: boolean;
 }) {
-  const { state, dispatch } = usePrototype();
   const router = useRouter();
-  const masterData = useApiResource(getPublicMasterData, live);
+  const masterData = useApiResource(getPublicMasterData);
   const [uploading, setUploading] = useState(false);
   const [rephrasing, setRephrasing] = useState(false);
   const [rephraseNotice, setRephraseNotice] = useState(false);
@@ -74,25 +56,13 @@ export function ReportForm({
   const rephrasingRef = useRef(false);
   const rephraseController = useRef<AbortController | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const confirmationRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => () => rephraseController.current?.abort(), []);
   const [targetState, setTargetState] = useState<"attached" | "final" | "detached">("attached");
   const requestedId =
-    targetState === "detached"
-      ? undefined
-      : (liveTarget?.id ?? existing?.requestedTargetTicketId ?? targetId);
-  const target =
-    liveTarget ??
-    (!live
-      ? state?.tickets.find((item) =>
-          existing?.requestedTargetTicketId
-            ? item.id === requestedId
-            : item.ticketNumber === requestedId,
-        )
-      : undefined);
+    targetState === "detached" ? undefined : (liveTarget?.id ?? existing?.requestedTargetTicketId);
+  const target = liveTarget;
   const blockedTarget =
-    targetState === "final" ||
-    (!!requestedId && !edit && (target ? !isActiveTicket(target.status) : !live));
+    targetState === "final" || (!!target && !edit && !isActiveTicket(target.status));
   const [fields, setFields] = useState<ReportFields>({
     title: existing?.title ?? "",
     description: existing?.description ?? "",
@@ -101,9 +71,7 @@ export function ReportForm({
       existing?.location ??
       (target ? { ...target.location, detailNote: target.location.detailNote ?? undefined } : null),
   });
-  const [reportId, setReportId] = useState(existing?.id);
-  const [saved, setSaved] = useState(false);
-  const [submittedNumber, setSubmittedNumber] = useState<string>();
+  const reportId = existing?.id;
   const [pending, setPending] = useState<"draft" | "submit" | null>(null);
   const busy = pending !== null;
   const [errors, setErrors] = useState<ReturnType<typeof reportErrors>>({
@@ -113,13 +81,8 @@ export function ReportForm({
     location: undefined,
   });
   const [error, setError] = useState("");
-  const locations = live
-    ? masterData.result.status === "ready"
-      ? masterData.result.value.locations
-      : []
-    : (state?.locations ?? []);
-  const locationsLoading = live && masterData.result.status === "loading";
-  if (!live && !state) return null;
+  const locations = masterData.result.status === "ready" ? masterData.result.value.locations : [];
+  const locationsLoading = masterData.result.status === "loading";
 
   const rephraseSource = beforeRephrase ?? { title: fields.title, description: fields.description };
   const trimmedTitle = rephraseSource.title.trim();
@@ -145,29 +108,19 @@ export function ReportForm({
     const controller = new AbortController();
     rephraseController.current = controller;
     try {
-      let next: { title: string; description: string };
-      if (live) {
-        const location = fields.location;
-        const point = location && inCampus(location) ? location : null;
-        next = await rephraseReportText(
-          {
-            title: source.title,
-            description: source.description,
-            locationName: location?.locationName || null,
-            locationDetailNote: location?.detailNote || null,
-            lat: point?.lat ?? null,
-            lng: point?.lng ?? null,
-          },
-          controller.signal,
-        );
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 320));
-        if (controller.signal.aborted) return;
-        next = {
-          title: source.title.trim().replace(/\s+/g, " "),
-          description: source.description.trim().replace(/\s+/g, " "),
-        };
-      }
+      const location = fields.location;
+      const point = location && inCampus(location) ? location : null;
+      const next = await rephraseReportText(
+        {
+          title: source.title,
+          description: source.description,
+          locationName: location?.locationName || null,
+          locationDetailNote: location?.detailNote || null,
+          lat: point?.lat ?? null,
+          lng: point?.lng ?? null,
+        },
+        controller.signal,
+      );
       if (controller.signal.aborted) return;
       setBeforeRephrase(source);
       setFields((current) => ({ ...current, title: next.title, description: next.description }));
@@ -194,136 +147,59 @@ export function ReportForm({
     }
     setError("");
     setPending(draft ? "draft" : "submit");
-    if (live) {
-      savingRef.current = true;
-      try {
-        const location = fields.location;
-        const point = location && inCampus(location) ? location : null;
-        const input = {
-          title: fields.title,
-          description: fields.description,
-          locationId: location?.locationId ?? null,
-          locationName: location?.locationName || null,
-          locationDetailNote: location?.detailNote || null,
-          lat: point?.lat ?? null,
-          lng: point?.lng ?? null,
-          imageIds: fields.images.map((image) => image.id),
+    savingRef.current = true;
+    try {
+      const location = fields.location;
+      const point = location && inCampus(location) ? location : null;
+      const input = {
+        title: fields.title,
+        description: fields.description,
+        locationId: location?.locationId ?? null,
+        locationName: location?.locationName || null,
+        locationDetailNote: location?.detailNote || null,
+        lat: point?.lat ?? null,
+        lng: point?.lng ?? null,
+        imageIds: fields.images.map((image) => image.id),
+      };
+      if (draft) {
+        if (reportId) await updateDraftReport(reportId, input);
+        else await createDraftReport(input);
+      } else if (validLocation(location)) {
+        const submission = {
+          ...input,
+          locationName: location.locationName,
+          lat: location.lat,
+          lng: location.lng,
         };
-        if (draft) {
-          if (reportId) await updateDraftReport(reportId, input);
-          else await createDraftReport(input);
-        } else if (validLocation(location)) {
-          const submission = {
-            ...input,
-            locationName: location.locationName,
-            lat: location.lat,
-            lng: location.lng,
-          };
-          if (edit && reportId) await editPendingReport(reportId, submission);
-          else {
-            const targeted =
-              targetState === "detached"
-                ? { ...submission, requestedTargetTicketId: null }
-                : liveTarget
-                  ? { ...submission, requestedTargetTicketId: liveTarget.id }
-                  : submission;
-            if (reportId) await submitDraftReport(reportId, targeted);
-            else await createAndSubmitReport(targeted);
-          }
+        if (edit && reportId) await editPendingReport(reportId, submission);
+        else {
+          const targeted =
+            targetState === "detached"
+              ? { ...submission, requestedTargetTicketId: null }
+              : liveTarget
+                ? { ...submission, requestedTargetTicketId: liveTarget.id }
+                : submission;
+          if (reportId) await submitDraftReport(reportId, targeted);
+          else await createAndSubmitReport(targeted);
         }
-        toast.success(draft ? "บันทึกฉบับร่างแล้ว" : edit ? "บันทึกการแก้ไขแล้ว" : "ส่งรายงานแล้ว");
-        router.replace("/my-reports");
-      } catch (error) {
-        if (
-          requestedId &&
-          error instanceof ApiError &&
-          error.status === 409 &&
-          error.code === "TICKET_IS_FINAL"
-        ) {
-          setTargetState("final");
-        } else {
-          setError(reportErrorMessage(error));
-        }
-        setPending(null);
-        savingRef.current = false;
       }
-      return;
-    }
-    const result = await dispatch({
-      type: "saveReport",
-      fields,
-      id: reportId,
-      targetId: target?.id,
-      edit,
-      draft,
-    });
-    await new Promise((resolve) => setTimeout(resolve, !draft && result.ok ? 420 : 170));
-    setPending(null);
-    if (!result.ok) {
-      setError(result.message);
-      return;
-    }
-    setReportId(String(result.data));
-    if (draft) {
-      setSaved(true);
-      toast.success("บันทึกฉบับร่างแล้ว");
-    } else {
-      setSubmittedNumber(result.publicNumber);
-      toast.success(edit ? "บันทึกการแก้ไขแล้ว" : "ส่งรายงานแล้ว");
-      requestAnimationFrame(() => confirmationRef.current?.focus());
+      toast.success(draft ? "บันทึกฉบับร่างแล้ว" : edit ? "บันทึกการแก้ไขแล้ว" : "ส่งรายงานแล้ว");
+      router.replace("/my-reports");
+    } catch (error) {
+      if (
+        requestedId &&
+        error instanceof ApiError &&
+        error.status === 409 &&
+        error.code === "TICKET_IS_FINAL"
+      ) {
+        setTargetState("final");
+      } else {
+        setError(reportErrorMessage(error));
+      }
+      setPending(null);
+      savingRef.current = false;
     }
   }
-
-  if (submittedNumber)
-    return (
-      <div className="campus-enter mx-auto grid w-full max-w-3xl gap-4">
-        <section className="campus-panel grid gap-3 p-5 sm:p-7">
-          <span className="grid size-11 place-items-center rounded-lg bg-[var(--color-success-bg)] text-[var(--color-success)]">
-            <CheckCircle2 size={25} aria-hidden="true" />
-          </span>
-          <div className="grid gap-1">
-            <h2 ref={confirmationRef} tabIndex={-1} className="font-semibold">
-              {edit ? "บันทึกการแก้ไขแล้ว" : "ส่งรายงานแล้ว"}
-            </h2>
-            <p className="text-sm text-muted-foreground">
-              ระบบได้รับรายงานแล้วและส่งเข้าคิวของทีมผู้ตรวจสอบ ติดตามสถานะได้ในรายงานของฉัน
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm tabular-nums text-muted-foreground">{submittedNumber}</span>
-            <ReportStatusBadge status="PENDING_REVIEW" />
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button asChild>
-              <Link href="/my-reports">
-                <FileText aria-hidden="true" /> ไปที่รายงานของฉัน
-              </Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link
-                href="/reports/new"
-                onNavigate={() => {
-                  if (!existing && !targetId && !liveTarget && !edit) {
-                    setFields(emptyFields);
-                    setReportId(undefined);
-                    setSaved(false);
-                    setSubmittedNumber(undefined);
-                    setRephraseNotice(false);
-                    setBeforeRephrase(null);
-                    setRephraseError("");
-                    requestAnimationFrame(() =>
-                      formRef.current?.querySelector<HTMLElement>('input[name="title"]')?.focus(),
-                    );
-                  }
-                }}
-              >
-                <PlusCircle aria-hidden="true" /> แจ้งปัญหาเพิ่มเติม
-              </Link>
-            </Button>
-          </div>
-        </section>
-      </div>
-    );
 
   return (
     <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -352,7 +228,7 @@ export function ReportForm({
               <AlertDescription>
                 {blockedTarget
                   ? "เรื่องที่เลือกสิ้นสุดแล้วหรือไม่พบ กรุณาเริ่มรายงานใหม่"
-                  : `รายงานเพิ่มเติมสำหรับเรื่อง ${target?.ticketNumber ?? ""} ผู้ตรวจสอบจะพิจารณาการจัดกลุ่มขั้นสุดท้าย${live && !edit && liveTarget ? " (หากบันทึกฉบับร่าง ระบบจะไม่เก็บการอ้างอิงเรื่องปลายทาง)" : ""}`}
+                  : `รายงานเพิ่มเติมสำหรับเรื่อง ${target?.ticketNumber ?? ""} ผู้ตรวจสอบจะพิจารณาการจัดกลุ่มขั้นสุดท้าย${!edit && liveTarget ? " (หากบันทึกฉบับร่าง ระบบจะไม่เก็บการอ้างอิงเรื่องปลายทาง)" : ""}`}
               </AlertDescription>
             </Alert>
           )
@@ -439,7 +315,6 @@ export function ReportForm({
               <div className="min-w-0 rounded-md border border-dashed border-border bg-muted/40 p-3 sm:p-4">
                 <ImageUploader
                   images={fields.images}
-                  live={live}
                   disabled={busy}
                   onBusyChange={setUploading}
                   error={errors.images}
@@ -468,7 +343,7 @@ export function ReportForm({
             </ReportStep>
           </FieldGroup>
           {locationsLoading && <p role="status">กำลังโหลดสถานที่…</p>}
-          {live && masterData.result.status === "error" && (
+          {masterData.result.status === "error" && (
             <div className="grid gap-2">
               <ErrorNotice message="โหลดรายการสถานที่ไม่สำเร็จ คุณยังสามารถปักหมุดบนแผนที่ได้" />
               <Button
@@ -539,15 +414,10 @@ export function ReportForm({
                 <Link href="/reports/new">เริ่มรายงานใหม่</Link>
               </Button>
             )}
-            {saved && (
-              <Button asChild variant="outline">
-                <Link href="/my-reports">ดูฉบับร่างในรายงานของฉัน</Link>
-              </Button>
-            )}
           </div>
         </form>
       </div>
-      <ReportFormGuidance fields={fields} live={live} />
+      <ReportFormGuidance fields={fields} />
     </div>
   );
 }

@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { isExclusiveAdmin } from "@/lib/domain/permissions";
-import { usePrototype } from "@/lib/store/PrototypeStore";
 import { reportErrorMessage } from "../liveReport";
 
 export function ReportLoading() {
@@ -35,18 +34,14 @@ export function ReportLoadError({ error, reload }: { error: unknown; reload: () 
 export function ReporterAccess({
   path,
   write = false,
-  allowDemo = true,
   children,
 }: {
   path: string;
   write?: boolean;
-  allowDemo?: boolean;
-  children: (access: { live: boolean; userId: string; canWrite: boolean }) => ReactNode;
+  children: (access: { userId: string; canWrite: boolean }) => ReactNode;
 }) {
   const { session, refresh } = useLiveSession();
-  const { state, user, demoAvailable } = usePrototype();
-  if (session.status === "loading" || (allowDemo && demoAvailable && !state))
-    return <ReportLoading />;
+  if (session.status === "loading") return <ReportLoading />;
   if (session.status === "unavailable") {
     return (
       <PageFrame>
@@ -57,10 +52,9 @@ export function ReporterAccess({
       </PageFrame>
     );
   }
-  const live = session.status === "authenticated";
-  const actor = live ? session.user : allowDemo && demoAvailable ? user : null;
-  const canWrite = !live || !!actor?.roles.includes("REPORTER");
+  const actor = session.user;
+  const canWrite = !!actor?.roles.includes("REPORTER");
   if (!actor || isExclusiveAdmin(actor) || (write && !canWrite))
     return <AccessNotice loggedIn={!!actor} path={path} />;
-  return children({ live, userId: actor.id, canWrite });
+  return children({ userId: actor.id, canWrite });
 }

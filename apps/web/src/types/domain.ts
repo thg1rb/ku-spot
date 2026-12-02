@@ -6,8 +6,6 @@ export type TicketStatus = "CONFIRMED" | "IN_PROGRESS" | "WAITING_INFORMATION" |
 
 export type ActiveTicketStatus = "CONFIRMED" | "IN_PROGRESS" | "WAITING_INFORMATION";
 
-export type FinalTicketStatus = "RESOLVED";
-
 export type Severity = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW";
 
 export type AIAnalysisStatus = "PENDING" | "COMPLETED" | "FAILED";
@@ -15,15 +13,6 @@ export type AIAnalysisStatus = "PENDING" | "COMPLETED" | "FAILED";
 export type AIMatchDecision = "MATCHED" | "NO_MATCH";
 
 export type FeedbackDimensionKey = "speed" | "quality" | "communication" | "overall";
-
-export const majorEmailEventTypes = [
-  "CONFIRMED_NEW_TICKET",
-  "CONFIRMED_EXISTING_TICKET",
-  "WAITING_INFORMATION",
-  "RESOLVED",
-] as const;
-
-export type MajorEmailEventType = (typeof majorEmailEventTypes)[number];
 
 export type AuthProvider = "GOOGLE";
 
@@ -74,7 +63,7 @@ export interface ReportImage {
   fileName: string;
   mimeType: "image/png" | "image/jpeg"; // .png, .jpg, .jpeg only (BR-RPT-005)
   sizeBytes: number; // <= 10 * 1024 * 1024 (BR-RPT-004)
-  url: string; // Local /demo-images/... or uploaded DataURL
+  url: string; // API-provided image URL
   alt: string;
 }
 
@@ -183,12 +172,6 @@ export interface Ticket {
   updatedAt: string;
 }
 
-export interface TicketAffected {
-  ticketId: string;
-  userId: string;
-  createdAt: string;
-}
-
 export interface ThreadMessage {
   id: string;
   ticketId: string;
@@ -246,18 +229,5 @@ export interface AuditLogEntry {
   actorRoles: (Role | "SYSTEM" | "AI_SERVICE")[];
   departmentId: string | null;
   details: Record<string, unknown>;
-  createdAt: string;
-}
-
-export interface EmailNotificationLog {
-  id: string;
-  eventType: MajorEmailEventType;
-  ticketId: string;
-  reportId: string | null;
-  recipientUserId: string;
-  recipientEmail: string;
-  subject: string;
-  bodyPreview: string;
-  status: "SENT" | "FAILED";
   createdAt: string;
 }
