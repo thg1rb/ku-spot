@@ -1401,7 +1401,7 @@ func TestMergeTicketsPostgres(t *testing.T) {
 	if tgtDetail.ConfirmedReportCount != 2 || len(tgtDetail.Reports) != 2 || tgtDetail.Title != "Merged burst" || tgtDetail.Severity != "CRITICAL" || len(tgtDetail.Departments) != 2 {
 		t.Fatalf("unexpected target ticket after merge: %+v", tgtDetail)
 	}
-	send(t, app, "GET", "/api/v1/reviewer/tickets/"+srcTkt.TicketNumber, "", reviewerCookie).want(t, 404, "TICKET_NOT_FOUND")
+	send(t, app, "GET", "/api/v1/reviewer/tickets/"+srcTkt.TicketNumber, "", reviewerCookie).want(t, 404, "NOT_FOUND")
 	var srcCount int64
 	if err := db.DB(ctx).Table("tickets").Where("id = ?", srcTkt.TicketID).Count(&srcCount).Error; err != nil || srcCount != 0 {
 		t.Fatalf("expected source ticket row deleted, got count=%d (%v)", srcCount, err)
@@ -1414,5 +1414,5 @@ func TestMergeTicketsPostgres(t *testing.T) {
 	if err := db.DB(ctx).Table("ticket_affected_users").Where("ticket_id = ?", tgtTkt.TicketID).Count(&affCount).Error; err != nil || affCount != 2 {
 		t.Fatalf("expected 2 merged affected users, got %d (%v)", affCount, err)
 	}
-	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, reviewerCookie).want(t, 404, "TICKET_NOT_FOUND")
+	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, reviewerCookie).want(t, 404, "NOT_FOUND")
 }
