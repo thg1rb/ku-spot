@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -242,11 +243,11 @@ func normalize(value *string, limit int) bool {
 	return utf8.RuneCountInString(*value) <= limit && !strings.ContainsRune(*value, 0)
 }
 
-func (r *Report) Guard(owner string, status Status) error {
+func (r *Report) Guard(owner string, statuses ...Status) error {
 	if r.ReporterID != owner {
 		return ErrNotFound
 	}
-	if r.Status != status {
+	if !slices.Contains(statuses, r.Status) {
 		return ErrTransition
 	}
 	return nil

@@ -568,6 +568,109 @@ func (stubMedia) ListByReportIDs(_ context.Context, ids []string) (map[string][]
 func (stubMedia) StorageKeysByReportIDs(context.Context, []string) ([]string, error) { return nil, nil }
 func (stubMedia) DeleteObjects(context.Context, []string)                            {}
 
+type duplicateReportRepo struct {
+	Repository
+	source   domain.Report
+	inserted domain.Report
+}
+
+func (r *duplicateReportRepo) Find(context.Context, string, bool) (domain.Report, error) {
+	return r.source, nil
+}
+
+func (r *duplicateReportRepo) Insert(_ context.Context, report domain.Report) error {
+	r.inserted = report
+	return nil
+}
+
+type duplicateLocationLookup struct {
+	LocationLookup
+	active bool
+	err    error
+	ids    []string
+}
+
+func (l *duplicateLocationLookup) IsActiveLocation(_ context.Context, id string) (bool, error) {
+	l.ids = append(l.ids, id)
+	return l.active, l.err
+}
+
+type duplicateReportMedia struct {
+	stubMedia
+	cloned bool
+}
+
+func (m *duplicateReportMedia) CloneReportImages(context.Context, string, string, string) ([]string, error) {
+	m.cloned = true
+	return nil, nil
+}
+
+func TestDuplicateDraft(t *testing.T) {
+	t.Parallel()
+
+	lookupFailure := errors.New("location lookup failed")
+	for _, tc := range []struct {
+		name       string
+		actorID    string
+		active     bool
+		lookupErr  error
+		wantErr    error
+		wantLookup bool
+	}{
+		{name: "non-owner", actorID: "other", wantErr: domain.ErrNotFound},
+		{name: "active preset", actorID: "owner", active: true, wantLookup: true},
+		{name: "disabled preset", actorID: "owner", wantLookup: true},
+		{
+			name: "lookup failure", actorID: "owner", lookupErr: lookupFailure,
+			wantErr: lookupFailure, wantLookup: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id, name, note := "location-1", "Campus Gate", "Ground floor"
+			lat, lng := 13.85, 100.56
+			original := domain.Location{ID: &id, Name: &name, DetailNote: &note, Lat: &lat, Lng: &lng}
+			repo := &duplicateReportRepo{source: domain.Report{
+				ID: "source", ReporterID: "owner", Status: domain.Rejected, Location: original,
+			}}
+			lookup := &duplicateLocationLookup{active: tc.active, err: tc.lookupErr}
+			media := &duplicateReportMedia{}
+			auditor := &stubAuditRecorder{}
+			svc := &Service{
+				repo: repo, tx: stubTxManager{}, media: media, locations: lookup, audit: auditor, now: time.Now,
+			}
+			actor := identity.User{ID: tc.actorID, IsActive: true, Roles: []identity.Role{identity.Reporter}}
+
+			draft, err := svc.DuplicateDraft(t.Context(), actor, repo.source.ID)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("duplicate got %v, want %v", err, tc.wantErr)
+			}
+			if tc.wantLookup {
+				if len(lookup.ids) != 1 || lookup.ids[0] != id {
+					t.Fatalf("unexpected location lookups: %v", lookup.ids)
+				}
+			} else if len(lookup.ids) != 0 {
+				t.Fatalf("unexpected location lookups: %v", lookup.ids)
+			}
+			if tc.wantErr != nil {
+				if draft.ID != "" || repo.inserted.ID != "" || media.cloned || len(auditor.entries) != 0 {
+					t.Fatal("failed duplication created a Draft, cloned images, or recorded an audit entry")
+				}
+				return
+			}
+			want := original
+			if !tc.active {
+				want.ID = nil
+			}
+			if draft.Location != want || repo.inserted.Location != want {
+				t.Fatalf("unexpected Draft location: returned %+v, inserted %+v", draft.Location, repo.inserted.Location)
+			}
+			if repo.source.Location != original {
+				t.Fatalf("source location changed: %+v", repo.source.Location)
+			}
+		})
+	}
+}
+
 type stubNumbering struct{}
 
 func (stubNumbering) NextNumber(context.Context, string) (string, error) {

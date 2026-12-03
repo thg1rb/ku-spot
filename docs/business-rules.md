@@ -96,7 +96,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-RPT-013` | Reporters may cancel a `PENDING_REVIEW` Report before Reviewer confirmation/rejection. |
 | `BR-RPT-014` | Reporters may initiate a new Report from an Active Ticket's detail page ("Report this issue too"). |
 | `BR-RPT-015` | A Reporter-selected Target Ticket is an advisory hint only — never the final matching decision. |
-| `BR-RPT-016` | Reporters may duplicate their own `REJECTED` or `CANCELLED` Reports into new `DRAFT` Reports with independent copies of their EXIF-stripped images. The original Report stays final and both records keep their own retention rules (`BR-RET-001`–`002`). |
+| `BR-RPT-016` | Reporters may duplicate their own `REJECTED` or `CANCELLED` Reports into new `DRAFT` Reports with independent copies of their EXIF-stripped images. The original Report stays final and both records keep their own retention rules (`BR-RET-001`–`002`). A disabled preset location becomes a coordinate-only pin with the original location text on the new Draft. See [ADR 0021](decisions/0021-duplicate-final-report-to-draft.md). |
 
 ---
 

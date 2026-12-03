@@ -711,6 +711,7 @@ it("submits one duplicate request, navigates, and allows removing the copied ima
 });
 
 it.each([
+  [404, "NOT_FOUND", "ไม่พบรายงานนี้ กรุณาตรวจสอบรายการรายงานของฉัน"],
   [409, "TRANSITION_FORBIDDEN", "สถานะรายงานเปลี่ยนแล้ว กรุณาตรวจสอบสถานะล่าสุดในรายงานของฉัน"],
   [503, "SERVICE_UNAVAILABLE", "ไม่สามารถดำเนินการกับรายงานได้ กรุณาลองอีกครั้ง"],
 ])("shows an inline duplicate error for HTTP %s", async (status, code, message) => {

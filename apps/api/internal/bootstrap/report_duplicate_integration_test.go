@@ -128,7 +128,7 @@ func TestDuplicateReportDraftPostgres(t *testing.T) {
 	exec("UPDATE reports SET version=3, ai_generated_title='AI title' WHERE id=?", rejected.ID)
 	send(t, app, "POST", reports+"/"+cancelled.ID+"/cancel", "{}", owner).want(t, 200, "CANCELLED")
 	path := reports + "/" + rejected.ID + duplicate
-	send(t, app, "POST", path, "{}", other).want(t, 403, "FORBIDDEN")
+	send(t, app, "POST", path, "{}", other).want(t, 404, "NOT_FOUND")
 	send(t, app, "POST", path, "{}", reviewer).want(t, 403, "FORBIDDEN")
 	send(t, app, "POST", path, "{}", admin).want(t, 403, "ADMIN_NON_OPERATIONAL")
 	send(t, app, "POST", path, "{}").want(t, 401, "UNAUTHENTICATED")
@@ -158,6 +158,7 @@ func TestDuplicateReportDraftPostgres(t *testing.T) {
 		FROM categories ORDER BY id LIMIT 1`, ticketID, reviewerID)
 	exec("UPDATE reports SET status='CONFIRMED',ticket_id=? WHERE id=?", ticketID, pending.ID)
 	send(t, app, "POST", reports+"/"+pending.ID+duplicate, "{}", owner).want(t, 409, "TRANSITION_FORBIDDEN")
+	send(t, app, "POST", reports+"/"+pending.ID+duplicate, "{}", other).want(t, 404, "NOT_FOUND")
 
 	checkMissing := func(keys []string) {
 		t.Helper()
@@ -306,4 +307,46 @@ func TestDuplicateReportDraftPostgres(t *testing.T) {
 			t.Fatalf("purge affected Draft image %s: HTTP %d, storage %v", clone.id, res.StatusCode, err)
 		}
 	}
+
+	t.Run("disabled preset remains usable as a pin", func(t *testing.T) {
+		sourcePath := reports + "/" + rejected.ID
+		exec("UPDATE campus_locations SET is_active = false WHERE id = ?", locationID)
+		type location struct {
+			ID         *string `json:"locationId"`
+			Name       string  `json:"locationName"`
+			DetailNote string  `json:"detailNote"`
+			Lat, Lng   float64
+		}
+		readLocation := func(res response) location {
+			t.Helper()
+			var payload struct{ Location location }
+			if err := json.Unmarshal(res.body, &payload); err != nil {
+				t.Fatalf("invalid Report location: %s (%v)", res.body, err)
+			}
+			return payload.Location
+		}
+		before := send(t, app, "GET", sourcePath, "", owner)
+		before.want(t, 200, "REJECTED")
+		want := readLocation(before)
+		if want.ID == nil || *want.ID != locationID {
+			t.Fatalf("source lacks its original preset: %s", before.body)
+		}
+		want.ID = nil
+
+		res := send(t, app, "POST", sourcePath+duplicate, "{}", owner)
+		draft := readReport(t, res, 201, "DRAFT")
+		if got := readLocation(res); got != want {
+			t.Fatalf("copied location = %+v, want %+v", got, want)
+		}
+		after := send(t, app, "GET", sourcePath, "", owner)
+		if !bytes.Equal(before.body, after.body) {
+			t.Fatalf("source changed: %s vs %s", before.body, after.body)
+		}
+
+		saved := send(t, app, "PATCH", reports+"/"+draft.ID+"/draft", "{}", owner)
+		readReport(t, saved, 200, "DRAFT")
+		if got := readLocation(saved); got != want {
+			t.Fatalf("saved location = %+v, want %+v", got, want)
+		}
+	})
 }

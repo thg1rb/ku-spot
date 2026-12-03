@@ -131,8 +131,8 @@
 
 ### `UC-RPT-006` — Duplicate Rejected or Cancelled Report to New Draft
 * **Preconditions:** An authenticated Reporter owns a `REJECTED` or `CANCELLED` Report.
-* **Main Flow:** The Reporter chooses Duplicate as a New Draft in My Reports. The system copies the Report content and independently stores copies of the sanitized images, audits the operation, and opens the new Draft for editing or submission.
-* **Failure:** The system shows an error and rolls back Draft creation if copying or saving fails.
+* **Main Flow:** The Reporter chooses Duplicate as a New Draft in My Reports. The system copies the Report content and independently stores copies of the sanitized images, audits the operation, and opens the new Draft for editing or submission. If the preset campus location was disabled, the new Draft keeps the pin and location text with no preset reference.
+* **Failure:** A missing or non-owned source returns `404 NOT_FOUND`. The system shows an error and rolls back Draft creation if copying or saving fails.
 * **Retention:** Draft retention starts at duplication. The source and its images keep their original lifecycle and retention.
 
 ---

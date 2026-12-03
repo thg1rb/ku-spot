@@ -27,16 +27,23 @@ func (s *Service) DuplicateDraft(ctx context.Context, actor identity.User, id st
 		if err != nil {
 			return err
 		}
-		if source.ReporterID != actor.ID {
-			return domain.ErrForbidden
+		if err := source.Guard(actor.ID, domain.Rejected, domain.Cancelled); err != nil {
+			return err
 		}
-		if source.Status != domain.Rejected && source.Status != domain.Cancelled {
-			return domain.ErrTransition
+		location := source.Location
+		if location.ID != nil && s.locations != nil {
+			active, err := s.locations.IsActiveLocation(tx, *location.ID)
+			if err != nil {
+				return err
+			}
+			if !active {
+				location.ID = nil
+			}
 		}
 		now := s.now().UTC()
 		draft = domain.Report{
 			ID: uuid.NewString(), ReporterID: actor.ID, Status: domain.Draft, Version: 1,
-			Title: source.Title, Description: source.Description, Location: source.Location,
+			Title: source.Title, Description: source.Description, Location: location,
 			CreatedAt: now, UpdatedAt: now,
 		}
 		if err := s.repo.Insert(tx, draft); err != nil {

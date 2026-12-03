@@ -29,8 +29,8 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0017-reviewer-ticket-merge.md](0017-reviewer-ticket-merge.md) | Reviewer Ticket Merge | Accepted |
 | [0018-retire-report-location-detail-note-ui.md](0018-retire-report-location-detail-note-ui.md) | Retire the separate Report location note input | Accepted |
 | [0019-schema-readiness.md](0019-schema-readiness.md) | Verify applied Goose migrations in API readiness | Accepted |
-
 | [0020-private-thread-images-session-markers-and-resolved-purge.md](0020-private-thread-images-session-markers-and-resolved-purge.md) | Private thread images, sessions, and resolved purge | Accepted |
+| [0021-duplicate-final-report-to-draft.md](0021-duplicate-final-report-to-draft.md) | Duplicate final Report to Draft | Accepted |
 
 ## Template
 
