@@ -5,81 +5,19 @@ import { toast } from "sonner";
 import { ActionLabel, useActionFeedback } from "@/components/shared/ActionFeedback";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { ErrorNotice } from "@/components/shared/Controls";
-import { TextField } from "@/components/shared/FormControls";
 import { requestAdditionalInfo } from "@/lib/api/threads";
 import { ApiError } from "@/lib/api/client";
 import type { Ticket } from "@/types/domain";
-
-function StatusDialog({
-  label,
-  field,
-  disabled,
-  onSave,
-}: {
-  label: string;
-  field: string;
-  disabled: boolean;
-  onSave: (reason: string) => Promise<string | undefined>;
-}) {
-  const action = useActionFeedback();
-  const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
-  const [error, setError] = useState("");
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        setOpen(value);
-        if (!value) {
-          setText("");
-          setError("");
-        }
-      }}
-    >
-      <DialogTrigger asChild>
-        <Button variant="outline" disabled={disabled}>
-          {label}
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{label}</DialogTitle>
-          <DialogDescription>กรอกข้อมูลเพื่อยืนยันการเปลี่ยนสถานะ</DialogDescription>
-        </DialogHeader>
-        <TextField label={field} value={text} onChange={setText} multiline required />
-        {error && <ErrorNotice message={error} />}
-        <DialogFooter>
-          <Button
-            disabled={action.pending}
-            onClick={() => {
-              void action.run(
-                () =>
-                  Array.from(text.trim()).length > 5000 || !text.trim()
-                    ? Promise.resolve("กรุณากรอกข้อความตั้งแต่ 1 ถึง 5,000 ตัวอักษร")
-                    : onSave(text.trim()),
-                (message) => {
-                  if (message) setError(message);
-                  else setOpen(false);
-                },
-              );
-            }}
-          >
-            <ActionLabel pending={action.pending}>ยืนยัน</ActionLabel>
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 export function LiveRequestInfo({
   ticket,
@@ -90,23 +28,64 @@ export function LiveRequestInfo({
   disabled: boolean;
   reload: () => void;
 }) {
+  const action = useActionFeedback();
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
   if (ticket.status !== "CONFIRMED" && ticket.status !== "IN_PROGRESS") return null;
-  return (
-    <StatusDialog
-      label="ขอข้อมูลเพิ่มเติม"
-      field="คำถามถึงผู้แจ้ง (ส่วนตัว)"
-      disabled={disabled}
-      onSave={async (body) => {
+
+  function confirm() {
+    setError("");
+    void action.run(
+      async () => {
         try {
-          await requestAdditionalInfo(ticket.id, body);
-          toast.success("ขอข้อมูลเพิ่มเติมแล้ว");
-          reload();
+          await requestAdditionalInfo(ticket.id);
         } catch (error) {
-          if (error instanceof ApiError && error.status === 409)
-            return "สถานะเรื่องเปลี่ยนแล้ว กรุณาตรวจสอบสถานะล่าสุด";
-          return "ไม่สามารถขอข้อมูลเพิ่มเติมได้ กรุณาลองอีกครั้ง";
+          return error instanceof ApiError && error.status === 409
+            ? "สถานะเรื่องเปลี่ยนแล้ว กรุณาตรวจสอบสถานะล่าสุด"
+            : "ไม่สามารถขอข้อมูลเพิ่มเติมได้ กรุณาลองอีกครั้ง";
         }
+      },
+      (message) => {
+        if (message) {
+          setError(message);
+          return;
+        }
+        setOpen(false);
+        toast.success("ขอข้อมูลเพิ่มเติมแล้ว");
+        reload();
+      },
+    );
+  }
+
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(value) => {
+        if (action.pending) return;
+        setOpen(value);
+        setError("");
       }}
-    />
+    >
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" disabled={disabled}>
+          ขอข้อมูลเพิ่มเติม
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>ขอข้อมูลเพิ่มเติม</AlertDialogTitle>
+          <AlertDialogDescription>
+            เรื่องจะเข้าสู่สถานะรอข้อมูลเพิ่มเติม ระบบจะเปิดช่องทางสนทนาส่วนตัวและส่งอีเมลถึงผู้แจ้งทุกคนที่มีรายงานยืนยันแล้ว
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && <ErrorNotice message={error} />}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={action.pending}>ยกเลิก</AlertDialogCancel>
+          <Button disabled={action.pending} onClick={confirm}>
+            <ActionLabel pending={action.pending}>เปิดช่องทางสนทนา</ActionLabel>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

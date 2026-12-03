@@ -15,8 +15,6 @@ import (
 	texttemplate "text/template"
 	"time"
 	_ "time/tzdata"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 )
@@ -26,10 +24,10 @@ var files embed.FS
 
 var bangkok, _ = time.LoadLocation("Asia/Bangkok")
 
-var roles = map[string]struct{ label, accent, tint string }{
-	"REPORTER":         {"ผู้แจ้งปัญหา", "#92400E", "#FFFBEB"},
-	"REVIEWER":         {"ผู้ตรวจสอบ", "#1D4ED8", "#EFF6FF"},
-	"DEPARTMENT_STAFF": {"หน่วยงานที่รับผิดชอบ", "#006B54", "#E6F3EF"},
+var threadRoleLabels = map[string]string{
+	"REPORTER":         "ผู้แจ้งปัญหา",
+	"REVIEWER":         "ผู้ตรวจสอบ",
+	"DEPARTMENT_STAFF": "หน่วยงานที่รับผิดชอบ",
 }
 
 var badges = map[string]struct{ label, ink, surface, border string }{
@@ -57,7 +55,6 @@ func thaiDate(t time.Time) string {
 
 var commonFunctions = map[string]any{
 	"date":  thaiDate,
-	"role":  func(key string) string { return roles[key].label },
 	"label": func(key string) string { return badges[key].label },
 	"names": func(names []string) string { return strings.Join(names, " · ") },
 }
@@ -89,39 +86,29 @@ var htmlLayout = template.Must(template.New("email.html.tmpl").Funcs(commonFunct
 		// Only static palette values enter CSS contexts.
 		return template.CSS("color:" + color.ink + ";background-color:" + color.surface + ";border:1px solid " + color.border)
 	},
-	"roleBorder": func(key string) template.CSS {
-		return template.CSS("border-left:3px solid " + roles[key].accent)
-	},
-	"roleTint": func(key string) template.CSS {
-		return template.CSS("background-color:" + roles[key].tint + ";color:" + roles[key].accent)
-	},
-	"initial": func(username string) string {
-		first, _ := utf8.DecodeRuneInString(username)
-		return string(unicode.ToUpper(first))
-	},
 }).ParseFS(files, "email.html.tmpl"))
 
 var textLayout = texttemplate.Must(texttemplate.New("email.txt.tmpl").
 	Funcs(commonFunctions).ParseFS(files, "email.txt.tmpl"))
 
 type snapshot struct {
-	BaseURL, CTAURL                                                      string
-	Status, Severity, Category, Location                                 string
-	TicketNumber, TicketTitle, ReportNumber, ReportTitle                 string
-	Username, Role, AuthorDepartment, Excerpt, Reason, ResolutionSummary string
-	SubmittedAt, ReviewedAt, MessageAt, ResolvedAt                       time.Time
-	Departments                                                          []string
-	CompletionNotes                                                      []struct{ Name, Note string }
-	InitialRequest                                                       bool
-	DepartmentName, ActivitySummary                                      string
-	ActivityAt                                                           time.Time
-	EvidenceImages                                                       []domain.EvidenceImage `json:"evidenceImages"`
+	BaseURL, CTAURL                                          string
+	Status, Severity, Category, Location                     string
+	TicketNumber, TicketTitle, ReportNumber, ReportTitle     string
+	Role, AuthorDepartment, Reason, ResolutionSummary        string
+	SubmittedAt, ReviewedAt, MessageAt, OpenedAt, ResolvedAt time.Time
+	Departments                                              []string
+	CompletionNotes                                          []struct{ Name, Note string }
+	DepartmentName, ActivitySummary                          string
+	ActivityAt                                               time.Time
+	EvidenceImages                                           []domain.EvidenceImage `json:"evidenceImages"`
 }
 
 type view struct {
 	snapshot
 	SecondaryURL, Heading, CTA, Reference, Preheader, Lead string
 	Confirmation, Rejection, Thread, Progress, Resolution  bool
+	ThreadOpener                                           string
 	Images                                                 []evidenceView
 	ImageHeading                                           string
 }
@@ -148,6 +135,11 @@ func RenderWithImages(event domain.EventType, subject, preview string, payload [
 		}
 		data.BaseURL, data.CTAURL = link.Scheme+"://"+link.Host, preview
 		data.CTA = "ดูรายละเอียด"
+		if event == domain.WaitingInformation {
+			link.Fragment = "thread"
+			data.CTAURL = link.String()
+			data.CTA = "เปิดช่องทางสนทนาส่วนตัว"
+		}
 		data.Preheader = "มีอัปเดตเกี่ยวกับเรื่องที่คุณแจ้งใน KU Spot"
 	} else {
 		switch event {
@@ -176,18 +168,23 @@ func RenderWithImages(event domain.EventType, subject, preview string, payload [
 				return "", "", errors.New("missing rejection details")
 			}
 		case domain.WaitingInformation:
-			data.Thread, data.Status, data.CTA = true, "WAITING_INFORMATION", "อ่านข้อความในช่องทางส่วนตัว"
+			data.Thread, data.Status, data.CTA = true, "WAITING_INFORMATION", "เปิดช่องทางสนทนาส่วนตัว"
 			data.Reference = data.TicketNumber
-			data.Heading = "มีข้อความใหม่ในช่องทางส่วนตัว"
-			data.Lead = "มีข้อความใหม่เกี่ยวกับเรื่องที่คุณแจ้ง"
-			data.Preheader = "มีข้อความใหม่ในช่องทางขอข้อมูลเพิ่มเติม"
-			if data.InitialRequest {
-				data.Heading = "ขอข้อมูลเพิ่มเติม"
-				data.Lead = "ผู้ดูแลเรื่องขอข้อมูลเพิ่มเติมเพื่อดำเนินการต่อ"
-				data.Preheader = "มีคำขอข้อมูลเพิ่มเติมเกี่ยวกับเรื่องที่คุณแจ้ง"
+			data.Heading = "ขอข้อมูลเพิ่มเติม"
+			data.ThreadOpener = threadRoleLabels[data.Role]
+			if data.Role == "DEPARTMENT_STAFF" && data.AuthorDepartment != "" {
+				data.ThreadOpener = data.AuthorDepartment
 			}
-			if data.TicketNumber == "" || data.Username == "" || roles[data.Role].label == "" || data.Excerpt == "" {
-				return "", "", errors.New("missing thread details")
+			if data.ThreadOpener == "" {
+				data.ThreadOpener = "ผู้ดูแลเรื่อง"
+			}
+			if data.OpenedAt.IsZero() {
+				data.OpenedAt = data.MessageAt
+			}
+			data.Lead = data.ThreadOpener + " เปิดช่องทางสนทนาส่วนตัวเพื่อขอข้อมูลเพิ่มเติม"
+			data.Preheader = "มีคำขอข้อมูลเพิ่มเติมเกี่ยวกับเรื่องที่คุณแจ้ง"
+			if data.TicketNumber == "" {
+				return "", "", errors.New("missing thread reference")
 			}
 		case domain.DepartmentAction:
 			data.Progress, data.Status, data.CTA = true, "IN_PROGRESS", "ดูรายละเอียดเรื่อง"

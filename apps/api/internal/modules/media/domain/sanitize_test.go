@@ -68,26 +68,37 @@ func TestSanitizeJPEGRemovesMetadataAndRotates(t *testing.T) {
 	if got := jpegOrientation(raw); got != 6 {
 		t.Fatalf("fixture orientation = %d", got)
 	}
-	data, mimeType, err := Sanitize(raw)
-	if err != nil || mimeType != MIMEJPEG {
-		t.Fatalf("sanitize: %s %v", mimeType, err)
-	}
-	for _, marker := range []byte{0xe1, 0xed, 0xfe} {
-		if bytes.Contains(data, []byte{0xff, marker}) {
-			t.Errorf("retained JPEG metadata marker 0x%x", marker)
-		}
-	}
-	decoded, err := jpeg.Decode(bytes.NewReader(data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if decoded.Bounds().Size() != image.Pt(48, 80) {
-		t.Fatalf("rotated dimensions: %v", decoded.Bounds())
-	}
-	r, _, b, _ := decoded.At(24, 12).RGBA()
-	r2, _, b2, _ := decoded.At(24, 68).RGBA()
-	if r <= b || r2 >= b2 {
-		t.Fatal("orientation did not rotate red-left/blue-right clockwise")
+	for _, tc := range []struct {
+		name     string
+		sanitize func([]byte) ([]byte, string, error)
+	}{
+		{"report", Sanitize},
+		{"thread", func(raw []byte) ([]byte, string, error) { return SanitizeWithLimit(raw, MaxThreadImageBytes) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sanitize := tc.sanitize
+			data, mimeType, err := sanitize(raw)
+			if err != nil || mimeType != MIMEJPEG {
+				t.Fatalf("sanitize: %s %v", mimeType, err)
+			}
+			for _, marker := range []byte{0xe1, 0xed, 0xfe} {
+				if bytes.Contains(data, []byte{0xff, marker}) {
+					t.Errorf("retained JPEG metadata marker 0x%x", marker)
+				}
+			}
+			decoded, err := jpeg.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if decoded.Bounds().Size() != image.Pt(48, 80) {
+				t.Fatalf("rotated dimensions: %v", decoded.Bounds())
+			}
+			r, _, b, _ := decoded.At(24, 12).RGBA()
+			r2, _, b2, _ := decoded.At(24, 68).RGBA()
+			if r <= b || r2 >= b2 {
+				t.Fatal("orientation did not rotate red-left/blue-right clockwise")
+			}
+		})
 	}
 }
 

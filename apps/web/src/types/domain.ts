@@ -211,7 +211,16 @@ export interface Ticket {
   updatedAt: string;
 }
 
+export type ThreadMessageType = "USER_MESSAGE" | "SESSION_OPENED" | "SESSION_CLOSED";
+
+export type ThreadImage = Pick<ReportImage, "id" | "fileName" | "mimeType" | "sizeBytes"> & {
+  sortOrder: number;
+  previewUrl: string;
+};
+
 export interface ThreadMessage {
+  messageType: ThreadMessageType;
+  images: ThreadImage[];
   id: string;
   ticketId: string;
   authorId: string;

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 
+	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/domain"
 	app "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 )
@@ -151,6 +152,21 @@ func (r *Repository) DeleteSourceTicket(ctx context.Context, sourceID, targetID 
 		Pluck("aei.storage_key", &keys).Error; err != nil {
 		return nil, err
 	}
+	// Keep recent upload reservations reachable by retention after deleting
+	// the source. These rows stay expired and cannot be activated on the target.
+	if err := db.Exec(`
+		UPDATE thread_message_images SET ticket_id = ?
+		WHERE ticket_id = ? AND thread_message_id IS NULL AND expires_at = created_at
+		AND created_at > now() - (? * interval '1 second')
+	`, targetID, sourceID, media.ThreadUploadReservationGrace.Seconds()).Error; err != nil {
+		return nil, err
+	}
+	var threadKeys []string
+	if err := db.Table("thread_message_images").Where("ticket_id = ?", sourceID).
+		Order("id").Pluck("storage_key", &threadKeys).Error; err != nil {
+		return nil, err
+	}
+	keys = append(keys, threadKeys...)
 	// Mark unsent outbox rows terminally failed before reparenting so DeliverNext will not send stale links to the deleted source ticket.
 	if err := db.Exec(`
 		UPDATE email_notification_logs

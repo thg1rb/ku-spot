@@ -1,14 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { LockKeyhole, MessageCircle, Send } from "lucide-react";
-import { ActionLabel, useActionFeedback } from "@/components/shared/ActionFeedback";
+import { useCallback, useEffect, useId, useRef } from "react";
+import { LockKeyhole, MessageCircle } from "lucide-react";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
-import { Textarea } from "@/components/ui/textarea";
+import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
+import { ThreadComposer, type SendMessage } from "./ThreadComposer";
 import { roleLabels } from "@/features/auth/roleLabels";
 import { formatThaiDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -54,7 +53,8 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
           {messages.map((message, index) => {
             const previous = messages[index - 1];
             const grouped =
-              previous?.authorId === message.authorId &&
+              previous?.messageType === "USER_MESSAGE" &&
+              previous.authorId === message.authorId &&
               previous.authorRole === message.authorRole &&
               previous.authorDepartmentId === message.authorDepartmentId;
             const timestamp = (
@@ -66,6 +66,38 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
               </time>
             );
 
+            if (
+              message.messageType === "SESSION_OPENED" ||
+              message.messageType === "SESSION_CLOSED"
+            ) {
+              const opener =
+                message.authorRole === "DEPARTMENT_STAFF"
+                  ? (message.authorDepartmentName ?? roleLabels.DEPARTMENT_STAFF)
+                  : roleLabels[message.authorRole];
+              return (
+                <li key={message.id} className="flex justify-center">
+                  <div className="flex max-w-full flex-wrap justify-center gap-x-2 rounded-full bg-muted px-3 py-1 text-center text-xs text-muted-foreground">
+                    <span>
+                      {opener}{" "}
+                      {message.messageType === "SESSION_OPENED" ? "เปิดการสนทนา" : "ปิดการสนทนา"}
+                    </span>
+                    {timestamp}
+                  </div>
+                </li>
+              );
+            }
+
+            const gallery = !!message.images?.length && (
+              <div className="w-64 max-w-full">
+                <EvidenceGallery
+                  images={message.images.map((image) => ({
+                    ...image,
+                    url: image.previewUrl,
+                    alt: image.fileName,
+                  }))}
+                />
+              </div>
+            );
             if (message.authorId === userId)
               return (
                 <li
@@ -75,9 +107,12 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
                     grouped && "-mt-1.5",
                   )}
                 >
-                  <p className="min-w-0 rounded-lg rounded-br-xs bg-primary px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-primary-foreground [overflow-wrap:anywhere]">
-                    {message.body}
-                  </p>
+                  {message.body && (
+                    <p className="min-w-0 rounded-lg rounded-br-xs bg-primary px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-primary-foreground [overflow-wrap:anywhere]">
+                      {message.body}
+                    </p>
+                  )}
+                  {gallery}
                   <div className="flex flex-wrap justify-end gap-x-2 px-1 text-xs text-muted-foreground">
                     <span className="font-semibold">คุณ</span>
                     {timestamp}
@@ -126,9 +161,12 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
                       </Badge>
                     </div>
                   )}
-                  <p className="min-w-0 rounded-lg rounded-bl-xs border border-border bg-card px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
-                    {message.body}
-                  </p>
+                  {message.body && (
+                    <p className="min-w-0 rounded-lg rounded-bl-xs border border-border bg-card px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+                      {message.body}
+                    </p>
+                  )}
+                  {gallery}
                   <div className="px-1">{timestamp}</div>
                 </div>
               </li>
@@ -139,75 +177,6 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
     </div>
   );
 }
-
-function ThreadComposer({ onSend }: { onSend: SendMessage }) {
-  const action = useActionFeedback();
-  const inputId = useId();
-  const [body, setBody] = useState("");
-  const [error, setError] = useState("");
-
-  function send() {
-    if (!body.trim() || Array.from(body.trim()).length > 5000) return;
-    void action.run(
-      () => onSend(body.trim()),
-      (result) => {
-        if (!result) setBody((current) => (current === body ? "" : current));
-        setError(result ?? "");
-      },
-    );
-  }
-
-  return (
-    <form
-      className="grid min-w-0 gap-2 border-t bg-card p-3 sm:p-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        send();
-      }}
-    >
-      <Field className="min-w-0 gap-2">
-        <FieldLabel htmlFor={inputId} className="sr-only">
-          ข้อความตอบกลับ
-        </FieldLabel>
-        <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-end gap-2">
-          <Textarea
-            id={inputId}
-            name="thread-message"
-            rows={1}
-            value={body}
-            aria-describedby={`${inputId}-hint`}
-            className="max-h-28 min-h-11 resize-none overflow-y-auto py-2.5 leading-6"
-            placeholder="พิมพ์ข้อความเพื่อส่งข้อมูลเพิ่มเติม…"
-            onChange={(event) => {
-              setBody(event.target.value);
-              setError("");
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              if (!event.repeat) send();
-            }}
-          />
-          <Button
-            type="submit"
-            className="min-h-11"
-            disabled={!body.trim() || Array.from(body.trim()).length > 5000 || action.pending}
-          >
-            <ActionLabel pending={action.pending}>
-              <Send aria-hidden="true" /> ส่ง
-            </ActionLabel>
-          </Button>
-        </div>
-        <FieldDescription id={`${inputId}-hint`} className="text-xs">
-          Enter เพื่อส่ง · Shift + Enter เพื่อขึ้นบรรทัดใหม่
-        </FieldDescription>
-      </Field>
-      {error && <ErrorNotice message={error} />}
-    </form>
-  );
-}
-
-type SendMessage = (body: string) => Promise<string | undefined>;
 
 export function LivePrivateThread({
   ticketId,
@@ -251,12 +220,13 @@ function LiveThreadResource({ ticketId, userId }: { ticketId: string; userId: st
   return (
     <ThreadPanel
       userId={userId}
+      ticketId={ticketId}
       messages={thread.messages}
       onSend={
         thread.canPost
-          ? async (body) => {
+          ? async (input) => {
               try {
-                await postThreadMessage(ticketId, body);
+                await postThreadMessage(ticketId, input);
                 reload();
               } catch (error) {
                 if (error instanceof ApiError && [401, 403, 409].includes(error.status)) reload();
@@ -271,11 +241,13 @@ function LiveThreadResource({ ticketId, userId }: { ticketId: string; userId: st
 
 function ThreadPanel({
   userId,
+  ticketId,
   messages,
   onSend,
 }: {
   userId: string;
   messages: PrivateMessage[];
+  ticketId: string;
   onSend?: SendMessage;
 }) {
   const headingId = useId();
@@ -297,15 +269,16 @@ function ThreadPanel({
             {canPost ? "เปิดสนทนา · รอข้อมูลเพิ่มเติม" : "ประวัติการสนทนา · อ่านอย่างเดียว"}
           </Badge>
         </div>
-        <p className="text-sm text-muted-foreground">
+        <p className="rounded-md border bg-card px-3 py-2 text-sm text-foreground">
           แชทส่วนตัวระหว่างผู้แจ้ง หน่วยงานที่รับผิดชอบ และผู้ตรวจสอบ
+          ระบบจะลบบทสนทนาและรูปภาพทั้งหมดอย่างถาวรเมื่อดำเนินการแก้ไขเรื่องนี้เสร็จสิ้น
         </p>
       </header>
       <div className="min-w-0 p-3 sm:p-4">
         <ThreadMessages messages={messages} userId={userId} />
       </div>
       {onSend ? (
-        <ThreadComposer onSend={onSend} />
+        <ThreadComposer ticketId={ticketId} onSend={onSend} />
       ) : (
         <p className="flex items-start gap-2 border-t bg-muted/60 px-4 py-3 text-sm text-muted-foreground">
           <LockKeyhole size={17} aria-hidden="true" className="mt-0.5 shrink-0" />

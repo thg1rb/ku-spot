@@ -74,3 +74,55 @@ export function reportErrors(
 export function usernameError(username: string) {
   if (!/^[a-zA-Z0-9_]{3,30}$/.test(username)) return "ใช้ตัวอักษรอังกฤษ ตัวเลข หรือขีดล่าง 3–30 ตัว";
 }
+
+export const maxThreadImagesPerMessage = 5;
+export const maxThreadImageBytes = 5 * 1024 * 1024;
+
+const fileExtension = /\.[^./\\]+$/;
+
+function resolveThreadImageMimeType(
+  file: Pick<File, "name" | "type">,
+): ReportImage["mimeType"] | null {
+  const name = file.name.trim();
+  if (fileExtension.test(name)) {
+    const mime = inferImageMimeType(name);
+    return !file.type || file.type === mime ? mime : null;
+  }
+  return file.type === "image/png" || file.type === "image/jpeg" ? file.type : null;
+}
+
+export function normalizeThreadImageFile(file: File): File {
+  const name = file.name.trim();
+  const mime = resolveThreadImageMimeType(file);
+  if (!mime) return file;
+
+  const baseName = !name || name === "blob" ? "pasted-image" : name;
+  const filename = fileExtension.test(name)
+    ? name
+    : `${baseName}.${mime === "image/png" ? "png" : "jpg"}`;
+  if (filename === file.name) return file;
+  return new File([file], filename, { type: mime, lastModified: file.lastModified });
+}
+
+export function threadImageError(file: Pick<File, "name" | "size" | "type">) {
+  if (!resolveThreadImageMimeType(file)) return "รองรับเฉพาะไฟล์ .png, .jpg และ .jpeg";
+  if (file.size <= 0 || file.size > maxThreadImageBytes) return "รูปภาพต้องมีขนาดไม่เกิน 5 MB ต่อไฟล์";
+}
+
+export async function threadImageContentError(file: File, url: string) {
+  const mime = resolveThreadImageMimeType(file);
+  if (!mime) return "ไฟล์รูปภาพไม่ถูกต้อง";
+  const signature = mime === "image/png" ? [137, 80, 78, 71, 13, 10, 26, 10] : [255, 216, 255];
+  try {
+    const bytes = new Uint8Array(await file.slice(0, signature.length).arrayBuffer());
+    if (!signature.every((byte, index) => byte === bytes[index])) return "ไฟล์รูปภาพไม่ถูกต้อง";
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const { naturalWidth: width, naturalHeight: height } = image;
+    if (!width || !height || width > 10000 || height > 10000 || width * height > 40000000)
+      return "ความละเอียดของรูปภาพเกินขนาดที่รองรับ";
+  } catch {
+    return "ไม่สามารถอ่านไฟล์รูปภาพได้";
+  }
+}

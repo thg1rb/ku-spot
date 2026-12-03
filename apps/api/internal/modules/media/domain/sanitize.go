@@ -19,8 +19,16 @@ var pngSignature = []byte{0x89, 'P', 'N', 'G', 13, 10, 26, 10}
 var jpegSignature = []byte{0xff, 0xd8, 0xff}
 
 func Sanitize(raw []byte) (data []byte, mimeType string, err error) {
-	if len(raw) > MaxImageBytes {
-		return nil, "", ErrMediaTooLarge
+	return SanitizeWithLimit(raw, MaxImageBytes)
+}
+
+func SanitizeWithLimit(raw []byte, maxBytes int) (data []byte, mimeType string, err error) {
+	tooLarge := ErrMediaTooLarge
+	if maxBytes == MaxThreadImageBytes {
+		tooLarge = ErrThreadMediaTooLarge
+	}
+	if len(raw) > maxBytes {
+		return nil, "", tooLarge
 	}
 	var decodeConfig func(io.Reader) (image.Config, error)
 	var decode func(io.Reader) (image.Image, error)
@@ -47,20 +55,23 @@ func Sanitize(raw []byte) (data []byte, mimeType string, err error) {
 	if err != nil {
 		return nil, "", ErrImageCorrupt
 	}
-	var output imageBuffer
+	output := imageBuffer{limit: maxBytes}
 	if err := encode(&output, pixels); err != nil {
 		if errors.Is(err, ErrMediaTooLarge) {
-			return nil, "", ErrMediaTooLarge
+			return nil, "", tooLarge
 		}
 		return nil, "", err
 	}
 	return output.Bytes(), mimeType, nil
 }
 
-type imageBuffer struct{ bytes.Buffer }
+type imageBuffer struct {
+	bytes.Buffer
+	limit int
+}
 
 func (b *imageBuffer) Write(p []byte) (int, error) {
-	if len(p) > MaxImageBytes-b.Len() {
+	if len(p) > b.limit-b.Len() {
 		return 0, ErrMediaTooLarge
 	}
 	return b.Buffer.Write(p)

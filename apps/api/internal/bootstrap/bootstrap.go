@@ -63,6 +63,7 @@ type Application struct {
 	tickets       *tickets.Service
 	maintenance   maintenance
 	notifications *notifications.Service
+	threadPurger  *threads.Purger
 }
 
 func (a *Application) Drain(ctx context.Context) error {
@@ -78,6 +79,9 @@ func (a *Application) Drain(ctx context.Context) error {
 	}
 	if a.notifications != nil {
 		err = errors.Join(err, a.notifications.Wait(ctx))
+	}
+	if a.threadPurger != nil {
+		err = errors.Join(err, a.threadPurger.Wait(ctx))
 	}
 	return err
 }
@@ -120,7 +124,8 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	}
 	aiClient := ai.NewClient(aiBase, settings.AIAPIKey)
 	activityUploadTimeout := http.RouteTimeout{Method: fiber.MethodPost, Pattern: "/api/v1" + mediaHTTP.ActivityPath, Budget: 25 * time.Second}
-	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout, mergePreviewTimeout, activityUploadTimeout)
+	threadUploadTimeout := http.RouteTimeout{Method: fiber.MethodPost, Pattern: "/api/v1" + mediaHTTP.ThreadUploadPath, Budget: 25 * time.Second}
+	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout, mergePreviewTimeout, activityUploadTimeout, threadUploadTimeout)
 	handler, identityService, masterService, auditService := registerIdentity(app, db, settings.Auth, auth.NewGoogle(settings.Auth), time.Now)
 	var reverseGeocoder reports.ReverseGeocoder
 	if settings.GeocoderEnabled {
@@ -137,11 +142,19 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	ticketService, activityService := registerTicketOperations(app, db, handler, objects, auditService, hook, time.Now)
 	notificationService.SetEvidenceReader(activityEvidenceReader{activityService})
 	repo := ticketDB.New(db)
-	threadService := threads.Service{Store: threadsDB.Repository{Repository: repo, Connection: db}, Audit: auditService, Notifications: notificationService, Now: time.Now}
+	threadRepo := threadsDB.Repository{Repository: repo, Connection: db}
+	threadService := threads.Service{Store: threadRepo, Audit: auditService, Notifications: notificationService, Now: time.Now}
+	threadImages := media.NewThreadImages(mediaDB.ThreadRepository{Connection: db}, objects, &threadService, time.Now)
+	threadService.Images = threadImages
+	threadPurger := threads.NewPurger(threadRepo, threadImages, auditService)
+	threadPurger.SetBaseContext(ctx)
+	ticketService.SetThreadHooks(&threadService, threadPurger)
+	reviewService.SetThreadPurger(threadPurger)
 	feedbackService := feedback.Service{Store: feedbackDB.Repository{Repository: repo, Connection: db}, Audit: auditService}
 	ticketService.SetFeedbackReader(feedbackService)
 	api := app.Group("/api/v1")
 	threadsHTTP.Register(api, threadService, handler)
+	mediaHTTP.RegisterThread(api, threadImages, handler)
 	feedbackHTTP.Register(api, feedbackService, handler)
 	analyticsHTTP.Register(api, analytics.Service{Store: analyticsDB.Repository{DB: db}}, handler)
 	reportService.SetBaseContext(ctx)
@@ -155,7 +168,8 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	}
 	return &Application{
 		Server: app, Database: db, review: reviewService, tickets: ticketService, notifications: notificationService,
-		maintenance: maintenance{interval: interval, media: mediaService, activity: activityService, identity: identityService, reports: reportService, review: reviewService},
+		threadPurger: threadPurger,
+		maintenance:  maintenance{threadImages: threadImages, interval: interval, media: mediaService, activity: activityService, identity: identityService, reports: reportService, review: reviewService},
 	}, nil
 }
 

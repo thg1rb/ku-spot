@@ -2,9 +2,11 @@ package http
 
 import (
 	"errors"
+
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 	auth "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/adapters/inbound/http"
+	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/application"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
@@ -36,21 +38,35 @@ func Register(r fiber.Router, s application.Service, h *auth.Handler) {
 				return apperror.Invalid
 			}
 			var input struct {
-				Body string `json:"body"`
+				Body     string   `json:"body"`
+				ImageIDs []string `json:"imageIds"`
 			}
-			if err := platform.DecodeJSON(c, &input); err != nil {
+			if route.request {
+				if len(c.BodyRaw()) > 0 {
+					var empty *struct{}
+					if err := platform.DecodeJSON(c, &empty); err != nil {
+						return err
+					}
+					if empty == nil {
+						return apperror.Invalid
+					}
+				}
+			} else if err := platform.DecodeJSON(c, &input); err != nil {
 				return err
 			}
 			actor, _ := auth.Actor(c)
-			result, err := s.Write(c.Context(), id.String(), actor, input.Body, route.request)
+			if route.request {
+				result, err := s.OpenThread(c.Context(), id.String(), actor)
+				if err != nil {
+					return mapError(err)
+				}
+				return c.Status(201).JSON(result)
+			}
+			result, err := s.PostMessage(c.Context(), id.String(), actor, input.Body, input.ImageIDs)
 			if err != nil {
 				return mapError(err)
 			}
-			c.Status(201)
-			if route.request {
-				return c.JSON(result)
-			}
-			return c.JSON(result.Message)
+			return c.Status(201).JSON(result)
 		})
 	}
 }
@@ -67,8 +83,10 @@ func mapError(err error) error {
 		return apperror.New(409, "TRANSITION_FORBIDDEN", "The Ticket cannot enter this status.")
 	case errors.Is(err, domain.ErrReadOnly):
 		return apperror.New(409, "THREAD_READ_ONLY", "The thread is read-only.")
-	case errors.Is(err, domain.ErrBody):
-		return apperror.New(422, "VALIDATION_ERROR", "Provide a message of 1–5000 characters.")
+	case errors.Is(err, domain.ErrBody), errors.Is(err, media.ErrInvalidBinding):
+		return apperror.New(422, "VALIDATION_ERROR", "Provide up to 5000 characters and up to five eligible images. A message needs text or an image.")
+	case errors.Is(err, application.ErrImagesUnavailable):
+		return apperror.Unavailable
 	default:
 		return err
 	}

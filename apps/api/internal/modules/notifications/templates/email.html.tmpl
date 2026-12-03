@@ -81,22 +81,10 @@
   <p style="margin:12px 0 0;color:#525C56;">คุณสามารถดูรายละเอียดในรายงานของฉัน หรือส่งรายงานใหม่พร้อมข้อมูลที่ปรับปรุงแล้ว</p>
 
   {{else if .Thread}}
-  <p style="margin:0 0 12px;font-size:13px;color:#525C56;overflow-wrap:anywhere;">เรื่องที่เกี่ยวข้อง: {{template "number" .TicketNumber}} · <strong style="color:#161B18;">{{.TicketTitle}}</strong></p>
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#FFFFFF" style="border:1px solid #E2E4DF;{{roleBorder .Role}};border-radius:8px;">
-    <tr><td class="card-section" bgcolor="#FAFAF8" style="padding:14px 18px;border-bottom:1px solid #EAECE8;background-color:#FAFAF8;">
-      <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-        <td aria-hidden="true" width="32" valign="top"><span style="display:block;width:32px;height:32px;text-align:center;border-radius:999px;font-size:14px;font-weight:700;line-height:32px;{{roleTint .Role}}">{{initial .Username}}</span></td>
-        <td valign="middle" style="padding-left:10px;">
-          <strong style="overflow-wrap:anywhere;">@{{.Username}}</strong> <span style="display:inline-block;padding:1px 6px;border:1px solid #E2E4DF;border-radius:4px;background-color:#FFFFFF;font-size:12px;color:#525C56;">{{role .Role}}</span>
-          {{if or (and (eq .Role "DEPARTMENT_STAFF") .AuthorDepartment) (date .MessageAt)}}<div style="margin-top:3px;font-size:12px;color:#525C56;">{{if and (eq .Role "DEPARTMENT_STAFF") .AuthorDepartment}}สังกัด: {{.AuthorDepartment}}{{if date .MessageAt}} · {{end}}{{end}}{{date .MessageAt}}</div>{{end}}
-        </td>
-      </tr></table>
-    </td></tr>
-    <tr><td class="card-section" style="padding:16px 18px;overflow-wrap:anywhere;">{{template "multiline" .Excerpt}}</td></tr>
-  </table>
-  <p style="margin:12px 0 0;font-size:12px;color:#525C56;">ข้อความนี้อยู่ในช่องทางสนทนาส่วนตัว มองเห็นได้เฉพาะผู้แจ้งปัญหา เจ้าหน้าที่หน่วยงานที่รับผิดชอบ และผู้ตรวจสอบเท่านั้น</p>
+  <p style="margin:0 0 12px;overflow-wrap:anywhere;">{{template "number" .TicketNumber}} · <strong>{{.TicketTitle}}</strong></p>
+  {{with date .OpenedAt}}<p style="margin:0;font-size:13px;color:#525C56;">เปิดเมื่อ {{.}}</p>{{end}}
 
-  {{else if .Progress}}
+{{else if .Progress}}
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#FAFAF8" style="border:1px solid #E2E4DF;border-radius:8px;background-color:#FAFAF8;"><tr><td class="card-section" style="padding:16px 18px;">
     <div style="margin:0 0 8px;font-size:16px;font-weight:700;overflow-wrap:anywhere;">{{.TicketTitle}}</div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0">

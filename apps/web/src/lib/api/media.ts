@@ -30,3 +30,13 @@ export function uploadActivityImage(file: File, signal?: AbortSignal): Promise<S
 export function activityImagePreviewUrl(imageId: string): string {
   return "/api/v1/media/activity-images/" + encodeURIComponent(imageId);
 }
+
+export function uploadThreadImage(ticketId: string, file: File, signal?: AbortSignal) {
+  const body = new FormData();
+  body.append("file", file);
+  return apiFetch<StagedReportImage>(`/tickets/${encodeURIComponent(ticketId)}/thread/images`, {
+    method: "POST",
+    body,
+    signal,
+  });
+}
