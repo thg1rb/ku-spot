@@ -96,6 +96,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-RPT-013` | Reporters may cancel a `PENDING_REVIEW` Report before Reviewer confirmation/rejection. |
 | `BR-RPT-014` | Reporters may initiate a new Report from an Active Ticket's detail page ("Report this issue too"). |
 | `BR-RPT-015` | A Reporter-selected Target Ticket is an advisory hint only — never the final matching decision. |
+| `BR-RPT-016` | Reporters may duplicate their own `REJECTED` or `CANCELLED` Reports into new `DRAFT` Reports with independent copies of their EXIF-stripped images. The original Report stays final and both records keep their own retention rules (`BR-RET-001`–`002`). |
 
 ---
 
@@ -337,6 +338,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Read Public Feed / Map / Ticket / Confirmed Report / Public Profile | Yes | Yes | Yes | Yes | Yes | Public DTO only (`BR-AUTH-010`) |
 | Set / Change own Username | No | Yes | Yes | Yes | Yes | Unique check (`BR-AUTH-006`) |
 | Save/Edit/Submit/Cancel own Draft or Pending Report | No | Yes | — | — | No | Owner only; before Confirm/Reject |
+| Duplicate own Rejected or Cancelled Report to Draft | No | Yes | — | — | No | Owner only (`BR-RPT-016`) |
 | Review / Confirm / Reject Pending Report | No | No | Yes | No | No | **Not Reporter of Report** (`BR-ROLE-004`) + latest `version`; for `confirm-existing`, also **Not Reporter of Target Ticket** |
 | Review Ticket AI Re-evaluation | No | No | Yes | No | No | **Active Ticket** + **Not a Confirmed Reporter of the Ticket** |
 | Add / Remove Responsible Departments on Active Ticket | No | No | Yes | No | No | Active Ticket + **Not Reporter of Ticket** |

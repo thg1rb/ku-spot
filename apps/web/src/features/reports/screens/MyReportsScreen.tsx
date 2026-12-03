@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import {
   ArrowRight,
   Ban,
   CheckCircle2,
   Clock,
+  CopyPlus,
   FileEdit,
   FileText,
   Plus,
@@ -34,7 +36,7 @@ import { formatThaiDateTime } from "@/lib/format";
 import { useCallback, useRef, useState } from "react";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { cancelPendingReport, listMyReports } from "@/lib/api/reports";
+import { cancelPendingReport, duplicateReportToDraft, listMyReports } from "@/lib/api/reports";
 import type { ReportStatus } from "@/types/domain";
 import { asReport, reportErrorMessage } from "../liveReport";
 import { ReporterAccess, ReportLoadError } from "../components/ReporterAccess";
@@ -61,6 +63,7 @@ function MyReportsLoading() {
 }
 
 function ReportList({ canWrite }: { canWrite: boolean }) {
+  const router = useRouter();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const debounced = useDebouncedValue(query.trim());
@@ -68,6 +71,8 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
   const { requestedPage, size, setPage } = pagination;
   const [cancelling, setCancelling] = useState<string>();
   const cancellingRef = useRef(false);
+  const [duplicating, setDuplicating] = useState<string>();
+  const duplicatingRef = useRef(false);
   const [error, setError] = useState("");
   const load = useCallback(
     (signal: AbortSignal) =>
@@ -106,8 +111,26 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
   };
   const counts = response.counts;
 
+  const actionsDisabled = !!cancelling || !!duplicating || resource.isRefreshing;
+
+  async function duplicate(id: string) {
+    if (duplicatingRef.current || cancellingRef.current || resource.isRefreshing) return;
+    duplicatingRef.current = true;
+    setDuplicating(id);
+    setError("");
+    try {
+      const draft = await duplicateReportToDraft(id);
+      toast.success("คัดลอกข้อมูลและรูปภาพเป็นฉบับร่างใหม่แล้ว");
+      router.push(`/reports/new?draftId=${draft.id}`);
+    } catch (cause) {
+      setError(reportErrorMessage(cause));
+      setDuplicating(undefined);
+      duplicatingRef.current = false;
+    }
+  }
+
   async function cancel(id: string) {
-    if (cancellingRef.current) return;
+    if (cancellingRef.current || duplicatingRef.current || resource.isRefreshing) return;
     setError("");
     setCancelling(id);
     cancellingRef.current = true;
@@ -303,7 +326,7 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
                 </Button>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
-                    <Button variant="destructive" disabled={!!cancelling || resource.isRefreshing}>
+                    <Button variant="destructive" disabled={actionsDisabled}>
                       ยกเลิกรายงาน
                     </Button>
                   </AlertDialogTrigger>
@@ -316,13 +339,27 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>กลับ</AlertDialogCancel>
-                      <AlertDialogAction onClick={() => void cancel(report.id)}>
+                      <AlertDialogAction
+                        disabled={actionsDisabled}
+                        onClick={() => void cancel(report.id)}
+                      >
                         ยืนยันยกเลิกรายงาน
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
                 </AlertDialog>
               </div>
+            ) : canWrite && (report.status === "REJECTED" || report.status === "CANCELLED") ? (
+              <Button
+                variant="outline"
+                className="min-h-11"
+                disabled={actionsDisabled}
+                aria-busy={duplicating === report.id}
+                onClick={() => void duplicate(report.id)}
+              >
+                <CopyPlus aria-hidden="true" />
+                {duplicating === report.id ? "กำลังคัดลอก…" : "คัดลอกเป็นฉบับร่างใหม่"}
+              </Button>
             ) : linkedTicketNumber ? (
               <Button asChild variant="outline">
                 <Link href={`/tickets/${linkedTicketNumber}`}>

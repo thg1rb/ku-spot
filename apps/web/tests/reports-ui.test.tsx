@@ -12,9 +12,14 @@ import type { CampusLocation, ReportLocation } from "@/types/domain";
 
 const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
+  push: vi.fn(),
+  success: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: mocks.replace }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: mocks.replace, push: mocks.push }),
+}));
+vi.mock("sonner", () => ({ toast: { success: mocks.success } }));
 vi.mock("@/features/map", () => ({
   CampusMapPicker: ({
     locations,
@@ -82,13 +87,14 @@ function open(element: ReactNode) {
 
 function installFetch(
   handle: (path: string, options: RequestInit) => Response | Promise<Response>,
+  roles = ["REPORTER"],
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
       return Response.json({
         id: "reporter",
         username: "reporter",
-        roles: ["REPORTER"],
+        roles,
         isActive: true,
       });
     if (path === "/api/v1/public/master-data")
@@ -603,4 +609,148 @@ it("requires Google sign-in before a development guest can create a report", asy
   expect(await screen.findByText("กรุณาเข้าสู่ระบบเพื่อดำเนินการ")).toBeTruthy();
   expect(screen.queryByLabelText("หัวข้อรายงาน")).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+const duplicateLabel = "คัดลอกเป็นฉบับร่างใหม่";
+const copyingLabel = "กำลังคัดลอก…";
+const rejectedSource = { ...pending, id: "rejected-id", status: "REJECTED" } satisfies ReportDetail;
+const cancelledSource = {
+  ...pending,
+  id: "cancelled-id",
+  status: "CANCELLED",
+  cancelledAt: timestamp,
+} satisfies ReportDetail;
+const copiedImage = {
+  ...image,
+  id: "cloned-image",
+  previewUrl: "/api/v1/media/report-images/cloned-image",
+};
+const duplicatedDraft = {
+  ...pending,
+  id: "new-draft-id",
+  status: "DRAFT",
+  reportNumber: null,
+  submittedAt: null,
+  images: [copiedImage],
+} satisfies ReportDetail;
+
+it.each([true, false])(
+  "shows duplicate only on eligible writable cards (canWrite=%s)",
+  async (canWrite) => {
+    installFetch(
+      () =>
+        list([
+          rejectedSource,
+          cancelledSource,
+          pending,
+          { ...duplicatedDraft, id: "existing-draft" },
+          { ...pending, id: "confirmed-id", status: "CONFIRMED" },
+        ]),
+      [canWrite ? "REPORTER" : "REVIEWER"],
+    );
+    open(<MyReportsScreen />);
+    await screen.findByRole("heading", { name: "รายงานของฉัน" });
+    const cards = screen.getAllByRole("listitem");
+    expect(cards).toHaveLength(5);
+    cards.forEach((card, index) => {
+      expect(Boolean(within(card).queryByRole("button", { name: duplicateLabel }))).toBe(
+        canWrite && index < 2,
+      );
+    });
+  },
+);
+
+it("submits one duplicate request, navigates, and allows removing the copied image", async () => {
+  const copying = Promise.withResolvers<Response>();
+  const path = "/api/v1/reports/rejected-id/duplicate-draft";
+  const draftPath = "/api/v1/reports/new-draft-id";
+  const fetch = installFetch((url, options) => {
+    if (url === path) return copying.promise;
+    if (url === draftPath) return Response.json(duplicatedDraft);
+    if (url === draftPath + "/draft") {
+      expect(JSON.parse(options.body as string)).toMatchObject({
+        imageIds: [],
+        locationId: location.locationId,
+        locationDetailNote: location.detailNote,
+        lat: location.lat,
+        lng: location.lng,
+      });
+      return Response.json({ ...duplicatedDraft, images: [] });
+    }
+    return list([rejectedSource, cancelledSource, pending]);
+  });
+  const listView = open(<MyReportsScreen />);
+  const [first, second] = await screen.findAllByRole("button", { name: duplicateLabel });
+  fireEvent.click(first);
+  fireEvent.click(first);
+  fireEvent.click(second);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: copyingLabel }).disabled).toBe(true);
+  expect((second as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "ยกเลิกรายงาน" }).disabled).toBe(
+    true,
+  );
+  expect(fetch.mock.calls.filter(([url]) => url === path)).toHaveLength(1);
+  expect(fetch).toHaveBeenCalledWith(path, expect.objectContaining({ method: "POST", body: "{}" }));
+  copying.resolve(Response.json(duplicatedDraft, { status: 201 }));
+  await waitFor(() =>
+    expect(mocks.push).toHaveBeenCalledExactlyOnceWith("/reports/new?draftId=new-draft-id"),
+  );
+  expect(mocks.success).toHaveBeenCalledWith("คัดลอกข้อมูลและรูปภาพเป็นฉบับร่างใหม่แล้ว");
+  listView.unmount();
+
+  open(<CreateReportScreen draftId={duplicatedDraft.id} />);
+  expect(await screen.findByDisplayValue(duplicatedDraft.title)).toBeTruthy();
+  expect(screen.getByDisplayValue(duplicatedDraft.description)).toBeTruthy();
+  expect(screen.getByText("หมายเหตุสถานที่เดิมที่บันทึกไว้: หน้าลิฟต์")).toBeTruthy();
+  expect(screen.getByRole("img", { name: copiedImage.fileName }).getAttribute("src")).toBe(
+    copiedImage.previewUrl,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "ลบรูปภาพที่ 1" }));
+  fireEvent.click(screen.getByRole("button", { name: "บันทึกฉบับร่าง" }));
+  await waitFor(() => expect(mocks.replace).toHaveBeenCalledTimes(1));
+});
+
+it.each([
+  [409, "TRANSITION_FORBIDDEN", "สถานะรายงานเปลี่ยนแล้ว กรุณาตรวจสอบสถานะล่าสุดในรายงานของฉัน"],
+  [503, "SERVICE_UNAVAILABLE", "ไม่สามารถดำเนินการกับรายงานได้ กรุณาลองอีกครั้ง"],
+])("shows an inline duplicate error for HTTP %s", async (status, code, message) => {
+  installFetch((path) =>
+    path.endsWith("/duplicate-draft")
+      ? Response.json({ error: { code } }, { status })
+      : list([cancelledSource]),
+  );
+  open(<MyReportsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: duplicateLabel }));
+  expect(await screen.findByText(message)).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: duplicateLabel }).disabled).toBe(
+    false,
+  );
+  expect(mocks.push).not.toHaveBeenCalled();
+});
+
+it("disables duplication during cancellation and the resulting list refresh", async () => {
+  const cancelling = Promise.withResolvers<Response>();
+  const refreshing = Promise.withResolvers<Response>();
+  let requests = 0;
+  installFetch((path) => {
+    if (path.endsWith("/cancel")) return cancelling.promise;
+    return requests++ === 0 ? list([cancelledSource, pending]) : refreshing.promise;
+  });
+  open(<MyReportsScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: "ยกเลิกรายงาน" }));
+  fireEvent.click(await screen.findByRole("button", { name: "ยืนยันยกเลิกรายงาน" }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: duplicateLabel }).disabled).toBe(
+    true,
+  );
+  cancelling.resolve(Response.json(cancelledSource));
+  await screen.findByText("กำลังอัปเดตรายงาน…");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: duplicateLabel }).disabled).toBe(
+    true,
+  );
+  refreshing.resolve(list([cancelledSource]));
+  await waitFor(() => {
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: duplicateLabel }).disabled).toBe(
+      false,
+    );
+  });
 });

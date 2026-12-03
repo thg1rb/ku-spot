@@ -47,6 +47,7 @@ type ExpiredReport struct {
 }
 
 type Media interface {
+	CloneReportImages(ctx context.Context, sourceID, draftID, actorID string) ([]string, error)
 	BindToReport(context.Context, string, string, []string) ([]string, error)
 	ListByReportIDs(context.Context, []string) (map[string][]domain.AttachedImage, error)
 	StorageKeysByReportIDs(context.Context, []string) ([]string, error)
@@ -378,12 +379,7 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 				report.LatestAIRun = &pending
 			}
 		}
-		roles := make([]string, 0, len(actor.Roles))
-		for _, role := range actor.Roles {
-			roles = append(roles, string(role))
-		}
-		return s.audit.Record(tx, audit.Entry{EntityType: "REPORT", EntityID: report.ID, Action: action,
-			ActorType: "USER", ActorUserID: &actor.ID, ActorRoles: roles, DepartmentID: actor.DepartmentID, Details: details})
+		return s.recordReportAudit(tx, actor, report.ID, action, details)
 	})
 	if err != nil {
 		return domain.Report{}, err
@@ -393,6 +389,17 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 	}
 	s.media.DeleteObjects(ctx, detached)
 	return report, nil
+}
+
+func (s *Service) recordReportAudit(ctx context.Context, actor identity.User, id, action string, details map[string]any) error {
+	roles := make([]string, 0, len(actor.Roles))
+	for _, role := range actor.Roles {
+		roles = append(roles, string(role))
+	}
+	return s.audit.Record(ctx, audit.Entry{
+		EntityType: "REPORT", EntityID: id, Action: action, ActorType: "USER",
+		ActorUserID: &actor.ID, ActorRoles: roles, DepartmentID: actor.DepartmentID, Details: details,
+	})
 }
 
 func (s *Service) requireActiveTicket(ctx context.Context, id string) error {

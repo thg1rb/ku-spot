@@ -551,6 +551,10 @@ func (stubTxManager) WithTx(ctx context.Context, fn func(context.Context) error)
 
 type stubMedia struct{}
 
+func (stubMedia) CloneReportImages(context.Context, string, string, string) ([]string, error) {
+	return nil, nil
+}
+
 func (stubMedia) BindToReport(context.Context, string, string, []string) ([]string, error) {
 	return nil, nil
 }

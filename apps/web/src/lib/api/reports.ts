@@ -162,6 +162,10 @@ export function cancelPendingReport(id: string) {
   return write(reportPath(id) + "/cancel", "POST", {});
 }
 
+export function duplicateReportToDraft(reportId: string) {
+  return write(reportPath(reportId) + "/duplicate-draft", "POST", {});
+}
+
 export function rephraseReportText(input: RephraseReportRequest, signal?: AbortSignal) {
   return apiFetch<RephraseReportResponse>("/reports/rephrase", {
     method: "POST",

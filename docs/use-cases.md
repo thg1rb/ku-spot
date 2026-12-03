@@ -29,6 +29,7 @@
 | `UC-RPT-003` | Edit Pending Report | Reporter | `BR-RPT-008`..`012`, `BR-ROLE-004` |
 | `UC-RPT-004` | Cancel Pending Report | Reporter | `BR-RLC-006`, `BR-RLC-009`, `BR-RET-002` |
 | `UC-RPT-005` | Add Report from Existing Active Ticket | Reporter | `BR-RPT-014`..`015`, `BR-REV-003`..`005` |
+| `UC-RPT-006` | Duplicate Rejected or Cancelled Report to New Draft | Reporter | `BR-RPT-016`, `BR-RLC-005`..`006`, `BR-RET-001`..`002` |
 | `UC-AI-001` | Analyze and Match Report | AI Service | `BR-AI-001`..`013` |
 | `UC-AI-002` | Re-analyze Edited Pending Report | AI Service | `BR-RPT-009`..`012`, `BR-AI-020` |
 | `UC-AI-003` | Re-evaluate Ticket after attaching a Confirmed Report | AI Service / Reviewer | `BR-AI-014`, `BR-AI-015` |
@@ -127,6 +128,12 @@
 * **Preconditions:** Target Ticket is **Active** (`CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`).
 * **Main Flow:** Reporter opens Ticket Detail → chooses "Report this issue too" → System stores `requested_target_ticket_id` as a non-binding hint → Reporter fills normal report fields and submits (`PENDING_REVIEW`) → AI analyzes → Reviewer may confirm into the hinted ticket, choose another Active Ticket, create a New Ticket, or Reject (`BR-RPT-015`, `BR-REV-005`).
 * **Alternative:** If Target Ticket becomes Final before Reviewer confirms, linking to that Ticket is forbidden (`BR-TKT-005`).
+
+### `UC-RPT-006` — Duplicate Rejected or Cancelled Report to New Draft
+* **Preconditions:** An authenticated Reporter owns a `REJECTED` or `CANCELLED` Report.
+* **Main Flow:** The Reporter chooses Duplicate as a New Draft in My Reports. The system copies the Report content and independently stores copies of the sanitized images, audits the operation, and opens the new Draft for editing or submission.
+* **Failure:** The system shows an error and rolls back Draft creation if copying or saving fails.
+* **Retention:** Draft retention starts at duplication. The source and its images keep their original lifecycle and retention.
 
 ---
 
