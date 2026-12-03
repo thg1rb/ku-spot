@@ -69,6 +69,7 @@ type TicketSummarizer interface {
 }
 
 type ReevaluationStore interface {
+	OutdateTicketReevaluations(ctx context.Context, ticketIDs ...string) error
 	CreatePendingReevaluation(ctx context.Context, run TicketAIReevaluation) error
 	LoadReevaluationInput(ctx context.Context, ticketID string, revision int) (ReevaluationInput, bool, error)
 	CompleteReevaluation(ctx context.Context, reevalID string, out ReevaluationOutput) (bool, error)

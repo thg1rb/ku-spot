@@ -99,6 +99,18 @@ const ticket: PublicTicket = {
   viewerFeedback: null,
   publicActivities: [
     {
+      id: "ticket-update",
+      actorRole: "REVIEWER",
+      departmentId: null,
+      departmentName: null,
+      type: "TICKET_UPDATED",
+      oldStatus: null,
+      newStatus: null,
+      summary: "อัปเดตข้อมูลเรื่อง (หมวดหมู่ปัญหา)",
+      createdAt: stamp,
+      evidenceImages: [],
+    },
+    {
       id: "event",
       actorRole: "DEPARTMENT_STAFF",
       departmentId: "dept",
@@ -349,6 +361,7 @@ it("renders guest ticket evidence, confirmed report details, and the current pub
   holdTicket = false;
   pendingTicket.resolve(Response.json(ticket));
   await screen.findByText("Inspected gate");
+  expect(screen.getByText("อัปเดตข้อมูลเรื่อง (หมวดหมู่ปัญหา)")).toBeTruthy();
   expect(screen.getByRole("heading", { name: ticket.title })).toBeTruthy();
   expect(screen.getByText(ticket.categoryName)).toBeTruthy();
   const evidence = screen

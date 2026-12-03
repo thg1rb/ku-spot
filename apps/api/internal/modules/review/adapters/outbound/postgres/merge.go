@@ -131,17 +131,6 @@ func (r *Repository) MergeAffectedUsers(ctx context.Context, sourceID, targetID 
 	return inserted.RowsAffected, nil
 }
 
-func (r *Repository) OutdateTicketReevaluations(ctx context.Context, ticketIDs ...string) error {
-	if len(ticketIDs) == 0 {
-		return nil
-	}
-	return r.db.DB(ctx).Exec(`
-		UPDATE ticket_ai_reevaluations
-		SET is_outdated = true
-		WHERE ticket_id IN ? AND NOT is_reviewed AND NOT is_outdated
-	`, ticketIDs).Error
-}
-
 func (r *Repository) DeleteSourceTicket(ctx context.Context, sourceID, targetID string) ([]string, error) {
 	db := r.db.DB(ctx)
 	var keys []string

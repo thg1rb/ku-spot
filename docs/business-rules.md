@@ -96,7 +96,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-RPT-013` | Reporters may cancel a `PENDING_REVIEW` Report before Reviewer confirmation/rejection. |
 | `BR-RPT-014` | Reporters may initiate a new Report from an Active Ticket's detail page ("Report this issue too"). |
 | `BR-RPT-015` | A Reporter-selected Target Ticket is an advisory hint only — never the final matching decision. |
-| `BR-RPT-016` | Reporters may duplicate their own `REJECTED` or `CANCELLED` Reports into new `DRAFT` Reports with independent copies of their EXIF-stripped images. The original Report stays final and both records keep their own retention rules (`BR-RET-001`–`002`). A disabled preset location becomes a coordinate-only pin with the original location text on the new Draft. See [ADR 0021](decisions/0021-duplicate-final-report-to-draft.md). |
+| `BR-RPT-016` | Reporters may duplicate their own `REJECTED` or `CANCELLED` Reports into new `DRAFT` Reports with independent copies of their EXIF-stripped images. The original Report stays final and both records keep their own retention rules (`BR-RET-001`–`002`). A disabled preset location becomes a coordinate-only pin with the original location text on the new Draft. See [ADR 0022](decisions/0022-duplicate-final-report-to-draft.md). |
 
 ---
 
@@ -124,11 +124,12 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-REV-007` | Rejecting a Report requires a non-empty `rejection_reason`. |
 | `BR-REV-008` | Sensitive information (e.g., PII, personal attack, policy violation) is a valid reason to reject a Report. |
 | `BR-REV-009` | Reviewers must never review, confirm, or reject a Report they submitted themselves. Exact pending Report lookup in the Reviewer workspace denies access to the caller’s own Report. |
-| `BR-REV-010` | AI failure must never prevent Reviewers from reviewing, categorizing, matching, confirming, merging, or rejecting Reports/Tickets manually. |
+| `BR-REV-010` | AI failure must never prevent Reviewers from reviewing, categorizing, matching, confirming, merging, or rejecting Reports/Tickets manually, or from editing Active Ticket metadata. |
 | `BR-REV-011` | Reviewers may merge one Active Source Ticket into a different Active Target Ticket (`sourceTicketId != targetTicketId`; Final `RESOLVED` Tickets cannot be merged; see [ADR 0017](decisions/0017-reviewer-ticket-merge.md)). |
 | `BR-REV-012` | Reviewers must never merge Tickets when the caller is a Confirmed Reporter of either the Source Ticket or the Target Ticket (`403 SEPARATION_OF_DUTIES_VIOLATION`). |
 | `BR-REV-013` | Merging transfers Confirmed Reports, pending hints, unique `ticket_affected_users`, and `email_notification_logs` from Source to Target, updates Target with Reviewer-verified fields (preserving retained completed Departments and evaluating `BR-DEP-007` Auto-`RESOLVED`), records `MERGE_TICKETS` audit logs for both Tickets, and permanently deletes the Source Ticket. |
 | `BR-REV-014` | AI merge synthesis (`POST /v1/triage/merge-tickets`) is strictly advisory; Reviewers confirm final merged Title, Summary, Category, Severity, and Responsible Departments. |
+| `BR-REV-015` | An active Reviewer may directly edit the Title, Summary, Category, and Severity of an Active Ticket if they are not a Confirmed Reporter of that Ticket. `RESOLVED` Tickets are immutable. |
 
 ---
 
@@ -343,6 +344,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Review Ticket AI Re-evaluation | No | No | Yes | No | No | **Active Ticket** + **Not a Confirmed Reporter of the Ticket** |
 | Add / Remove Responsible Departments on Active Ticket | No | No | Yes | No | No | Active Ticket + **Not Reporter of Ticket** |
 | Merge Two Active Tickets | No | No | Yes | No | No | Both Tickets Active + `source != target` + **Not Reporter of Source or Target Ticket** |
+| Edit Active Ticket Metadata | No | No | Yes | No | No | Active Ticket + **Not a Confirmed Reporter of Ticket** (`BR-REV-015`) |
 | Start Work / Resume Work / Record Action / Confirm Dept Completion | No | No | No | Yes | No | Assigned Dept + **Not Reporter of Ticket** (`BR-ROLE-005`) |
 | Request Additional Info (`WAITING_INFORMATION`) | No | No | Yes | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept (if Staff) + **Not Reporter of Ticket** (each opening emails eligible Confirmed Reporters) |
 | Read / Post in Additional Information Thread | No | Own Ticket | Any active Reviewer | Assigned Dept | No | Active non-Admin participant (`BR-THR-002`..`005`); **post only in `WAITING_INFORMATION`**, read-only history in `IN_PROGRESS` when messages exist. Follow-up posts do not queue email or a status event |

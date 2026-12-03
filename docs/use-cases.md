@@ -195,6 +195,12 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
   3. System locks both Ticket rows in sorted UUID order (`FOR UPDATE`), verifies both remain Active, moves Confirmed Reports, retargets pending `requested_target_ticket_id` hints and `email_notification_logs`, merges `ticket_affected_users` idempotently, updates Target fields & Departments (preserving completed retained Departments and evaluating `BR-DEP-007` Auto-`RESOLVED`), appends a `REPORT_ATTACHED` activity on Target, permanently deletes the Source Ticket row (cascading Source assignments, activities, thread messages, feedback, reevaluations, and `ticket_embeddings`), writes `MERGE_TICKETS` audit entries for both Tickets, and refreshes Target `ticket_embeddings` post-commit (`ADR 0017`).
 * **Alternative:** AI preview outage returns `503` without blocking manual editing and merge submission; if either Ticket became `RESOLVED`, reject with `409 TICKET_IS_FINAL`.
 
+### `UC-REV-008` — Edit Active Ticket Metadata
+
+* **Preconditions:** Active Reviewer session and an Active Ticket with no Confirmed Report owned by the Reviewer (`BR-REV-015`).
+* **Main Flow:** Reviewer opens the Ticket editor, updates Title, Summary, Category, or Severity, and saves all four fields. The system locks and checks the Ticket, validates the fields, and returns its saved metadata. A changed edit increments the AI re-evaluation revision, marks unreviewed runs outdated, records a public activity and audit diff, and refreshes the embedding after commit.
+* **Alternatives:** Identical values preserve the current Ticket and produce no events. A resolved Ticket returns `409 TICKET_IS_FINAL`. A Confirmed Reporter receives `403 SEPARATION_OF_DUTIES_VIOLATION`. Invalid field values return `422 VALIDATION_ERROR`. A valid Category UUID that references a missing or inactive category returns `422 CATEGORY_UNAVAILABLE`.
+
 ---
 
 ## 7. Public Access & Map Use Cases
