@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { CampusMap } from "@/features/map";
-import { LoadErrorState } from "@/components/shared/LoadErrorState";
+import { groupMapMarkers, ticketPinPalettes } from "@/features/map/mapMarkers";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { queryString } from "@/lib/api/client";
 import { getPublicMasterData, type PublicMasterData } from "@/lib/api/masterdata";
@@ -13,10 +14,11 @@ import {
   listPublicMapTickets,
   listPublicTickets,
   type PublicFilters,
+  type PublicMapMarker,
 } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
 import type { Severity } from "@/types/domain";
-import { Info, List, ListFilter, Map, Plus, Search } from "lucide-react";
+import { Image as ImageIcon, Info, List, ListFilter, Map, Plus, Search } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -39,6 +41,7 @@ import {
   PageFrame,
 } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { PaginationBar, type PageSize } from "@/components/shared/PaginationBar";
 import {
   SeverityBadge,
@@ -177,9 +180,58 @@ function FeedLoading({ map }: { map: boolean }) {
   );
 }
 
+const mapLegendItems = [
+  { label: ticketStatusLabels.CONFIRMED, palette: ticketPinPalettes.CONFIRMED },
+  { label: ticketStatusLabels.IN_PROGRESS, palette: ticketPinPalettes.IN_PROGRESS },
+  { label: `${ticketStatusLabels.RESOLVED} (ทั้งหมด)`, palette: ticketPinPalettes.RESOLVED },
+];
+
+function MapTicketPreviewCard({ ticket }: { ticket: PublicMapMarker }) {
+  const titleId = `map-ticket-title-${ticket.ticketNumber}`;
+  return (
+    <section
+      className="grid gap-4 rounded-md border border-border bg-muted/40 p-4 sm:grid-cols-[12rem_minmax(0,1fr)] sm:items-start"
+      aria-labelledby={titleId}
+    >
+      <div className="relative grid aspect-[16/10] w-full place-items-center overflow-hidden rounded-md border border-border bg-muted text-muted-foreground sm:aspect-[4/3]">
+        {ticket.thumbnailUrl ? (
+          <Image
+            unoptimized
+            src={ticket.thumbnailUrl}
+            alt={`ภาพประกอบ ${ticket.title}`}
+            fill
+            sizes="(min-width: 640px) 192px, 100vw"
+            className="object-cover"
+          />
+        ) : (
+          <ImageIcon size={22} className="text-muted-foreground/40" aria-hidden="true" />
+        )}
+      </div>
+      <div className="grid min-w-0 gap-2">
+        <span className="text-xs text-muted-foreground tabular-nums">{ticket.ticketNumber}</span>
+        <h3 id={titleId} className="font-semibold">
+          {ticket.title}
+        </h3>
+        <div className="flex flex-wrap gap-2">
+          <StatusBadge status={ticket.status} />
+          <SeverityBadge level={ticket.severity} />
+          <CategoryBadge categoryId={ticket.categoryId} name={ticket.categoryName} />
+        </div>
+        <p className="text-sm">{ticket.locationName}</p>
+        <p className="text-sm text-muted-foreground">
+          {ticket.reportCount} รายงาน · {ticket.affectedCount} ผู้ได้รับผลกระทบ
+        </p>
+        <Button asChild variant="outline" className="justify-self-start">
+          <Link href={`/tickets/${encodeURIComponent(ticket.ticketNumber)}`}>ดูรายละเอียดเรื่อง</Link>
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "map" }) {
   const map = mode === "map";
-  const [selectedNumber, setSelectedNumber] = useState<string>();
+  const [selectedKey, setSelectedKey] = useState<string>();
   const params = useSearchParams();
   const { session } = useLiveSession();
   const user = session.user;
@@ -236,8 +288,24 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
   const feedPage = feed.result.status === "ready" ? feed.result.value : feed.previousValue;
   const mapResult =
     markers.result.status === "ready" ? markers.result.value : markers.previousValue;
-  const pins = mapResult?.items ?? [];
-  const selected = pins.find((item) => item.ticketNumber === selectedNumber);
+  const pins = useMemo(() => mapResult?.items ?? [], [mapResult]);
+  const mapGroups = useMemo(() => groupMapMarkers(pins), [pins]);
+  const mapPins = useMemo(
+    () =>
+      mapGroups.map((group) => ({
+        id: group.key,
+        lat: group.lat,
+        lng: group.lng,
+        label: group.label,
+        color: group.palette.color,
+        stroke: group.palette.stroke,
+        textColor: group.palette.textColor,
+        count: group.tickets.length,
+        selected: group.key === selectedKey,
+      })),
+    [mapGroups, selectedKey],
+  );
+  const selectedGroup = mapGroups.find((group) => group.key === selectedKey);
   const total = map
     ? (mapResult?.totalItems ?? pins.length)
     : (feedPage?.pagination.totalItems ?? 0);
@@ -253,7 +321,7 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
     );
   function update(value: Filters) {
     setFilters(value);
-    setSelectedNumber(undefined);
+    setSelectedKey(undefined);
     setPage(1);
   }
   function clear() {
@@ -304,7 +372,7 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
               value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
-                setSelectedNumber(undefined);
+                setSelectedKey(undefined);
                 setPage(1);
               }}
             />
@@ -384,43 +452,46 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
         </div>
       ) : map && pins.length ? (
         <section className="campus-panel grid gap-3 p-3">
-          <CampusMap
-            pins={pins.map((item) => ({
-              id: item.ticketNumber,
-              lat: item.lat,
-              lng: item.lng,
-              label: item.title,
-            }))}
-            onSelect={setSelectedNumber}
-          />
+          <CampusMap pins={mapPins} onSelect={setSelectedKey} />
+          <ul
+            aria-label="คำอธิบายสีหมุดบนแผนที่"
+            className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground"
+          >
+            {mapLegendItems.map((item) => (
+              <li key={item.label} className="inline-flex items-center gap-1.5">
+                <span
+                  className="size-2.5 shrink-0 rounded-full border"
+                  style={{
+                    backgroundColor: item.palette.color,
+                    borderColor: item.palette.stroke,
+                  }}
+                  aria-hidden="true"
+                />
+                <span>{item.label}</span>
+              </li>
+            ))}
+          </ul>
           <div aria-live="polite">
-            {selected && (
-              <section
-                className="grid gap-2 rounded-md border border-border bg-muted/40 p-4"
-                aria-labelledby="map-ticket-title"
-              >
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {selected.ticketNumber}
-                </span>
-                <h3 id="map-ticket-title" className="font-semibold">
-                  {selected.title}
-                </h3>
-                <div className="flex flex-wrap gap-2">
-                  <StatusBadge status={selected.status} />
-                  <SeverityBadge level={selected.severity} />
-                  <CategoryBadge categoryId={selected.categoryId} name={selected.categoryName} />
-                </div>
-                <p className="text-sm">{selected.locationName}</p>
-                <p className="text-sm text-muted-foreground">
-                  {selected.reportCount} รายงาน · {selected.affectedCount} ผู้ได้รับผลกระทบ
-                </p>
-                <Button asChild variant="outline" className="justify-self-start">
-                  <Link href={`/tickets/${encodeURIComponent(selected.ticketNumber)}`}>
-                    ดูรายละเอียดเรื่อง
-                  </Link>
-                </Button>
-              </section>
-            )}
+            {selectedGroup &&
+              (selectedGroup.tickets.length === 1 ? (
+                <MapTicketPreviewCard ticket={selectedGroup.tickets[0]} />
+              ) : (
+                <section className="grid gap-3" aria-labelledby="map-location-title">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-border pt-3">
+                    <h3 id="map-location-title" className="text-sm font-semibold text-foreground">
+                      {selectedGroup.locationName}{" "}
+                      <span className="font-normal text-muted-foreground tabular-nums">
+                        ({selectedGroup.tickets.length} เรื่อง)
+                      </span>
+                    </h3>
+                  </div>
+                  <div className="grid gap-3">
+                    {selectedGroup.tickets.map((item) => (
+                      <MapTicketPreviewCard key={item.id} ticket={item} />
+                    ))}
+                  </div>
+                </section>
+              ))}
           </div>
         </section>
       ) : feedPage?.items.length ? (
