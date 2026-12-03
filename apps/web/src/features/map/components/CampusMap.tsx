@@ -8,10 +8,18 @@ import { campusBounds, inCampus } from "@/lib/domain/validation";
 import "leaflet/dist/leaflet.css";
 
 type Point = { lat: number; lng: number };
-type Pin = Point & { id: string; label: string };
+export type MapPinItem = Point & {
+  id: string;
+  label: string;
+  color?: string;
+  stroke?: string;
+  textColor?: string;
+  count?: number;
+  selected?: boolean;
+};
 
 export interface CanvasProps {
-  pins: Pin[];
+  pins: MapPinItem[];
   point?: Point;
   onPoint?: (point: Point) => void;
   onSelect?: (id: string) => void;
@@ -37,7 +45,7 @@ export function CampusMap({
   point,
   onPoint,
   onSelect,
-}: Omit<CanvasProps, "onOffline" | "pins"> & { pins?: Pin[] }) {
+}: Omit<CanvasProps, "onOffline" | "pins"> & { pins?: MapPinItem[] }) {
   const [fallback, setFallback] = useState(false);
   const schematic = fallback || (typeof navigator !== "undefined" && !navigator.onLine);
   const addPoint = onPoint
@@ -94,12 +102,31 @@ export function CampusMap({
                   type="button"
                   variant="outline"
                   size="icon"
-                  style={position(pin)}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
+                  style={{
+                    ...position(pin),
+                    ...(pin.color
+                      ? {
+                          backgroundColor: pin.color,
+                          borderColor: pin.stroke ?? pin.color,
+                          color: pin.textColor ?? "#ffffff",
+                        }
+                      : {}),
+                  }}
+                  className={
+                    pin.selected
+                      ? "absolute -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-foreground/60 ring-offset-1"
+                      : "absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
+                  }
                   aria-label={pin.label}
                   onClick={() => onSelect(pin.id)}
                 >
-                  <MapPin aria-hidden="true" />
+                  {(pin.count ?? 1) > 1 ? (
+                    <span className="text-xs font-semibold tabular-nums" aria-hidden="true">
+                      {pin.count}
+                    </span>
+                  ) : (
+                    <MapPin aria-hidden="true" />
+                  )}
                 </Button>
               ) : null,
             )}

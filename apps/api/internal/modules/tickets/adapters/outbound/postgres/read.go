@@ -19,11 +19,12 @@ import (
 const counts = `(SELECT count(*) FROM reports r WHERE r.ticket_id=t.id AND r.status='CONFIRMED') AS report_count,
 	(SELECT count(*) FROM ticket_affected_users a WHERE a.ticket_id=t.id) AS affected_count`
 
-const cardColumns = `t.id,t.ticket_number,t.title,t.summary,t.status,t.severity,t.category_id,c.name AS category_name,
-	t.location_id,t.location_name,t.location_detail_note AS detail_note,t.lat,t.lng,t.confirmed_at,t.resolved_at,t.resolution_summary,` + counts + `,
-	(SELECT i.id FROM (SELECT r.id FROM reports r WHERE r.ticket_id=t.id AND r.status='CONFIRMED'
+const thumbnailColumn = `(SELECT i.id FROM (SELECT r.id FROM reports r WHERE r.ticket_id=t.id AND r.status='CONFIRMED'
 	ORDER BY r.submitted_at, r.id LIMIT 1) first_report
 	JOIN report_images i ON i.report_id=first_report.id ORDER BY i.sort_order,i.id LIMIT 1) AS thumbnail_id`
+
+const cardColumns = `t.id,t.ticket_number,t.title,t.summary,t.status,t.severity,t.category_id,c.name AS category_name,
+	t.location_id,t.location_name,t.location_detail_note AS detail_note,t.lat,t.lng,t.confirmed_at,t.resolved_at,t.resolution_summary,` + counts + `,` + thumbnailColumn
 
 type cardRow struct {
 	ID, TicketNumber, Title, Summary, CategoryID, CategoryName string
@@ -161,9 +162,13 @@ func (r *Repository) ListMap(ctx context.Context, f app.Filter, page *pagination
 	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return app.MapResult{}, err
 	}
-	rows := []app.Marker{}
+	type markerRow struct {
+		app.Marker  `gorm:"embedded"`
+		ThumbnailID *string
+	}
+	var rows []markerRow
 	query := base.
-		Select("t.id,t.ticket_number,t.title,t.status,t.severity,t.lat,t.lng,t.location_name,t.category_id,c.name AS category_name,t.confirmed_at," + counts).
+		Select("t.id,t.ticket_number,t.title,t.status,t.severity,t.lat,t.lng,t.location_name,t.category_id,c.name AS category_name,t.confirmed_at," + counts + "," + thumbnailColumn).
 		Order("t.confirmed_at DESC,t.id DESC")
 	if page != nil {
 		query = query.Offset(page.Offset()).Limit(page.Size)
@@ -171,13 +176,17 @@ func (r *Repository) ListMap(ctx context.Context, f app.Filter, page *pagination
 		query = query.Limit(maxMapMarkers)
 	}
 	err := query.Scan(&rows).Error
-	for i := range rows {
-		rows[i].ConfirmedAt = rows[i].ConfirmedAt.UTC()
+	items := make([]app.Marker, 0, len(rows))
+	for _, row := range rows {
+		marker := row.Marker
+		marker.ConfirmedAt = marker.ConfirmedAt.UTC()
+		marker.ThumbnailURL = preview(row.ThumbnailID)
+		items = append(items, marker)
 	}
 	return app.MapResult{
-		Items:      rows,
+		Items:      items,
 		TotalItems: total,
-		Truncated:  page == nil && total > int64(len(rows)),
+		Truncated:  page == nil && total > int64(len(items)),
 	}, err
 }
 

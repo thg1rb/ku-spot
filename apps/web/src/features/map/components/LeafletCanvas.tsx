@@ -58,11 +58,12 @@ export default function LeafletCanvas({ pins, point, onPoint, onSelect, onOfflin
         <CircleMarker
           key={pin.id}
           center={pin}
-          radius={8}
+          radius={(pin.count ?? 1) > 1 ? 10 : 8}
           pathOptions={{
-            color: "var(--color-brand)",
-            fillColor: "var(--color-brand)",
-            fillOpacity: 0.85,
+            color: pin.stroke ?? pin.color ?? "var(--color-brand)",
+            weight: pin.selected ? 3 : 2,
+            fillColor: pin.color ?? "var(--color-brand)",
+            fillOpacity: 0.9,
           }}
           eventHandlers={{ click: () => onSelect?.(pin.id) }}
         >
