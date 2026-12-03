@@ -209,7 +209,7 @@ export function EditTicketMetadataDialog({
                   >
                     <input
                       type="radio"
-                      name="severity"
+                      name={id + "-severity"}
                       value={severity}
                       checked={fields.severity === severity}
                       className="shrink-0 accent-primary"

@@ -176,7 +176,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
             <div className="grid gap-2 p-4 [&_button]:w-full">
               <LiveRequestInfo ticket={ticket} disabled={disabled} reload={resource.reload} />
               {active && !disabled && (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
                   <EditTicketMetadataDialog
                     ticket={ticket}
                     categories={data?.categories}

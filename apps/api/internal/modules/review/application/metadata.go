@@ -53,7 +53,7 @@ func (s *Service) UpdateTicketMetadata(
 			return err
 		}
 		if !active {
-			return domain.ErrInvalid
+			return domain.ErrCategoryUnavailable
 		}
 
 		before := TicketMetadata{

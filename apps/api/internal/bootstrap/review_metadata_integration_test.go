@@ -342,21 +342,51 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name   string
+		code   string
 		mutate func(*metadataFields)
 	}{
-		{name: "Blank title", mutate: func(m *metadataFields) { m.Title = "  " }},
-		{name: "Long title", mutate: func(m *metadataFields) { m.Title = strings.Repeat("ก", 201) }},
-		{name: "Blank summary", mutate: func(m *metadataFields) { m.Summary = "  " }},
-		{name: "Long summary", mutate: func(m *metadataFields) { m.Summary = strings.Repeat("ก", 5001) }},
-		{name: "Invalid severity", mutate: func(m *metadataFields) { m.Severity = "URGENT" }},
-		{name: "Disabled category", mutate: func(m *metadataFields) { m.CategoryID = categories[2].ID }},
-		{name: "Unknown category", mutate: func(m *metadataFields) { m.CategoryID = uuid.NewString() }},
-		{name: "Malformed category", mutate: func(m *metadataFields) { m.CategoryID = "bad-id" }},
+		{
+			name: "Blank title", code: "VALIDATION_ERROR",
+			mutate: func(m *metadataFields) { m.Title = "  " },
+		},
+		{
+			name: "Long title", code: "VALIDATION_ERROR",
+			mutate: func(m *metadataFields) { m.Title = strings.Repeat("ก", 201) },
+		},
+		{
+			name: "Blank summary", code: "VALIDATION_ERROR",
+			mutate: func(m *metadataFields) { m.Summary = "  " },
+		},
+		{
+			name: "Long summary", code: "VALIDATION_ERROR",
+			mutate: func(m *metadataFields) { m.Summary = strings.Repeat("ก", 5001) },
+		},
+		{
+			name: "Invalid severity", code: "VALIDATION_ERROR",
+			mutate: func(m *metadataFields) { m.Severity = "URGENT" },
+		},
+		{
+			name: "Disabled category", code: "CATEGORY_UNAVAILABLE",
+			mutate: func(m *metadataFields) { m.CategoryID = categories[2].ID },
+		},
+		{
+			name: "Unknown category", code: "CATEGORY_UNAVAILABLE",
+			mutate: func(m *metadataFields) { m.CategoryID = uuid.NewString() },
+		},
+		{
+			name: "Malformed category", code: "VALIDATION_ERROR",
+			mutate: func(m *metadataFields) { m.CategoryID = "bad-id" },
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			invalid := edited
 			tc.mutate(&invalid)
-			send(t, app, "PATCH", activePath, encode(t, invalid), reviewerCookie).want(t, 422, "VALIDATION_ERROR")
+			res := send(t, app, "PATCH", activePath, encode(t, invalid), reviewerCookie)
+			res.want(t, 422, "")
+			envelope := reviewJSON[struct{ Error struct{ Code string } }](t, res)
+			if envelope.Error.Code != tc.code {
+				t.Fatalf("error code = %q, want %q", envelope.Error.Code, tc.code)
+			}
 		})
 	}
 	t.Run("Audit failure rolls back the edit", func(t *testing.T) {

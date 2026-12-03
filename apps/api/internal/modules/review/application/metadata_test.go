@@ -44,7 +44,7 @@ func TestUpdateTicketMetadata(t *testing.T) {
 	s.SetTicketEmbedder(metadataEmbedHook(func(_ context.Context, id string) {
 		calls = append(calls, dispatched{ticketID: id, committed: ports.committed.Load()})
 	}))
-	wait := func() {
+	wait := func(t *testing.T) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
@@ -58,7 +58,7 @@ func TestUpdateTicketMetadata(t *testing.T) {
 		CategoryID: strings.ToUpper(metadataCategoryID), Severity: "LOW",
 	}
 	got, err := s.UpdateTicketMetadata(t.Context(), actor, ports.ticket.ID, input)
-	wait()
+	wait(t)
 	if err != nil || got.ReevaluationRevision != 3 || !got.UpdatedAt.Equal(ports.ticket.UpdatedAt) {
 		t.Fatalf("no-op response: %+v, %v", got, err)
 	}
@@ -67,10 +67,27 @@ func TestUpdateTicketMetadata(t *testing.T) {
 		t.Fatal("no-op edit produced side effects")
 	}
 
+	t.Run("category unavailable", func(t *testing.T) {
+		unavailable := input
+		unavailable.CategoryID = "6222fb58-53a1-496f-a1d3-a1f61a0c0de8"
+		ports.inactive = unavailable.CategoryID
+		t.Cleanup(func() { ports.inactive = "" })
+
+		_, err := s.UpdateTicketMetadata(t.Context(), actor, ports.ticket.ID, unavailable)
+		wait(t)
+		if !errors.Is(err, domain.ErrCategoryUnavailable) {
+			t.Fatalf("expected category unavailable, got %v", err)
+		}
+		if ports.ticketWrites != 0 || len(ports.entries) != 0 || len(ports.activities) != 0 ||
+			len(calls) != 0 || store.runs["pending"].IsOutdated || store.runs["reviewed"].IsOutdated {
+			t.Fatal("unavailable category edit produced side effects")
+		}
+	})
+
 	ports.committed.Store(false)
 	input.Severity = "HIGH"
 	got, err = s.UpdateTicketMetadata(t.Context(), actor, ports.ticket.ID, input)
-	wait()
+	wait(t)
 	if err != nil || got.ReevaluationRevision != 4 || got.Severity != "HIGH" {
 		t.Fatalf("changed response: %+v, %v", got, err)
 	}
@@ -95,7 +112,7 @@ func TestUpdateTicketMetadata(t *testing.T) {
 	if _, err := s.UpdateTicketMetadata(t.Context(), actor, ports.ticket.ID, input); !errors.Is(err, ports.rollback) {
 		t.Fatalf("expected commit error, got %v", err)
 	}
-	wait()
+	wait(t)
 	if len(calls) != 1 {
 		t.Fatalf("embedding dispatched after failed commit: %+v", calls)
 	}

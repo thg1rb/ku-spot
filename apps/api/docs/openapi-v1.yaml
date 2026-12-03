@@ -2629,6 +2629,7 @@ components:
           schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
           examples:
             VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Check the reviewer decision fields.", "details": {}, "requestId": "ku-request-2026"}}}
+            CATEGORY_UNAVAILABLE: {"value": {"error": {"code": "CATEGORY_UNAVAILABLE", "message": "Select an active category.", "details": {}, "requestId": "ku-request-2026"}}}
     ReviewerConfirmationFields:
       description: "The supplied fields did not pass reviewer validation."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}

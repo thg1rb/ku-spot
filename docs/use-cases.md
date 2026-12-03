@@ -192,7 +192,7 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 
 * **Preconditions:** Active Reviewer session and an Active Ticket with no Confirmed Report owned by the Reviewer (`BR-REV-015`).
 * **Main Flow:** Reviewer opens the Ticket editor, updates Title, Summary, Category, or Severity, and saves all four fields. The system locks and checks the Ticket, validates the fields, and returns its saved metadata. A changed edit increments the AI re-evaluation revision, marks unreviewed runs outdated, records a public activity and audit diff, and refreshes the embedding after commit.
-* **Alternatives:** Identical values preserve the current Ticket and produce no events. A resolved Ticket returns `409 TICKET_IS_FINAL`. A Confirmed Reporter receives `403 SEPARATION_OF_DUTIES_VIOLATION`. Invalid field values return `422 VALIDATION_ERROR`.
+* **Alternatives:** Identical values preserve the current Ticket and produce no events. A resolved Ticket returns `409 TICKET_IS_FINAL`. A Confirmed Reporter receives `403 SEPARATION_OF_DUTIES_VIOLATION`. Invalid field values return `422 VALIDATION_ERROR`. A valid Category UUID that references a missing or inactive category returns `422 CATEGORY_UNAVAILABLE`.
 
 ---
 

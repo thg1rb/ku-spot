@@ -759,7 +759,8 @@ it("edits the prefilled Ticket metadata once, reloads, and renders the update ac
   const trigger = await screen.findByRole("button", { name: "แก้ไขข้อมูล" });
   const merge = screen.getByRole("link", { name: "รวมกับเคสอื่น" });
   expect(trigger.parentElement).toBe(merge.parentElement);
-  expect(trigger.parentElement?.classList.contains("grid-cols-2")).toBe(true);
+  expect(trigger.parentElement?.classList.contains("grid-cols-1")).toBe(true);
+  expect(trigger.parentElement?.classList.contains("min-[360px]:grid-cols-2")).toBe(true);
   fireEvent.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "แก้ไขข้อมูลเรื่อง" }));
   const title = dialog.getByLabelText<HTMLInputElement>("หัวข้อเรื่อง");
@@ -769,7 +770,12 @@ it("edits the prefilled Ticket metadata once, reloads, and renders the update ac
   expect(summary.value).toBe(ticket.summary);
   expect(category.value).toBe(ticket.categoryId);
   expect(dialog.queryByRole("option", { name: "หมวดหมู่เดิม" })).toBeNull();
-  expect(dialog.getByRole<HTMLInputElement>("radio", { name: "สูง" }).checked).toBe(true);
+  const selectedSeverity = dialog.getByRole<HTMLInputElement>("radio", { name: "สูง" });
+  expect(selectedSeverity.checked).toBe(true);
+  expect(selectedSeverity.name).toMatch(/^.+-severity$/);
+  for (const radio of dialog.getAllByRole<HTMLInputElement>("radio")) {
+    expect(radio.name).toBe(selectedSeverity.name);
+  }
   const save = dialog.getByRole<HTMLButtonElement>("button", { name: "บันทึกการแก้ไข" });
   expect(save.disabled).toBe(true);
   fireEvent.change(title, { target: { value: " " + ticket.title + " " } });
@@ -807,8 +813,9 @@ it("edits the prefilled Ticket metadata once, reloads, and renders the update ac
 
 it.each([
   [422, "VALIDATION_ERROR", "กรุณาตรวจสอบข้อมูลที่กรอก"],
+  [422, "CATEGORY_UNAVAILABLE", "ประเภทปัญหาที่เลือกไม่พร้อมใช้งาน กรุณาเลือกประเภทอื่น"],
   [403, "SEPARATION_OF_DUTIES_VIOLATION", "คุณไม่สามารถตรวจสอบรายงานหรือเรื่องที่คุณเป็นผู้แจ้งได้"],
-] as const)("keeps the draft visible after %s", async (status, code, message) => {
+] as const)("keeps the draft visible after %s %s", async (status, code, message) => {
   const fetch = installFetch((path) =>
     path === ticketURL ? Response.json(ticket) : fail(status, code),
   );
