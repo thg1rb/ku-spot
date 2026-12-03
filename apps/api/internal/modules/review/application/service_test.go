@@ -82,6 +82,9 @@ func (p *reviewPorts) SaveState(_ context.Context, value ticket.Ticket) error {
 	p.ticket = value
 	return nil
 }
+func (p *reviewPorts) ActiveCategoryName(_ context.Context, id string) (string, bool, error) {
+	return "Test category", id != p.inactive, nil
+}
 func (p *reviewPorts) IsActiveCategory(_ context.Context, id string) (bool, error) {
 	return id != p.inactive, nil
 }

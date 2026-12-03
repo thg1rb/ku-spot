@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
 import {
   Building2,
@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
 import { SeverityBadge, StatusBadge, ticketStatusLabels } from "@/components/shared/Badges";
-import { PageFrame } from "@/components/shared/Controls";
+import { ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +34,7 @@ import { getReviewerTicket, updateTicketDepartments } from "@/lib/api/reviewer";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { formatThaiDateTime } from "@/lib/format";
+import { EditTicketMetadataDialog } from "../components/EditTicketMetadataDialog";
 import { TicketReevaluationPanel } from "../components/TicketReevaluationPanel";
 import { DepartmentManager } from "../components/TicketReviewControls";
 import {
@@ -47,9 +48,10 @@ import {
   validReviewerNumber,
 } from "../liveReviewer";
 
-function ReviewerTicketLoading() {
+function ReviewerTicketLoading({ editError }: { editError?: string }) {
   return (
     <PageFrame wide>
+      {editError && <ErrorNotice message={editError} />}
       <div role="status" className="grid gap-5">
         <span className="sr-only">กำลังโหลดรายละเอียดเรื่อง…</span>
         <Skeleton className="h-11 w-44 rounded-md" />
@@ -66,10 +68,11 @@ function ReviewerTicketLoading() {
 
 export function LiveReviewerTicket({ ticketNumber }: { ticketNumber: string }) {
   if (!validReviewerNumber(ticketNumber, "TKT")) return <ReviewerNotFound record="ticket" />;
-  return <ReviewerTicketResource ticketNumber={ticketNumber} />;
+  return <ReviewerTicketResource key={ticketNumber} ticketNumber={ticketNumber} />;
 }
 
 function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
+  const [editError, setEditError] = useState("");
   const resource = useApiResource(
     useCallback((signal: AbortSignal) => getReviewerTicket(ticketNumber, signal), [ticketNumber]),
   );
@@ -79,7 +82,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
   if (resource.result.status === "error" && reviewerErrorIs(resource.result.error, "NOT_FOUND")) {
     return <ReviewerNotFound record="ticket" />;
   }
-  if (resource.result.status === "loading") return <ReviewerTicketLoading />;
+  if (resource.result.status === "loading") return <ReviewerTicketLoading editError={editError} />;
   if (resource.result.status === "error") {
     if (reviewerErrorIs(resource.result.error, "SEPARATION_OF_DUTIES_VIOLATION")) {
       return <ReviewerSelfReportedAccessDenied ticketNumber={ticketNumber} />;
@@ -87,6 +90,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
     return (
       <PageFrame wide>
         <BackButton href="/reviewer" label="กลับคิวตรวจสอบ" />
+        {editError && <ErrorNotice message={editError} />}
         <ReviewerError
           message={reviewerErrorMessage(resource.result.error)}
           retry={resource.reload}
@@ -172,12 +176,26 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
             <div className="grid gap-2 p-4 [&_button]:w-full">
               <LiveRequestInfo ticket={ticket} disabled={disabled} reload={resource.reload} />
               {active && !disabled && (
-                <Button asChild variant="outline" className="w-full justify-center">
-                  <Link href={`/reviewer/tickets/merge?source=${ticket.ticketNumber}`}>
-                    <GitMerge aria-hidden="true" />
-                    รวมกับเคสอื่น
-                  </Link>
-                </Button>
+                <div className="grid grid-cols-2 gap-2">
+                  <EditTicketMetadataDialog
+                    ticket={ticket}
+                    categories={data?.categories}
+                    onSave={() => {
+                      setEditError("");
+                      resource.reload();
+                    }}
+                    onFinal={(message) => {
+                      setEditError(message);
+                      resource.reload();
+                    }}
+                  />
+                  <Button asChild variant="outline" className="min-h-11 w-full">
+                    <Link href={`/reviewer/tickets/merge?source=${ticket.ticketNumber}`}>
+                      <GitMerge aria-hidden="true" />
+                      รวมกับเคสอื่น
+                    </Link>
+                  </Button>
+                </div>
               )}
               <Button asChild variant="outline" className="w-full justify-center">
                 <Link href={`/tickets/${ticket.ticketNumber}`}>
@@ -190,6 +208,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
         </div>
       </header>
 
+      {editError && <ErrorNotice message={editError} />}
       {!active && (
         <Alert role="status" data-tone="success">
           <CheckCircle2 aria-hidden="true" />

@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import type { Option } from "@/components/shared/Controls";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import { AIRecommendationStrip } from "@/features/reviewer/components/AIRecommendationStrip";
@@ -78,7 +79,11 @@ const secondDepartment = {
   responsibilityScope: "",
 };
 const master = {
-  categories: [{ id: "category", name: "สถานที่", description: "", isActive: true }],
+  categories: [
+    { id: "category", name: "สถานที่", description: "", isActive: true },
+    { id: "electrical", name: "ระบบไฟฟ้า", description: "", isActive: true },
+    { id: "historical", name: "หมวดหมู่เดิม", description: "", isActive: false },
+  ],
   departments: [department, secondDepartment],
   locations: [],
 };
@@ -146,6 +151,7 @@ const completedReevaluation: NonNullable<ReviewerTicketDetail["pendingReevaluati
 const workspace = "/api/v1/reviewer";
 const reportURL = workspace + "/reports/" + report.id;
 const ticketURL = workspace + "/tickets/" + ticket.ticketNumber;
+const ticketMetadataURL = workspace + "/tickets/" + ticket.id;
 
 function respondPage<T>(items: T[], counts?: object) {
   return Response.json({
@@ -170,7 +176,7 @@ const fail = (status: number, code: string, details: Record<string, unknown> = {
   Response.json({ error: { code, message: code, details, requestId: "test" } }, { status });
 
 function installFetch(
-  handle: (path: string, options: RequestInit) => Response,
+  handle: (path: string, options: RequestInit) => Response | Promise<Response>,
   roles: Role[] | null = ["REVIEWER"],
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
@@ -205,6 +211,7 @@ async function fillVerifiedFields() {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   push.mockReset();
 });
 
@@ -714,7 +721,129 @@ it("shows an explicit final lock and skips master data for resolved tickets", as
   expect(await screen.findByText("เรื่องนี้อยู่ในสถานะสิ้นสุดแล้ว")).toBeTruthy();
   expect(screen.getByText("ยังไม่มีประวัติการดำเนินงาน")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "บันทึกหน่วยงานที่รับผิดชอบ" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "แก้ไขข้อมูล" })).toBeNull();
   expect(fetch.mock.calls.some(([path]) => path.includes("master-data"))).toBe(false);
+});
+
+it("edits the prefilled Ticket metadata once, reloads, and renders the update activity", async () => {
+  const success = vi.spyOn(toast, "success");
+  const payload = {
+    title: "เปลี่ยนไฟหน้าประตู",
+    summary: "ไฟหน้าประตูหลักดับ",
+    categoryId: "electrical",
+    severity: "CRITICAL",
+  };
+  const activity = {
+    id: "ticket-update",
+    type: "TICKET_UPDATED",
+    actorRole: "REVIEWER",
+    departmentId: null,
+    departmentName: null,
+    oldStatus: null,
+    newStatus: null,
+    summary: "อัปเดตข้อมูลเรื่อง (หัวข้อเรื่อง)",
+    createdAt: stamp,
+    evidenceImages: [],
+  };
+  let saved = false;
+  const pending = Promise.withResolvers<Response>();
+  const fetch = installFetch((path) => {
+    if (path === ticketURL)
+      return Response.json(
+        saved ? { ...ticket, ...payload, publicActivities: [activity] } : ticket,
+      );
+    if (path === ticketMetadataURL) return pending.promise;
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+  const trigger = await screen.findByRole("button", { name: "แก้ไขข้อมูล" });
+  const merge = screen.getByRole("link", { name: "รวมกับเคสอื่น" });
+  expect(trigger.parentElement).toBe(merge.parentElement);
+  expect(trigger.parentElement?.classList.contains("grid-cols-2")).toBe(true);
+  fireEvent.click(trigger);
+  const dialog = within(await screen.findByRole("dialog", { name: "แก้ไขข้อมูลเรื่อง" }));
+  const title = dialog.getByLabelText<HTMLInputElement>("หัวข้อเรื่อง");
+  const summary = dialog.getByLabelText<HTMLTextAreaElement>("สรุปรายละเอียดปัญหา");
+  const category = dialog.getByLabelText<HTMLSelectElement>("หมวดหมู่ปัญหา");
+  expect(title.value).toBe(ticket.title);
+  expect(summary.value).toBe(ticket.summary);
+  expect(category.value).toBe(ticket.categoryId);
+  expect(dialog.queryByRole("option", { name: "หมวดหมู่เดิม" })).toBeNull();
+  expect(dialog.getByRole<HTMLInputElement>("radio", { name: "สูง" }).checked).toBe(true);
+  const save = dialog.getByRole<HTMLButtonElement>("button", { name: "บันทึกการแก้ไข" });
+  expect(save.disabled).toBe(true);
+  fireEvent.change(title, { target: { value: " " + ticket.title + " " } });
+  expect(save.disabled).toBe(true);
+  fireEvent.change(title, { target: { value: "💡".repeat(201) } });
+  expect(dialog.getByText("(201/200)")).toBeTruthy();
+  expect(save.disabled).toBe(true);
+  fireEvent.change(title, { target: { value: " " + payload.title + " " } });
+  fireEvent.change(summary, { target: { value: payload.summary } });
+  fireEvent.change(category, { target: { value: payload.categoryId } });
+  fireEvent.click(dialog.getByRole("radio", { name: "วิกฤต" }));
+  expect(save.disabled).toBe(false);
+  fireEvent.click(save);
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "กำลังบันทึก…" }).disabled).toBe(true);
+  fireEvent.submit(save.closest("form")!);
+  const mutations = fetch.mock.calls.filter(([path]) => path === ticketMetadataURL);
+  expect(mutations).toHaveLength(1);
+  expect(mutations[0]?.[1]).toMatchObject({
+    method: "PATCH",
+    body: JSON.stringify({
+      title: payload.title,
+      summary: payload.summary,
+      categoryId: payload.categoryId,
+      severity: payload.severity,
+    }),
+  });
+  saved = true;
+  pending.resolve(Response.json({ ...payload, ticketId: ticket.id }));
+  expect(await screen.findByRole("heading", { name: payload.title })).toBeTruthy();
+  expect(screen.getByText(activity.summary)).toBeTruthy();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fetch.mock.calls.filter(([path]) => path === ticketURL)).toHaveLength(2);
+  expect(success).toHaveBeenCalledWith("อัปเดตรายละเอียดเรื่องแล้ว");
+});
+
+it.each([
+  [422, "VALIDATION_ERROR", "กรุณาตรวจสอบข้อมูลที่กรอก"],
+  [403, "SEPARATION_OF_DUTIES_VIOLATION", "คุณไม่สามารถตรวจสอบรายงานหรือเรื่องที่คุณเป็นผู้แจ้งได้"],
+] as const)("keeps the draft visible after %s", async (status, code, message) => {
+  const fetch = installFetch((path) =>
+    path === ticketURL ? Response.json(ticket) : fail(status, code),
+  );
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: "แก้ไขข้อมูล" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const title = dialog.getByLabelText<HTMLInputElement>("หัวข้อเรื่อง");
+  fireEvent.change(title, { target: { value: "หัวข้อใหม่" } });
+  fireEvent.click(dialog.getByRole("button", { name: "บันทึกการแก้ไข" }));
+  expect((await dialog.findByRole("alert")).textContent).toContain(message);
+  expect(title.value).toBe("หัวข้อใหม่");
+  expect(fetch.mock.calls.filter(([path]) => path === ticketURL)).toHaveLength(1);
+});
+
+it("reloads the resolved Ticket and keeps the metadata conflict visible", async () => {
+  let resolved = false;
+  const fetch = installFetch((path) => {
+    if (path === ticketURL)
+      return Response.json(
+        resolved ? { ...ticket, status: "RESOLVED", resolvedAt: stamp } : ticket,
+      );
+    if (path !== ticketMetadataURL) return fail(404, "NOT_FOUND");
+    resolved = true;
+    return fail(409, "TICKET_IS_FINAL");
+  });
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: "แก้ไขข้อมูล" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("หัวข้อเรื่อง"), { target: { value: "หัวข้อใหม่" } });
+  fireEvent.click(dialog.getByRole("button", { name: "บันทึกการแก้ไข" }));
+  await screen.findByText("เรื่องนี้อยู่ในสถานะสิ้นสุดแล้ว");
+  expect(screen.getByRole("alert").textContent).toContain("เรื่องนี้แก้ไขเสร็จแล้ว");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.queryByRole("button", { name: "แก้ไขข้อมูล" })).toBeNull();
+  expect(fetch.mock.calls.filter(([path]) => path === ticketURL)).toHaveLength(2);
 });
 
 it("reloads after a final Ticket conflict from department replacement", async () => {

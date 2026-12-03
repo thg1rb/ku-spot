@@ -116,7 +116,7 @@ export function getReviewerTicket(ticketNumber: string, signal?: AbortSignal) {
   });
 }
 
-function mutate<T>(path: string, method: "POST" | "PUT", input: object) {
+function mutate<T>(path: string, method: "PATCH" | "POST" | "PUT", input: object) {
   return apiFetch<T>("/reviewer/" + path, { method, body: JSON.stringify(input) });
 }
 
@@ -146,6 +146,28 @@ export function updateTicketDepartments(id: string, departmentIds: string[]) {
   return mutate<DepartmentResult>("tickets/" + encodeURIComponent(id) + "/departments", "PUT", {
     departmentIds,
   });
+}
+
+export type UpdateReviewerTicketMetadataInput = Pick<
+  ReviewerTicketDetail,
+  "title" | "summary" | "categoryId" | "severity"
+>;
+
+export type UpdateReviewerTicketMetadataResult = UpdateReviewerTicketMetadataInput &
+  Pick<ReviewerTicketDetail, "ticketNumber" | "categoryName" | "reevaluationRevision"> & {
+    ticketId: string;
+    updatedAt: string;
+  };
+
+export function updateReviewerTicketMetadata(
+  ticketId: string,
+  payload: UpdateReviewerTicketMetadataInput,
+) {
+  return mutate<UpdateReviewerTicketMetadataResult>(
+    "tickets/" + encodeURIComponent(ticketId),
+    "PATCH",
+    payload,
+  );
 }
 
 export type ApplyTicketReevaluationInput = {

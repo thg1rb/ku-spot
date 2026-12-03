@@ -60,16 +60,22 @@ func toReevaluation(row reevalRow) (app.TicketAIReevaluation, error) {
 	}, nil
 }
 
-func (r *Repository) CreatePendingReevaluation(ctx context.Context, run app.TicketAIReevaluation) error {
-	db := r.db.DB(ctx)
-	if err := db.Exec(`
+func (r *Repository) OutdateTicketReevaluations(ctx context.Context, ticketIDs ...string) error {
+	if len(ticketIDs) == 0 {
+		return nil
+	}
+	return r.db.DB(ctx).Exec(`
 		UPDATE ticket_ai_reevaluations
 		SET is_outdated = true
-		WHERE ticket_id = ? AND NOT is_reviewed AND NOT is_outdated
-	`, run.TicketID).Error; err != nil {
+		WHERE ticket_id IN ? AND NOT is_reviewed AND NOT is_outdated
+	`, ticketIDs).Error
+}
+
+func (r *Repository) CreatePendingReevaluation(ctx context.Context, run app.TicketAIReevaluation) error {
+	if err := r.OutdateTicketReevaluations(ctx, run.TicketID); err != nil {
 		return err
 	}
-	return db.Exec(`
+	return r.db.DB(ctx).Exec(`
 		INSERT INTO ticket_ai_reevaluations (
 			id, ticket_id, triggered_by_report_id, ticket_revision, status, is_outdated,
 			recommended_department_ids, is_reviewed, created_at
