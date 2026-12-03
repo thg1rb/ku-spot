@@ -82,16 +82,17 @@ func TestEventLayouts(t *testing.T) {
 			if strings.Count(rich, ">"+tc.statusLabel+"</span>") != 1 {
 				t.Error("expected a single visible status pill")
 			}
-			if tc.event == domain.ConfirmedNew || tc.event == domain.ConfirmedExisting {
+			switch tc.event {
+			case domain.ConfirmedNew, domain.ConfirmedExisting:
 				if !strings.Contains(plain, "ความรุนแรง: สูง") || !strings.Contains(rich, ">ความรุนแรง: สูง</span>") ||
 					!strings.Contains(rich, ">Maintenance</span>") || !strings.Contains(rich, ">Campus Operations</span>") {
 					t.Error("missing category detail or individual department tags")
 				}
-			} else if tc.event == domain.WaitingInformation {
+			case domain.WaitingInformation:
 				if !strings.Contains(plain+rich, "30 พ.ย. 2569, 12:00 น.") || strings.Contains(plain+rich, "public_name") {
 					t.Error("legacy thread is missing metadata or leaked the username")
 				}
-			} else {
+			default:
 				if !strings.Contains(rich, "&lt;script&gt;<br>&amp; test") || !strings.Contains(rich, "30 พ.ย. 2569, 12:00 น.") ||
 					!strings.Contains(plain, "30 พ.ย. 2569, 12:00 น.") {
 					t.Error("missing escaped multiline content or localized date")
