@@ -35,6 +35,7 @@ export function ThreadComposer({ ticketId, onSend }: { ticketId: string; onSend:
   const action = useActionFeedback();
   const inputId = useId();
   const fileInput = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const stagedRef = useRef<DraftImage[]>([]);
   const [staged, setStaged] = useState<DraftImage[]>([]);
   const [body, setBody] = useState("");
@@ -116,6 +117,7 @@ export function ThreadComposer({ ticketId, onSend }: { ticketId: string; onSend:
       (message) => {
         if (!message) {
           setBody("");
+          if (textareaRef.current) textareaRef.current.scrollTop = 0;
           stagedRef.current.forEach(release);
           update([]);
         }
@@ -181,7 +183,7 @@ export function ThreadComposer({ ticketId, onSend }: { ticketId: string; onSend:
         <FieldLabel htmlFor={inputId} className="sr-only">
           ข้อความตอบกลับ
         </FieldLabel>
-        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-end gap-2">
+        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
           <input
             ref={fileInput}
             type="file"
@@ -206,6 +208,7 @@ export function ThreadComposer({ ticketId, onSend }: { ticketId: string; onSend:
             <ImagePlus aria-hidden="true" />
           </Button>
           <Textarea
+            ref={textareaRef}
             id={inputId}
             name="thread-message"
             rows={1}
@@ -213,11 +216,16 @@ export function ThreadComposer({ ticketId, onSend }: { ticketId: string; onSend:
             disabled={action.pending}
             aria-invalid={invalidText}
             aria-describedby={`${inputId}-hint`}
-            className="max-h-28 min-h-11 resize-none overflow-y-auto py-2.5 leading-6"
-            placeholder="พิมพ์ข้อความเพื่อส่งข้อมูลเพิ่มเติม…"
+            className="field-sizing-fixed h-11 max-h-11 min-h-11 resize-none overflow-y-auto py-[9px] leading-6"
+            placeholder="พิมพ์ข้อความ…"
             onChange={(event) => {
-              setBody(event.target.value);
+              const textarea = event.currentTarget;
+              const { value, selectionStart, selectionEnd } = textarea;
+              setBody(value);
               setError("");
+              if (selectionStart === value.length && selectionEnd === value.length) {
+                textarea.scrollTop = textarea.scrollHeight;
+              }
             }}
             onPaste={(event) => {
               const images = Array.from(event.clipboardData.files).filter(({ type }) =>
