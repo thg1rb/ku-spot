@@ -93,3 +93,50 @@ func TestAttachedPublicPreviewUsesGeneratedFilename(t *testing.T) {
 		}
 	}
 }
+
+type cloneRepository struct {
+	application.Repository
+	sources []domain.ReportImage
+}
+
+func (r cloneRepository) ListByReportIDs(context.Context, []string) ([]domain.ReportImage, error) {
+	return r.sources, nil
+}
+
+func TestCloneReportImagesRefusesUnsafeOrMissingBytes(t *testing.T) {
+	data := []byte{0x89, 'P', 'N', 'G'}
+	for _, tc := range []struct {
+		name            string
+		stripped        bool
+		objectExists    bool
+		storeConfigured bool
+		want            error
+	}{
+		{"missing storage", true, true, false, application.ErrStorageUnavailable},
+		{"missing object", true, false, true, application.ErrObjectNotFound},
+		{"unstripped source", false, true, true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			source := domain.ReportImage{
+				ID: "source-image", StorageKey: "reports/source.png",
+				MIMEType: domain.MIMEPNG, SizeBytes: len(data), EXIFStripped: tc.stripped,
+			}
+			var objects application.ObjectStore
+			if tc.storeConfigured {
+				objects = storage.NewMemory()
+				if tc.objectExists {
+					if err := objects.Put(ctx, source.StorageKey, source.MIMEType, data); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			repo := cloneRepository{sources: []domain.ReportImage{source}}
+			svc := application.New(repo, objects, nil, nil, time.Now)
+			keys, err := svc.CloneReportImages(ctx, "source", "draft", "reporter")
+			if len(keys) != 0 || err == nil || tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("clone returned %v, %v", keys, err)
+			}
+		})
+	}
+}

@@ -31,6 +31,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0019-schema-readiness.md](0019-schema-readiness.md) | Verify applied Goose migrations in API readiness | Accepted |
 | [0020-private-thread-images-session-markers-and-resolved-purge.md](0020-private-thread-images-session-markers-and-resolved-purge.md) | Private thread images, sessions, and resolved purge | Accepted |
 | [0021-reviewer-edit-active-ticket-metadata.md](0021-reviewer-edit-active-ticket-metadata.md) | Reviewer direct edit of Active Ticket metadata | Accepted |
+| [0022-duplicate-final-report-to-draft.md](0022-duplicate-final-report-to-draft.md) | Duplicate final Report to Draft | Accepted |
 
 ## Template
 

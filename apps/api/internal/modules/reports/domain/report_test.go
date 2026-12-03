@@ -86,6 +86,31 @@ func TestReportTransitionsAndVisibility(t *testing.T) {
 	}
 }
 
+func TestReportGuardForDuplication(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		status Status
+		want   error
+	}{
+		{status: Draft, want: ErrTransition},
+		{status: PendingReview, want: ErrTransition},
+		{status: Confirmed, want: ErrTransition},
+		{status: Rejected, want: nil},
+		{status: Cancelled, want: nil},
+	} {
+		t.Run(string(tc.status), func(t *testing.T) {
+			report := Report{ReporterID: "owner", Status: tc.status}
+			if err := report.Guard("other", Rejected, Cancelled); !errors.Is(err, ErrNotFound) {
+				t.Errorf("non-owner got %v, want %v", err, ErrNotFound)
+			}
+			if err := report.Guard("owner", Rejected, Cancelled); !errors.Is(err, tc.want) {
+				t.Errorf("owner got %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestRephraseInputValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name string

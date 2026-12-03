@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	identityHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/adapters/inbound/http"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	mediaApp "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
@@ -128,7 +129,12 @@ func Register(router fiber.Router, service *application.Service, auth *identityH
 	write(fiber.MethodPatch, "/:id/draft", update(service.UpdateDraft, false))
 	write(fiber.MethodPost, "/:id/submit", update(service.SubmitDraft, true))
 	write(fiber.MethodPatch, "/:id", update(service.EditPendingReport, false))
-	write(fiber.MethodPost, "/:id/cancel", func(c fiber.Ctx) error {
+	write(fiber.MethodPost, "/:id/cancel", emptyWrite(service.CancelPendingReport, fiber.StatusOK))
+	write(fiber.MethodPost, "/:id/duplicate-draft", emptyWrite(service.DuplicateDraft, fiber.StatusCreated))
+}
+
+func emptyWrite(save func(context.Context, identity.User, string) (domain.Report, error), status int) fiber.Handler {
+	return func(c fiber.Ctx) error {
 		id, err := parseID(c.Params("id"))
 		if err != nil {
 			return err
@@ -141,9 +147,9 @@ func Register(router fiber.Router, service *application.Service, auth *identityH
 			return apperror.Invalid
 		}
 		actor, _ := identityHTTP.Actor(c)
-		report, err := service.CancelPendingReport(c.Context(), actor, id)
-		return respond(c, report, err, 200)
-	})
+		report, err := save(c.Context(), actor, id)
+		return respond(c, report, err, status)
+	}
 }
 
 type rephraseFields struct {
@@ -341,6 +347,8 @@ func mapError(err error) error {
 		return apperror.New(422, "VALIDATION_ERROR", "Check the report fields and attachments.")
 	case errors.Is(err, domain.ErrRateLimited):
 		return apperror.New(429, "RATE_LIMITED", "Too many AI text assistance requests. Please wait a moment and try again.")
+	case errors.Is(err, mediaApp.ErrStorageUnavailable):
+		return apperror.Unavailable
 	case errors.Is(err, domain.ErrAIUnavailable):
 		return apperror.New(503, "SERVICE_UNAVAILABLE", "AI text assistance is currently unavailable.")
 	default:

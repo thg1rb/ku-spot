@@ -1811,6 +1811,45 @@ paths:
         '415': {$ref: "#/components/responses/UnsupportedMediaType"}
         '500': {$ref: "#/components/responses/InternalError"}
         '503': {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/v1/reports/{id}/duplicate-draft:
+    post:
+      operationId: duplicateReportToDraft
+      tags: [Reports]
+      summary: Duplicate a rejected or cancelled Report to a new Draft
+      description: >-
+        Owner-only. Send an empty object. Missing or non-owned source Reports return 404 NOT_FOUND.
+        Copies Report content and sanitized photos into a new Draft with its own retention period.
+        If the source preset locationId is inactive, the Draft has a null locationId and retains
+        locationName, detailNote, lat, and lng. The source Report remains immutable.
+      security:
+      - cookieAuth: []
+      parameters:
+      - {$ref: "#/components/parameters/RequestId"}
+      - {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {$ref: "#/components/parameters/Origin"}
+      - {$ref: "#/components/parameters/Referer"}
+      - {$ref: "#/components/parameters/SecFetchSite"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DuplicateDraftRequest"}
+      responses:
+        '201':
+          description: Created Draft with independent image previews.
+          headers: {"X-Request-Id": {$ref: "#/components/headers/X-Request-Id"}, "Cache-Control": {$ref: "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReportDetail"}
+        '400': {$ref: "#/components/responses/InvalidRequest"}
+        '401': {$ref: "#/components/responses/Unauthenticated"}
+        '403': {$ref: "#/components/responses/ReportWriteForbidden"}
+        '404': {$ref: "#/components/responses/NotFound"}
+        '409': {$ref: "#/components/responses/ReportTransitionForbidden"}
+        '413': {$ref: "#/components/responses/BodyTooLarge"}
+        '415': {$ref: "#/components/responses/UnsupportedMediaType"}
+        '500': {$ref: "#/components/responses/InternalError"}
+        '503': {$ref: "#/components/responses/ServiceUnavailable"}
   /api/v1/reviewer/queue:
     get:
       operationId: listReviewerQueue
@@ -4845,6 +4884,9 @@ components:
         lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58}
         imageIds: {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}, "minItems": 1}
     CancelReportRequest:
+      type: "object"
+      additionalProperties: false
+    DuplicateDraftRequest:
       type: "object"
       additionalProperties: false
     RephraseReportRequest:

@@ -115,6 +115,9 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	rephraseTimeout := http.RouteTimeout{
 		Method: fiber.MethodPost, Pattern: "/api/v1/reports/rephrase", Budget: 25 * time.Second,
 	}
+	duplicateDraftTimeout := http.RouteTimeout{
+		Method: fiber.MethodPost, Pattern: "/api/v1/reports/:id/duplicate-draft", Budget: 25 * time.Second,
+	}
 	mergePreviewTimeout := http.RouteTimeout{
 		Method: fiber.MethodPost, Pattern: "/api/v1/reviewer/tickets/merge/preview", Budget: 25 * time.Second,
 	}
@@ -125,7 +128,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	aiClient := ai.NewClient(aiBase, settings.AIAPIKey)
 	activityUploadTimeout := http.RouteTimeout{Method: fiber.MethodPost, Pattern: "/api/v1" + mediaHTTP.ActivityPath, Budget: 25 * time.Second}
 	threadUploadTimeout := http.RouteTimeout{Method: fiber.MethodPost, Pattern: "/api/v1" + mediaHTTP.ThreadUploadPath, Budget: 25 * time.Second}
-	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout, mergePreviewTimeout, activityUploadTimeout, threadUploadTimeout)
+	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout, duplicateDraftTimeout, mergePreviewTimeout, activityUploadTimeout, threadUploadTimeout)
 	handler, identityService, masterService, auditService := registerIdentity(app, db, settings.Auth, auth.NewGoogle(settings.Auth), time.Now)
 	var reverseGeocoder reports.ReverseGeocoder
 	if settings.GeocoderEnabled {

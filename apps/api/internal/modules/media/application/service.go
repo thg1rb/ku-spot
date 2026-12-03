@@ -303,6 +303,48 @@ func (s *Service) ListByReportIDs(ctx context.Context, reportIDs []string) ([]At
 	return result, nil
 }
 
+// CloneReportImages runs in the caller's transaction. Its returned keys must
+// be deleted after rollback, including when a Put may have written before failing.
+func (s *Service) CloneReportImages(ctx context.Context, sourceID, draftID, actorID string) ([]string, error) {
+	rows, err := s.repo.ListByReportIDs(ctx, []string{sourceID})
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	if s.store == nil {
+		return nil, ErrStorageUnavailable
+	}
+
+	now := s.now().UTC()
+	keys := make([]string, 0, len(rows))
+	for _, source := range rows {
+		if !source.EXIFStripped {
+			return keys, fmt.Errorf("source report image %s is not EXIF-stripped", source.ID)
+		}
+		data, err := s.store.Get(ctx, source.StorageKey)
+		if errors.Is(err, ErrObjectNotFound) {
+			return keys, fmt.Errorf("read source report image %s: %w", source.ID, err)
+		}
+		if err != nil {
+			return keys, fmt.Errorf("read source report image: %w: %w", ErrStorageUnavailable, err)
+		}
+		id := uuid.NewString()
+		key := fmt.Sprintf("reports/%s/%s%s", now.Format("2006/01"), id, domain.Extension(source.MIMEType))
+		keys = append(keys, key)
+		if err := s.store.Put(ctx, key, source.MIMEType, data); err != nil {
+			return keys, fmt.Errorf("write cloned report image: %w: %w", ErrStorageUnavailable, err)
+		}
+		clone := domain.ReportImage{
+			ID: id, ReportID: &draftID, UploadedBy: actorID, StorageKey: key,
+			FileName: source.FileName, MIMEType: source.MIMEType, SizeBytes: source.SizeBytes,
+			SortOrder: source.SortOrder, EXIFStripped: true, CreatedAt: now,
+		}
+		if err := s.repo.Insert(ctx, clone); err != nil {
+			return keys, fmt.Errorf("insert cloned report image: %w", err)
+		}
+	}
+	return keys, nil
+}
+
 func (s *Service) StorageKeysByReportIDs(ctx context.Context, reportIDs []string) ([]string, error) {
 	rows, err := s.repo.ListByReportIDs(ctx, reportIDs)
 	if err != nil {

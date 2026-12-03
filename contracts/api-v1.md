@@ -67,7 +67,7 @@ The response is `{ categories, departments, locations }`. Each array contains ac
 
 ---
 
-## 5. Reporter Endpoints (`UC-RPT-001`..`005`)
+## 5. Reporter Endpoints (`UC-RPT-001`..`006`)
 
 Report lifecycle writes require an active session with the `REPORTER` role. Administrators receive `403 ADMIN_NON_OPERATIONAL` on private Report routes. JSON writes require same-origin proof and `Content-Type: application/json`. Media previews follow the visibility rules below.
 
@@ -83,6 +83,9 @@ Report lifecycle writes require an active session with the `REPORTER` role. Admi
 | `POST /api/v1/reports/:id/submit` | Submit `DRAFT` (or `POST /api/v1/reports` to create+submit directly, `UC-RPT-002`). Validates Title (`1–200` chars), Description, Location+Map Point, `1–5` caller-owned staged/attached `imageIds` (binding them inside the same transaction and clearing `expires_at`); assigns `reportNumber`; sets `PENDING_REVIEW`, `version = 1`; triggers `UC-AI-001` without failing submission on AI outage. Ticket-targeted submission accepts a nullable `requestedTargetTicketId` as an advisory hint. Returns `404 NOT_FOUND` for a missing Ticket or `409 TICKET_IS_FINAL` for a resolved Ticket. |
 | `PATCH /api/v1/reports/:id` | Edit `PENDING_REVIEW` report (`UC-RPT-003`, owner only). Validates/binds any new caller-owned staged `imageIds` in the same transaction, increments `version`, marks prior AI runs `isOutdated = true`, triggers `UC-AI-002`. Returns `409` if already `CONFIRMED`/`REJECTED`. |
 | `POST /api/v1/reports/:id/cancel` | Cancel `PENDING_REVIEW` report (`UC-RPT-004`, owner only) → `CANCELLED` with `cancelledAt`. |
+| `POST /api/v1/reports/:id/duplicate-draft` | Owner-only (`UC-RPT-006`). Send `{}`. Copies the title, description, location and sanitized photos of a `REJECTED` or `CANCELLED` Report to an independent `DRAFT`. If the source preset `locationId` is inactive, the new Draft has `locationId: null` and keeps `locationName`, `detailNote`, `lat`, and `lng`. The source Report remains immutable. Returns `201` with Report detail and new photo previews. |
+
+Duplicate Draft errors use the standard envelope: `400 INVALID_REQUEST` for invalid UUID or JSON, `401 UNAUTHENTICATED`, `403 FORBIDDEN` for failed role or origin checks, `403 ADMIN_NON_OPERATIONAL`, `404 NOT_FOUND` for a missing or non-owned source Report, `409 TRANSITION_FORBIDDEN` for an owned source in an ineligible status, `413 PAYLOAD_TOO_LARGE`, `415 UNSUPPORTED_MEDIA_TYPE`, `500 INTERNAL_ERROR` for an unexpected failure (including missing source image bytes), and `503 SERVICE_UNAVAILABLE` for storage unavailability or a request deadline. Each successful call creates a new Draft.
 
 Report reads include nullable `ticketNumber` for the linked Ticket. Report lifecycle writes return the saved Report detail (201 for creation, 200 otherwise).
 Draft create, draft update, and draft submit accept optional fields. Direct submission and pending edit require
