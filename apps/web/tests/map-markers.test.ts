@@ -128,3 +128,29 @@ describe("groupMapMarkers", () => {
     expect(groups[2].palette).toEqual(ticketPinPalettes.WAITING_INFORMATION);
   });
 });
+
+function relativeLuminance(hex: string): number {
+  const channels = hex
+    .replace("#", "")
+    .match(/.{2}/g)!
+    .map((part) => {
+      const value = Number.parseInt(part, 16) / 255;
+      return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(foregroundHex: string, backgroundHex: string): number {
+  const l1 = relativeLuminance(foregroundHex);
+  const l2 = relativeLuminance(backgroundHex);
+  const [lighter, darker] = l1 >= l2 ? [l1, l2] : [l2, l1];
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+describe("pin palette contrast", () => {
+  it("meets WCAG AA normal-text contrast (>= 4.5:1) for every pin palette", () => {
+    for (const palette of [...Object.values(ticketPinPalettes), multiIncompletePinPalette]) {
+      expect(contrastRatio(palette.textColor, palette.color)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

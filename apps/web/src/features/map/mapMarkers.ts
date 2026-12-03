@@ -14,10 +14,10 @@ const yellowPinPalette: PinPalette = {
 };
 
 export const ticketPinPalettes: Record<TicketStatus, PinPalette> = {
-  CONFIRMED: { color: "#0284c7", stroke: "#0369a1", textColor: "#ffffff" },
+  CONFIRMED: { color: "#0369a1", stroke: "#075985", textColor: "#ffffff" },
   IN_PROGRESS: yellowPinPalette,
   WAITING_INFORMATION: yellowPinPalette,
-  RESOLVED: { color: "#10b981", stroke: "#047857", textColor: "#ffffff" },
+  RESOLVED: { color: "#047857", stroke: "#065f46", textColor: "#ffffff" },
 };
 
 export const multiIncompletePinPalette: PinPalette = yellowPinPalette;
