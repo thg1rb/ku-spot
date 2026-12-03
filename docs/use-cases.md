@@ -32,13 +32,17 @@
 | `UC-RPT-006` | Duplicate Rejected or Cancelled Report to New Draft | Reporter | `BR-RPT-016`, `BR-RLC-005`..`006`, `BR-RET-001`..`002` |
 | `UC-AI-001` | Analyze and Match Report | AI Service | `BR-AI-001`..`013` |
 | `UC-AI-002` | Re-analyze Edited Pending Report | AI Service | `BR-RPT-009`..`012`, `BR-AI-020` |
-| `UC-AI-003` | Re-evaluate Ticket after attaching a Confirmed Report | AI Service / Reviewer | `BR-AI-014`, `BR-AI-015` |
+| `UC-AI-003` | Re-evaluate Ticket after Confirmed membership changes | AI Service / Reviewer | `BR-AI-014`, `BR-AI-015` |
 | `UC-REV-001` | Review Pending Report | Reviewer | `BR-ROLE-004`, `BR-REV-001`..`010` |
 | `UC-REV-002` | Confirm Report into Existing Ticket | Reviewer | `BR-GEN-005`, `BR-TKT-001`, `BR-NOT-004` |
 | `UC-REV-003` | Confirm New Ticket | Reviewer | `BR-TKT-008`..`013` |
 | `UC-REV-004` | Reject Pending Report | Reviewer | `BR-REV-006`..`009` |
 | `UC-REV-005` | Correct Confirmed Report (Retired) | — | [ADR 0012](decisions/0012-retire-confirmed-report-correction.md) |
 | `UC-REV-006` | Change Responsible Departments | Reviewer | `BR-TKT-004`, `BR-DEP-004`..`007`, `BR-ROLE-004` |
+| `UC-REV-007` | Merge Duplicate Active Tickets | Reviewer | `BR-REV-011`..`14` |
+| `UC-REV-008` | Edit Active Ticket Metadata | Reviewer | `BR-REV-015` |
+| `UC-REV-009` | Move Confirmed Report | Reviewer | `BR-REV-016`, `BR-REV-019` |
+| `UC-REV-010` | Split Confirmed Reports into New Ticket | Reviewer | `BR-REV-017`..`019` |
 | `UC-PUB-001` | Browse Public Feed | Public Visitor | `BR-PUB-001`..`003` |
 | `UC-PUB-002` | Search / Filter / Paginate Tickets | Public Visitor | `BR-PUB-004`..`007` |
 | `UC-PUB-003` | View Ticket Detail | Public Visitor | `BR-PUB-008`, `BR-PUB-010` |
@@ -148,8 +152,8 @@
 * **Main Flow:** Mark previous `AIAnalysisRun` records `is_outdated = true` → Execute fresh analysis against latest Report version → Persist new run → Reviewer views latest run as current recommendation.
 * **Exception:** AI failure records `FAILED` without blocking manual review.
 
-### `UC-AI-003` — Re-evaluate Ticket after attaching a Confirmed Report
-* **Trigger:** A new Confirmed Report is attached to an Existing Active Ticket (`UC-REV-002`).
+### `UC-AI-003` — Re-evaluate Ticket after Confirmed membership changes
+* **Trigger:** Confirmed membership changes on an existing Active Ticket through attachment, Move, or Split (`UC-REV-002`, `UC-REV-009`, `UC-REV-010`).
 * **Main Flow:**
   1. Inside the triggering transaction (while holding `FOR UPDATE` on the Ticket row), increment `tickets.reevaluation_revision`, mark prior unreviewed `ticket_ai_reevaluations` rows `is_outdated = true`, and create a new `ticket_ai_reevaluations(status = 'PENDING', ticket_revision = <new_revision>)` row.
   2. After commit, invoke AI Gateway with all Confirmed Reports for that revision snapshot → Re-evaluate suggested Ticket Severity (without auto-escalating purely on count, `BR-AI-013`), Ticket Title/Summary, and Responsible Department recommendations → Update that specific `reevalId` row to `COMPLETED` (or `FAILED` with `error_message` on outage, preserving the confirmed Report and Ticket intact).
@@ -201,6 +205,14 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 * **Main Flow:** Reviewer opens the Ticket editor, updates Title, Summary, Category, or Severity, and saves all four fields. The system locks and checks the Ticket, validates the fields, and returns its saved metadata. A changed edit increments the AI re-evaluation revision, marks unreviewed runs outdated, records a public activity and audit diff, and refreshes the embedding after commit.
 * **Alternatives:** Identical values preserve the current Ticket and produce no events. A resolved Ticket returns `409 TICKET_IS_FINAL`. A Confirmed Reporter receives `403 SEPARATION_OF_DUTIES_VIOLATION`. Invalid field values return `422 VALIDATION_ERROR`. A valid Category UUID that references a missing or inactive category returns `422 CATEGORY_UNAVAILABLE`.
 
+### `UC-REV-009` — Move Confirmed Report
+* Reviewer chooses a different Active Target for a Confirmed Report. Both Tickets and the moved Report must pass Separation of Duties. Source retains at least one Confirmed Report. If it has only one, offer Merge with Source prefilled.
+* Commit membership change, activities, audit, and notification snapshot together. Dispatch AI re-evaluation and embedding refresh for both Tickets after commit.
+
+### `UC-REV-010` — Split Confirmed Reports into New Ticket
+* Reviewer selects 1 to N−1 Confirmed Reports from an eligible Active Source, chooses the primary location Report, and confirms the new Ticket fields. Optional AI Preview is read-only and has a manual fallback.
+* Commit the new Confirmed Ticket, incomplete assignments, moved Reports, activities, audit, and owner notifications together. Dispatch Source re-evaluation and refresh both Ticket embeddings after commit.
+
 ---
 
 ## 7. Public Access & Map Use Cases
@@ -245,7 +257,7 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 * **`UC-AFF-001` — Mark / Unmark Affected:** Authenticated non-Admin user toggles affected status on an **Active Ticket** (unique per `(ticket_id, user_id)`). Final Tickets (`RESOLVED`) freeze historical count. Affected-only users do not receive Major Event Emails.
 * **`UC-FBK-001` — Submit Multi-dimensional Feedback:** Reporter with a `CONFIRMED` Report in a **`RESOLVED`** Ticket submits four binary verdicts, selects at least one reason per dissatisfied operational dimension, and may add a comment → Reporter confirms the permanent submission → System saves one immutable Feedback Set per Reporter per Ticket, recalculates satisfaction rates and reasons, and shows the caller a read-only receipt.
 * **`UC-FBK-002` — Edit Feedback (Retired):** [ADR 0016](decisions/0016-immutable-feedback-submission.md) retires editing. Historical `UPDATE_FEEDBACK` audit entries remain available.
-* **`UC-NOT-001` — Send Major Event Email (System):** Queues a private content snapshot at commit and sends multipart email asynchronously for confirmations, rejection, each opening request into `WAITING_INFORMATION`, department progress updates, and auto-resolution. Recipients follow `BR-NOT-004` and `BR-NOT-005`. Delivery failures leave the triggering action committed.
+* **`UC-NOT-001` — Send Major Event Email (System):** Queues a private content snapshot at commit and sends multipart email asynchronously for confirmations, rejection, Report reassignment, each opening request into `WAITING_INFORMATION`, department progress updates, and auto-resolution. Recipients follow `BR-NOT-004` and `BR-NOT-005`. Delivery failures leave the triggering action committed.
 
 ---
 

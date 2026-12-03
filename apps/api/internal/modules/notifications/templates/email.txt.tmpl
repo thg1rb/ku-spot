@@ -11,7 +11,11 @@ KU Spot · ม.เกษตรศาสตร์ บางเขน
 {{end}}{{if .Category}}หมวดหมู่  {{.Category}}
 {{end}}{{if .Location}}สถานที่  {{.Location}}
 {{end}}{{if .Departments}}หน่วยงานที่รับผิดชอบ  {{names .Departments}}
-{{end}}{{else if .Rejection}}
+{{end}}{{else if .Reassignment}}
+รายงาน {{.ReportNumber}}
+เรื่องเดิม {{.PreviousTicketNumber}} → เรื่องปลายทาง {{.TicketNumber}}
+{{.TicketTitle}}
+{{else if .Rejection}}
 ----------------------------------------
 {{.ReportNumber}} · {{.ReportTitle}}
 {{if .Location}}สถานที่  {{.Location}}

@@ -354,3 +354,39 @@ func TestClientMergeTickets(t *testing.T) {
 		t.Fatalf("unexpected response: %+v", res)
 	}
 }
+
+func TestPreviewSplitTicketsUsesAdvisorySynthesis(t *testing.T) {
+	for _, confidence := range []string{`,"confidence":0`, ""} {
+		t.Run("confidence "+confidence, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/triage/summarize-ticket" {
+					t.Errorf("unexpected gateway request: %s %s", r.Method, r.URL.Path)
+				}
+				var input SummarizeTicketRequest
+				if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+					t.Errorf("decode synthesis input: %v", err)
+				}
+				if input.IncludeEmbedding || len(input.Reports) != 2 || len(input.Categories) != 1 || len(input.Departments) != 1 ||
+					input.CurrentTicket != nil || r.Header.Get("X-API-Key") != "test-key" {
+					t.Errorf("unexpected synthesis input: %+v", input)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"ticket_title":"Lamp","ticket_description":"Repair lamps","severity":{"level":"LOW","reason":"Low risk"` +
+					confidence + `},"classification":{"category_code":"lighting"},"keywords":["lamp"]}`))
+			}))
+			defer server.Close()
+
+			res, got, err := NewClient(server.URL, "test-key").PreviewSplitTickets(t.Context(), SummarizeTicketRequest{
+				Reports: []TicketReportSource{{Title: "Lamp 1"}, {Title: "Lamp 2"}}, IncludeEmbedding: true,
+				Categories: []CategoryOption{{Code: "lighting"}}, Departments: []DepartmentOption{{Code: "operations"}},
+			})
+			if err != nil || res.Severity.Level != "LOW" || res.Severity.Reason != "Low risk" ||
+				res.Classification == nil || res.Classification.CategoryCode != "lighting" {
+				t.Fatalf("unexpected synthesis response: %+v, %v", res, err)
+			}
+			if (confidence == "" && got != nil) || (confidence != "" && (got == nil || *got != 0)) {
+				t.Fatalf("unexpected confidence: %v", got)
+			}
+		})
+	}
+}

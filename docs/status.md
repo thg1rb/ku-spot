@@ -75,3 +75,7 @@ Track resolution of the remaining open points from [docs/business-rules.md](busi
 - [ ] Confirm exact responsive card grid breakpoints for tablet/mobile (desktop fixed at 5/row).
 
 ADR 0020 adds private image attachments, session markers, metadata-only opening mail, and storage-first thread retention after resolution.
+
+### Group 1 Phase 3
+
+Reviewer Move and Batch Split support recovery from misassigned Confirmed Reports, with last-Report Merge handoff, optional AI Preview, refreshed AI context, and owner reassignment notifications. See [ADR 0023](decisions/0023-reviewer-move-and-batch-split-reports.md).

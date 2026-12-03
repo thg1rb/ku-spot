@@ -22,10 +22,11 @@ const (
 )
 
 type TicketEmbedding struct {
-	TicketID  string
-	Embedding report.Embedding
-	Keywords  []string
-	UpdatedAt time.Time
+	TicketRevision int
+	TicketID       string
+	Embedding      report.Embedding
+	Keywords       []string
+	UpdatedAt      time.Time
 }
 
 type TicketEmbeddingIdentity struct {
@@ -35,6 +36,7 @@ type TicketEmbeddingIdentity struct {
 }
 
 type TicketEmbeddingInput struct {
+	TicketRevision      int
 	TicketID            string
 	Title               string
 	Summary             string
@@ -108,10 +110,11 @@ func (u *EmbeddingUpdater) OnTicketEmbeddingChanged(ctx context.Context, ticketI
 	saveCtx, cancelSave := context.WithTimeout(ctx, 3*time.Second)
 	defer cancelSave()
 	if err := u.store.UpsertEmbedding(saveCtx, TicketEmbedding{
-		TicketID:  ticketID,
-		Embedding: *sanitized,
-		Keywords:  input.Keywords,
-		UpdatedAt: snapshotAt,
+		TicketID:       ticketID,
+		TicketRevision: input.TicketRevision,
+		Embedding:      *sanitized,
+		Keywords:       input.Keywords,
+		UpdatedAt:      snapshotAt,
 	}); err != nil {
 		slog.Warn("persist ticket embedding failed", "ticket_id", ticketID, "error", apperror.Diagnostic(err))
 	}

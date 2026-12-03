@@ -69,23 +69,8 @@ func (r *Repository) LoadMergePreview(ctx context.Context, sourceID, targetID st
 		}
 	}
 
-	var activeCats []app.MergePreviewCategory
-	if err := db.Table("categories").
-		Select("id, name, description").
-		Where("is_active = true").
-		Order("LOWER(name), id").
-		Limit(50).
-		Scan(&activeCats).Error; err != nil {
-		return app.MergeTicketContext{}, app.MergeTicketContext{}, nil, nil, err
-	}
-
-	var activeDepts []app.ReevaluationDepartment
-	if err := db.Table("departments").
-		Select("id, name, responsibility_scope").
-		Where("is_active = true").
-		Order("LOWER(name), id").
-		Limit(50).
-		Scan(&activeDepts).Error; err != nil {
+	activeCats, activeDepts, err := r.ActiveSynthesisReferences(ctx)
+	if err != nil {
 		return app.MergeTicketContext{}, app.MergeTicketContext{}, nil, nil, err
 	}
 

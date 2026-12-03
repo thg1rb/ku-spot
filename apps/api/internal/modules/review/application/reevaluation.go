@@ -94,7 +94,7 @@ func (s *Service) SetReevaluation(store ReevaluationStore, summarizer TicketSumm
 }
 
 func (s *Service) createPendingReevaluation(ctx context.Context, ticketID, reportID string, revision int, now time.Time) (TicketAIReevaluation, error) {
-	if s.reevalStore == nil || s.summarizer == nil {
+	if s.reevalStore == nil {
 		return TicketAIReevaluation{}, nil
 	}
 	run := TicketAIReevaluation{
@@ -312,7 +312,11 @@ func (s *Service) FailStaleReevaluations(ctx context.Context) (int64, error) {
 }
 
 func (s *Service) runReevaluation(ctx context.Context, reevalID, ticketID string, revision int) {
-	if s.reevalStore == nil || s.summarizer == nil || reevalID == "" {
+	if s.reevalStore == nil || reevalID == "" {
+		return
+	}
+	if s.summarizer == nil {
+		s.failReevaluationRun(ctx, reevalID, ticketID, revision, "AI ticket re-evaluation service unavailable.")
 		return
 	}
 	input, eligible, err := s.reevalStore.LoadReevaluationInput(ctx, ticketID, revision)

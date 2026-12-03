@@ -36,6 +36,19 @@ WITH snapshot AS (
  WHERE p.id = ? AND t.id = ? AND p.status = 'CONFIRMED'
 )`
 
+const reassignmentSnapshot = `
+WITH snapshot AS (
+ SELECT t.id AS ticket_id, p.id AS report_id, u.id AS recipient_id, u.email,
+        t.ticket_number AS number, ? || '/tickets/' || t.ticket_number AS preview,
+        jsonb_build_object(
+          'reportNumber', p.report_number, 'previousTicketNumber', ?::text,
+          'ticketNumber', t.ticket_number, 'ticketTitle', t.title
+        ) AS data
+ FROM reports p JOIN tickets t ON t.id = p.ticket_id
+ JOIN users u ON u.id = p.reporter_id AND u.is_active
+ WHERE p.id = ? AND t.id = ? AND p.status = 'CONFIRMED'
+)`
+
 const rejectionSnapshot = `
 WITH snapshot AS (
  SELECT NULL::uuid AS ticket_id, p.id AS report_id, u.id AS recipient_id, u.email,
@@ -135,6 +148,9 @@ func (r Repository) Enqueue(ctx context.Context, event domain.Event, base string
 	case domain.ConfirmedExisting:
 		query, prefix = confirmationSnapshot, "ยืนยันและผูกเรื่องรายงานของคุณเข้ากับ "
 		args = append(args, event.ReportID, event.TicketID)
+	case domain.EventReportReassigned:
+		query, prefix = reassignmentSnapshot, "ย้ายรายงานของคุณไปยังเรื่อง "
+		args = append(args, event.PreviousTicketNumber, event.ReportID, event.TicketID)
 	case domain.ReportRejected:
 		query, prefix, suffix = rejectionSnapshot, "รายงานของคุณไม่ได้รับการยืนยัน (", ")"
 		args = append(args, event.ReportID)
@@ -156,7 +172,7 @@ func (r Repository) Enqueue(ctx context.Context, event domain.Event, base string
 		// PostgreSQL error details can contain the failing row, including its payload.
 		return errors.New("could not enqueue email notification")
 	}
-	if result.RowsAffected != 1 && event.ReportID != "" {
+	if result.RowsAffected != 1 && event.ReportID != "" && event.Type != domain.EventReportReassigned {
 		return errors.New("notification report recipient missing")
 	}
 	return nil

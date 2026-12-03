@@ -15,8 +15,8 @@ This document is the single source of truth for **Enums**, **Record Numbering**,
 | `AIAnalysisStatus` | `PENDING`, `COMPLETED`, `FAILED` | `FAILED` never blocks submission/review (`BR-AI-020`) |
 | `AIMatchDecision` | `MATCHED`, `NO_MATCH` | `NO_MATCH` produces unpublished `Ticket Candidate` |
 | `CampusLocationType` | `BUILDING`, `COMMON_AREA`, `ROAD`, `ACTIVITY_PLAZA`, `SERVICE_POINT`, `LANDMARK` | KU Bangkhen master data |
-| `PublicActivityType` | `TICKET_CONFIRMED`, `TICKET_UPDATED`, `REPORT_ATTACHED`, `STATUS_CHANGED`, `DEPARTMENT_ADDED`, `DEPARTMENT_REMOVED`, `DEPARTMENT_ACTION`, `DEPARTMENT_COMPLETED`, `AUTO_RESOLVED` | Public timeline events only (never private thread text) |
-| `MajorEmailEventType` | `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `REPORT_REJECTED`, `WAITING_INFORMATION`, `DEPARTMENT_ACTION`, `RESOLVED` | Sent to eligible Reporters only (`BR-NOT-003`..`005`) |
+| `PublicActivityType` | `TICKET_CONFIRMED`, `TICKET_UPDATED`, `REPORT_ATTACHED`, `REPORT_DETACHED`, `STATUS_CHANGED`, `DEPARTMENT_ADDED`, `DEPARTMENT_REMOVED`, `DEPARTMENT_ACTION`, `DEPARTMENT_COMPLETED`, `AUTO_RESOLVED` | Public timeline events only (never private thread text) |
+| `MajorEmailEventType` | `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `REPORT_REJECTED`, `REPORT_REASSIGNED`, `WAITING_INFORMATION`, `DEPARTMENT_ACTION`, `RESOLVED` | Sent to eligible Reporters only (`BR-NOT-003`..`005`) |
 | `AuthProvider` | `GOOGLE` *(extensible via `AuthProvider` boundary, e.g., future `KU_ALL`)* | Initial MVP provider is Google OAuth 2.0 (`@ku.th`) (`BR-AUTH-001`, `BR-AUTH-004`) |
 
 ---
@@ -245,6 +245,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * An index covers `(dimension, reason_code)`. The write transaction inserts reasons with their immutable verdicts.
 * **`email_notification_logs`** & **`audit_logs`**
   * `email_notification_logs`: `id`, `event_type` (`MajorEmailEventType`), `ticket_id`, `report_id`, `recipient_user_id`, `recipient_email`, `subject`, `body_preview` (non-sensitive URL), `payload` (private JSONB snapshot with optional ordered public evidence metadata, default `{}`), `status` (`PENDING` | `SENT` | `FAILED`), `retry_count`, `last_error`, `last_attempt_at`, `sent_at`, `created_at`.
+  * `REPORT_REASSIGNED` rows require both `ticket_id` and `report_id`. The payload stores the previous Ticket number and the destination link at commit.
   * `REPORT_REJECTED` requires a Report reference and a null Ticket reference. All other events require a Ticket reference. Thread payloads contain Ticket reference, opener role or department, timestamp, and link.
   * `audit_logs`: `id`, `entity_type` (`REPORT` | `TICKET` | `AI_RUN` | `USER` | `CATEGORY` | `DEPARTMENT` | `LOCATION` | `RETENTION`), `entity_id`, `action`, `actor_type` (`USER` | `SYSTEM` | `AI_SERVICE`), `actor_user_id` (required for `USER`), `actor_roles` JSONB, `department_id`, `details` JSONB, `created_at` (append-only; never updated or deleted).
 

@@ -121,6 +121,9 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	mergePreviewTimeout := http.RouteTimeout{
 		Method: fiber.MethodPost, Pattern: "/api/v1/reviewer/tickets/merge/preview", Budget: 25 * time.Second,
 	}
+	splitPreviewTimeout := http.RouteTimeout{
+		Method: fiber.MethodPost, Pattern: "/api/v1/reviewer/tickets/:ticketId/split/preview", Budget: 25 * time.Second,
+	}
 	aiBase := settings.AIBaseURL
 	if aiBase == "" {
 		aiBase = settings.AIURL
@@ -128,7 +131,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	aiClient := ai.NewClient(aiBase, settings.AIAPIKey)
 	activityUploadTimeout := http.RouteTimeout{Method: fiber.MethodPost, Pattern: "/api/v1" + mediaHTTP.ActivityPath, Budget: 25 * time.Second}
 	threadUploadTimeout := http.RouteTimeout{Method: fiber.MethodPost, Pattern: "/api/v1" + mediaHTTP.ThreadUploadPath, Budget: 25 * time.Second}
-	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout, duplicateDraftTimeout, mergePreviewTimeout, activityUploadTimeout, threadUploadTimeout)
+	app := http.NewServer(db, aiClient, uploadTimeout, rephraseTimeout, duplicateDraftTimeout, mergePreviewTimeout, splitPreviewTimeout, activityUploadTimeout, threadUploadTimeout)
 	handler, identityService, masterService, auditService := registerIdentity(app, db, settings.Auth, auth.NewGoogle(settings.Auth), time.Now)
 	var reverseGeocoder reports.ReverseGeocoder
 	if settings.GeocoderEnabled {
@@ -242,6 +245,8 @@ func registerReports(
 		merger = m
 	}
 	reviewService.SetMerger(reviewRepo, merger, service)
+	splitPreviewer, _ := analyzer.(review.SplitPreviewer)
+	reviewService.SetReassignment(reviewRepo, splitPreviewer)
 	reviewHTTP.Register(api, reviewService, auth)
 	return service, reportService, reviewService, nil
 }
@@ -596,6 +601,50 @@ func (a reportAI) MergeTickets(ctx context.Context, input review.MergePreviewInp
 		Keywords:                 keywords,
 		Rationale:                rationale,
 		ModelVersion:             model,
+	}, nil
+}
+
+func (a reportAI) PreviewSplitTickets(ctx context.Context, input review.SplitPreviewInput) (review.SplitPreview, error) {
+	if a.client == nil {
+		return review.SplitPreview{}, errors.New("AI client is not configured")
+	}
+	reports := make([]ai.TicketReportSource, 0, len(input.Reports))
+	for _, item := range input.Reports {
+		reports = append(reports, ai.TicketReportSource{
+			ReportID: &item.ReportID, Title: item.Title, Description: item.Description, LocationName: item.LocationName,
+		})
+	}
+	categories := make([]ai.CategoryOption, 0, len(input.ActiveCategories))
+	for _, category := range input.ActiveCategories {
+		categories = append(categories, ai.CategoryOption{Code: category.ID, Name: category.Name, Description: category.Description})
+	}
+	res, confidence, err := a.client.PreviewSplitTickets(ctx, ai.SummarizeTicketRequest{
+		Reports: reports, Categories: categories, Departments: toAIDepartmentOptions(input.ActiveDepts),
+	})
+	if err != nil {
+		return review.SplitPreview{}, err
+	}
+	var categoryID *string
+	if res.Classification != nil {
+		id := strings.TrimSpace(res.Classification.CategoryCode)
+		if id != "" {
+			categoryID = &id
+		}
+	}
+	depts, rationale, model := extractSynthesisMeta(res)
+	keywords := make([]string, 0, len(res.Keywords))
+	for _, word := range res.Keywords {
+		if word = strings.TrimSpace(word); word != "" {
+			keywords = append(keywords, word)
+		}
+	}
+	return review.SplitPreview{
+		MergeTicketsPreview: review.MergeTicketsPreview{
+			SuggestedTitle: res.TicketTitle, SuggestedSummary: res.TicketDescription, SuggestedCategoryID: categoryID,
+			SuggestedSeverity: ticketDomain.Severity(res.Severity.Level), RecommendedDepartmentIDs: depts,
+			Keywords: keywords, Rationale: rationale, ModelVersion: model,
+		},
+		SeverityConfidence: confidence,
 	}, nil
 }
 

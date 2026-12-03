@@ -185,6 +185,7 @@ type SummarizeTicketRequest struct {
 	CurrentTicket    *CurrentTicketInput  `json:"current_ticket,omitempty"`
 	Reports          []TicketReportSource `json:"reports"`
 	Departments      []DepartmentOption   `json:"departments,omitempty"`
+	Categories       []CategoryOption     `json:"categories,omitempty"`
 	IncludeEmbedding bool                 `json:"include_embedding"`
 }
 
@@ -366,6 +367,25 @@ func (c *Client) SummarizeTicket(ctx context.Context, input SummarizeTicketReque
 		input.Language = "th"
 	}
 	return c.postTicketSynthesis(ctx, "/v1/triage/summarize-ticket", input)
+}
+
+// PreviewSplitTickets synthesizes advisory fields without generating an embedding.
+func (c *Client) PreviewSplitTickets(ctx context.Context, input SummarizeTicketRequest) (SummarizeTicketResponse, *float64, error) {
+	input.IncludeEmbedding = false
+	input.Domain = "campus_facilities"
+	input.Language = "th"
+	var out struct {
+		SummarizeTicketResponse
+		Severity struct {
+			SeverityResult
+			Confidence *float64 `json:"confidence"`
+		} `json:"severity"`
+	}
+	if err := c.postJSON(ctx, "/v1/triage/summarize-ticket", input, &out); err != nil {
+		return SummarizeTicketResponse{}, nil, err
+	}
+	out.SummarizeTicketResponse.Severity = out.Severity.SeverityResult
+	return out.SummarizeTicketResponse, out.Severity.Confidence, nil
 }
 
 func (c *Client) MergeTickets(ctx context.Context, input MergeTicketsRequest) (MergeTicketsResponse, error) {

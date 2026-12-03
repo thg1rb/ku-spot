@@ -246,3 +246,56 @@ export function previewMergeTickets(
 export function mergeTickets(input: MergeTicketsInput) {
   return mutate<MergeTicketsResult>("tickets/merge", "POST", input);
 }
+
+export type MoveReportResult = {
+  reportId: string;
+  reportNumber: string;
+  sourceTicketId: string;
+  sourceTicketNumber: string;
+  targetTicketId: string;
+  targetTicketNumber: string;
+};
+
+export type SplitPreview = MergeTicketsPreview & { severityConfidence: number | null };
+
+export type SplitTicketInput = {
+  reportIds: string[];
+  primaryLocationReportId: string;
+  title: string;
+  summary: string;
+  categoryId: string;
+  severity: Severity;
+  departmentIds: string[];
+};
+
+export type SplitTicketResult = {
+  sourceTicketId: string;
+  sourceTicketNumber: string;
+  newTicketId: string;
+  newTicketNumber: string;
+  movedReportCount: number;
+};
+
+export function moveReviewerReport(ticketId: string, reportId: string, targetTicketId: string) {
+  return mutate<MoveReportResult>(
+    `tickets/${encodeURIComponent(ticketId)}/reports/${encodeURIComponent(reportId)}/move`,
+    "POST",
+    { targetTicketId },
+  );
+}
+
+export function previewSplitReviewerTicket(
+  ticketId: string,
+  reportIds: string[],
+  signal?: AbortSignal,
+) {
+  return apiFetch<SplitPreview>(`/reviewer/tickets/${encodeURIComponent(ticketId)}/split/preview`, {
+    method: "POST",
+    body: JSON.stringify({ reportIds }),
+    signal,
+  });
+}
+
+export function splitReviewerTicket(ticketId: string, input: SplitTicketInput) {
+  return mutate<SplitTicketResult>(`tickets/${encodeURIComponent(ticketId)}/split`, "POST", input);
+}

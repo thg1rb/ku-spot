@@ -16,13 +16,25 @@ import (
 )
 
 func (r *Repository) EmbeddingInput(ctx context.Context, ticketID string) (app.TicketEmbeddingInput, bool, error) {
+	var input app.TicketEmbeddingInput
+	var active bool
+	err := r.db.Snapshot(ctx, func(snapshot context.Context) error {
+		var err error
+		input, active, err = r.loadEmbeddingInput(snapshot, ticketID)
+		return err
+	})
+	return input, active, err
+}
+
+func (r *Repository) loadEmbeddingInput(ctx context.Context, ticketID string) (app.TicketEmbeddingInput, bool, error) {
 	var tRow struct {
 		ID, Title, Summary, CategoryName string
 		LocationName                     *string
 		Status                           domain.TicketStatus
+		ReevaluationRevision             int
 	}
 	err := r.db.DB(ctx).Table("tickets t").
-		Select("t.id, t.title, t.summary, t.location_name, c.name AS category_name, t.status").
+		Select("t.id, t.title, t.summary, t.location_name, c.name AS category_name, t.status, t.reevaluation_revision").
 		Joins("JOIN categories c ON c.id = t.category_id").
 		Where("t.id = ?", ticketID).
 		Take(&tRow).Error
@@ -73,12 +85,13 @@ func (r *Repository) EmbeddingInput(ctx context.Context, ticketID string) (app.T
 		locName = *tRow.LocationName
 	}
 	out := app.TicketEmbeddingInput{
-		TicketID:     tRow.ID,
-		Title:        tRow.Title,
-		Summary:      tRow.Summary,
-		LocationName: locName,
-		CategoryName: tRow.CategoryName,
-		Keywords:     []string{},
+		TicketID:       tRow.ID,
+		TicketRevision: tRow.ReevaluationRevision,
+		Title:          tRow.Title,
+		Summary:        tRow.Summary,
+		LocationName:   locName,
+		CategoryName:   tRow.CategoryName,
+		Keywords:       []string{},
 	}
 	seenKW := make(map[string]struct{})
 	const maxReportVectors = 50
@@ -135,14 +148,18 @@ func (r *Repository) UpsertEmbedding(ctx context.Context, emb app.TicketEmbeddin
 	if err != nil {
 		return err
 	}
+	// Lock the parent through the upsert so an older AI response cannot overwrite a newer membership snapshot.
 	return r.db.DB(ctx).Exec(`
 		INSERT INTO ticket_embeddings (
 			ticket_id, embedding_model, embedding_dimensions, embedding_text_version,
 			embedding_values, keywords, updated_at
-		) VALUES (
-			?, ?, ?, ?, ?::double precision[],
-			ARRAY(SELECT jsonb_array_elements_text(?::jsonb)), ?
 		)
+		SELECT t.id, ?, ?, ?, ?::double precision[],
+		       ARRAY(SELECT jsonb_array_elements_text(?::jsonb)), ?
+		FROM tickets t
+		WHERE t.id = ? AND t.reevaluation_revision = ?
+		  AND t.status IN ('CONFIRMED', 'IN_PROGRESS', 'WAITING_INFORMATION')
+		FOR SHARE
 		ON CONFLICT (ticket_id) DO UPDATE SET
 			embedding_model = EXCLUDED.embedding_model,
 			embedding_dimensions = EXCLUDED.embedding_dimensions,
@@ -152,13 +169,14 @@ func (r *Repository) UpsertEmbedding(ctx context.Context, emb app.TicketEmbeddin
 			updated_at = EXCLUDED.updated_at
 		WHERE ticket_embeddings.updated_at <= EXCLUDED.updated_at
 	`,
-		emb.TicketID,
 		emb.Embedding.Model,
 		emb.Embedding.Dimensions,
 		emb.Embedding.TextVersion,
 		database.FormatFloat64Array(emb.Embedding.Values),
 		string(kwJSON),
 		emb.UpdatedAt,
+		emb.TicketID,
+		emb.TicketRevision,
 	).Error
 }
 

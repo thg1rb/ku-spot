@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Option } from "@/components/shared/Controls";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import ReviewerMergeScreen from "@/features/reviewer/screens/ReviewerMergeScreen";
+import ReviewerSplitScreen from "@/features/reviewer/screens/ReviewerSplitScreen";
 import ReviewerQueueScreen from "@/features/reviewer/screens/ReviewerQueueScreen";
 import ReviewerTicketScreen from "@/features/reviewer/screens/ReviewerTicketScreen";
 import type { ReviewerTicketDetail } from "@/lib/api/reviewer";
@@ -372,4 +373,176 @@ it("does not mask 409 TICKET_IS_FINAL preview error as AI unavailable and clears
     ),
   ).toBeTruthy();
   expect(previewCalls).toBe(1);
+});
+
+const splitReports = [1, 2, 3].map((number) => ({
+  id: `report-${number}`,
+  reportNumber: `RPT-2026-0000${number}`,
+  version: 1,
+  title: `Lamp ${number}`,
+  aiGeneratedTitle: null,
+  description: `Report description ${number}`,
+  location: { ...sourceTicket.location, locationName: `Gate ${number}` },
+  images: [],
+  reporterUsername: "reporter",
+  submittedAt: stamp,
+}));
+const detailPath = `/api/v1/reviewer/tickets/${sourceTicket.ticketNumber}`;
+const movePath = `/api/v1/reviewer/tickets/${sourceTicket.id}/reports/${splitReports[0].id}/move`;
+const splitPath = `/api/v1/reviewer/tickets/${sourceTicket.id}/split`;
+
+it.each([false, true])(
+  "moves a Report or hands a stale last-Report attempt to Merge (%s)",
+  async (last) => {
+    const submit = vi.fn();
+    const fetch = installFetch((path, options) => {
+      if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+      if (path.startsWith("/api/v1/reviewer/tickets?")) {
+        return Response.json({
+          items: [sourceTicket, targetTicket],
+          pagination: { page: 1, pageSize: 25, totalItems: 2, totalPages: 1 },
+        });
+      }
+      if (path === movePath) {
+        submit(JSON.parse(String(options.body)));
+        return last
+          ? fail(409, "LAST_REPORT_USE_MERGE")
+          : Response.json({
+              reportId: splitReports[0].id,
+              reportNumber: splitReports[0].reportNumber,
+              sourceTicketId: sourceTicket.id,
+              sourceTicketNumber: sourceTicket.ticketNumber,
+              targetTicketId: targetTicket.id,
+              targetTicketNumber: targetTicket.ticketNumber,
+            });
+      }
+      return fail(404, "NOT_FOUND");
+    });
+
+    open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
+    expect((await screen.findByRole("link", { name: "แยกเป็นเรื่องใหม่" })).getAttribute("href")).toBe(
+      `/reviewer/tickets/${sourceTicket.ticketNumber}/split`,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /ย้ายเรื่อง RPT-2026-00001/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "Burst" } });
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([path]) => path.includes("q=Burst"))).toBe(true),
+    );
+    expect(within(dialog).queryByRole("radio", { name: /TKT-2026-00001/ })).toBeNull();
+    fireEvent.click(await within(dialog).findByRole("radio", { name: /TKT-2026-00002/ }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "ยืนยันย้ายรายงาน" }));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith({ targetTicketId: targetTicket.id }));
+    if (last) {
+      expect(
+        (await within(dialog).findByRole("link", { name: "ไปหน้ารวมเคส (Merge)" })).getAttribute(
+          "href",
+        ),
+      ).toBe(`/reviewer/tickets/merge?source=${sourceTicket.ticketNumber}`);
+    } else {
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await waitFor(() =>
+        expect(fetch.mock.calls.filter(([path]) => path === detailPath)).toHaveLength(2),
+      );
+    }
+  },
+);
+
+it("keeps Move discoverable on a single-Report Ticket and opens the Merge handoff directly", async () => {
+  const fetch = installFetch((path) =>
+    path === detailPath
+      ? Response.json({ ...sourceTicket, reports: [splitReports[0]] })
+      : fail(404, "NOT_FOUND"),
+  );
+  open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: /ย้ายเรื่อง RPT-2026-00001/ }));
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByRole("link", { name: "ไปหน้ารวมเคส (Merge)" }).getAttribute("href"),
+  ).toBe(`/reviewer/tickets/merge?source=${sourceTicket.ticketNumber}`);
+  expect(screen.queryByRole("link", { name: "แยกเป็นเรื่องใหม่" })).toBeNull();
+  expect(fetch.mock.calls.some(([path]) => path.startsWith("/api/v1/reviewer/tickets?"))).toBe(
+    false,
+  );
+});
+
+it("enforces Split selection and location, ignores stale AI, and submits after an outage", async () => {
+  let resolveOld: ((response: Response) => void) | undefined;
+  const submit = vi.fn();
+  const advice = {
+    suggestedTitle: "AI title",
+    suggestedSummary: "AI summary",
+    suggestedCategoryId: "cat-1",
+    suggestedSeverity: "HIGH",
+    severityConfidence: 0.81,
+    rationale: "เหตุผลจากรายงาน",
+    recommendedDepartmentIds: [deptA.id],
+    keywords: [],
+    modelVersion: "test",
+  };
+  let previews = 0;
+  installFetch((path, options) => {
+    if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+    if (path === `${splitPath}/preview`) {
+      previews++;
+      if (previews === 1)
+        return new Promise<Response>((resolve) => {
+          resolveOld = resolve;
+        });
+      return previews === 2 ? Response.json(advice) : fail(503, "SERVICE_UNAVAILABLE");
+    }
+    if (path === splitPath) {
+      submit(JSON.parse(String(options.body)));
+      return Response.json({ newTicketNumber: targetTicket.ticketNumber }, { status: 201 });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+
+  open(<ReviewerSplitScreen ticketNumber={sourceTicket.ticketNumber} />);
+  const check = (number: number) =>
+    screen.getByRole<HTMLInputElement>("checkbox", { name: new RegExp(`RPT-2026-0000${number}`) });
+  const radio = (number: number) =>
+    screen.getByRole<HTMLInputElement>("radio", { name: new RegExp(`RPT-2026-0000${number}`) });
+  await screen.findByRole("heading", { name: "เลือกรายงานที่จะแยก" });
+  const previewButton = () =>
+    screen.getByRole<HTMLButtonElement>("button", { name: "ให้ AI ช่วยสรุปจากรายงานที่เลือก" });
+  const submitButton = screen.getByRole<HTMLButtonElement>("button", { name: "ยืนยันแยกเป็นเรื่องใหม่" });
+  expect(previewButton().disabled).toBe(true);
+  expect(submitButton.disabled).toBe(true);
+  fireEvent.click(check(1));
+  expect(radio(1).checked).toBe(true);
+  fireEvent.click(previewButton());
+  await waitFor(() => expect(resolveOld).toBeDefined());
+  fireEvent.click(check(2));
+  expect(check(3).disabled).toBe(true);
+  fireEvent.click(check(1));
+  expect(radio(2).checked).toBe(true);
+  expect(check(3).disabled).toBe(false);
+  resolveOld?.(Response.json({ ...advice, suggestedTitle: "Old AI title" }));
+  fireEvent.click(previewButton());
+  expect(await screen.findByText(/ความมั่นใจ 81%/)).toBeTruthy();
+  expect(screen.queryByText("Old AI title")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "ใช้คำแนะนำ" }));
+  expect(submitButton.disabled).toBe(false);
+  fireEvent.click(previewButton());
+  expect(await screen.findByText("กรอกข้อมูลด้วยตนเองและแยกรายงานต่อได้")).toBeTruthy();
+  const title = screen.getByRole<HTMLInputElement>("textbox", { name: /ชื่อเรื่อง/ });
+  fireEvent.change(title, { target: { value: " ".repeat(3) } });
+  expect(submitButton.disabled).toBe(true);
+  fireEvent.change(title, { target: { value: " ".concat("ก".repeat(201)) } });
+  expect(submitButton.disabled).toBe(true);
+  fireEvent.change(title, { target: { value: "  Manual title  " } });
+  fireEvent.click(submitButton);
+  await waitFor(() =>
+    expect(push).toHaveBeenCalledWith(`/reviewer/tickets/${targetTicket.ticketNumber}`),
+  );
+  expect(submit).toHaveBeenCalledWith({
+    reportIds: [splitReports[1].id],
+    primaryLocationReportId: splitReports[1].id,
+    title: "Manual title",
+    summary: "AI summary",
+    categoryId: "cat-1",
+    severity: "HIGH",
+    departmentIds: [deptA.id],
+  });
 });

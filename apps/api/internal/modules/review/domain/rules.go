@@ -15,6 +15,8 @@ var (
 	ErrReasonRequired        = errors.New("rejection reason is required")
 	ErrCategoryUnavailable   = errors.New("category is unavailable")
 	ErrDepartmentUnavailable = errors.New("department is unavailable")
+	ErrLastReportUseMerge    = errors.New("use merge to move the last confirmed report")
+	ErrLastReportRemaining   = errors.New("source ticket must retain a confirmed report")
 	ErrStaleReevaluation     = errors.New("ticket re-evaluation is stale")
 )
 

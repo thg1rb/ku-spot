@@ -21,7 +21,7 @@ BR-<DOMAIN>-<NUMBER>
 | `BR-GEN-003` | MVP supports Kasetsart University, Bangkhen Campus only. |
 | `BR-GEN-004` | `Report` and `Ticket` are distinct entities with separate lifecycles. |
 | `BR-GEN-005` | One `CONFIRMED` Report references **exactly one** Ticket. |
-| `BR-GEN-006` | One Ticket must contain **at least one** `CONFIRMED` Report (when an Active Ticket is merged into another Active Ticket via [ADR 0017](decisions/0017-reviewer-ticket-merge.md), all Confirmed Reports move to Target and the empty Source Ticket is deleted). |
+| `BR-GEN-006` | One Ticket must contain **at least one** `CONFIRMED` Report (when an Active Ticket is merged into another Active Ticket via [ADR 0017](decisions/0017-reviewer-ticket-merge.md), all Confirmed Reports move to Target and the empty Source Ticket is deleted). Moving the sole Confirmed Report returns `LAST_REPORT_USE_MERGE`; splitting must leave at least one Confirmed Report on Source. |
 | `BR-GEN-007` | AI operates strictly as Decision Support; humans hold final decision authority. |
 | `BR-GEN-008` | AI failure must never cause Report submission to fail. |
 
@@ -124,12 +124,16 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-REV-007` | Rejecting a Report requires a non-empty `rejection_reason`. |
 | `BR-REV-008` | Sensitive information (e.g., PII, personal attack, policy violation) is a valid reason to reject a Report. |
 | `BR-REV-009` | Reviewers must never review, confirm, or reject a Report they submitted themselves. Exact pending Report lookup in the Reviewer workspace denies access to the caller’s own Report. |
-| `BR-REV-010` | AI failure must never prevent Reviewers from reviewing, categorizing, matching, confirming, merging, or rejecting Reports/Tickets manually, or from editing Active Ticket metadata. |
+| `BR-REV-010` | AI failure must never prevent Reviewers from reviewing, categorizing, matching, confirming, merging, or rejecting Reports/Tickets manually, or from editing Active Ticket metadata or reassigning Confirmed Reports. |
 | `BR-REV-011` | Reviewers may merge one Active Source Ticket into a different Active Target Ticket (`sourceTicketId != targetTicketId`; Final `RESOLVED` Tickets cannot be merged; see [ADR 0017](decisions/0017-reviewer-ticket-merge.md)). |
 | `BR-REV-012` | Reviewers must never merge Tickets when the caller is a Confirmed Reporter of either the Source Ticket or the Target Ticket (`403 SEPARATION_OF_DUTIES_VIOLATION`). |
 | `BR-REV-013` | Merging transfers Confirmed Reports, pending hints, unique `ticket_affected_users`, and `email_notification_logs` from Source to Target, updates Target with Reviewer-verified fields (preserving retained completed Departments and evaluating `BR-DEP-007` Auto-`RESOLVED`), records `MERGE_TICKETS` audit logs for both Tickets, and permanently deletes the Source Ticket. |
 | `BR-REV-014` | AI merge synthesis (`POST /v1/triage/merge-tickets`) is strictly advisory; Reviewers confirm final merged Title, Summary, Category, Severity, and Responsible Departments. |
 | `BR-REV-015` | An active Reviewer may directly edit the Title, Summary, Category, and Severity of an Active Ticket if they are not a Confirmed Reporter of that Ticket. `RESOLVED` Tickets are immutable. |
+| `BR-REV-016` | An active Reviewer may move a Confirmed Report between distinct Active Tickets when Source has at least two. The caller cannot be the Report owner or a Confirmed Reporter of either Ticket. |
+| `BR-REV-017` | An active Reviewer may split a nonempty proper subset of Confirmed Reports from an Active Ticket they did not report. The Reviewer supplies canonical fields, at least one distinct active Department, and a primary location Report from the selection. |
+| `BR-REV-018` | Split AI Preview is optional and advisory. Only the selected Reports supply evidence, and an unavailable Preview leaves manual Split available. |
+| `BR-REV-019` | Move and Split atomically preserve Report history, append neutral Source detachment and destination activities, audit both Tickets, and queue reassignment emails. Private thread eligibility follows current Confirmed membership and Ticket status. |
 
 ---
 
@@ -173,7 +177,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-AI-011` | AI may optionally propose a rephrased Report Title (`ai_generated_title`) while preserving the Reporter's authored `title` (see [ADR 0008](decisions/0008-reporter-authored-report-title.md)). |
 | `BR-AI-012` | AI must generate a Ticket Title and Ticket Summary. |
 | `BR-AI-013` | Increasing Report count must **never** automatically increase Ticket Severity. |
-| `BR-AI-014` | Adding a Confirmed Report to an Existing Active Ticket via `UC-REV-002` triggers AI Ticket Re-evaluation (`UC-AI-003`). |
+| `BR-AI-014` | Attaching a Confirmed Report via `UC-REV-002` and changing Confirmed membership on a surviving existing Active Ticket via `UC-REV-009` or `UC-REV-010` triggers AI Ticket Re-evaluation (`UC-AI-003`). |
 | `BR-AI-015` | Ticket Re-evaluation output is strictly a recommendation; Reviewers must approve any change to final Ticket data. |
 | `BR-AI-016` | AI must never confirm or reject a Report. |
 | `BR-AI-017` | AI must never create a final operational Ticket autonomously. |
@@ -292,8 +296,8 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | --- | --- |
 | `BR-NOT-001` | MVP delivers notifications via Email. |
 | `BR-NOT-002` | Emails are sent only for Major Events. |
-| `BR-NOT-003` | Major Events include: `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `REPORT_REJECTED`, `WAITING_INFORMATION` (each `SESSION_OPENED` transition into waiting, including after a resume), `DEPARTMENT_ACTION`, and `RESOLVED`. Follow-up thread posts do not queue email. |
-| `BR-NOT-004` | Confirmation and rejection emails go only to the affected Report’s owner. Progress updates and resolution go to distinct active Confirmed Reporters of the Ticket. Opening requests go to distinct active Confirmed Reporters. Before each opening, progress, or resolution delivery attempt, the recipient must still be active, linked through a Confirmed Report, and using the snapshotted address. |
+| `BR-NOT-003` | Major Events include: `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `REPORT_REJECTED`, `WAITING_INFORMATION` (each `SESSION_OPENED` transition into waiting, including after a resume), `DEPARTMENT_ACTION`, `REPORT_REASSIGNED`, and `RESOLVED`. Follow-up thread posts do not queue email. |
+| `BR-NOT-004` | Confirmation and rejection emails go only to the affected Report’s owner. Reassignment emails target the active owner of each moved Report. Delivery rechecks the individual Report’s destination and the owner’s activity and address. Progress updates and resolution go to distinct active Confirmed Reporters of the Ticket. Opening requests go to distinct active Confirmed Reporters. Before each opening, progress, or resolution delivery attempt, the recipient must still be active, linked through a Confirmed Report, and using the snapshotted address. |
 | `BR-NOT-005` | Affected-only users do not receive Major Event Emails. |
 | `BR-NOT-006` | The outbox captures a point-in-time snapshot in the triggering transaction. Rendering and transport run after commit. Thread-opening email and outbox data contain Ticket and opener metadata only. Keep private account fields, thread content, and outbox payloads out of public responses and public activities. |
 
@@ -345,6 +349,8 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Add / Remove Responsible Departments on Active Ticket | No | No | Yes | No | No | Active Ticket + **Not Reporter of Ticket** |
 | Merge Two Active Tickets | No | No | Yes | No | No | Both Tickets Active + `source != target` + **Not Reporter of Source or Target Ticket** |
 | Edit Active Ticket Metadata | No | No | Yes | No | No | Active Ticket + **Not a Confirmed Reporter of Ticket** (`BR-REV-015`) |
+| Move Confirmed Report | No | No | Yes | No | No | Both Tickets Active, Source retains a Report, three-point Separation of Duties (BR-REV-016) |
+| Preview or Split Confirmed Reports | No | No | Yes | No | No | Active Source, proper subset of Reports, Ticket-level Separation of Duties (BR-REV-017) |
 | Start Work / Resume Work / Record Action / Confirm Dept Completion | No | No | No | Yes | No | Assigned Dept + **Not Reporter of Ticket** (`BR-ROLE-005`) |
 | Request Additional Info (`WAITING_INFORMATION`) | No | No | Yes | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept (if Staff) + **Not Reporter of Ticket** (each opening emails eligible Confirmed Reporters) |
 | Read / Post in Additional Information Thread | No | Own Ticket | Any active Reviewer | Assigned Dept | No | Active non-Admin participant (`BR-THR-002`..`005`); **post only in `WAITING_INFORMATION`**, read-only history in `IN_PROGRESS` when messages exist. Follow-up posts do not queue email or a status event |

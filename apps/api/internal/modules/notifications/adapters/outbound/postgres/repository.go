@@ -40,7 +40,7 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
 	}
 
 	switch row.EventType {
-	case domain.WaitingInformation, domain.DepartmentAction, domain.Resolved:
+	case domain.WaitingInformation, domain.DepartmentAction, domain.Resolved, domain.EventReportReassigned:
 		var eligible bool
 		err := r.DB.DB(ctx).Raw(`
  SELECT EXISTS (
@@ -48,6 +48,7 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
    WHERE n.id = ? AND u.is_active AND u.email = n.recipient_email
      AND EXISTS (
        SELECT 1 FROM reports p WHERE p.ticket_id = n.ticket_id AND p.reporter_id = u.id AND p.status = 'CONFIRMED'
+         AND (n.event_type <> 'REPORT_REASSIGNED' OR p.id = n.report_id)
      )
  )`, row.ID).Scan(&eligible).Error
 		if err != nil {

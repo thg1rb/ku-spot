@@ -92,6 +92,7 @@ var textLayout = texttemplate.Must(texttemplate.New("email.txt.tmpl").
 	Funcs(commonFunctions).ParseFS(files, "email.txt.tmpl"))
 
 type snapshot struct {
+	PreviousTicketNumber                                     string
 	BaseURL, CTAURL                                          string
 	Status, Severity, Category, Location                     string
 	TicketNumber, TicketTitle, ReportNumber, ReportTitle     string
@@ -105,6 +106,7 @@ type snapshot struct {
 }
 
 type view struct {
+	Reassignment bool
 	snapshot
 	SecondaryURL, Heading, CTA, Reference, Preheader, Lead string
 	Confirmation, Rejection, Thread, Progress, Resolution  bool
@@ -157,6 +159,15 @@ func RenderWithImages(event domain.EventType, subject, preview string, payload [
 			data.CTA = "ดูรายละเอียดเรื่อง"
 			if data.ReportNumber == "" || data.TicketNumber == "" || data.Status == "" || data.Severity == "" {
 				return "", "", errors.New("missing confirmation details")
+			}
+		case domain.EventReportReassigned:
+			data.Reassignment = true
+			data.Reference = data.TicketNumber
+			data.Heading = "ย้ายรายงานไปยังเรื่องอื่นแล้ว"
+			data.Preheader = "รายงานของคุณเชื่อมกับเรื่องปลายทางแล้ว"
+			data.CTA = "ดูเรื่องปลายทาง"
+			if data.ReportNumber == "" || data.PreviousTicketNumber == "" || data.TicketNumber == "" || data.TicketTitle == "" {
+				return "", "", errors.New("missing report reassignment details")
 			}
 		case domain.ReportRejected:
 			data.Rejection, data.Status, data.CTA = true, "REJECTED", "ดูรายงานของฉัน"
