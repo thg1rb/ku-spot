@@ -7,20 +7,14 @@ import (
 	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/thg1rb/ku-spot/apps/api/migrations"
 )
-
-var expectedVersions, migrationFilesErr = migrations.Versions()
 
 func (c *Connection) Check(ctx context.Context) error {
 	if _, err := c.pool.ExecContext(ctx, "SELECT 1"); err != nil {
 		return fmt.Errorf("check database connectivity: %w", err)
 	}
-	if migrationFilesErr != nil {
-		return migrationFilesErr
-	}
 	applied, err := c.appliedMigrationVersions(ctx)
-	return checkMigrationReadiness(ctx, expectedVersions, applied, err)
+	return checkMigrationReadiness(ctx, c.expectedVersions, applied, err)
 }
 
 func (c *Connection) appliedMigrationVersions(ctx context.Context) (map[int64]bool, error) {

@@ -8,6 +8,21 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
+func TestOpenFailsFastOnMigrationVersionError(t *testing.T) {
+	t.Parallel()
+
+	loadErr := errors.New("invalid migration filename")
+	conn, err := open("invalid DSN", func() ([]int64, error) {
+		return nil, loadErr
+	})
+	if conn != nil {
+		t.Fatal("expected no database connection after migration version load failure")
+	}
+	if !errors.Is(err, loadErr) || !strings.Contains(err.Error(), "load embedded migration versions") {
+		t.Fatalf("expected a wrapped migration version load error, got %v", err)
+	}
+}
+
 func TestCheckMigrationReadiness(t *testing.T) {
 	for _, tt := range []struct {
 		name    string

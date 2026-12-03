@@ -3,21 +3,33 @@ package database
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/thg1rb/ku-spot/apps/api/migrations"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
 type Connection struct {
-	db   *gorm.DB
-	pool *sql.DB
+	db               *gorm.DB
+	pool             *sql.DB
+	expectedVersions []int64
 }
 
 func Open(dsn string) (*Connection, error) {
+	return open(dsn, migrations.Versions)
+}
+
+func open(dsn string, loadVersions func() ([]int64, error)) (*Connection, error) {
+	expectedVersions, err := loadVersions()
+	if err != nil {
+		return nil, fmt.Errorf("load embedded migration versions: %w", err)
+	}
+
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
 		DisableAutomaticPing: true,
 		Logger:               logger.Default.LogMode(logger.Silent),
@@ -33,7 +45,7 @@ func Open(dsn string) (*Connection, error) {
 	pool.SetMaxIdleConns(5)
 	pool.SetConnMaxIdleTime(5 * time.Minute)
 	pool.SetConnMaxLifetime(30 * time.Minute)
-	return &Connection{db: db, pool: pool}, nil
+	return &Connection{db: db, pool: pool, expectedVersions: expectedVersions}, nil
 }
 
 func (c *Connection) Close() error {

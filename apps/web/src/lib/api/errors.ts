@@ -25,12 +25,14 @@ export function loadErrorMessage(error: unknown, resource: LoadErrorResource) {
   const name = resourceNames[resource];
   const fallback = `ไม่สามารถโหลด${name}ได้`;
   if (error instanceof ApiError) {
-    const status = [500, 503, 401, 403].includes(error.status)
+    const status = [500, 502, 503, 504, 401, 403].includes(error.status)
       ? error.status
       : errorStatuses[error.code];
     switch (status) {
       case 500:
+      case 502:
       case 503:
+      case 504:
         return `${fallback} เนื่องจากระบบไม่พร้อมใช้งานชั่วคราว กรุณารอสักครู่แล้วลองอีกครั้ง`;
       case 401:
         return `${fallback} เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง`;
