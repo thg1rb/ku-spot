@@ -73,8 +73,8 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		value, err := s.ListTickets(c.Context(), actor, filter, page)
 		return respond(c, 200, value, err)
 	})
-	read("/tickets/:ticketNumber", func(c fiber.Ctx) error {
-		number := c.Params("ticketNumber")
+	read("/tickets/:ticketId", func(c fiber.Ctx) error {
+		number := c.Params("ticketId")
 		if !ticketNumber.MatchString(number) {
 			return apperror.Invalid
 		}
@@ -129,6 +129,7 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 			}
 			return s.MergeTickets(ctx, actor, in)
 		}))
+	write(fiber.MethodPatch, "/tickets/:ticketId", mutation("ticketId", 200, s.UpdateTicketMetadata))
 	write(fiber.MethodPut, "/tickets/:ticketId/departments", mutation("ticketId", 200,
 		func(ctx context.Context, actor identity.User, id string, in departmentsRequest) (app.DepartmentResult, error) {
 			if err := normalizeIDs(in.DepartmentIDs); err != nil {

@@ -15,7 +15,7 @@ This document is the single source of truth for **Enums**, **Record Numbering**,
 | `AIAnalysisStatus` | `PENDING`, `COMPLETED`, `FAILED` | `FAILED` never blocks submission/review (`BR-AI-020`) |
 | `AIMatchDecision` | `MATCHED`, `NO_MATCH` | `NO_MATCH` produces unpublished `Ticket Candidate` |
 | `CampusLocationType` | `BUILDING`, `COMMON_AREA`, `ROAD`, `ACTIVITY_PLAZA`, `SERVICE_POINT`, `LANDMARK` | KU Bangkhen master data |
-| `PublicActivityType` | `TICKET_CONFIRMED`, `REPORT_ATTACHED`, `STATUS_CHANGED`, `DEPARTMENT_ADDED`, `DEPARTMENT_REMOVED`, `DEPARTMENT_ACTION`, `DEPARTMENT_COMPLETED`, `AUTO_RESOLVED` | Public timeline events only (never private thread text) |
+| `PublicActivityType` | `TICKET_CONFIRMED`, `TICKET_UPDATED`, `REPORT_ATTACHED`, `STATUS_CHANGED`, `DEPARTMENT_ADDED`, `DEPARTMENT_REMOVED`, `DEPARTMENT_ACTION`, `DEPARTMENT_COMPLETED`, `AUTO_RESOLVED` | Public timeline events only (never private thread text) |
 | `MajorEmailEventType` | `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `REPORT_REJECTED`, `WAITING_INFORMATION`, `DEPARTMENT_ACTION`, `RESOLVED` | Sent to eligible Reporters only (`BR-NOT-003`..`005`) |
 | `AuthProvider` | `GOOGLE` *(extensible via `AuthProvider` boundary, e.g., future `KU_ALL`)* | Initial MVP provider is Google OAuth 2.0 (`@ku.th`) (`BR-AUTH-001`, `BR-AUTH-004`) |
 

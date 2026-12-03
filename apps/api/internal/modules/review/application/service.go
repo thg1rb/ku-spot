@@ -37,6 +37,7 @@ type ReportStore interface {
 
 type References interface {
 	IsActiveDepartment(context.Context, string) (bool, error)
+	ActiveCategoryName(context.Context, string) (string, bool, error)
 	IsActiveCategory(context.Context, string) (bool, error)
 }
 

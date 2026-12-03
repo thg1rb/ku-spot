@@ -232,6 +232,7 @@ export interface ThreadMessage {
 
 export const publicActivityTypes = [
   "TICKET_CONFIRMED",
+  "TICKET_UPDATED",
   "REPORT_ATTACHED",
   "STATUS_CHANGED",
   "DEPARTMENT_ADDED",

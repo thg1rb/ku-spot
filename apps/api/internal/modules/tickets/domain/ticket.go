@@ -77,6 +77,7 @@ type PublicActivityType string
 
 const (
 	TicketConfirmed     PublicActivityType = "TICKET_CONFIRMED"
+	TicketUpdated       PublicActivityType = "TICKET_UPDATED"
 	ReportAttached      PublicActivityType = "REPORT_ATTACHED"
 	StatusChanged       PublicActivityType = "STATUS_CHANGED"
 	DepartmentAdded     PublicActivityType = "DEPARTMENT_ADDED"

@@ -22,6 +22,7 @@ import {
   Info,
   Lock,
   MessageSquareWarning,
+  Pencil,
   RefreshCw,
   ThumbsDown,
   ThumbsUp,
@@ -128,6 +129,7 @@ export function DepartmentAssignmentProgress({
 
 const eventStyles = {
   TICKET_CONFIRMED: { Icon: CheckCircle2, tone: "info" },
+  TICKET_UPDATED: { Icon: Pencil, tone: "info" },
   REPORT_ATTACHED: { Icon: FilePlus2, tone: "indigo" },
   DEPARTMENT_ADDED: { Icon: Building2, tone: "violet" },
   DEPARTMENT_REMOVED: { Icon: Building2, tone: "neutral" },

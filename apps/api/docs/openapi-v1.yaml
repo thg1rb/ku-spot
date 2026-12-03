@@ -1866,7 +1866,7 @@ paths:
         '403': {"$ref": "#/components/responses/ReviewerReadForbidden"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
-  /api/v1/reviewer/tickets/{ticketNumber}:
+  /api/v1/reviewer/tickets/{ticketId}:
     get:
       operationId: getReviewerTicket
       tags: [Reviewer]
@@ -1876,7 +1876,7 @@ paths:
       - cookieAuth: []
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
-      - {"name": "ticketNumber", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}}
+      - {"name": "ticketId", "description": "Ticket Number used by this GET operation.", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}}
       responses:
         '200':
           description: Successful Reviewer operation.
@@ -1888,6 +1888,41 @@ paths:
         '401': {"$ref": "#/components/responses/Unauthenticated"}
         '403': {"$ref": "#/components/responses/ReviewerDetailReadForbidden"}
         '404': {"$ref": "#/components/responses/NotFound"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+    patch:
+      operationId: updateReviewerTicketMetadata
+      tags: [Reviewer]
+      summary: "Edit Active Ticket metadata"
+      description: "Replaces Ticket title, summary, category and severity for an eligible Reviewer. Identical validated values preserve the timestamp and revision. Changed values invalidate pending AI re-evaluations and queue a best-effort embedding refresh after commit."
+      security:
+      - cookieAuth: []
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/UpdateReviewerTicketMetadataRequest"}
+      responses:
+        '200':
+          description: Current Ticket metadata after validation and any committed changes.
+          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/UpdateReviewerTicketMetadataResponse"}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/TicketFinal"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"$ref": "#/components/responses/ReviewerTicketMetadataFields"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/reviewer/reports/{id}/confirm-new:
@@ -2586,6 +2621,15 @@ components:
             STALE_REEVALUATION: {"value": {"error": {"code": "STALE_REEVALUATION", "message": "The ticket re-evaluation is outdated or already reviewed.", "details": {}, "requestId": "ku-request-2026"}}}
             TRANSITION_FORBIDDEN: {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "The re-evaluation is not ready to apply.", "details": {}, "requestId": "ku-request-2026"}}}
             TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "ku-request-2026"}}}
+    ReviewerTicketMetadataFields:
+      description: "Ticket metadata is invalid, or the category is missing or inactive."
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Check the reviewer decision fields.", "details": {}, "requestId": "ku-request-2026"}}}
+            CATEGORY_UNAVAILABLE: {"value": {"error": {"code": "CATEGORY_UNAVAILABLE", "message": "Select an active category.", "details": {}, "requestId": "ku-request-2026"}}}
     ReviewerConfirmationFields:
       description: "The supplied fields did not pass reviewer validation."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
@@ -3290,7 +3334,7 @@ components:
       required: ["id", "type", "actorRole", "departmentId", "departmentName", "oldStatus", "newStatus", "summary", "evidenceImages", "createdAt"]
       properties:
         id: {"type": "string", "format": "uuid"}
-        type: {"type": "string", "enum": ["TICKET_CONFIRMED", "REPORT_ATTACHED", "STATUS_CHANGED", "DEPARTMENT_ADDED", "DEPARTMENT_REMOVED", "DEPARTMENT_ACTION", "DEPARTMENT_COMPLETED", "AUTO_RESOLVED"]}
+        type: {"$ref": "#/components/schemas/PublicActivityType"}
         actorRole: {"type": "string", "enum": ["REVIEWER", "DEPARTMENT_STAFF", "SYSTEM", "REPORTER", "ADMINISTRATOR"]}
         departmentId: {"type": "string", "format": "uuid", "nullable": true}
         departmentName: {"type": "string", "nullable": true}
@@ -3537,7 +3581,7 @@ components:
         evidenceImageIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 5, "uniqueItems": true}
     TicketStatus: {"type": "string", "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED"]}
     Severity: {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}
-    PublicActivityType: {"type": "string", "enum": ["TICKET_CONFIRMED", "REPORT_ATTACHED", "STATUS_CHANGED", "DEPARTMENT_ADDED", "DEPARTMENT_REMOVED", "DEPARTMENT_ACTION", "DEPARTMENT_COMPLETED", "AUTO_RESOLVED"]}
+    PublicActivityType: {"type": "string", "enum": ["TICKET_CONFIRMED", "TICKET_UPDATED", "REPORT_ATTACHED", "STATUS_CHANGED", "DEPARTMENT_ADDED", "DEPARTMENT_REMOVED", "DEPARTMENT_ACTION", "DEPARTMENT_COMPLETED", "AUTO_RESOLVED"]}
     ReviewerLocation:
       type: object
       additionalProperties: false
@@ -3694,6 +3738,28 @@ components:
       properties:
         expectedVersion: {"type": "integer", "minimum": 1}
         reason: {"type": "string", "minLength": 1, "maxLength": 1000}
+    UpdateReviewerTicketMetadataRequest:
+      type: object
+      additionalProperties: false
+      required: [title, summary, categoryId, severity]
+      properties:
+        title: {type: string, description: "1–200 Unicode characters after trimming."}
+        summary: {type: string, description: "1–5000 Unicode characters after trimming."}
+        categoryId: {type: string, format: uuid, description: "UUID of an active category."}
+        severity: {"$ref": "#/components/schemas/Severity"}
+    UpdateReviewerTicketMetadataResponse:
+      type: object
+      required: [ticketId, ticketNumber, title, summary, categoryId, categoryName, severity, reevaluationRevision, updatedAt]
+      properties:
+        ticketId: {type: string, format: uuid}
+        ticketNumber: {type: string, pattern: "^TKT-[0-9]{4}-[0-9]{5}$"}
+        title: {type: string, minLength: 1, maxLength: 200}
+        summary: {type: string, minLength: 1, maxLength: 5000}
+        categoryId: {type: string, format: uuid}
+        categoryName: {type: string}
+        severity: {"$ref": "#/components/schemas/Severity"}
+        reevaluationRevision: {type: integer, minimum: 0}
+        updatedAt: {type: string, format: date-time}
     UpdateTicketDepartmentsRequest:
       type: object
       additionalProperties: false

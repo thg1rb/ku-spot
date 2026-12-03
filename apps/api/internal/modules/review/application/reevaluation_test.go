@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,13 +35,20 @@ func newMemoryReevalStore() *memoryReevalStore {
 	}
 }
 
-func (m *memoryReevalStore) CreatePendingReevaluation(_ context.Context, run TicketAIReevaluation) error {
+func (m *memoryReevalStore) OutdateTicketReevaluations(_ context.Context, ticketIDs ...string) error {
 	for _, id := range m.order {
 		r := m.runs[id]
-		if r.TicketID == run.TicketID && !r.IsReviewed && !r.IsOutdated {
+		if slices.Contains(ticketIDs, r.TicketID) && !r.IsReviewed && !r.IsOutdated {
 			r.IsOutdated = true
 			m.runs[id] = r
 		}
+	}
+	return nil
+}
+
+func (m *memoryReevalStore) CreatePendingReevaluation(ctx context.Context, run TicketAIReevaluation) error {
+	if err := m.OutdateTicketReevaluations(ctx, run.TicketID); err != nil {
+		return err
 	}
 	m.runs[run.ID] = run
 	m.order = append(m.order, run.ID)
