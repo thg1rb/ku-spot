@@ -60,6 +60,11 @@ it("posts a private reply, refreshes the thread, and hides a denied thread", asy
   fireEvent.change(screen.getByLabelText("ข้อความตอบกลับ"), { target: { value: "Private reply" } });
   fireEvent.click(screen.getByRole("button", { name: "ส่ง" }));
   expect(await screen.findByText("Private reply")).toBeTruthy();
+  const ownMetadata = (await screen.findByText("คุณ", { exact: true })).parentElement!;
+  expect([...ownMetadata.classList]).toEqual(
+    expect.arrayContaining(["items-baseline", "text-xs", "leading-relaxed"]),
+  );
+  expect(ownMetadata.querySelector("time")?.className).toBe("");
   rerender(view("other"));
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith("/api/v1/tickets/other/thread", expect.anything()),
@@ -136,10 +141,22 @@ it("shows read-only history and submits a request through the workspace dialog",
   expect(screen.queryByLabelText("ข้อความตอบกลับ")).toBeNull();
   expect(screen.getByText(/อ่านอย่างเดียว/)).toBeTruthy();
   expect(screen.getByText(/จะลบบทสนทนาและรูปภาพทั้งหมดอย่างถาวร/)).toBeTruthy();
-  expect(screen.getByText(`${roleLabels.REVIEWER} เปิดการสนทนา`)).toBeTruthy();
+  for (const label of [`${roleLabels.REVIEWER} เปิดการสนทนา`, "Maintenance ปิดการสนทนา"]) {
+    const description = screen.getByText(label);
+    const divider = description.parentElement!;
+    expect([...divider.classList]).toEqual(
+      expect.arrayContaining(["items-baseline", "text-xs", "leading-relaxed"]),
+    );
+    expect(description.className).toBe("");
+    expect(divider.querySelector("time")?.className).toBe("");
+  }
   expect(screen.getByText(`${roleLabels.DEPARTMENT_STAFF} เปิดการสนทนา`)).toBeTruthy();
   expect(screen.getByText(`${roleLabels.REPORTER} เปิดการสนทนา`)).toBeTruthy();
-  expect(screen.getByText("Maintenance ปิดการสนทนา")).toBeTruthy();
+  const readerMessage = screen.getByText("Private question").closest("li")!;
+  const readerMetadata = within(readerMessage).getAllByText(roleLabels.REVIEWER)[0].parentElement!;
+  expect([...readerMetadata.classList]).toEqual(
+    expect.arrayContaining(["items-baseline", "text-xs", "leading-normal"]),
+  );
   const thumbnail = screen.getByRole("button", { name: "ดูรูปภาพที่ 1" });
   expect(within(thumbnail).getByRole("img").getAttribute("src")).toBe(
     "/api/v1/media/thread-images/attached",
@@ -158,6 +175,71 @@ it("shows read-only history and submits a request through the workspace dialog",
   fireEvent.click(within(dialog).getByRole("button", { name: "เปิดช่องทางสนทนา" }));
   await waitFor(() => expect(reload).toHaveBeenCalledOnce());
 });
+
+it.each([1, 2, 3, 4, 5])(
+  "aligns %i attachments by author and keeps the lightbox in image order",
+  async (count) => {
+    const images = Array.from({ length: count }, (_, index) => ({
+      id: `attached-${index}`,
+      fileName: `evidence-${index}.png`,
+      mimeType: "image/png",
+      sizeBytes: 100,
+      sortOrder: index,
+      previewUrl: `/api/v1/media/thread-images/attached-${index}`,
+    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) => {
+        if (path === "/api/v1/me") return Response.json(me);
+        return Response.json({
+          ticketStatus: "WAITING_INFORMATION",
+          canView: true,
+          canPost: true,
+          messages: [
+            { ...message, images },
+            { ...message, id: "reply", authorId: "me", body: "Private reply", images },
+          ],
+        });
+      }),
+    );
+    render(
+      <LiveSessionProvider>
+        <LivePrivateThread ticketId="id" status="WAITING_INFORMATION" />
+      </LiveSessionProvider>,
+    );
+
+    const ownMessage = (await screen.findByText("Private reply")).closest("li")!;
+    const readerMessage = screen.getByText("Private question").closest("li")!;
+    const ownThumbnails = within(ownMessage).getAllByRole("button", { name: /ดูรูปภาพที่/ });
+    const readerThumbnails = within(readerMessage).getAllByRole("button", { name: /ดูรูปภาพที่/ });
+    const ownGallery = ownThumbnails[0].parentElement!.parentElement!;
+    const readerGallery = readerThumbnails[0].parentElement!.parentElement!;
+    expect([...ownGallery.classList]).toEqual(
+      expect.arrayContaining(["flex", "flex-wrap", "justify-end", "gap-3"]),
+    );
+    expect(ownGallery.closest("[dir=rtl]")).toBeNull();
+    expect(readerGallery.className).toBe("grid grid-cols-2 gap-3 sm:grid-cols-3");
+    for (const thumbnails of [ownThumbnails, readerThumbnails]) {
+      expect(
+        thumbnails.map((thumbnail) => within(thumbnail).getByRole("img").getAttribute("alt")),
+      ).toEqual(images.map(({ fileName }) => fileName));
+      for (const thumbnail of thumbnails)
+        expect(thumbnail.classList.contains("aspect-[4/3]")).toBe(true);
+    }
+    expect([...ownThumbnails[0].parentElement!.classList]).toEqual(
+      expect.arrayContaining(["w-[calc((100%-0.75rem)/2)]", "sm:w-[calc((100%-1.5rem)/3)]"]),
+    );
+
+    fireEvent.click(ownThumbnails[count - 1]);
+    const lightbox = screen.getByRole("dialog", { name: `รูปภาพที่ ${count}` });
+    expect(within(lightbox).getByRole("img").getAttribute("src")).toBe(
+      images[count - 1].previewUrl,
+    );
+    fireEvent.keyDown(lightbox, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(document.activeElement).toBe(ownThumbnails[count - 1]);
+  },
+);
 
 function stubResizeObserver() {
   vi.stubGlobal(

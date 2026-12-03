@@ -23,6 +23,55 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("keeps the composer controls centered in one 44px row", () => {
+  render(<ThreadComposer ticketId="ticket" onSend={vi.fn()} />);
+  const textarea = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "ข้อความตอบกลับ" });
+  expect(textarea.rows).toBe(1);
+  expect([...textarea.classList]).toEqual(
+    expect.arrayContaining([
+      "h-11",
+      "min-h-11",
+      "max-h-11",
+      "overflow-y-auto",
+      "resize-none",
+      "field-sizing-fixed",
+      "py-[9px]",
+      "leading-6",
+    ]),
+  );
+  expect(textarea.classList.contains("field-sizing-content")).toBe(false);
+  expect(textarea.parentElement?.classList.contains("items-center")).toBe(true);
+});
+
+it("follows end-of-draft input, preserves earlier edits, and resets scrolling on send", async () => {
+  const onSend = vi.fn(async () => undefined);
+  render(<ThreadComposer ticketId="ticket" onSend={onSend} />);
+  const textarea = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "ข้อความตอบกลับ" });
+  const scrollHeight = 96;
+  Object.defineProperty(textarea, "scrollHeight", { value: scrollHeight });
+  const wrappedText = "ข้อความทดสอบ".repeat(12);
+  fireEvent.input(textarea, { target: { value: wrappedText } });
+  expect(textarea.scrollTop).toBe(scrollHeight);
+
+  textarea.scrollTop = 0;
+  expect(fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true })).toBe(true);
+  fireEvent.input(textarea, { target: { value: `${wrappedText}\n` } });
+  expect(textarea.scrollTop).toBe(scrollHeight);
+  expect(onSend).not.toHaveBeenCalled();
+
+  textarea.scrollTop = 24;
+  const edited = `${wrappedText.slice(0, 4)}เพิ่ม${wrappedText.slice(4)}\n`;
+  fireEvent.input(textarea, { target: { value: edited, selectionStart: 9, selectionEnd: 9 } });
+  expect(textarea.scrollTop).toBe(24);
+
+  fireEvent.keyDown(textarea, { key: "Enter", isComposing: true });
+  expect(onSend).not.toHaveBeenCalled();
+  fireEvent.keyDown(textarea, { key: "Enter" });
+  expect(onSend).toHaveBeenCalledWith({ body: edited.trim(), imageIds: [] });
+  await waitFor(() => expect(textarea.value).toBe(""));
+  expect(textarea.scrollTop).toBe(0);
+});
+
 it("validates the 5 MiB boundary and supported extensions", () => {
   expect(
     threadImageError({ name: "file.JPG", size: 5 * 1024 ** 2, type: "image/jpeg" }),

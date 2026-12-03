@@ -10,19 +10,34 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { formatFileSize } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { ReportImage } from "@/types/domain";
 
 export function EvidenceGallery({
   images,
   thumbnailAction,
+  align = "start",
 }: {
   images: ReportImage[];
   thumbnailAction?: (image: ReportImage, index: number) => ReactNode;
+  align?: "start" | "end";
 }) {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+    <div
+      className={
+        align === "end"
+          ? "flex flex-wrap justify-end gap-3"
+          : "grid grid-cols-2 gap-3 sm:grid-cols-3"
+      }
+    >
       {images.map((image, index) => (
-        <div key={image.id} className="campus-enter relative min-w-0">
+        <div
+          key={image.id}
+          className={cn(
+            "campus-enter relative min-w-0",
+            align === "end" && "w-[calc((100%-0.75rem)/2)] sm:w-[calc((100%-1.5rem)/3)]",
+          )}
+        >
           <Dialog>
             <DialogTrigger asChild>
               <Button

@@ -58,12 +58,7 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
               previous.authorRole === message.authorRole &&
               previous.authorDepartmentId === message.authorDepartmentId;
             const timestamp = (
-              <time
-                dateTime={message.createdAt}
-                className="text-xs leading-relaxed text-muted-foreground"
-              >
-                {formatThaiDateTime(message.createdAt)}
-              </time>
+              <time dateTime={message.createdAt}>{formatThaiDateTime(message.createdAt)}</time>
             );
 
             if (
@@ -76,7 +71,7 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
                   : roleLabels[message.authorRole];
               return (
                 <li key={message.id} className="flex justify-center">
-                  <div className="flex max-w-full flex-wrap justify-center gap-x-2 rounded-full bg-muted px-3 py-1 text-center text-xs text-muted-foreground">
+                  <div className="flex max-w-full flex-wrap items-baseline justify-center gap-x-2 rounded-full bg-muted px-3 py-1 text-center text-xs leading-relaxed text-muted-foreground">
                     <span>
                       {opener}{" "}
                       {message.messageType === "SESSION_OPENED" ? "เปิดการสนทนา" : "ปิดการสนทนา"}
@@ -87,9 +82,11 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
               );
             }
 
+            const isOwnMessage = message.authorId === userId;
             const gallery = !!message.images?.length && (
               <div className="w-64 max-w-full">
                 <EvidenceGallery
+                  align={isOwnMessage ? "end" : "start"}
                   images={message.images.map((image) => ({
                     ...image,
                     url: image.previewUrl,
@@ -98,12 +95,12 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
                 />
               </div>
             );
-            if (message.authorId === userId)
+            if (isOwnMessage)
               return (
                 <li
                   key={message.id}
                   className={cn(
-                    "campus-enter ms-auto grid max-w-[85%] min-w-0 justify-items-end gap-1",
+                    "campus-enter ms-auto grid max-w-[85%] min-w-0 grid-cols-[minmax(0,1fr)] justify-items-end gap-1",
                     grouped && "-mt-1.5",
                   )}
                 >
@@ -113,7 +110,7 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
                     </p>
                   )}
                   {gallery}
-                  <div className="flex flex-wrap justify-end gap-x-2 px-1 text-xs text-muted-foreground">
+                  <div className="flex flex-wrap items-baseline justify-end gap-x-2 px-1 text-xs leading-relaxed text-muted-foreground">
                     <span className="font-semibold">คุณ</span>
                     {timestamp}
                   </div>
@@ -144,10 +141,10 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
                     </AvatarFallback>
                   </Avatar>
                 )}
-                <div className="col-start-2 grid min-w-0 justify-items-start gap-1">
+                <div className="col-start-2 grid min-w-0 grid-cols-[minmax(0,1fr)] justify-items-start gap-1">
                   {!grouped && (
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1">
-                      <span className="text-xs font-semibold [overflow-wrap:anywhere]">
+                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 px-1 text-xs leading-normal">
+                      <span className="font-semibold [overflow-wrap:anywhere]">
                         {message.authorRole === "REPORTER" && sender
                           ? `@${sender}`
                           : (sender ?? role)}
@@ -167,7 +164,9 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
                     </p>
                   )}
                   {gallery}
-                  <div className="px-1">{timestamp}</div>
+                  <div className="px-1 text-xs leading-relaxed text-muted-foreground">
+                    {timestamp}
+                  </div>
                 </div>
               </li>
             );
