@@ -151,6 +151,12 @@ func (r *Repository) DeleteSourceTicket(ctx context.Context, sourceID, targetID 
 		Pluck("aei.storage_key", &keys).Error; err != nil {
 		return nil, err
 	}
+	var threadKeys []string
+	if err := db.Table("thread_message_images").Where("ticket_id = ?", sourceID).
+		Order("id").Pluck("storage_key", &threadKeys).Error; err != nil {
+		return nil, err
+	}
+	keys = append(keys, threadKeys...)
 	// Mark unsent outbox rows terminally failed before reparenting so DeliverNext will not send stale links to the deleted source ticket.
 	if err := db.Exec(`
 		UPDATE email_notification_logs

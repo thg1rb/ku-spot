@@ -51,6 +51,8 @@ erDiagram
   tickets ||--o{ ticket_affected_users : "marked by"
   users ||--o{ ticket_affected_users : marks
   tickets ||--o{ thread_messages : "private thread"
+  tickets ||--o{ thread_message_images : "private images"
+  thread_messages ||--o{ thread_message_images : "bound images"
   tickets ||--o{ public_activity_events : "public timeline"
   tickets ||--o{ feedback_submissions : "rated on RESOLVED"
   users ||--o{ feedback_submissions : submits
@@ -207,7 +209,9 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `user_id` UUID NOT NULL REFERENCES `users(id)` ON DELETE CASCADE
   * `created_at` TIMESTAMPTZ NOT NULL
   * `PRIMARY KEY (ticket_id, user_id)` (`BR-AFF-003`)
-* **`thread_messages`** *(STRICTLY PRIVATE — `BR-THR-001`..`005`)*
+* **`thread_message_images`** stores Ticket, optional message, uploader, private storage key, filename, MIME, sanitized size, order, EXIF flag, and timestamps. Expiry applies to unbound rows only.
+* **`thread_messages`** *(STRICTLY PRIVATE — `BR-THR-001`..`009`)*
+  * `message_type`: `USER_MESSAGE`, `SESSION_OPENED`, or `SESSION_CLOSED`. Markers have an empty body.
   * `id` UUID PK, `ticket_id` UUID NOT NULL REFERENCES `tickets(id)` ON DELETE CASCADE
   * `author_id` UUID NOT NULL REFERENCES `users(id)`
   * `author_role` TEXT NOT NULL (`REVIEWER` | `DEPARTMENT_STAFF` | `REPORTER`)
@@ -241,7 +245,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * An index covers `(dimension, reason_code)`. The write transaction inserts reasons with their immutable verdicts.
 * **`email_notification_logs`** & **`audit_logs`**
   * `email_notification_logs`: `id`, `event_type` (`MajorEmailEventType`), `ticket_id`, `report_id`, `recipient_user_id`, `recipient_email`, `subject`, `body_preview` (non-sensitive URL), `payload` (private JSONB snapshot with optional ordered public evidence metadata, default `{}`), `status` (`PENDING` | `SENT` | `FAILED`), `retry_count`, `last_error`, `last_attempt_at`, `sent_at`, `created_at`.
-  * `REPORT_REJECTED` requires a Report reference and a null Ticket reference. All other events require a Ticket reference. Thread payloads may contain a bounded excerpt and public author metadata.
+  * `REPORT_REJECTED` requires a Report reference and a null Ticket reference. All other events require a Ticket reference. Thread payloads contain Ticket reference, opener role or department, timestamp, and link.
   * `audit_logs`: `id`, `entity_type` (`REPORT` | `TICKET` | `AI_RUN` | `USER` | `CATEGORY` | `DEPARTMENT` | `LOCATION` | `RETENTION`), `entity_id`, `action`, `actor_type` (`USER` | `SYSTEM` | `AI_SERVICE`), `actor_user_id` (required for `USER`), `actor_roles` JSONB, `department_id`, `details` JSONB, `created_at` (append-only; never updated or deleted).
 
 ---
@@ -266,10 +270,10 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 | --- | --- | --- | --- |
 | *(Ticket Candidate)* | `CONFIRMED` | Reviewer (≠ Reporter) | ≥1 Responsible Dept, Category, Severity, Title/Summary; assign `ticket_number`; publish; email Reporter |
 | `CONFIRMED` | `IN_PROGRESS` | Assigned Dept Staff (≠ Reporter) | `UC-TKT-001`; audit + public activity |
-| `CONFIRMED` | `WAITING_INFORMATION` | Reviewer or Assigned Dept Staff (≠ Reporter) | Post private thread question (`UC-THR-001`); email Reporters |
-| `IN_PROGRESS` | `WAITING_INFORMATION` | Reviewer or Assigned Dept Staff (≠ Reporter) | Post private thread question (`UC-TKT-002`); email Reporters |
+| `CONFIRMED` | `WAITING_INFORMATION` | Reviewer or Assigned Dept Staff (≠ Reporter) | Append private opening marker (`UC-THR-001`); email Reporters |
+| `IN_PROGRESS` | `WAITING_INFORMATION` | Reviewer or Assigned Dept Staff (≠ Reporter) | Append private opening marker (`UC-TKT-002`); email Reporters |
 | `IN_PROGRESS` | `RESOLVED` | **System** (`UC-TKT-004`) | All assigned departments complete (`UC-DEP-003` completion or `UC-REV-006` removal); set `resolved_at`; sole Final State; email Reporters; open Feedback |
-| `WAITING_INFORMATION` | `IN_PROGRESS` | Assigned Dept Staff (≠ Reporter) | `UC-TKT-003`; audit + public activity |
+| `WAITING_INFORMATION` | `IN_PROGRESS` | Assigned Dept Staff (≠ Reporter) | `UC-TKT-003`; private closing marker + audit + public activity |
 | `WAITING_INFORMATION` | `RESOLVED` | **System** (`UC-TKT-004`) | Reviewer removes incomplete department(s) via `UC-REV-006` leaving all remaining assigned departments already complete (`BR-DEP-007`); set `resolved_at`; sole Final State; email Reporters; open Feedback |
 | *(Active)* | *(Deleted)* | Reviewer (`UC-REV-007`) | Source Ticket merged into a distinct Active Target Ticket ([ADR 0017](decisions/0017-reviewer-ticket-merge.md)); moves Confirmed Reports, unique Affected Users, and `email_notification_logs` to Target, audits both Tickets, and deletes the Source Ticket row without marking it `RESOLVED` |
 

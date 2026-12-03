@@ -226,6 +226,9 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | `BR-THR-004` | Every active Reporter who has a `CONFIRMED` Report linked to the Ticket can read and participate in the Thread. |
 | `BR-THR-005` | Unrelated users, unassigned Department Staff, `ADMINISTRATOR`, and inactive users cannot read or post in the Thread (`403 THREAD_ACCESS_DENIED`). Public visitors receive `401 UNAUTHENTICATED`. |
 | `BR-THR-006` | There is no General Public Comment discussion feature in MVP. |
+| `BR-THR-007` | Opening and resuming append private session markers in their state transition transactions. |
+| `BR-THR-008` | A private message contains text, one to five images, or both. PNG and JPEG images are limited to 5 MiB each and sanitized before storage. Unbound uploads expire after 24 hours. |
+| `BR-THR-009` | Resolution immediately disables reads. Background retention deletes objects first, then deletes private rows and audits counts in one transaction. |
 
 ### Thread Lifecycle by Ticket Status
 * **`WAITING_INFORMATION`:** Authorized participants can read the Thread (even when empty) and **post new messages**.
@@ -287,10 +290,10 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | --- | --- |
 | `BR-NOT-001` | MVP delivers notifications via Email. |
 | `BR-NOT-002` | Emails are sent only for Major Events. |
-| `BR-NOT-003` | Major Events include: `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `REPORT_REJECTED`, `WAITING_INFORMATION` (each `request-info` transition into waiting, including after a resume), `DEPARTMENT_ACTION`, and `RESOLVED`. Follow-up thread posts do not queue email. |
-| `BR-NOT-004` | Confirmation and rejection emails go only to the affected Report’s owner. Progress updates and resolution go to distinct active Confirmed Reporters of the Ticket. Opening requests go to distinct active Confirmed Reporters other than the author. Before each opening, progress, or resolution delivery attempt, the recipient must still be active, linked through a Confirmed Report, and using the snapshotted address. |
+| `BR-NOT-003` | Major Events include: `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `REPORT_REJECTED`, `WAITING_INFORMATION` (each `SESSION_OPENED` transition into waiting, including after a resume), `DEPARTMENT_ACTION`, and `RESOLVED`. Follow-up thread posts do not queue email. |
+| `BR-NOT-004` | Confirmation and rejection emails go only to the affected Report’s owner. Progress updates and resolution go to distinct active Confirmed Reporters of the Ticket. Opening requests go to distinct active Confirmed Reporters. Before each opening, progress, or resolution delivery attempt, the recipient must still be active, linked through a Confirmed Report, and using the snapshotted address. |
 | `BR-NOT-005` | Affected-only users do not receive Major Event Emails. |
-| `BR-NOT-006` | The outbox captures a point-in-time snapshot in the triggering transaction. Rendering and transport run after commit. A private message excerpt may appear in its email and private outbox payload only. Private account fields, thread excerpts, and outbox payloads are excluded from public responses, public activities, and audit projections. |
+| `BR-NOT-006` | The outbox captures a point-in-time snapshot in the triggering transaction. Rendering and transport run after commit. Thread-opening email and outbox data contain Ticket and opener metadata only. Keep private account fields, thread content, and outbox payloads out of public responses and public activities. |
 
 ---
 

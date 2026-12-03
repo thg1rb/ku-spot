@@ -53,16 +53,14 @@ WITH snapshot AS (
  SELECT t.id AS ticket_id, NULL::uuid AS report_id, u.id AS recipient_id, u.email,
         t.ticket_number AS number, ? || '/tickets/' || t.ticket_number AS preview,
         jsonb_build_object(
-          'ticketNumber', t.ticket_number, 'ticketTitle', t.title, 'username', author.username,
-          'role', m.author_role, 'authorDepartment', d.name, 'messageAt', m.created_at,
-          'excerpt', CASE WHEN char_length(m.body) > 1000 THEN left(m.body, 1000) || '…' ELSE m.body END,
-          'initialRequest', true
+          'ticketNumber', t.ticket_number, 'ticketTitle', t.title,
+          'role', m.author_role, 'authorDepartment', d.name, 'openedAt', m.created_at
         ) AS data
  FROM tickets t JOIN thread_messages m ON m.ticket_id = t.id
- JOIN users author ON author.id = m.author_id
  LEFT JOIN departments d ON d.id = m.author_department_id
- JOIN users u ON u.is_active AND u.id <> m.author_id
+ JOIN users u ON u.is_active
  WHERE t.id = ? AND m.id = ? AND m.author_id = ? AND t.status = 'WAITING_INFORMATION'
+   AND m.message_type = 'SESSION_OPENED'
    AND EXISTS (
      SELECT 1 FROM reports p WHERE p.ticket_id = t.id AND p.reporter_id = u.id AND p.status = 'CONFIRMED'
    )

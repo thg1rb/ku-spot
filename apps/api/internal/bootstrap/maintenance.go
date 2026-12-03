@@ -13,12 +13,13 @@ import (
 )
 
 type maintenance struct {
-	interval time.Duration
-	media    *media.Service
-	activity *media.ActivityService
-	identity *identity.Service
-	reports  *reports.Service
-	review   *review.Service
+	threadImages *media.ThreadImageService
+	interval     time.Duration
+	media        *media.Service
+	activity     *media.ActivityService
+	identity     *identity.Service
+	reports      *reports.Service
+	review       *review.Service
 }
 
 func (a *Application) RunMaintenance(ctx context.Context) {
@@ -29,6 +30,7 @@ func (a *Application) RunMaintenance(ctx context.Context) {
 	emails := time.NewTicker(time.Minute)
 	defer emails.Stop()
 	a.RetryFailedEmails(ctx)
+	a.wakeThreadSweep()
 	a.maintenance.purgeReports(ctx)
 	a.maintenance.sweepStaleAIRuns(ctx)
 	for {
@@ -40,12 +42,27 @@ func (a *Application) RunMaintenance(ctx context.Context) {
 		case <-retention.C:
 			a.maintenance.purgeReports(ctx)
 		case <-ticker.C:
+			a.wakeThreadSweep()
 			a.maintenance.run(ctx)
 		}
 	}
 }
 
+func (a *Application) wakeThreadSweep() {
+	if a.threadPurger != nil {
+		a.threadPurger.Wake()
+	}
+}
+
 func (m maintenance) run(ctx context.Context) {
+	if m.threadImages != nil {
+		sweep, cancel := context.WithTimeout(ctx, time.Minute)
+		count, err := m.threadImages.PurgeExpiredThreadImages(sweep)
+		cancel()
+		if err != nil {
+			slog.Warn("private thread expiry sweep will retry", "deleted", count)
+		}
+	}
 	mediaCtx, cancelMedia := context.WithTimeout(ctx, time.Minute)
 	images, err := m.media.PurgeExpiredStagedImages(mediaCtx)
 	cancelMedia()

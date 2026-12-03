@@ -66,6 +66,7 @@ func (NoopHooks) OnMajorEvent(context.Context, MajorEvent)                      
 const maxConcurrentHooks = 32
 
 type Service struct {
+	threadPurger  interface{ Wake() }
 	tickets       TicketStore
 	reports       ReportStore
 	queries       QueryStore
@@ -542,9 +543,18 @@ func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, i
 		return nil
 	})
 	if err == nil && result.Status == ticket.Resolved {
+		s.wakeThreadPurger()
 		s.dispatchNotification(ctx, MajorEvent{Type: "RESOLVED", TicketID: id})
 	}
 	return result, err
+}
+
+func (s *Service) SetThreadPurger(purger interface{ Wake() }) { s.threadPurger = purger }
+
+func (s *Service) wakeThreadPurger() {
+	if s.threadPurger != nil {
+		s.threadPurger.Wake()
+	}
 }
 
 func (s *Service) dispatchReevaluation(ctx context.Context, reevalID, ticketID, reportID string, revision int) {

@@ -49,16 +49,18 @@ func (NoopNotification) Enqueue(context.Context, notifications.Event) error { re
 func (NoopNotification) OnMajorEvent(context.Context, notifications.Event)  {}
 
 type Service struct {
-	feedback FeedbackReader
-	readers  Readers
-	store    Store
-	tx       reports.TxManager
-	audit    reports.AuditRecorder
-	media    EvidenceBinder
-	notify   NotificationHook
-	now      func() time.Time
-	slots    chan struct{}
-	pending  sync.WaitGroup
+	threadSessions ThreadSessions
+	threadPurger   interface{ Wake() }
+	feedback       FeedbackReader
+	readers        Readers
+	store          Store
+	tx             reports.TxManager
+	audit          reports.AuditRecorder
+	media          EvidenceBinder
+	notify         NotificationHook
+	now            func() time.Time
+	slots          chan struct{}
+	pending        sync.WaitGroup
 }
 
 func New(store Store, tx reports.TxManager, recorder reports.AuditRecorder, media EvidenceBinder,
@@ -194,6 +196,14 @@ func (s *Service) Affected(ctx context.Context, actor identity.User, id string, 
 	return result, err
 }
 
+type ThreadSessions interface {
+	RecordSessionClosed(context.Context, string, identity.User, time.Time) error
+}
+
+func (s *Service) SetThreadHooks(sessions ThreadSessions, purger interface{ Wake() }) {
+	s.threadSessions, s.threadPurger = sessions, purger
+}
+
 type Operation string
 
 const (
@@ -270,6 +280,11 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 		if err != nil {
 			return err
 		}
+		if op == Resume && s.threadSessions != nil {
+			if err := s.threadSessions.RecordSessionClosed(tx, id, actor, now); err != nil {
+				return err
+			}
+		}
 		current := t.Status
 		activityID := uuid.NewString()
 		var eventOld, eventNew *domain.TicketStatus
@@ -333,6 +348,9 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 		}
 		return err
 	})
+	if err == nil && result.AutoResolved && s.threadPurger != nil {
+		s.threadPurger.Wake()
+	}
 	if err == nil && notification.Type != "" && s.notify != nil {
 		s.dispatch(ctx, notification)
 	}

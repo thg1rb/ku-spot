@@ -29,6 +29,8 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0017-reviewer-ticket-merge.md](0017-reviewer-ticket-merge.md) | Reviewer Ticket Merge | Accepted |
 | [0018-retire-report-location-detail-note-ui.md](0018-retire-report-location-detail-note-ui.md) | Retire the separate Report location note input | Accepted |
 
+| [0020-private-thread-images-session-markers-and-resolved-purge.md](0020-private-thread-images-session-markers-and-resolved-purge.md) | Private thread images, sessions, and resolved purge | Accepted |
+
 ## Template
 
 Create new ADRs as `docs/decisions/NNNN-short-kebab-title.md`:

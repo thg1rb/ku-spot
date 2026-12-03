@@ -84,3 +84,5 @@ Before releasing prompt, model, or similarity scoring changes in `apps/ai`, benc
 * **Severity Assessment:** Accuracy and confusion matrix across `CRITICAL`, `HIGH`, `MEDIUM`, `LOW` (especially zero false negatives on `CRITICAL` safety hazards).
 * **Department Recommendation:** Recall@K for single- and multi-department incidents.
 * **Latency & Reliability:** p50 / p95 inference latency under the `15s` upstream budget and valid JSON schema compliance rate (`100%` after parser/validation layer).
+
+Private thread acceptance includes mixed and image-only messages, session ordering, status-gated reads, sanitized attachments, and storage failure retry on all resolution paths.

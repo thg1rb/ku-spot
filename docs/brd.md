@@ -178,6 +178,7 @@ AI operates strictly as a **Decision Support System**:
 
 * Strictly **private** — never shown in Public Feed, Public Ticket Detail, or Public Activity Timeline.
 * Accessible only by active `REVIEWER`s (central pool), Responsible Department Staff, and Reporters who have a Confirmed Report in that Ticket (`403` for all others, including `ADMINISTRATOR`). Posting is allowed only in `WAITING_INFORMATION`; `IN_PROGRESS` allows read-only history when messages exist; `CONFIRMED` and `RESOLVED` keep the Thread closed/hidden.
+* The thread records opening and closing markers. Participants may attach up to five images per message. The system permanently purges private messages and images after resolution.
 * No general public comments in MVP.
 
 ### 6.3 Mark Affected (`BR-AFF-001`..`007`)
@@ -195,7 +196,7 @@ AI operates strictly as a **Decision Support System**:
 ### 6.5 Major Event Email Notifications (`BR-NOT-001`..`006`)
 
 * Confirmation of a new or existing Ticket and rejection of a Report email the affected Report’s owner.
-* Each additional-information opening request emails the other active Confirmed Reporters on the Ticket. Follow-up posts remain in the private thread. The email identifies the sender by public username and Ticket role, includes a bounded excerpt, and links to the private Thread.
+* Each thread opening emails distinct active Confirmed Reporters with the Ticket reference, opener role or department, timestamp, and private thread link.
 * Department progress updates email distinct active Confirmed Reporters the progress note and attached evidence. Auto-resolution emails them the resolution summary, completion notes and evidence from currently assigned completed departments, and a Feedback link. Each email includes Thai plain text and HTML. Affected-only users are excluded.
 
 ---

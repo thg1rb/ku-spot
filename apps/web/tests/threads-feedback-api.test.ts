@@ -20,12 +20,12 @@ it("uses cookie authentication and encoded identifiers for thread and feedback c
     reasons: { speed: ["SLOW_START"] },
   };
   await getTicketThread("id/1", signal);
-  await requestAdditionalInfo("id/1", "question");
-  await postThreadMessage("id/1", "reply");
+  await requestAdditionalInfo("id/1");
+  await postThreadMessage("id/1", { body: "reply" });
   await submitTicketFeedback("id/1", input);
   expect(fetch.mock.calls.map(([path, options]) => [path, options.method, options.body])).toEqual([
     ["/api/v1/tickets/id%2F1/thread", undefined, undefined],
-    ["/api/v1/tickets/id%2F1/thread/request-info", "POST", '{"body":"question"}'],
+    ["/api/v1/tickets/id%2F1/thread/request-info", "POST", undefined],
     ["/api/v1/tickets/id%2F1/thread/messages", "POST", '{"body":"reply"}'],
     ["/api/v1/tickets/id%2F1/feedback", "POST", JSON.stringify(input)],
   ]);

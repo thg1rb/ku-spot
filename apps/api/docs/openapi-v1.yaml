@@ -217,7 +217,7 @@ paths:
       operationId: resumeTicket
       tags: ["Department Operations"]
       summary: "Resume Ticket work"
-      description: "Transitions WAITING_INFORMATION to IN_PROGRESS."
+      description: "Transitions WAITING_INFORMATION to IN_PROGRESS. Records a private SESSION_CLOSED marker in the same transaction."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -2175,7 +2175,7 @@ paths:
       operationId: "getTicketThread"
       tags: ["Private Thread"]
       summary: "Read a private Ticket thread. History is visible in IN_PROGRESS only when messages exist."
-      description: "Read a private Ticket thread. History is visible in IN_PROGRESS only when messages exist."
+      description: "Read the private Ticket thread, including ordered session markers and attachments. IN_PROGRESS exposes read-only history when messages exist. Eligible callers receive an empty hidden thread in CONFIRMED and RESOLVED."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
       responses:
@@ -2191,10 +2191,10 @@ paths:
       operationId: "requestTicketInfo"
       tags: ["Private Thread"]
       summary: "Request information on a CONFIRMED or IN_PROGRESS Ticket and notify Confirmed Reporters."
-      description: "Opens the private thread by transitioning a CONFIRMED or IN_PROGRESS Ticket to WAITING_INFORMATION. Each opening queues one email per distinct active Confirmed Reporter other than the author."
+      description: "Opens the private thread by transitioning a CONFIRMED or IN_PROGRESS Ticket to WAITING_INFORMATION. Each opening queues one email per distinct active Confirmed Reporter with a link and opener metadata only."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadBody"}}}}
+      requestBody: {"required": false, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false}}}}
       responses:
         '201': {"description": "Successful operation.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestInfoResult"}}}}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
@@ -2204,7 +2204,6 @@ paths:
         '409': {"description": "TRANSITION_FORBIDDEN", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"TRANSITION_FORBIDDEN": {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "Transition forbidden", "details": {}, "requestId": "phase7-example"}}}}}}}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
         '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
-        '422': {"description": "VALIDATION_ERROR", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"VALIDATION_ERROR": {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Validation error", "details": {}, "requestId": "phase7-example"}}}}}}}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/tickets/{ticketId}/thread/messages:
@@ -2228,6 +2227,83 @@ paths:
         '422': {"description": "VALIDATION_ERROR", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"VALIDATION_ERROR": {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Validation error", "details": {}, "requestId": "phase7-example"}}}}}}}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/tickets/{ticketId}/thread/images:
+    post:
+      operationId: "stageTicketThreadImage"
+      tags: ["Private Thread"]
+      summary: "Stage one private PNG or JPEG up to 5 MiB."
+      description: "Stage exactly one multipart file while waiting for information. The 5 MiB cap applies before and after sanitization. Dimensions are limited to 10000 pixels per axis and 40000000 pixels in total. Unbound images expire after 24 hours."
+      security: [{"cookieAuth": []}]
+      parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
+      requestBody: {"required": true, "content": {"multipart/form-data": {"schema": {"type": "object", "required": ["file"], "additionalProperties": false, "properties": {"file": {"type": "string", "format": "binary"}}}}}}
+      responses:
+        '201': {"description": "Successful operation.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StagedThreadImage"}}}}
+        '400':
+          $ref: '#/components/responses/InvalidThreadImageUpload'
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"description": "FORBIDDEN / THREAD_ACCESS_DENIED", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"FORBIDDEN": {"value": {"error": {"code": "FORBIDDEN", "message": "Forbidden", "details": {}, "requestId": "phase7-example"}}}, "THREAD_ACCESS_DENIED": {"value": {"error": {"code": "THREAD_ACCESS_DENIED", "message": "Thread access denied", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"description": "THREAD_READ_ONLY", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}, "examples": {"THREAD_READ_ONLY": {"value": {"error": {"code": "THREAD_READ_ONLY", "message": "Thread read only", "details": {}, "requestId": "phase7-example"}}}}}}}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaUpload"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/media/thread-images/{imageId}:
+    get:
+      operationId: getThreadImage
+      tags: [Media]
+      summary: "Serve an authorized private thread image."
+      description: "Serve a private, no-store, nosniff image. Missing and inaccessible images return 404, including resolved tickets."
+      security:
+      - {}
+      - cookieAuth: []
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - name: imageId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: Sanitized PNG or JPEG bytes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              description: Private image caching policy.
+              schema:
+                type: string
+                enum: ['private, no-store']
+            X-Content-Type-Options:
+              schema:
+                type: string
+                enum: [nosniff]
+            Content-Disposition:
+              description: Inline image with a safe filename.
+              schema:
+                type: string
+                example: 'inline; filename="photo.jpg"'
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/tickets/{ticketId}/feedback:
     post:
       operationId: "submitTicketFeedback"
@@ -2604,6 +2680,39 @@ components:
                 error:
                   code: MEDIA_TOO_LARGE
                   message: The image exceeds 10 MiB.
+                  details: {}
+                  requestId: ku-request-2026
+    InvalidThreadImageUpload:
+      description: Malformed multipart, unsupported or corrupt image, dimensions outside the limits, or an oversized file.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            INVALID_REQUEST:
+              value:
+                error:
+                  code: INVALID_REQUEST
+                  message: The request is invalid.
+                  details: {}
+                  requestId: ku-request-2026
+            INVALID_MEDIA_FORMAT:
+              value:
+                error:
+                  code: INVALID_MEDIA_FORMAT
+                  message: Use a valid PNG or JPEG within the image dimension limits.
+                  details: {}
+                  requestId: ku-request-2026
+            MEDIA_TOO_LARGE:
+              value:
+                error:
+                  code: MEDIA_TOO_LARGE
+                  message: The image exceeds 5 MiB.
                   details: {}
                   requestId: ku-request-2026
     MediaUploadForbidden:
@@ -3122,8 +3231,10 @@ components:
           examples:
             VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Provide valid operation text and staged evidence images.", "details": {}, "requestId": "phase6-example"}}}
   schemas:
-    ThreadMessage: {"type": "object", "additionalProperties": false, "required": ["id", "ticketId", "authorId", "authorRole", "authorUsername", "authorDepartmentId", "authorDepartmentName", "body", "createdAt"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketId": {"type": "string", "format": "uuid"}, "authorId": {"type": "string", "format": "uuid"}, "authorRole": {"type": "string", "enum": ["REPORTER", "REVIEWER", "DEPARTMENT_STAFF"]}, "authorUsername": {"type": "string"}, "authorDepartmentId": {"type": "string", "format": "uuid", "nullable": true}, "authorDepartmentName": {"type": "string", "nullable": true}, "body": {"type": "string", "minLength": 1, "maxLength": 5000}, "createdAt": {"type": "string", "format": "date-time"}}}
-    ThreadBody: {"type": "object", "additionalProperties": false, "required": ["body"], "properties": {"body": {"type": "string", "minLength": 1, "maxLength": 5000}}}
+    ThreadMessage: {"type": "object", "additionalProperties": false, "required": ["id", "ticketId", "authorId", "authorRole", "authorUsername", "authorDepartmentId", "authorDepartmentName", "body", "createdAt", "messageType", "images"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketId": {"type": "string", "format": "uuid"}, "authorId": {"type": "string", "format": "uuid"}, "authorRole": {"type": "string", "enum": ["REPORTER", "REVIEWER", "DEPARTMENT_STAFF"]}, "authorUsername": {"type": "string"}, "authorDepartmentId": {"type": "string", "format": "uuid", "nullable": true}, "authorDepartmentName": {"type": "string", "nullable": true}, "body": {"type": "string", "maxLength": 5000}, "createdAt": {"type": "string", "format": "date-time"}, "messageType": {"type": "string", "enum": ["USER_MESSAGE", "SESSION_OPENED", "SESSION_CLOSED"]}, "images": {"type": "array", "maxItems": 5, "items": {"$ref": "#/components/schemas/ThreadImage"}}}}
+    ThreadImage: {"type": "object", "additionalProperties": false, "required": ["id", "fileName", "mimeType", "sizeBytes", "previewUrl", "sortOrder"], "properties": {"id": {"type": "string", "format": "uuid"}, "fileName": {"type": "string"}, "mimeType": {"type": "string", "enum": ["image/png", "image/jpeg"]}, "sizeBytes": {"type": "integer", "minimum": 1, "maximum": 5242880}, "previewUrl": {"type": "string"}, "sortOrder": {"type": "integer", "minimum": 0}}}
+    StagedThreadImage: {"type": "object", "additionalProperties": false, "required": ["imageId", "fileName", "mimeType", "sizeBytes", "previewUrl", "expiresAt"], "properties": {"imageId": {"type": "string", "format": "uuid"}, "fileName": {"type": "string"}, "mimeType": {"type": "string", "enum": ["image/png", "image/jpeg"]}, "sizeBytes": {"type": "integer", "minimum": 1, "maximum": 5242880}, "previewUrl": {"type": "string"}, "expiresAt": {"type": "string", "format": "date-time"}}}
+    ThreadBody: {"type": "object", "additionalProperties": false, "properties": {"body": {"type": "string", "maxLength": 5000}, "imageIds": {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}}}
     TicketThread: {"type": "object", "additionalProperties": false, "required": ["ticketStatus", "canView", "canPost", "messages"], "properties": {"ticketStatus": {"$ref": "#/components/schemas/TicketStatus"}, "canView": {"type": "boolean"}, "canPost": {"type": "boolean"}, "messages": {"type": "array", "items": {"$ref": "#/components/schemas/ThreadMessage"}}}}
     RequestInfoResult: {"type": "object", "additionalProperties": false, "required": ["ticketStatus", "message"], "properties": {"ticketStatus": {"type": "string", "enum": ["WAITING_INFORMATION"]}, "message": {"$ref": "#/components/schemas/ThreadMessage"}}}
     FeedbackVerdict: {"type": "string", "enum": ["SATISFIED", "DISSATISFIED"]}

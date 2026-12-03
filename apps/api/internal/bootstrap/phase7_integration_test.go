@@ -1,10 +1,13 @@
 package bootstrap
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"net/http"
 	"os"
 	"os/exec"
@@ -26,6 +29,9 @@ import (
 	feedback "github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/application"
 	feedbackDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/domain"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	mediaHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/adapters/inbound/http"
+	mediaDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/adapters/outbound/postgres"
+	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	notificationDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/adapters/outbound/postgres"
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/application"
 	notification "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
@@ -85,13 +91,22 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	auth, _, _, audit := registerIdentity(app, db, config.Auth{AppBaseURL: origin, BootstrapAdminEmails: []string{"admin@ku.th"}}, provider{accounts: users}, clock)
 	outbox := notificationDB.Repository{DB: db}
 	notify := notifications.New(outbox, failingEmail{}, origin)
-	tickets, _ := registerTicketOperations(app, db, auth, storage.NewMemory(), audit, emailHooks{notify}, clock)
+	objects := &failDeleteStore{MemoryStore: storage.NewMemory()}
+	tickets, _ := registerTicketOperations(app, db, auth, objects, audit, emailHooks{notify}, clock)
 	repo := ticketDB.New(db)
 	feedbackService := feedback.Service{Store: feedbackDB.Repository{Repository: repo, Connection: db}, Audit: audit}
 	tickets.SetFeedbackReader(feedbackService)
 	api := app.Group("/api/v1")
 	threadNotifications := &observedThreadNotifications{Service: notify}
-	threadsHTTP.Register(api, threads.Service{Store: threadsDB.Repository{Repository: repo, Connection: db}, Audit: audit, Notifications: threadNotifications, Now: clock}, auth)
+	threadRepo := threadsDB.Repository{Repository: repo, Connection: db}
+	threadService := threads.Service{Store: threadRepo, Audit: audit, Notifications: threadNotifications, Now: clock}
+	images := media.NewThreadImages(mediaDB.ThreadRepository{Connection: db}, objects, &threadService, clock)
+	threadService.Images = images
+	purger := threads.NewPurger(threadRepo, images, audit)
+	purger.SetBaseContext(ctx)
+	tickets.SetThreadHooks(&threadService, purger)
+	threadsHTTP.Register(api, threadService, auth)
+	mediaHTTP.RegisterThread(api, images, auth)
 	feedbackHTTP.Register(api, feedbackService, auth)
 	analyticsHTTP.Register(api, analytics.Service{Store: analyticsDB.Repository{DB: db}}, auth)
 	execute := func(sql string, args ...any) {
@@ -159,16 +174,83 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		send(t, app, "GET", thread, "", cookies[name]).want(t, 200, `"canView":false`)
 		send(t, app, "POST", thread+"/messages", body, cookies[name]).want(t, 409, "THREAD_READ_ONLY")
 	}
-	send(t, app, "POST", thread+"/request-info", body, cookies["reporter"]).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	send(t, app, "POST", thread+"/request-info", "", cookies["reporter"]).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	execute("ALTER TABLE email_notification_logs RENAME TO temporarily_unavailable_outbox")
-	send(t, app, "POST", thread+"/request-info", body, cookies["staff"]).want(t, 500, "INTERNAL_ERROR")
+	send(t, app, "POST", thread+"/request-info", "", cookies["staff"]).want(t, 500, "INTERNAL_ERROR")
 	execute("ALTER TABLE temporarily_unavailable_outbox RENAME TO email_notification_logs")
 	send(t, app, "GET", thread, "", cookies["staff"]).want(t, 200, `"ticketStatus":"CONFIRMED"`)
-	send(t, app, "POST", thread+"/request-info", body, cookies["staff"]).want(t, 201, `"authorRole":"DEPARTMENT_STAFF"`)
-	send(t, app, "POST", thread+"/request-info", body, cookies["reviewer"]).want(t, 409, "TRANSITION_FORBIDDEN")
+	send(t, app, "POST", thread+"/request-info", "", cookies["staff"]).want(t, 201, `"authorRole":"DEPARTMENT_STAFF"`)
+	send(t, app, "POST", thread+"/request-info", "", cookies["reviewer"]).want(t, 409, "TRANSITION_FORBIDDEN")
 	send(t, app, "POST", thread+"/messages", `{"body":"PRIVATE_REPLY"}`, cookies["reporter"]).want(t, 201, `"authorRole":"REPORTER"`)
 	send(t, app, "GET", thread, "", cookies["reviewer"]).want(t, 200, "PRIVATE_REPLY")
+	var jpegBytes bytes.Buffer
+	if err := jpeg.Encode(&jpegBytes, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil); err != nil {
+		t.Fatal(err)
+	}
+	stage := func(name string) string {
+		t.Helper()
+		res := mediaUploadAt(t, app, cookies[name], origin, thread+"/images", jpegBytes.Bytes())
+		res.want(t, 201, "previewUrl")
+		var image struct {
+			ID string `json:"imageId"`
+		}
+		if err := json.Unmarshal(res.body, &image); err != nil {
+			t.Fatal(err)
+		}
+		return image.ID
+	}
+	mediaUploadAt(t, app, cookies["reporter"], origin, thread+"/images", []byte{255, 216, 255, 0}).want(t, 400, "INVALID_MEDIA_FORMAT")
+	mediaUploadAt(t, app, cookies["reporter"], origin, thread+"/images", make([]byte, 5*1024*1024+1)).want(t, 400, "MEDIA_TOO_LARGE")
+	mediaUploadAt(t, app, cookies["outsider"], origin, thread+"/images", jpegBytes.Bytes()).want(t, 403, "THREAD_ACCESS_DENIED")
+	execute("UPDATE tickets SET status='WAITING_INFORMATION' WHERE id=?", olderTicket)
+	cross := mediaUploadAt(t, app, cookies["reviewer"], origin, "/api/v1/tickets/"+olderTicket+"/thread/images", jpegBytes.Bytes())
+	cross.want(t, 201, "previewUrl")
+	var crossImage struct {
+		ID string `json:"imageId"`
+	}
+	if err := json.Unmarshal(cross.body, &crossImage); err != nil {
+		t.Fatal(err)
+	}
+	send(t, app, "POST", thread+"/messages", fmt.Sprintf(`{"imageIds":[%q]}`, crossImage.ID), cookies["reviewer"]).want(t, 422, "VALIDATION_ERROR")
+	execute("UPDATE tickets SET status='CONFIRMED' WHERE id=?", olderTicket)
+	imageID := stage("reporter")
+	mediaPath := "/api/v1/media/thread-images/" + imageID
+	send(t, app, "GET", mediaPath, "", cookies["reviewer"]).want(t, 404, "NOT_FOUND")
+	send(t, app, "GET", mediaPath, "").want(t, 404, "NOT_FOUND")
+	send(t, app, "POST", thread+"/messages", "{}", cookies["reporter"]).want(t, 422, "VALIDATION_ERROR")
+	send(t, app, "POST", thread+"/messages", fmt.Sprintf(`{"imageIds":[%q]}`, imageID), cookies["staff"]).want(t, 422, "VALIDATION_ERROR")
+	send(t, app, "POST", thread+"/messages", fmt.Sprintf(`{"imageIds":[%q]}`, imageID), cookies["reporter"]).want(t, 201, "USER_MESSAGE")
+	for _, name := range []string{"admin", "outsider", "affected"} {
+		send(t, app, "GET", mediaPath, "", cookies[name]).want(t, 404, "NOT_FOUND")
+	}
+	gotImage := send(t, app, "GET", mediaPath, "", cookies["reviewer"])
+	gotImage.want(t, 200, "")
+	if gotImage.Header.Get("Cache-Control") != "private, no-store" || gotImage.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("private image headers missing")
+	}
+	var more []string
+	for range 5 {
+		more = append(more, stage("staff"))
+	}
+	invalidIDs, _ := json.Marshal(append(append([]string{}, more...), imageID))
+	send(t, app, "POST", thread+"/messages", fmt.Sprintf(`{"imageIds":%s}`, invalidIDs), cookies["staff"]).want(t, 422, "VALIDATION_ERROR")
+	payload, _ := json.Marshal(more)
+	send(t, app, "POST", thread+"/messages", fmt.Sprintf(`{"body":"Extra context","imageIds":%s}`, payload), cookies["staff"]).want(t, 201, "Extra context")
+	expiredID := stage("reporter")
+	execute("UPDATE thread_message_images SET expires_at=? WHERE id=?", now.Add(-time.Minute), expiredID)
+	if removed, err := images.PurgeExpiredThreadImages(ctx); err != nil || removed != 1 {
+		t.Fatalf("expiry removed %d: %v", removed, err)
+	}
+	send(t, app, "GET", "/api/v1/media/thread-images/"+expiredID, "", cookies["reporter"]).want(t, 404, "NOT_FOUND")
+	stagedID := stage("reporter")
+	var keys []string
+	if err := db.DB(ctx).Table("thread_message_images").Where("ticket_id=?", id).Pluck("storage_key", &keys).Error; err != nil {
+		t.Fatal(err)
+	}
 	send(t, app, "POST", path+"/resume", "", cookies["staff"]).want(t, 200, "IN_PROGRESS")
+	send(t, app, "GET", thread, "", cookies["reporter"]).want(t, 200, "SESSION_CLOSED")
+	send(t, app, "GET", mediaPath, "", cookies["reporter"]).want(t, 200, "")
+	send(t, app, "GET", "/api/v1/media/thread-images/"+stagedID, "", cookies["reporter"]).want(t, 404, "NOT_FOUND")
 	send(t, app, "GET", thread, "", cookies["reporter"]).want(t, 200, `"canPost":false`)
 	send(t, app, "POST", thread+"/messages", body, cookies["staff"]).want(t, 409, "THREAD_READ_ONLY")
 	detail := send(t, app, "GET", public, "")
@@ -181,9 +263,37 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	}
 	ratings := `{"ratings":{"speed":"DISSATISFIED","quality":"DISSATISFIED","communication":"SATISFIED","overall":"SATISFIED"},"reasons":{"speed":["SLOW_START","SLOW_START"],"quality":["OTHER","NOT_FIXED"]},"comment":"PRIVATE_FEEDBACK"}`
 	send(t, app, "POST", path+"/feedback", ratings, cookies["reporter"]).want(t, 409, "TRANSITION_FORBIDDEN")
+	objects.fail = true
 	send(t, app, "POST", path+"/departments/complete", `{"note":"Completed lamp repair"}`, cookies["staff"]).want(t, 200, "RESOLVED")
+	send(t, app, "GET", mediaPath, "", cookies["reporter"]).want(t, 404, "NOT_FOUND")
+	if err := purger.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var retained int64
+	if err := db.DB(ctx).Table("thread_message_images").Where("ticket_id=?", id).Count(&retained).Error; err != nil || retained != int64(len(keys)) {
+		t.Fatalf("storage outage should retain all image rows, got %d: %v", retained, err)
+	}
+	objects.fail = false
+	if err := objects.Delete(ctx, keys[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := purger.PurgeResolvedThreads(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := purger.PurgeResolvedThreads(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range keys {
+		if _, err := objects.Get(ctx, key); !errors.Is(err, media.ErrObjectNotFound) {
+			t.Fatalf("resolved image still exists: %v", err)
+		}
+	}
+	var purges int64
+	if err := db.DB(ctx).Table("audit_logs").Where("entity_id = ? AND action = 'PURGE_RESOLVED_THREAD'", id).Count(&purges).Error; err != nil || purges != 1 {
+		t.Fatalf("expected one purge audit, got %d: %v", purges, err)
+	}
 	send(t, app, "GET", thread, "", cookies["reporter"]).want(t, 200, `"messages":[]`)
-	send(t, app, "POST", thread+"/request-info", body, cookies["staff"]).want(t, 409, "TRANSITION_FORBIDDEN")
+	send(t, app, "POST", thread+"/request-info", "", cookies["staff"]).want(t, 409, "TRANSITION_FORBIDDEN")
 	send(t, app, "POST", thread+"/messages", body, cookies["reporter"]).want(t, 409, "THREAD_READ_ONLY")
 	send(t, app, "POST", path+"/feedback", ratings, cookies["affected"]).want(t, 403, "FORBIDDEN")
 	send(t, app, "POST", path+"/feedback", ratings, cookies["admin"]).want(t, 403, "ADMIN_NON_OPERATIONAL")
@@ -305,7 +415,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 			}
 			switch r.EventType {
 			case "WAITING_INFORMATION":
-				for _, field := range []string{"PRIVATE_QUESTION", "DEPARTMENT_STAFF", "authorDepartment", "username", "#thread"} {
+				for _, field := range []string{"openedAt", "DEPARTMENT_STAFF", "authorDepartment", "#thread"} {
 					if !strings.Contains(r.Snapshot, field) {
 						t.Errorf("thread snapshot missing %s", field)
 					}
@@ -490,7 +600,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	execute("INSERT INTO ticket_affected_users(ticket_id,user_id) VALUES (?,?)", secondTicket, ids["affected"])
 	secondPath := "/api/v1/tickets/" + secondTicket
 	newThread := secondPath + "/thread"
-	send(t, app, "POST", newThread+"/request-info", `{"body":"PRIVATE_REVIEWER"}`, cookies["reviewer"]).want(t, 201, "REVIEWER")
+	send(t, app, "POST", newThread+"/request-info", `{}`, cookies["reviewer"]).want(t, 201, "SESSION_OPENED")
 	wakes := threadNotifications.wakes
 	send(t, app, "POST", newThread+"/messages", `{"body":"PRIVATE_REPORTER"}`, cookies["reporter"]).want(t, 201, "REPORTER")
 	send(t, app, "POST", newThread+"/messages", `{"body":"PRIVATE_STAFF"}`, cookies["staff"]).want(t, 201, "DEPARTMENT_STAFF")
@@ -503,24 +613,29 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		t.Fatalf("expected two notifications after follow-ups, got %d: %v", openingCount, err)
 	}
 	send(t, app, "POST", secondPath+"/resume", "", cookies["staff"]).want(t, 200, "IN_PROGRESS")
-	send(t, app, "POST", newThread+"/request-info", `{"body":"PRIVATE_REOPENED"}`, cookies["staff"]).want(t, 201, "DEPARTMENT_STAFF")
+	send(t, app, "POST", newThread+"/request-info", "", cookies["staff"]).want(t, 201, "SESSION_OPENED")
+	var markerTypes []string
+	if err := db.DB(ctx).Table("thread_messages").Where("ticket_id=? AND message_type <> 'USER_MESSAGE'", secondTicket).
+		Order("created_at,id").Pluck("message_type", &markerTypes).Error; err != nil ||
+		!reflect.DeepEqual(markerTypes, []string{"SESSION_OPENED", "SESSION_CLOSED", "SESSION_OPENED"}) {
+		t.Fatalf("unexpected session order: %v (%v)", markerTypes, err)
+	}
 	wait()
-	var messages []struct{ RecipientUserID, Excerpt, Role, Username, Snapshot string }
-	err = db.DB(ctx).Table("email_notification_logs").Select(`recipient_user_id, payload ->> 'excerpt' AS excerpt,
-		payload ->> 'role' AS role, payload ->> 'username' AS username, payload::text AS snapshot`).
+	var messages []struct{ RecipientUserID, Role, OpenedAt, Snapshot string }
+	err = db.DB(ctx).Table("email_notification_logs").Select(`recipient_user_id, payload ->> 'role' AS role, payload ->> 'openedAt' AS opened_at, payload::text AS snapshot`).
 		Where("ticket_id=? AND event_type='WAITING_INFORMATION'", secondTicket).Scan(&messages).Error
 	if err != nil || len(messages) != 4 {
 		t.Fatalf("expected four outbox snapshots, got %d: %v", len(messages), err)
 	}
 	counts := map[string]int{}
 	for _, msg := range messages {
-		counts[msg.Excerpt]++
-		if msg.Username == "" || strings.Contains(msg.Snapshot, "@ku.th") ||
+		counts[msg.Role]++
+		if msg.OpenedAt == "" || strings.Contains(msg.Snapshot, "@ku.th") || strings.Contains(msg.Snapshot, "excerpt") ||
 			(msg.RecipientUserID != ids["reporter"] && msg.RecipientUserID != ids["second"]) {
 			t.Fatalf("unexpected recipient or author fields: %+v", msg)
 		}
 	}
-	if counts["PRIVATE_REVIEWER"] != 2 || counts["PRIVATE_REOPENED"] != 2 || len(counts) != 2 {
+	if counts["REVIEWER"] != 2 || counts["DEPARTMENT_STAFF"] != 2 || len(counts) != 2 {
 		t.Fatalf("unexpected message counts: %v", counts)
 	}
 	var leaked int64
@@ -529,13 +644,13 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		t.Fatalf("thread content leaked to audit: %d %v", leaked, err)
 	}
 	execute("UPDATE users SET is_active=false WHERE id=?", ids["second"])
-	execute("UPDATE thread_messages SET body='CHANGED_SOURCE' WHERE ticket_id=?", secondTicket)
+	execute("UPDATE thread_messages SET body='CHANGED_SOURCE' WHERE ticket_id=? AND message_type='USER_MESSAGE'", secondTicket)
 	execute("UPDATE email_notification_logs SET last_attempt_at=now()-interval '2 minutes' WHERE ticket_id=?", secondTicket)
 	for range 4 {
 		didWork, err := outbox.DeliverNext(ctx, func(_ context.Context, msg notification.Delivery) error {
 			plain, rich, err := templates.Render(msg.EventType, msg.Subject, msg.BodyPreview, msg.Payload)
 			if err != nil || msg.RecipientEmail != "reporter@ku.th" || strings.Contains(plain, "CHANGED_SOURCE") ||
-				!strings.Contains(rich, "PRIVATE_") {
+				strings.Contains(rich, "PRIVATE_") || !strings.Contains(rich, "#thread") {
 				t.Fatalf("unexpected attempted delivery: %s", msg.ID)
 			}
 			return nil
@@ -567,13 +682,13 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 func TestBinaryFeedbackMigrationPostgres(t *testing.T) {
 	db, dsn := testDatabaseWithURL(t)
 	ctx := t.Context()
-	migrate := func(direction string) {
+	migrate := func(args ...string) {
 		t.Helper()
-		cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", direction)
+		cmd := exec.CommandContext(ctx, "go", append([]string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}, args...)...)
 		cmd.Dir = "../.."
 		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
 		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("goose %s: %v %s", direction, err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
+			t.Fatalf("goose %v: %v %s", args, err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
 		}
 	}
 	execSQL := func(query string, args ...any) {
@@ -582,7 +697,7 @@ func TestBinaryFeedbackMigrationPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	migrate("down")
+	migrate("down-to", "20261201120200")
 	user, ticket, submission := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	if err := db.WithTx(ctx, func(tx context.Context) error {
 		if err := db.DB(tx).Exec(`INSERT INTO users(id,auth_provider,provider_subject_id,username,real_name,email)
@@ -612,7 +727,7 @@ func TestBinaryFeedbackMigrationPostgres(t *testing.T) {
 	if err := db.DB(ctx).Exec(`INSERT INTO feedback_dissatisfaction_reasons VALUES (?,'speed','NOT_FIXED')`, submission).Error; err == nil {
 		t.Fatal("migration did not enforce dimension-specific reason codes")
 	}
-	migrate("down")
+	migrate("down-to", "20261201120200")
 	var scores struct{ SpeedRating, QualityRating, CommunicationRating, OverallRating int }
 	if err := db.DB(ctx).Table("feedback_submissions").Where("id=?", submission).Take(&scores).Error; err != nil ||
 		scores.SpeedRating != 1 || scores.QualityRating != 5 || scores.CommunicationRating != 1 || scores.OverallRating != 5 {

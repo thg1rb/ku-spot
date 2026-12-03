@@ -21,7 +21,7 @@ func TestEventLayouts(t *testing.T) {
 		{name: "rejection", event: domain.ReportRejected, statusLabel: "ไม่ผ่านการตรวจสอบ", expected: "เหตุผลประกอบการพิจารณา", accent: "#991B1B"},
 		{name: "reporter reply", event: domain.WaitingInformation, fragment: "#thread", role: "REPORTER", statusLabel: "รอข้อมูลเพิ่มเติม", expected: "ผู้แจ้งปัญหา", accent: "#92400E"},
 		{name: "reviewer request", event: domain.WaitingInformation, fragment: "#thread", role: "REVIEWER", statusLabel: "รอข้อมูลเพิ่มเติม", expected: "ผู้ตรวจสอบ", accent: "#1D4ED8", initial: true},
-		{name: "staff reply", event: domain.WaitingInformation, fragment: "#thread", role: "DEPARTMENT_STAFF", statusLabel: "รอข้อมูลเพิ่มเติม", expected: "สังกัด: Maintenance", accent: "#006B54"},
+		{name: "staff reply", event: domain.WaitingInformation, fragment: "#thread", role: "DEPARTMENT_STAFF", statusLabel: "รอข้อมูลเพิ่มเติม", expected: "Maintenance เปิดช่องทางสนทนาส่วนตัว", accent: "#006B54"},
 		{name: "progress", event: domain.DepartmentAction, statusLabel: "กำลังดำเนินการ", expected: "รายละเอียดการดำเนินงาน", accent: "#006B54"},
 		{name: "resolution", event: domain.Resolved, fragment: "#feedback", statusLabel: "แก้ไขเสร็จแล้ว", expected: "ความพึงพอใจโดยรวม", accent: "#006B54"},
 	} {
@@ -42,7 +42,7 @@ func TestEventLayouts(t *testing.T) {
 				"ticketNumber": ticketNumber, "ticketTitle": malicious, "reportTitle": malicious,
 				"status": "IN_PROGRESS", "severity": "HIGH", "category": "Electrical", "location": "Gate",
 				"departments": []string{"Maintenance", "Campus Operations"}, "role": tc.role, "username": "public_name",
-				"excerpt": malicious, "reason": malicious, "resolutionSummary": malicious,
+				"excerpt": "PRIVATE_EXCERPT", "reason": malicious, "resolutionSummary": malicious,
 				"departmentName": "Maintenance", "activityAt": date, "activitySummary": malicious,
 				"completionNotes": []map[string]string{{"name": "Maintenance", "note": malicious}},
 				"submittedAt":     date, "reviewedAt": date, "messageAt": date, "resolvedAt": date, "initialRequest": tc.initial,
@@ -87,6 +87,10 @@ func TestEventLayouts(t *testing.T) {
 					!strings.Contains(rich, ">Maintenance</span>") || !strings.Contains(rich, ">Campus Operations</span>") {
 					t.Error("missing category detail or individual department tags")
 				}
+			} else if tc.event == domain.WaitingInformation {
+				if !strings.Contains(plain+rich, "30 พ.ย. 2569, 12:00 น.") || strings.Contains(plain+rich, "public_name") {
+					t.Error("legacy thread is missing metadata or leaked the username")
+				}
 			} else {
 				if !strings.Contains(rich, "&lt;script&gt;<br>&amp; test") || !strings.Contains(rich, "30 พ.ย. 2569, 12:00 น.") ||
 					!strings.Contains(plain, "30 พ.ย. 2569, 12:00 น.") {
@@ -94,13 +98,7 @@ func TestEventLayouts(t *testing.T) {
 				}
 			}
 			if tc.role != "" {
-				if !strings.Contains(rich, "border-left:3px solid "+tc.accent) || !strings.Contains(rich, ">P</span>") {
-					t.Error("missing role accent or initial")
-				}
-				wantHeading := "มีข้อความใหม่ในช่องทางส่วนตัว"
-				if tc.initial {
-					wantHeading = "ขอข้อมูลเพิ่มเติม"
-				}
+				wantHeading := "ขอข้อมูลเพิ่มเติม"
 				if !strings.Contains(rich, ">"+wantHeading+"</h1>") {
 					t.Error("wrong thread heading")
 				}

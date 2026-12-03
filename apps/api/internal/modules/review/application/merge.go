@@ -355,6 +355,9 @@ func (s *Service) MergeTickets(ctx context.Context, actor identity.User, in Merg
 		return MergeTicketsResult{}, err
 	}
 
+	if result.TargetStatus == ticket.Resolved {
+		s.wakeThreadPurger()
+	}
 	if s.objectDeleter != nil && len(deletedObjectKeys) > 0 {
 		s.objectDeleter.DeleteObjects(ctx, deletedObjectKeys)
 	}

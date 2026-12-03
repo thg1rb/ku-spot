@@ -13,15 +13,18 @@ import (
 )
 
 const (
-	MaxImageBytes = 10 * 1024 * 1024
-	MaxImages     = 5
-	StageLifetime = 24 * time.Hour
-	MIMEPNG       = "image/png"
-	MIMEJPEG      = "image/jpeg"
+	MaxImageBytes             = 10 * 1024 * 1024
+	MaxImages                 = 5
+	MaxThreadImageBytes       = 5 * 1024 * 1024
+	MaxThreadImagesPerMessage = 5
+	StageLifetime             = 24 * time.Hour
+	MIMEPNG                   = "image/png"
+	MIMEJPEG                  = "image/jpeg"
 )
 
 var (
 	ErrInvalidMediaFormat      = errors.New("invalid image format")
+	ErrThreadMediaTooLarge     = errors.New("image exceeds 5 MiB")
 	ErrMediaTooLarge           = errors.New("image exceeds 10 MiB")
 	ErrImageCorrupt            = errors.New("image is corrupt")
 	ErrImageDimensionsExceeded = errors.New("image dimensions exceed the limit")

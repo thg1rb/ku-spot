@@ -23,16 +23,8 @@ KU Spot · ม.เกษตรศาสตร์ บางเขน
 คุณสามารถดูรายละเอียดในรายงานของฉัน หรือส่งรายงานใหม่พร้อมข้อมูลที่ปรับปรุงแล้ว
 {{else if .Thread}}
 เรื่องที่เกี่ยวข้อง: {{.TicketNumber}} · {{.TicketTitle}}
-
-----------------------------------------
-@{{.Username}} · {{role .Role}}{{if and (eq .Role "DEPARTMENT_STAFF") .AuthorDepartment}}
-สังกัด: {{.AuthorDepartment}}{{end}}{{with date .MessageAt}}
-{{.}}{{end}}
-
-{{.Excerpt}}
-
-ข้อความนี้อยู่ในช่องทางสนทนาส่วนตัว มองเห็นได้เฉพาะผู้แจ้งปัญหา เจ้าหน้าที่หน่วยงานที่รับผิดชอบ และผู้ตรวจสอบเท่านั้น
-{{else if .Progress}}
+{{with date .OpenedAt}}เปิดเมื่อ {{.}}
+{{end}}{{else if .Progress}}
 ----------------------------------------
 {{.TicketTitle}}
 เลขที่เรื่อง  {{.TicketNumber}}

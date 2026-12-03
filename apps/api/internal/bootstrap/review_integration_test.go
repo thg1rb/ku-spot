@@ -107,9 +107,12 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		}
 	})
 	objects := storage.NewMemory()
-	if _, _, _, err := registerReports(app, db, auth, objects, master, recorder, nil, nil, nil, clock, emailHooks{notify}); err != nil {
+	_, _, reviewService, err := registerReports(app, db, auth, objects, master, recorder, nil, nil, nil, clock, emailHooks{notify})
+	if err != nil {
 		t.Fatal(err)
 	}
+	purger := testThreadPurger(t, db, objects, audit)
+	reviewService.SetThreadPurger(purger)
 	registerTicketOperations(app, db, auth, objects, audit, nil, clock)
 	_, owner := login(t, app, "owner", "/")
 	_, dual := login(t, app, "dual", "/")
@@ -435,6 +438,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 
 	execute("UPDATE ticket_department_assignments SET completion_note='Repaired entrance' WHERE ticket_id=? AND department_id=?", target.TicketID, departments[0])
 	execute("UPDATE tickets SET status='WAITING_INFORMATION' WHERE id=?", target.TicketID)
+	targetKeys := seedThreadRetention(t, db, objects, target.TicketID, reviewerID)
 	start := make(chan struct{})
 	results := make(chan response, 2)
 	for range 2 {
@@ -449,6 +453,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		a, b = b, a
 	}
 	a.want(t, 200, "RESOLVED")
+	assertThreadRetention(t, db, purger, objects, target.TicketID, targetKeys, true)
 	b.want(t, 409, "TICKET_IS_FINAL")
 	if reviewJSON[review.DepartmentResult](t, a).ResolvedAt == nil {
 		t.Fatal("auto resolution did not set resolvedAt")
@@ -505,7 +510,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		t.Fatalf("restore migrations after rollback guard: %v %s", err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
 	}
 	var autoCount int64
-	err := db.DB(ctx).Table("public_activity_events").Where("ticket_id=? AND type='AUTO_RESOLVED' AND actor_role='SYSTEM' AND actor_id IS NULL", target.TicketID).Count(&autoCount).Error
+	err = db.DB(ctx).Table("public_activity_events").Where("ticket_id=? AND type='AUTO_RESOLVED' AND actor_role='SYSTEM' AND actor_id IS NULL", target.TicketID).Count(&autoCount).Error
 	if err != nil || autoCount != 1 {
 		t.Fatalf("auto resolution event count = %d: %v", autoCount, err)
 	}
@@ -1171,7 +1176,8 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 		},
 	}
 
-	_, reportSvc, reviewSvc, err := registerReports(app, db, auth, storage.NewMemory(), master, audit, nil, analyzer, nil, clock)
+	objects := storage.NewMemory()
+	_, reportSvc, reviewSvc, err := registerReports(app, db, auth, objects, master, audit, nil, analyzer, nil, clock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1278,8 +1284,12 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 		reviewerID, t1.TicketID, departments[0]).Error; err != nil {
 		t.Fatal(err)
 	}
+	purger := testThreadPurger(t, db, objects, audit)
+	reviewSvc.SetThreadPurger(purger)
+	keys := seedThreadRetention(t, db, objects, t1.TicketID, reviewerID)
 	applyRes := send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluations/"+detail2.PendingReevaluation.ID+"/apply", `{"action":"apply"}`, reviewer)
 	applyRes.want(t, 200, "RESOLVED")
+	assertThreadRetention(t, db, purger, objects, t1.TicketID, keys, true)
 
 	detailFinal := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
 	if detailFinal.PendingReevaluation != nil || detailFinal.Title != "Updated: Broken light & exposed wire" || detailFinal.Severity != "CRITICAL" {
@@ -1500,4 +1510,28 @@ func TestMergeTicketsPostgres(t *testing.T) {
 		t.Fatalf("expected 2 merged affected users, got %d (%v)", affCount, err)
 	}
 	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, reviewerCookie).want(t, 404, "NOT_FOUND")
+	// A second merge removes the only incomplete department from its target.
+	r3 := createReport(repACookie, "Another source", "Additional leak")
+	r4 := createReport(repBCookie, "Another target", "Additional burst")
+	if err := reportSvc.WaitTriage(ctx); err != nil {
+		t.Fatal(err)
+	}
+	source := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r3+"/confirm-new", srcConfirm, reviewerCookie))
+	twoDepartments := strings.Replace(tgtConfirm, fmt.Sprintf(`[%q]`, departments[0]), fmt.Sprintf(`[%q,%q]`, departments[0], departments[1]), 1)
+	target := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r4+"/confirm-new", twoDepartments, reviewerCookie))
+	if err := db.DB(ctx).Exec("UPDATE ticket_department_assignments SET is_completed=true, completed_by=?, completed_at=now() WHERE ticket_id=? AND department_id=?", reviewerID, target.TicketID, departments[0]).Error; err != nil {
+		t.Fatal(err)
+	}
+	purger := testThreadPurger(t, db, memStore, audit)
+	reviewSvc.SetThreadPurger(purger)
+	sourceKeys := seedThreadRetention(t, db, memStore, source.TicketID, reviewerID)
+	targetKeys := seedThreadRetention(t, db, memStore, target.TicketID, reviewerID)
+	resolveMerge := fmt.Sprintf(`{"sourceTicketId":%q,"targetTicketId":%q,"title":"Merged and resolved","summary":"Combined incident","categoryId":%q,"severity":"HIGH","departmentIds":[%q]}`, source.TicketID, target.TicketID, categories[0], departments[0])
+	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", resolveMerge, reviewerCookie).want(t, 200, "RESOLVED")
+	assertThreadRetention(t, db, purger, memStore, target.TicketID, targetKeys, true)
+	assertThreadRetention(t, db, purger, memStore, source.TicketID, sourceKeys, false)
+	if err := reviewSvc.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+
 }

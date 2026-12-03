@@ -84,24 +84,19 @@ func (s *Service) stageImage(ctx context.Context, actorID, fileName string, raw 
 	if err != nil {
 		return domain.ReportImage{}, err
 	}
+	return s.storeStagedImage(ctx, actorID, fileName, prefix, contentType, data, insert)
+}
+
+func (s *Service) storeStagedImage(ctx context.Context, actorID, fileName, prefix, contentType string, data []byte,
+	insert func(context.Context, domain.ReportImage) error) (domain.ReportImage, error) {
+	if s.store == nil {
+		return domain.ReportImage{}, ErrStorageUnavailable
+	}
 	if err := ctx.Err(); err != nil {
 		return domain.ReportImage{}, err
 	}
-	now := s.now().UTC()
-	expiry := now.Add(domain.StageLifetime)
-	id := uuid.NewString()
-	key := fmt.Sprintf("%s/%s/%s%s", prefix, now.Format("2006/01"), id, domain.Extension(contentType))
-	img := domain.ReportImage{
-		ID:           id,
-		UploadedBy:   actorID,
-		StorageKey:   key,
-		FileName:     domain.SanitizeFileName(fileName, contentType),
-		MIMEType:     contentType,
-		SizeBytes:    len(data),
-		EXIFStripped: true,
-		ExpiresAt:    &expiry,
-		CreatedAt:    now,
-	}
+	img := s.newStagedImage(actorID, fileName, prefix, contentType, len(data))
+	key := img.StorageKey
 	if err := s.store.Put(ctx, key, contentType, data); err != nil {
 		return domain.ReportImage{}, fmt.Errorf("%w: %w", ErrStorageUnavailable, err)
 	}
@@ -114,6 +109,24 @@ func (s *Service) stageImage(ctx context.Context, actorID, fileName string, raw 
 		return domain.ReportImage{}, fmt.Errorf("insert staged image: %w", err)
 	}
 	return img, nil
+}
+
+func (s *Service) newStagedImage(actorID, fileName, prefix, contentType string, size int) domain.ReportImage {
+	now := s.now().UTC()
+	expiry := now.Add(domain.StageLifetime)
+	id := uuid.NewString()
+	key := fmt.Sprintf("%s/%s/%s%s", prefix, now.Format("2006/01"), id, domain.Extension(contentType))
+	return domain.ReportImage{
+		ID:           id,
+		UploadedBy:   actorID,
+		StorageKey:   key,
+		FileName:     domain.SanitizeFileName(fileName, contentType),
+		MIMEType:     contentType,
+		SizeBytes:    size,
+		EXIFStripped: true,
+		ExpiresAt:    &expiry,
+		CreatedAt:    now,
+	}
 }
 
 type ImageContent struct {

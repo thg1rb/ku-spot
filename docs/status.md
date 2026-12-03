@@ -71,3 +71,5 @@ Track resolution of the remaining open points from [docs/business-rules.md](busi
 - [ ] Decide long-term retention policy for `REJECTED` Reports.
 - [ ] Confirm asynchronous storage cleanup policy when `DRAFT`/`CANCELLED` Reports purge at 30 days.
 - [ ] Confirm exact responsive card grid breakpoints for tablet/mobile (desktop fixed at 5/row).
+
+ADR 0020 adds private image attachments, session markers, metadata-only opening mail, and storage-first thread retention after resolution.

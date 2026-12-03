@@ -17,6 +17,8 @@ afterEach(() => {
 const me = { id: "me", username: "reporter", roles: ["REPORTER"], isActive: true };
 const message = {
   id: "msg",
+  messageType: "USER_MESSAGE",
+  images: [],
   ticketId: "id",
   authorId: "other",
   authorRole: "REVIEWER",
@@ -32,7 +34,7 @@ it("posts a private reply, refreshes the thread, and hides a denied thread", asy
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me") return Response.json(me);
     if (path.endsWith("/messages")) {
-      expect(options.body).toBe('{"body":"Private reply"}');
+      expect(options.body).toBe('{"body":"Private reply","imageIds":[]}');
       reply = true;
       return Response.json(message, { status: 201 });
     }
@@ -70,14 +72,37 @@ it("shows read-only history and submits a request through the workspace dialog",
     vi.fn(async (path: string, options: RequestInit) => {
       if (path === "/api/v1/me") return Response.json(me);
       if (path.endsWith("/request-info")) {
-        expect(options.body).toBe('{"body":"Please clarify"}');
+        expect(options.body).toBeUndefined();
         return Response.json({ ticketStatus: "WAITING_INFORMATION", message }, { status: 201 });
       }
       return Response.json({
         ticketStatus: "IN_PROGRESS",
         canView: true,
         canPost: false,
-        messages: [message],
+        messages: [
+          { ...message, id: "open", messageType: "SESSION_OPENED", body: "" },
+          {
+            ...message,
+            images: [
+              {
+                id: "attached",
+                fileName: "evidence.png",
+                mimeType: "image/png",
+                sizeBytes: 100,
+                sortOrder: 0,
+                previewUrl: "/api/v1/media/thread-images/attached",
+              },
+            ],
+          },
+          {
+            ...message,
+            id: "close",
+            messageType: "SESSION_CLOSED",
+            body: "",
+            authorRole: "DEPARTMENT_STAFF",
+            authorDepartmentName: "Maintenance",
+          },
+        ],
       });
     }),
   );
@@ -95,11 +120,25 @@ it("shows read-only history and submits a request through the workspace dialog",
   expect(await screen.findByText("Private question")).toBeTruthy();
   expect(screen.queryByLabelText("ข้อความตอบกลับ")).toBeNull();
   expect(screen.getByText(/อ่านอย่างเดียว/)).toBeTruthy();
+  expect(screen.getByText(/จะลบบทสนทนาและรูปภาพทั้งหมดอย่างถาวร/)).toBeTruthy();
+  expect(screen.getByText("ผู้ตรวจสอบ เปิดการสนทนา")).toBeTruthy();
+  expect(screen.getByText("Maintenance ปิดการสนทนา")).toBeTruthy();
+  const thumbnail = screen.getByRole("button", { name: "ดูรูปภาพที่ 1" });
+  expect(within(thumbnail).getByRole("img").getAttribute("src")).toBe(
+    "/api/v1/media/thread-images/attached",
+  );
+  fireEvent.click(thumbnail);
+  const lightbox = screen.getByRole("dialog", { name: "รูปภาพที่ 1" });
+  expect(within(lightbox).getByRole("img").getAttribute("src")).toBe(
+    "/api/v1/media/thread-images/attached",
+  );
+  fireEvent.keyDown(lightbox, { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "ขอข้อมูลเพิ่มเติม" }));
-  fireEvent.change(screen.getByLabelText("คำถามถึงผู้แจ้ง (ส่วนตัว)"), {
-    target: { value: "Please clarify" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "ยืนยัน" }));
+  const dialog = screen.getByRole("alertdialog");
+  expect(within(dialog).queryByRole("textbox")).toBeNull();
+  expect(within(dialog).getByText(/ส่งอีเมลถึงผู้แจ้ง/)).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole("button", { name: "เปิดช่องทางสนทนา" }));
   await waitFor(() => expect(reload).toHaveBeenCalledOnce());
 });
 

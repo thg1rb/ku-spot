@@ -19,16 +19,18 @@ export function getTicketThread(ticketId: string, signal?: AbortSignal) {
   return apiFetch<TicketThread>(threadPath(ticketId), { signal });
 }
 
-export function requestAdditionalInfo(ticketId: string, body: string) {
+export function requestAdditionalInfo(ticketId: string) {
   return apiFetch<{ ticketStatus: "WAITING_INFORMATION"; message: PrivateMessage }>(
     threadPath(ticketId) + "/request-info",
-    { method: "POST", body: JSON.stringify({ body }) },
+    { method: "POST" },
   );
 }
 
-export function postThreadMessage(ticketId: string, body: string) {
+export type ThreadMessageInput = { body?: string; imageIds?: string[] };
+
+export function postThreadMessage(ticketId: string, input: ThreadMessageInput) {
   return apiFetch<PrivateMessage>(threadPath(ticketId) + "/messages", {
     method: "POST",
-    body: JSON.stringify({ body }),
+    body: JSON.stringify(input),
   });
 }

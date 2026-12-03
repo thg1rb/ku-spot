@@ -451,7 +451,7 @@ it.each(["CONFIRMED", "RESOLVED"] as const)(
     installFetch((path, options) => {
       if (path === ticketURL) return Response.json(latest);
       if (path === "/api/v1/tickets/" + ticket.id + "/thread/request-info") {
-        requestInfo(options.method, JSON.parse(String(options.body)));
+        requestInfo(options.method, options.body);
         latest = { ...latest, status: "WAITING_INFORMATION" };
         return Response.json({ ticketStatus: latest.status }, { status: 201 });
       }
@@ -479,13 +479,11 @@ it.each(["CONFIRMED", "RESOLVED"] as const)(
 
     expect(await screen.findByRole("checkbox", { name: secondDepartment.name })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "ขอข้อมูลเพิ่มเติม" }));
-    const dialog = within(await screen.findByRole("dialog"));
-    fireEvent.change(dialog.getByLabelText("คำถามถึงผู้แจ้ง (ส่วนตัว)"), {
-      target: { value: "Please clarify" },
-    });
-    fireEvent.click(dialog.getByRole("button", { name: "ยืนยัน" }));
+    const dialog = within(await screen.findByRole("alertdialog"));
+    expect(dialog.queryByRole("textbox")).toBeNull();
+    fireEvent.click(dialog.getByRole("button", { name: "เปิดช่องทางสนทนา" }));
     await waitFor(() => {
-      expect(requestInfo).toHaveBeenCalledWith("POST", { body: "Please clarify" });
+      expect(requestInfo).toHaveBeenCalledWith("POST", undefined);
       expect(screen.queryByRole("button", { name: "ขอข้อมูลเพิ่มเติม" })).toBeNull();
     });
   },

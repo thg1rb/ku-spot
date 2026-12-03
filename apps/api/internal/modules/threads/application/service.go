@@ -33,7 +33,13 @@ type Notifications interface {
 	Wake()
 }
 
+type Images interface {
+	BindToThreadMessage(context.Context, string, string, string, []string) ([]domain.Image, error)
+	ListByMessageIDs(context.Context, []string) (map[string][]domain.Image, error)
+}
+
 type Service struct {
+	Images        Images
 	Store         Store
 	Audit         Audit
 	Notifications Notifications
@@ -64,6 +70,32 @@ func (s Service) author(ctx context.Context, id string, actor identity.User, req
 	return domain.Author(actor, reporter, assigned, request)
 }
 
+// Access checks participant eligibility against the transaction or read snapshot supplied by the caller.
+func (s Service) Access(ctx context.Context, id string, actor identity.User) (ticket.TicketStatus, error) {
+	status, err := s.Store.Status(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	_, _, err = s.author(ctx, id, actor, false)
+	return status, err
+}
+
+func (s Service) WithWritable(ctx context.Context, id string, actor identity.User, run func(context.Context) error) error {
+	return s.Store.WithTx(ctx, func(tx context.Context) error {
+		t, err := s.Store.Lock(tx, id)
+		if err != nil {
+			return err
+		}
+		if _, _, err := s.author(tx, id, actor, false); err != nil {
+			return err
+		}
+		if t.Status != ticket.WaitingInformation {
+			return domain.ErrReadOnly
+		}
+		return run(tx)
+	})
+}
+
 func (s Service) Get(ctx context.Context, id string, actor identity.User) (Thread, error) {
 	result := Thread{Messages: []domain.Message{}}
 	err := s.Store.Snapshot(ctx, func(tx context.Context) error {
@@ -81,6 +113,19 @@ func (s Service) Get(ctx context.Context, id string, actor identity.User) (Threa
 				return err
 			}
 		}
+		if len(result.Messages) > 0 {
+			ids := make([]string, 0, len(result.Messages))
+			for _, m := range result.Messages {
+				ids = append(ids, m.ID)
+			}
+			images, err := s.Images.ListByMessageIDs(tx, ids)
+			if err != nil {
+				return err
+			}
+			for i := range result.Messages {
+				result.Messages[i].Images = append([]domain.Image{}, images[result.Messages[i].ID]...)
+			}
+		}
 		result.CanPost = result.TicketStatus == ticket.WaitingInformation
 		result.CanView = result.CanPost || len(result.Messages) > 0
 		return nil
@@ -88,13 +133,30 @@ func (s Service) Get(ctx context.Context, id string, actor identity.User) (Threa
 	return result, err
 }
 
-func (s Service) Write(ctx context.Context, id string, actor identity.User, body string, request bool) (RequestResult, error) {
-	result := RequestResult{}
-	body, err := domain.NormalizeBody(body)
+func (s Service) OpenThread(ctx context.Context, id string, actor identity.User) (RequestResult, error) {
+	return s.write(ctx, id, actor, "", nil, true)
+}
+
+func (s Service) PostMessage(ctx context.Context, id string, actor identity.User, body string, ids []string) (domain.Message, error) {
+	body, err := domain.ValidateUserMessage(body, len(ids))
 	if err != nil {
-		return result, err
+		return domain.Message{}, err
 	}
-	err = s.Store.WithTx(ctx, func(tx context.Context) error {
+	result, err := s.write(ctx, id, actor, body, ids, false)
+	return result.Message, err
+}
+
+func (s Service) RecordSessionClosed(ctx context.Context, id string, actor identity.User, now time.Time) error {
+	_, err := s.Store.Insert(ctx, domain.Message{
+		ID: uuid.NewString(), TicketID: id, AuthorID: actor.ID, AuthorRole: identity.Staff,
+		AuthorDepartmentID: actor.DepartmentID, MessageType: domain.MessageTypeSessionClosed, CreatedAt: now,
+	})
+	return err
+}
+
+func (s Service) write(ctx context.Context, id string, actor identity.User, body string, imageIDs []string, request bool) (RequestResult, error) {
+	result := RequestResult{}
+	err := s.Store.WithTx(ctx, func(tx context.Context) error {
 		t, err := s.Store.Lock(tx, id)
 		if err != nil {
 			return err
@@ -111,13 +173,31 @@ func (s Service) Write(ctx context.Context, id string, actor identity.User, body
 			return domain.ErrReadOnly
 		}
 		now := s.Now().UTC()
+		messageType := domain.MessageTypeUser
+		if request {
+			messageType = domain.MessageTypeSessionOpened
+		}
 		result.Message, err = s.Store.Insert(tx, domain.Message{ID: uuid.NewString(), TicketID: id, AuthorID: actor.ID,
-			AuthorRole: role, AuthorDepartmentID: dept, Body: body, CreatedAt: now})
+			AuthorRole: role, AuthorDepartmentID: dept, Body: body, CreatedAt: now, MessageType: messageType})
 		if err != nil {
 			return err
 		}
+		result.Message.Images = []domain.Image{}
+		if len(imageIDs) > 0 {
+			result.Message.Images, err = s.Images.BindToThreadMessage(tx, actor.ID, id, result.Message.ID, imageIDs)
+			if err != nil {
+				return err
+			}
+		}
 		action := "POST_THREAD_MESSAGE"
 		details := map[string]any{"messageId": result.Message.ID, "authorRole": role}
+		if !request {
+			ids := make([]string, 0, len(result.Message.Images))
+			for _, img := range result.Message.Images {
+				ids = append(ids, img.ID)
+			}
+			details["imageCount"], details["imageIds"] = len(ids), ids
+		}
 		if request {
 			old := t.Status
 			t.Status, t.UpdatedAt = ticket.WaitingInformation, now
