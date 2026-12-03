@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import {
   ArrowRight,
   Ban,
@@ -276,12 +277,7 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
         </p>
       )}
       {resource.result.status === "error" && (
-        <div className="grid gap-2">
-          <ErrorNotice message={reportErrorMessage(resource.result.error)} />
-          <Button variant="outline" className="justify-self-start" onClick={resource.reload}>
-            ลองอีกครั้ง
-          </Button>
-        </div>
+        <LoadErrorState resource="report" error={resource.result.error} reload={resource.reload} />
       )}
       {page.items.length === 0 && <EmptyState title="ไม่พบรายงานที่ตรงกับตัวกรอง" />}
       <ul className="grid gap-3">

@@ -32,7 +32,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ReportLoadError } from "@/features/reports/components/ReporterAccess";
+import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { FeedbackScores } from "@/features/tickets/components/TicketPanels";
 import { getDepartmentAnalytics, type DepartmentAnalytics } from "@/lib/api/analytics";
 import { useApiResource } from "@/lib/api/useApiResource";
@@ -72,7 +72,12 @@ export default function DepartmentAnalyticsScreen() {
 function LiveDepartmentAnalytics() {
   const { result, reload } = useApiResource(getDepartmentAnalytics);
   if (result.status === "loading") return <DepartmentAnalyticsLoading />;
-  if (result.status === "error") return <ReportLoadError error={result.error} reload={reload} />;
+  if (result.status === "error")
+    return (
+      <PageFrame wide>
+        <LoadErrorState resource="analytics" error={result.error} reload={reload} />
+      </PageFrame>
+    );
   return <DepartmentOverview data={result.value} />;
 }
 

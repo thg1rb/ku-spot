@@ -20,7 +20,8 @@ import { getAdminAnalytics, type AnalyticsPeriod } from "@/lib/api/analytics";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { FeedbackScores } from "@/features/tickets/components/TicketPanels";
-import { ReportLoadError, ReportLoading } from "@/features/reports/components/ReporterAccess";
+import { LoadErrorState } from "@/components/shared/LoadErrorState";
+import { ReportLoading } from "@/features/reports/components/ReporterAccess";
 import { isExclusiveAdmin } from "@/lib/domain/permissions";
 
 export default function AdminAnalyticsScreen() {
@@ -84,7 +85,9 @@ function LiveOverview() {
           options={periods}
         />
       </div>
-      {result.status === "error" && <ReportLoadError error={result.error} reload={reload} />}
+      {result.status === "error" && (
+        <LoadErrorState resource="analytics" error={result.error} reload={reload} />
+      )}
       {!data && result.status === "loading" && <ReportLoading />}
       {data && (
         <>

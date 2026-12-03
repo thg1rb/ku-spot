@@ -28,7 +28,7 @@ This document defines the HTTP contract between `apps/web` and `apps/api`. All t
 | Method & Path | Auth | Headers | Response Payloads |
 | --- | --- | --- | --- |
 | `GET /healthz` | Public | — | `200`: `{"status":"ok"}` |
-| `GET /readyz` | Public | `Cache-Control: no-store` | Checks PostgreSQL (`SELECT 1`) and AI Gateway (`/healthz`) under a `2s` timeout.<br>`200`: `{"status":"ok","checks":{"db":"ok","ai":"ok"}}`<br>`503`: `{"status":"unavailable","checks":{"db":"ok\|unavailable","ai":"ok\|unavailable"}}` |
+| `GET /readyz` | Public | `Cache-Control: no-store` | Checks PostgreSQL connectivity (`SELECT 1`), verifies all SQL migrations shipped with the API build are applied in Goose history, and checks the AI Gateway (`/healthz`) under a `2s` timeout. A missing Goose history table or pending migration marks `db` unavailable.<br>`200`: `{"status":"ok","checks":{"db":"ok","ai":"ok"}}`<br>`503`: `{"status":"unavailable","checks":{"db":"ok\|unavailable","ai":"ok\|unavailable"}}` |
 
 ---
 
