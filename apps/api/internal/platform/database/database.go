@@ -1,7 +1,6 @@
 package database
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"strconv"
@@ -35,10 +34,6 @@ func Open(dsn string) (*Connection, error) {
 	pool.SetConnMaxIdleTime(5 * time.Minute)
 	pool.SetConnMaxLifetime(30 * time.Minute)
 	return &Connection{db: db, pool: pool}, nil
-}
-
-func (c *Connection) Check(ctx context.Context) error {
-	return c.db.WithContext(ctx).Exec("SELECT 1").Error
 }
 
 func (c *Connection) Close() error {

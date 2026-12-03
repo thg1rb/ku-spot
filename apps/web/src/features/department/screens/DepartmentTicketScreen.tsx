@@ -35,7 +35,7 @@ import { useLiveSession } from "@/features/auth/LiveSession";
 import { CampusMap } from "@/features/map";
 import { CategoryBadge } from "@/features/public-feed";
 import { ImageUploader } from "@/features/reports";
-import { ReportLoadError } from "@/features/reports/components/ReporterAccess";
+import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
 import { TicketLifecycle } from "@/features/tickets/components/TicketLifecycle";
 import {
@@ -244,7 +244,16 @@ function Workspace({ ticketNumber }: { ticketNumber: string }) {
         </PageFrame>
       );
     }
-    return <ReportLoadError error={error} reload={reload} />;
+    return (
+      <PageFrame wide>
+        <LoadErrorState
+          resource="ticket"
+          error={error}
+          reload={reload}
+          header={<BackButton href="/department" label="กลับรายการงานของหน่วยงาน" />}
+        />
+      </PageFrame>
+    );
   }
   return <TicketWorkspace initial={result.value} reload={reload} />;
 }

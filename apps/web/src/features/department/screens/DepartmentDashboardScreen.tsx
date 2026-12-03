@@ -29,7 +29,7 @@ import { getPublicMasterData } from "@/lib/api/masterdata";
 import { listDepartmentTickets, type DepartmentTicketCard } from "@/lib/api/department";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { PaginationBar, type PageSize } from "@/components/shared/PaginationBar";
-import { ReportLoadError } from "@/features/reports/components/ReporterAccess";
+import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { formatThaiDateTime } from "@/lib/format";
 import type { Severity } from "@/types/domain";
 import { DepartmentAccess } from "../liveDepartment";
@@ -353,13 +353,17 @@ function Dashboard() {
         </ResultFilters>
 
         {master.result.status === "error" && (
-          <ReportLoadError error={master.result.error} reload={master.reload} />
+          <LoadErrorState resource="filters" error={master.result.error} reload={master.reload} />
         )}
 
         <TabsContent value={group} className="grid gap-4">
           {resource.result.status === "error" ? (
             <div className="grid justify-items-start gap-2">
-              <ReportLoadError error={resource.result.error} reload={resource.reload} />
+              <LoadErrorState
+                resource="department"
+                error={resource.result.error}
+                reload={resource.reload}
+              />
               <Button variant="outline" onClick={clear}>
                 ล้างตัวกรอง
               </Button>

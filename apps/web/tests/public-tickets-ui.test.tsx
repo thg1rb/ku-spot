@@ -442,6 +442,7 @@ it("shows only satisfaction summaries for guests on resolved ticket detail", asy
       ...ticket,
       status: "RESOLVED",
       resolvedAt: ticket.confirmedAt,
+      resolutionSummary: "Replaced the gate light",
       feedbackAggregate: {
         count: 4,
         ...dimension,
@@ -456,7 +457,46 @@ it("shows only satisfaction summaries for guests on resolved ticket detail", asy
   );
   open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
   expect(await screen.findByText("75% พอใจ")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: ticket.title })).toBeTruthy();
+  expect(screen.getByText("Replaced the gate light")).toBeTruthy();
   expect(screen.getByText("พอใจ 3 จาก 4 ผู้ประเมิน")).toBeTruthy();
   expect(screen.queryByText("สาเหตุความไม่พอใจที่พบบ่อย")).toBeNull();
   expect(screen.queryByLabelText("ความคิดเห็นเพิ่มเติม (ถ้ามี)")).toBeNull();
+});
+
+it("recovers from a Ticket detail outage with retry and a feed link", async () => {
+  let unavailable = true;
+  fetchWith((path) => {
+    if (path !== ticketURL) throw new Error(`Unexpected request ${path}`);
+    return unavailable
+      ? Response.json(
+          {
+            error: {
+              code: "INTERNAL_ERROR",
+              message: "private database error",
+              requestId: "ticket-request-id",
+            },
+          },
+          { status: 500 },
+        )
+      : Response.json(ticket);
+  });
+  open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("ไม่สามารถโหลดรายละเอียดเรื่องได้");
+  expect(alert.textContent).toContain("ระบบไม่พร้อมใช้งานชั่วคราว");
+  expect(alert.textContent).not.toMatch(/รายงาน|private database error/);
+  expect(screen.getByText("ticket-request-id").tagName).toBe("CODE");
+  expect(screen.getByRole("link", { name: "กลับรายการปัญหา" }).getAttribute("href")).toBe("/feed");
+  unavailable = false;
+  fireEvent.click(screen.getByRole("button", { name: "ลองอีกครั้ง" }));
+  expect(await screen.findByRole("heading", { name: ticket.title })).toBeTruthy();
+});
+
+it("shows the Ticket not-found state with a feed link", async () => {
+  fetchWith(() => new Response(null, { status: 404 }));
+  open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
+  expect(await screen.findByText("ไม่พบเรื่องที่ระบุ")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "กลับรายการปัญหา" }).getAttribute("href")).toBe("/feed");
+  expect(screen.queryByRole("button", { name: "ลองอีกครั้ง" })).toBeNull();
 });

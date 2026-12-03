@@ -27,7 +27,7 @@ import { useLiveSession } from "@/features/auth/LiveSession";
 import { ApiError } from "@/lib/api/client";
 import { getPublicTicket, type Affected, type PublicTicket } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { ReportLoadError } from "@/features/reports/components/ReporterAccess";
+import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import {
   DepartmentAssignmentProgress,
   LiveFeedbackPanel,
@@ -77,7 +77,16 @@ function LoadedTicket({ ticketNumber, user }: { ticketNumber: string; user: View
   if (selected.result.status === "loading") return <TicketDetailLoading />;
   if (selected.result.status === "error") {
     if (!(selected.result.error instanceof ApiError && selected.result.error.status === 404))
-      return <ReportLoadError error={selected.result.error} reload={selected.reload} />;
+      return (
+        <PageFrame>
+          <LoadErrorState
+            resource="ticket"
+            error={selected.result.error}
+            reload={selected.reload}
+            header={<BackButton href={publicFeedPath} label="กลับรายการปัญหา" />}
+          />
+        </PageFrame>
+      );
     return (
       <PageFrame>
         <BackButton href={publicFeedPath} label="กลับรายการปัญหา" />

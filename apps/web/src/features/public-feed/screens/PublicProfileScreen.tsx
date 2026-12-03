@@ -12,7 +12,8 @@ import { ApiError, type PageSize } from "@/lib/api/client";
 import { PaginationBar } from "@/components/shared/PaginationBar";
 import { getPublicUserProfile } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { ReportLoading, ReportLoadError } from "@/features/reports/components/ReporterAccess";
+import { LoadErrorState } from "@/components/shared/LoadErrorState";
+import { ReportLoading } from "@/features/reports/components/ReporterAccess";
 
 export default function PublicProfileScreen({ username }: { username: string }) {
   const [page, setPage] = useState(1);
@@ -25,7 +26,16 @@ export default function PublicProfileScreen({ username }: { username: string }) 
   if (result.status === "loading") return <ReportLoading />;
   if (result.status === "error") {
     if (!(result.error instanceof ApiError && result.error.status === 404))
-      return <ReportLoadError error={result.error} reload={reload} />;
+      return (
+        <PageFrame>
+          <LoadErrorState
+            resource="profile"
+            error={result.error}
+            reload={reload}
+            header={<BackButton href={publicFeedPath} label="กลับรายการปัญหา" />}
+          />
+        </PageFrame>
+      );
     return (
       <PageFrame>
         <BackButton href={publicFeedPath} label="กลับรายการปัญหา" />

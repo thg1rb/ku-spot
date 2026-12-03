@@ -50,7 +50,13 @@ export default function PublicReportDetailScreen({ reportNumber }: { reportNumbe
   if (result.status === "loading") return <PublicReportLoading />;
   if (result.status === "error") {
     if (!(result.error instanceof ApiError && result.error.status === 404))
-      return <ReportLoadError error={result.error} reload={reload} />;
+      return (
+        <ReportLoadError
+          error={result.error}
+          reload={reload}
+          header={<BackButton href={publicFeedPath} label="กลับรายการปัญหา" />}
+        />
+      );
     return (
       <PageFrame>
         <BackButton href={publicFeedPath} label="กลับรายการปัญหา" />

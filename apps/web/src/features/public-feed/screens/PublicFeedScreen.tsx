@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { CampusMap } from "@/features/map";
-import { ReportLoadError } from "@/features/reports/components/ReporterAccess";
+import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { queryString } from "@/lib/api/client";
 import { getPublicMasterData, type PublicMasterData } from "@/lib/api/masterdata";
@@ -347,7 +347,7 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
         )}
       </section>
       {master.result.status === "error" && (
-        <ReportLoadError error={master.result.error} reload={master.reload} />
+        <LoadErrorState resource="filters" error={master.result.error} reload={master.reload} />
       )}
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold text-foreground">
@@ -377,7 +377,7 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
         <FeedLoading map={map} />
       ) : enabled && result.status === "error" ? (
         <div className="grid justify-items-start gap-2">
-          <ReportLoadError error={result.error} reload={reload} />
+          <LoadErrorState resource="feed" error={result.error} reload={reload} />
           <Button variant="outline" onClick={clear}>
             ล้างตัวกรอง
           </Button>

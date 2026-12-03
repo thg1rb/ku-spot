@@ -473,13 +473,13 @@ paths:
       tags:
       - Health
       summary: Check API readiness
-      description: Checks PostgreSQL with SELECT 1 and the AI Gateway via /healthz concurrently within two seconds.
-        The Web readiness endpoint is /api/health.
+      description: Checks PostgreSQL connectivity with SELECT 1 and verifies that all migrations shipped with the API build are applied in Goose history.
+        The AI Gateway /healthz check runs concurrently within the shared two-second budget. The Web readiness endpoint is /api/health.
       parameters:
       - $ref: '#/components/parameters/RequestId'
       responses:
         '200':
-          description: Both dependencies are reachable.
+          description: PostgreSQL is reachable with all required migrations applied and the AI Gateway is reachable.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -497,7 +497,7 @@ paths:
                       db: ok
                       ai: ok
         '503':
-          description: At least one dependency is unavailable.
+          description: A dependency check failed. Missing Goose history or pending migrations mark the database unavailable.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'

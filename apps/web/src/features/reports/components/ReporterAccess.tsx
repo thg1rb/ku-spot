@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { isExclusiveAdmin } from "@/lib/domain/permissions";
-import { reportErrorMessage } from "../liveReport";
+import { LoadErrorState } from "@/components/shared/LoadErrorState";
 
 export function ReportLoading() {
   return (
@@ -20,13 +20,18 @@ export function ReportLoading() {
   );
 }
 
-export function ReportLoadError({ error, reload }: { error: unknown; reload: () => void }) {
+export function ReportLoadError({
+  error,
+  reload,
+  header,
+}: {
+  error: unknown;
+  reload: () => void;
+  header?: ReactNode;
+}) {
   return (
     <PageFrame>
-      <ErrorNotice message={reportErrorMessage(error)} />
-      <Button variant="outline" className="justify-self-start" onClick={reload}>
-        ลองอีกครั้ง
-      </Button>
+      <LoadErrorState resource="report" error={error} reload={reload} header={header} />
     </PageFrame>
   );
 }
