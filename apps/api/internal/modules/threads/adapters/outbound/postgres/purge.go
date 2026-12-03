@@ -1,6 +1,10 @@
 package postgres
 
-import "context"
+import (
+	"context"
+
+	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/domain"
+)
 
 func (r Repository) ResolvedWithThread(ctx context.Context, after string, limit int) ([]string, error) {
 	ids := []string{}
@@ -8,7 +12,11 @@ func (r Repository) ResolvedWithThread(ctx context.Context, after string, limit 
  SELECT t.id FROM tickets t WHERE t.status = 'RESOLVED' AND t.id > ?
  AND (EXISTS (SELECT 1 FROM thread_messages m WHERE m.ticket_id=t.id)
       OR EXISTS (SELECT 1 FROM thread_message_images i WHERE i.ticket_id=t.id))
- ORDER BY t.id LIMIT ?`, after, limit).Scan(&ids).Error
+ AND NOT EXISTS (
+     SELECT 1 FROM thread_message_images i WHERE i.ticket_id=t.id
+     AND i.thread_message_id IS NULL AND i.expires_at=i.created_at
+     AND i.created_at > now() - (? * interval '1 second'))
+ ORDER BY t.id LIMIT ?`, after, media.ThreadUploadReservationGrace.Seconds(), limit).Scan(&ids).Error
 	return ids, err
 }
 

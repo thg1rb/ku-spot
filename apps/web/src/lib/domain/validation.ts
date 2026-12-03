@@ -78,17 +78,41 @@ export function usernameError(username: string) {
 export const maxThreadImagesPerMessage = 5;
 export const maxThreadImageBytes = 5 * 1024 * 1024;
 
+const fileExtension = /\.[^./\\]+$/;
+
+function resolveThreadImageMimeType(
+  file: Pick<File, "name" | "type">,
+): ReportImage["mimeType"] | null {
+  const name = file.name.trim();
+  if (fileExtension.test(name)) {
+    const mime = inferImageMimeType(name);
+    return !file.type || file.type === mime ? mime : null;
+  }
+  return file.type === "image/png" || file.type === "image/jpeg" ? file.type : null;
+}
+
+export function normalizeThreadImageFile(file: File): File {
+  const name = file.name.trim();
+  const mime = resolveThreadImageMimeType(file);
+  if (!mime) return file;
+
+  const baseName = !name || name === "blob" ? "pasted-image" : name;
+  const filename = fileExtension.test(name)
+    ? name
+    : `${baseName}.${mime === "image/png" ? "png" : "jpg"}`;
+  if (filename === file.name) return file;
+  return new File([file], filename, { type: mime, lastModified: file.lastModified });
+}
+
 export function threadImageError(file: Pick<File, "name" | "size" | "type">) {
-  const mime = inferImageMimeType(file.name);
-  if (!mime || (file.type && file.type !== mime)) return "รองรับเฉพาะไฟล์ .png, .jpg และ .jpeg";
+  if (!resolveThreadImageMimeType(file)) return "รองรับเฉพาะไฟล์ .png, .jpg และ .jpeg";
   if (file.size <= 0 || file.size > maxThreadImageBytes) return "รูปภาพต้องมีขนาดไม่เกิน 5 MB ต่อไฟล์";
 }
 
 export async function threadImageContentError(file: File, url: string) {
-  const signature =
-    inferImageMimeType(file.name) === "image/png"
-      ? [137, 80, 78, 71, 13, 10, 26, 10]
-      : [255, 216, 255];
+  const mime = resolveThreadImageMimeType(file);
+  if (!mime) return "ไฟล์รูปภาพไม่ถูกต้อง";
+  const signature = mime === "image/png" ? [137, 80, 78, 71, 13, 10, 26, 10] : [255, 216, 255];
   try {
     const bytes = new Uint8Array(await file.slice(0, signature.length).arrayBuffer());
     if (!signature.every((byte, index) => byte === bytes[index])) return "ไฟล์รูปภาพไม่ถูกต้อง";

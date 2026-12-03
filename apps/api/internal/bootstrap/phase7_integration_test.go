@@ -242,6 +242,17 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		t.Fatalf("expiry removed %d: %v", removed, err)
 	}
 	send(t, app, "GET", "/api/v1/media/thread-images/"+expiredID, "", cookies["reporter"]).want(t, 404, "NOT_FOUND")
+	reservationID := stage("reporter")
+	execute("UPDATE thread_message_images SET expires_at=created_at WHERE id=?", reservationID)
+	send(t, app, "GET", "/api/v1/media/thread-images/"+reservationID, "", cookies["reporter"]).want(t, 404, "NOT_FOUND")
+	send(t, app, "POST", thread+"/messages", fmt.Sprintf(`{"imageIds":[%q]}`, reservationID), cookies["reporter"]).want(t, 422, "VALIDATION_ERROR")
+	if removed, err := images.PurgeExpiredThreadImages(ctx); err != nil || removed != 0 {
+		t.Fatalf("expiry must retain the recent reservation, removed %d: %v", removed, err)
+	}
+	execute("UPDATE thread_message_images SET created_at=?, expires_at=? WHERE id=?", now.Add(-time.Minute), now.Add(-time.Minute), reservationID)
+	if removed, err := images.PurgeExpiredThreadImages(ctx); err != nil || removed != 1 {
+		t.Fatalf("expiry must recover the abandoned reservation, removed %d: %v", removed, err)
+	}
 	stagedID := stage("reporter")
 	var keys []string
 	if err := db.DB(ctx).Table("thread_message_images").Where("ticket_id=?", id).Pluck("storage_key", &keys).Error; err != nil {

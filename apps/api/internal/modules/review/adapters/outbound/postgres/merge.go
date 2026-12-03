@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 
+	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/domain"
 	app "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 )
@@ -149,6 +150,15 @@ func (r *Repository) DeleteSourceTicket(ctx context.Context, sourceID, targetID 
 		Where("pae.ticket_id = ?", sourceID).
 		Order("aei.created_at, aei.id").
 		Pluck("aei.storage_key", &keys).Error; err != nil {
+		return nil, err
+	}
+	// Keep recent upload reservations reachable by retention after deleting
+	// the source. These rows stay expired and cannot be activated on the target.
+	if err := db.Exec(`
+		UPDATE thread_message_images SET ticket_id = ?
+		WHERE ticket_id = ? AND thread_message_id IS NULL AND expires_at = created_at
+		AND created_at > now() - (? * interval '1 second')
+	`, targetID, sourceID, media.ThreadUploadReservationGrace.Seconds()).Error; err != nil {
 		return nil, err
 	}
 	var threadKeys []string

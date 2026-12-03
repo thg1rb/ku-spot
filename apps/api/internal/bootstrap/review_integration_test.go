@@ -1526,9 +1526,37 @@ func TestMergeTicketsPostgres(t *testing.T) {
 	reviewSvc.SetThreadPurger(purger)
 	sourceKeys := seedThreadRetention(t, db, memStore, source.TicketID, reviewerID)
 	targetKeys := seedThreadRetention(t, db, memStore, target.TicketID, reviewerID)
+	reservedKey := "threads/test/" + uuid.NewString() + ".png"
+	if err := db.DB(ctx).Exec(`
+		INSERT INTO thread_message_images (ticket_id,uploaded_by,storage_key,file_name,mime_type,size_bytes,expires_at,created_at)
+		VALUES (?,?,?,'reserved.png','image/png',11,now(),now())
+	`, source.TicketID, reviewerID, reservedKey).Error; err != nil {
+		t.Fatal(err)
+	}
 	resolveMerge := fmt.Sprintf(`{"sourceTicketId":%q,"targetTicketId":%q,"title":"Merged and resolved","summary":"Combined incident","categoryId":%q,"severity":"HIGH","departmentIds":[%q]}`, source.TicketID, target.TicketID, categories[0], departments[0])
 	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", resolveMerge, reviewerCookie).want(t, 200, "RESOLVED")
-	assertThreadRetention(t, db, purger, memStore, target.TicketID, targetKeys, true)
+	if err := purger.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var reservationTicket string
+	if err := db.DB(ctx).Table("thread_message_images").Where("storage_key=? AND expires_at=created_at", reservedKey).
+		Pluck("ticket_id", &reservationTicket).Error; err != nil || reservationTicket != target.TicketID {
+		t.Fatalf("merge must preserve the expired reservation on the target, got %q: %v", reservationTicket, err)
+	}
+	// Simulate an object arriving after the resolved purge ran and the uploader crashed.
+	if err := memStore.Put(ctx, reservedKey, "image/png", []byte("late object")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DB(ctx).Exec(`
+		UPDATE thread_message_images SET created_at=now()-interval '2 minutes', expires_at=now()-interval '2 minutes'
+		WHERE storage_key=?
+	`, reservedKey).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := purger.PurgeResolvedThreads(ctx); err != nil {
+		t.Fatal(err)
+	}
+	assertThreadRetention(t, db, purger, memStore, target.TicketID, append(targetKeys, reservedKey), true)
 	assertThreadRetention(t, db, purger, memStore, source.TicketID, sourceKeys, false)
 	if err := reviewSvc.Wait(ctx); err != nil {
 		t.Fatal(err)

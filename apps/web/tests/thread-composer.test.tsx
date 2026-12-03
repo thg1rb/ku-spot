@@ -3,12 +3,20 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ThreadComposer } from "@/features/tickets/components/ThreadComposer";
-import { threadImageError } from "@/lib/domain/validation";
+import { threadImageContentError, threadImageError } from "@/lib/domain/validation";
 
-vi.mock("@/lib/domain/validation", async (load) => ({
-  ...(await load<typeof import("@/lib/domain/validation")>()),
-  threadImageContentError: vi.fn(async () => undefined),
-}));
+const pngSignature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
+
+function stubImageDecoder() {
+  vi.stubGlobal(
+    "Image",
+    class {
+      naturalWidth = 1;
+      naturalHeight = 1;
+      decode = vi.fn(async () => undefined);
+    },
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -25,7 +33,66 @@ it("validates the 5 MiB boundary and supported extensions", () => {
   expect(threadImageError({ name: "file.gif", size: 1, type: "image/gif" })).toMatch(/jpeg/);
 });
 
+it.each([
+  ["", "image/png"],
+  ["blob", "image/jpeg"],
+  ["image", "image/png"],
+])("accepts an extensionless %j file with MIME type %s", (name, type) => {
+  expect(threadImageError(new File(["image"], name, { type }))).toBeUndefined();
+});
+
+it.each([
+  ["blob", "image/gif"],
+  ["blob", "image/webp"],
+  ["", ""],
+  ["anim.gif", "image/png"],
+  ["photo.png", "image/jpeg"],
+])("rejects a %j file with MIME type %j", (name, type) => {
+  expect(threadImageError(new File(["image"], name, { type }))).toMatch(/jpeg/);
+});
+
+it("checks the PNG signature on an extensionless PNG", async () => {
+  stubImageDecoder();
+  const png = new File([pngSignature], "blob", { type: "image/png" });
+  const jpeg = new File([Uint8Array.of(255, 216, 255)], "blob", { type: "image/png" });
+  expect(await threadImageContentError(png, "blob:test")).toBeUndefined();
+  expect(await threadImageContentError(jpeg, "blob:test")).toBe("ไฟล์รูปภาพไม่ถูกต้อง");
+});
+
+it("pastes an extensionless PNG with a valid multipart filename", async () => {
+  stubImageDecoder();
+  vi.stubGlobal(
+    "URL",
+    Object.assign(class extends URL {}, {
+      createObjectURL: () => "blob:pasted",
+      revokeObjectURL: vi.fn(),
+    }),
+  );
+  const fetch = vi.fn(async (_url: string, options: RequestInit) => {
+    const file = (options.body as FormData).get("file") as File;
+    expect(file.name).toBe("pasted-image.png");
+    expect(file.type).toBe("image/png");
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(pngSignature);
+    return Response.json({ imageId: "pasted" }, { status: 201 });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<ThreadComposer ticketId="ticket" onSend={vi.fn()} />);
+
+  fireEvent.paste(screen.getByLabelText("ข้อความตอบกลับ"), {
+    clipboardData: {
+      files: [new File([pngSignature], "blob", { type: "image/png" })],
+      getData: () => "",
+    },
+  });
+  expect(screen.getByAltText("pasted-image.png")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "นำ pasted-image.png ออก" })).toBeTruthy();
+  const submit = screen.getByRole<HTMLButtonElement>("button", { name: "ส่ง" });
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
 it("stages at most five files, removes previews, and sends image-only and mixed messages", async () => {
+  stubImageDecoder();
   let index = 0;
   vi.stubGlobal(
     "URL",
@@ -45,7 +112,7 @@ it("stages at most five files, removes previews, and sends image-only and mixed 
   const submit = screen.getByRole<HTMLButtonElement>("button", { name: "ส่ง" });
   const files = Array.from(
     { length: 6 },
-    (_, index) => new File(["png"], `${index}.png`, { type: "image/png" }),
+    (_, index) => new File([pngSignature], `${index}.png`, { type: "image/png" }),
   );
   fireEvent.change(fileInput, { target: { files } });
   expect(await screen.findByText("แนบได้สูงสุด 5 รูปต่อข้อความ")).toBeTruthy();

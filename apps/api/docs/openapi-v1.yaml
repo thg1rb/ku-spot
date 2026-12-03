@@ -2211,7 +2211,7 @@ paths:
       operationId: "postTicketThreadMessage"
       tags: ["Private Thread"]
       summary: "Post a private message while waiting for information."
-      description: "Post a private follow-up message while waiting for information. Does not queue email."
+      description: "Post a private follow-up message while waiting for information. Does not queue email. Attachment posts return 503 if the image service is unavailable."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadBody"}}}}
@@ -2232,7 +2232,7 @@ paths:
       operationId: "stageTicketThreadImage"
       tags: ["Private Thread"]
       summary: "Stage one private PNG or JPEG up to 5 MiB."
-      description: "Stage exactly one multipart file while waiting for information. The 5 MiB cap applies before and after sanitization. Dimensions are limited to 10000 pixels per axis and 40000000 pixels in total. Unbound images expire after 24 hours."
+      description: "Stage exactly one multipart file while waiting for information. The filename suffix must match the detected MIME type (.png, .jpg, or .jpeg). The 5 MiB cap applies before and after sanitization. Dimensions are limited to 10000 pixels per axis and 40000000 pixels in total. Unbound images expire after 24 hours."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
       requestBody: {"required": true, "content": {"multipart/form-data": {"schema": {"type": "object", "required": ["file"], "additionalProperties": false, "properties": {"file": {"type": "string", "format": "binary"}}}}}}

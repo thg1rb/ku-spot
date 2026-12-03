@@ -12,6 +12,7 @@ import { uploadThreadImage } from "@/lib/api/media";
 import type { ThreadMessageInput } from "@/lib/api/threads";
 import {
   maxThreadImagesPerMessage,
+  normalizeThreadImageFile,
   threadImageContentError,
   threadImageError,
 } from "@/lib/domain/validation";
@@ -88,13 +89,14 @@ export function ThreadComposer({ ticketId, onSend }: { ticketId: string; onSend:
         setError(error);
         continue;
       }
+      const normalizedFile = normalizeThreadImageFile(file);
       const draft = {
-        name: file.name,
-        url: URL.createObjectURL(file),
+        name: normalizedFile.name,
+        url: URL.createObjectURL(normalizedFile),
         controller: new AbortController(),
       };
       update([...stagedRef.current, draft]);
-      void stage(file, draft);
+      void stage(normalizedFile, draft);
     }
   }
 

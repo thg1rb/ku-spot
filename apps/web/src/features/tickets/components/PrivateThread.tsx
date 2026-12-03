@@ -73,7 +73,7 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
               const opener =
                 message.authorRole === "DEPARTMENT_STAFF"
                   ? (message.authorDepartmentName ?? roleLabels.DEPARTMENT_STAFF)
-                  : roleLabels.REVIEWER;
+                  : roleLabels[message.authorRole];
               return (
                 <li key={message.id} className="flex justify-center">
                   <div className="flex max-w-full flex-wrap justify-center gap-x-2 rounded-full bg-muted px-3 py-1 text-center text-xs text-muted-foreground">

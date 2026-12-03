@@ -82,7 +82,7 @@ func assertThreadRetention(t *testing.T, db *database.Connection, purger *thread
 		var count int64
 		err := db.DB(ctx).Table("audit_logs").Where(`
   entity_id=? AND entity_type='TICKET' AND action='PURGE_RESOLVED_THREAD' AND actor_type='SYSTEM'
-  AND details = '{"imagesDeleted": 2, "messagesDeleted": 2}'::jsonb`, ticketID).Count(&count).Error
+  AND details = jsonb_build_object('imagesDeleted', ?::integer, 'messagesDeleted', 2)`, ticketID, len(keys)).Count(&count).Error
 		if err != nil || count != 1 {
 			t.Fatalf("expected one private purge audit, got %d: %v", count, err)
 		}

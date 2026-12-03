@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"path"
 	"slices"
 	"strings"
@@ -53,25 +54,33 @@ func NewThreadImages(repo ThreadRepository, store ObjectStore, access ThreadAcce
 func ThreadPreviewURL(id string) string { return "/api/v1/media/thread-images/" + id }
 
 func (s *ThreadImageService) StageThreadImage(ctx context.Context, actor identity.User, ticketID, name string, raw []byte) (domain.ReportImage, error) {
-	var img domain.ReportImage
-	var data []byte
+	if s.media.store == nil {
+		return domain.ReportImage{}, ErrStorageUnavailable
+	}
+	status, err := s.access.Access(ctx, ticketID, actor)
+	if err != nil {
+		return domain.ReportImage{}, err
+	}
+	if status != ticket.WaitingInformation {
+		return domain.ReportImage{}, thread.ErrReadOnly
+	}
+	data, mimeType, err := domain.SanitizeWithLimit(raw, domain.MaxThreadImageBytes)
+	if err != nil {
+		return domain.ReportImage{}, err
+	}
+	suffix := strings.ToLower(path.Ext(name))
+	if (mimeType == domain.MIMEPNG && suffix != ".png") ||
+		(mimeType == domain.MIMEJPEG && suffix != ".jpg" && suffix != ".jpeg") {
+		return domain.ReportImage{}, domain.ErrInvalidMediaFormat
+	}
 
-	// Commit an expired reservation before writing bytes. The key remains
-	// discoverable if the process stops before the upload becomes readable.
-	err := s.access.WithWritable(ctx, ticketID, actor, func(tx context.Context) error {
-		if s.media.store == nil {
-			return ErrStorageUnavailable
-		}
-		clean, mimeType, err := domain.SanitizeWithLimit(raw, domain.MaxThreadImageBytes)
-		if err != nil {
-			return err
-		}
-		suffix := strings.ToLower(path.Ext(name))
-		if (mimeType == domain.MIMEPNG && suffix != ".png") ||
-			(mimeType == domain.MIMEJPEG && suffix != ".jpg" && suffix != ".jpeg") {
-			return domain.ErrInvalidMediaFormat
-		}
-		data = clean
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+
+	// Commit an expired reservation before writing bytes so the key is
+	// discoverable by retention and the upload cannot be served or bound yet.
+	var img domain.ReportImage
+	err = s.access.WithWritable(ctx, ticketID, actor, func(tx context.Context) error {
 		img = s.media.newStagedImage(actor.ID, name, "threads", mimeType, len(data))
 		reservation := img
 		reservation.ExpiresAt = &img.CreatedAt
@@ -81,24 +90,34 @@ func (s *ThreadImageService) StageThreadImage(ctx context.Context, actor identit
 		return domain.ReportImage{}, err
 	}
 
+	if err := s.media.store.Put(ctx, img.StorageKey, img.MIMEType, data); err != nil {
+		s.cleanupThreadUpload(ctx, img)
+		return domain.ReportImage{}, ErrStorageUnavailable
+	}
+
 	err = s.access.WithWritable(ctx, ticketID, actor, func(tx context.Context) error {
-		// The expiry sweep and all ticket transitions take the same ticket lock.
-		if _, err := s.repo.ThreadImageByID(tx, img.ID); errors.Is(err, domain.ErrNotFound) {
+		_, err := s.repo.ThreadImageByID(tx, img.ID)
+		if errors.Is(err, domain.ErrNotFound) {
 			return ErrStorageUnavailable
-		} else if err != nil {
-			return err
 		}
-		if err := s.media.store.Put(tx, img.StorageKey, img.MIMEType, data); err != nil {
-			return ErrStorageUnavailable
+		if err != nil {
+			return err
 		}
 		expires := s.media.now().UTC().Add(domain.StageLifetime)
 		img.ExpiresAt = &expires
 		return s.repo.SetThreadImageExpiry(tx, img.ID, expires)
 	})
 	if err != nil {
+		s.cleanupThreadUpload(ctx, img)
 		return domain.ReportImage{}, err
 	}
 	return img, nil
+}
+
+func (s *ThreadImageService) cleanupThreadUpload(ctx context.Context, img domain.ReportImage) {
+	if err := s.DeleteThreadObject(context.WithoutCancel(ctx), img.StorageKey); err != nil {
+		slog.Error("delete failed private thread upload", "image_id", img.ID, "error", err)
+	}
 }
 
 func (s *ThreadImageService) visibleImage(ctx context.Context, viewer identity.User, id string) (ThreadImage, error) {
@@ -120,7 +139,7 @@ func (s *ThreadImageService) visibleImage(ctx context.Context, viewer identity.U
 			return domain.ErrNotFound
 		}
 		if img.ThreadMessageID == nil && (status != ticket.WaitingInformation || viewer.ID != img.UploadedBy ||
-			img.ExpiresAt == nil || !img.ExpiresAt.After(s.media.now())) {
+			img.ExpiresAt == nil || !img.ExpiresAt.After(img.CreatedAt) || !img.ExpiresAt.After(s.media.now())) {
 			return domain.ErrNotFound
 		}
 		return nil
@@ -178,7 +197,8 @@ func (s *ThreadImageService) BindToThreadMessage(ctx context.Context, actorID, t
 	byID := make(map[string]ThreadImage, len(rows))
 	now := s.media.now()
 	for _, img := range rows {
-		if img.UploadedBy != actorID || img.ThreadMessageID != nil || img.ExpiresAt == nil || !img.ExpiresAt.After(now) {
+		if img.UploadedBy != actorID || img.ThreadMessageID != nil || img.ExpiresAt == nil ||
+			!img.ExpiresAt.After(img.CreatedAt) || !img.ExpiresAt.After(now) {
 			return nil, domain.ErrInvalidBinding
 		}
 		byID[img.ID] = img

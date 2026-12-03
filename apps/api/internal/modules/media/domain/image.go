@@ -22,6 +22,10 @@ const (
 	MIMEJPEG                  = "image/jpeg"
 )
 
+// ThreadUploadReservationGrace keeps expired reservations available for recovery
+// until the 25-second upload request and its storage cleanup have had time to finish.
+const ThreadUploadReservationGrace = time.Minute
+
 var (
 	ErrInvalidMediaFormat      = errors.New("invalid image format")
 	ErrThreadMediaTooLarge     = errors.New("image exceeds 5 MiB")

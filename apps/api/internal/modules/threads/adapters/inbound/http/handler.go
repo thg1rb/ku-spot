@@ -85,6 +85,8 @@ func mapError(err error) error {
 		return apperror.New(409, "THREAD_READ_ONLY", "The thread is read-only.")
 	case errors.Is(err, domain.ErrBody), errors.Is(err, media.ErrInvalidBinding):
 		return apperror.New(422, "VALIDATION_ERROR", "Provide up to 5000 characters and up to five eligible images. A message needs text or an image.")
+	case errors.Is(err, application.ErrImagesUnavailable):
+		return apperror.Unavailable
 	default:
 		return err
 	}

@@ -84,8 +84,9 @@ func (r ThreadRepository) ExpiredThreadImageIDs(ctx context.Context, cutoff time
 	ids := []string{}
 	err := r.DB(ctx).Raw(`
  SELECT i.id FROM thread_message_images i JOIN tickets t ON i.ticket_id=t.id
- WHERE t.status <> 'RESOLVED' AND i.thread_message_id IS NULL AND i.expires_at <= ? AND i.id > ?
- ORDER BY i.id LIMIT ?`, cutoff, after, limit).Scan(&ids).Error
+ WHERE t.status <> 'RESOLVED' AND i.thread_message_id IS NULL AND i.expires_at <= ?
+ AND (i.expires_at <> i.created_at OR i.created_at <= ?) AND i.id > ?
+ ORDER BY i.id LIMIT ?`, cutoff, cutoff.Add(-domain.ThreadUploadReservationGrace), after, limit).Scan(&ids).Error
 	return ids, err
 }
 
@@ -101,7 +102,10 @@ func (r ThreadRepository) LockExpiredThreadImage(ctx context.Context, id string,
 		return application.ThreadImage{}, domain.ErrNotFound
 	}
 	var row threadImageRow
-	err := r.DB(ctx).Table(threadImages).Where("id = ? AND thread_message_id IS NULL AND expires_at <= ?", id, cutoff).Take(&row).Error
+	err := r.DB(ctx).Table(threadImages).
+		Where("id = ? AND thread_message_id IS NULL AND expires_at <= ?", id, cutoff).
+		Where("expires_at <> created_at OR created_at <= ?", cutoff.Add(-domain.ThreadUploadReservationGrace)).
+		Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		err = domain.ErrNotFound
 	}

@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
 import { LiveRequestInfo } from "@/features/tickets/components/TicketStatusActions";
 import { LiveFeedbackPanel } from "@/features/tickets/components/TicketPanels";
+import { roleLabels } from "@/features/auth/roleLabels";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import { feedbackSummary } from "@/lib/domain/analytics";
 import type { TicketFeedback } from "@/lib/api/feedback";
@@ -83,6 +84,20 @@ it("shows read-only history and submits a request through the workspace dialog",
           { ...message, id: "open", messageType: "SESSION_OPENED", body: "" },
           {
             ...message,
+            id: "department-open",
+            messageType: "SESSION_OPENED",
+            body: "",
+            authorRole: "DEPARTMENT_STAFF",
+          },
+          {
+            ...message,
+            id: "reporter-marker",
+            messageType: "SESSION_OPENED",
+            body: "",
+            authorRole: "REPORTER",
+          },
+          {
+            ...message,
             images: [
               {
                 id: "attached",
@@ -121,7 +136,9 @@ it("shows read-only history and submits a request through the workspace dialog",
   expect(screen.queryByLabelText("ข้อความตอบกลับ")).toBeNull();
   expect(screen.getByText(/อ่านอย่างเดียว/)).toBeTruthy();
   expect(screen.getByText(/จะลบบทสนทนาและรูปภาพทั้งหมดอย่างถาวร/)).toBeTruthy();
-  expect(screen.getByText("ผู้ตรวจสอบ เปิดการสนทนา")).toBeTruthy();
+  expect(screen.getByText(`${roleLabels.REVIEWER} เปิดการสนทนา`)).toBeTruthy();
+  expect(screen.getByText(`${roleLabels.DEPARTMENT_STAFF} เปิดการสนทนา`)).toBeTruthy();
+  expect(screen.getByText(`${roleLabels.REPORTER} เปิดการสนทนา`)).toBeTruthy();
   expect(screen.getByText("Maintenance ปิดการสนทนา")).toBeTruthy();
   const thumbnail = screen.getByRole("button", { name: "ดูรูปภาพที่ 1" });
   expect(within(thumbnail).getByRole("img").getAttribute("src")).toBe(

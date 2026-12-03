@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,6 +12,8 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 )
+
+var ErrImagesUnavailable = errors.New("thread images service unavailable")
 
 type Store interface {
 	Snapshot(context.Context, func(context.Context) error) error
@@ -113,7 +116,7 @@ func (s Service) Get(ctx context.Context, id string, actor identity.User) (Threa
 				return err
 			}
 		}
-		if len(result.Messages) > 0 {
+		if len(result.Messages) > 0 && s.Images != nil {
 			ids := make([]string, 0, len(result.Messages))
 			for _, m := range result.Messages {
 				ids = append(ids, m.ID)
@@ -123,7 +126,12 @@ func (s Service) Get(ctx context.Context, id string, actor identity.User) (Threa
 				return err
 			}
 			for i := range result.Messages {
-				result.Messages[i].Images = append([]domain.Image{}, images[result.Messages[i].ID]...)
+				result.Messages[i].Images = images[result.Messages[i].ID]
+			}
+		}
+		for i := range result.Messages {
+			if result.Messages[i].Images == nil {
+				result.Messages[i].Images = []domain.Image{}
 			}
 		}
 		result.CanPost = result.TicketStatus == ticket.WaitingInformation
@@ -171,6 +179,9 @@ func (s Service) write(ctx context.Context, id string, actor identity.User, body
 			}
 		} else if t.Status != ticket.WaitingInformation {
 			return domain.ErrReadOnly
+		}
+		if len(imageIDs) > 0 && s.Images == nil {
+			return ErrImagesUnavailable
 		}
 		now := s.Now().UTC()
 		messageType := domain.MessageTypeUser
