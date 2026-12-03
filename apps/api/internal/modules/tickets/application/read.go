@@ -65,6 +65,7 @@ type Marker struct {
 	CategoryName  string              `json:"categoryName"`
 	ReportCount   int64               `json:"reportCount"`
 	AffectedCount int64               `json:"affectedCount"`
+	ThumbnailURL  *string             `json:"thumbnailUrl"`
 	ConfirmedAt   time.Time           `json:"confirmedAt"`
 }
 

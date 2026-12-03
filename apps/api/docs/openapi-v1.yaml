@@ -3141,7 +3141,7 @@ components:
     PublicMapMarker:
       type: object
       additionalProperties: false
-      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "lat", "lng", "locationName"]
+      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "lat", "lng", "locationName", "thumbnailUrl"]
       properties:
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string"}
@@ -3156,6 +3156,7 @@ components:
         lat: {"type": "number", "format": "double"}
         lng: {"type": "number", "format": "double"}
         locationName: {"type": "string"}
+        thumbnailUrl: {"type": "string", "nullable": true}
     PublicReportPreview:
       type: object
       additionalProperties: false

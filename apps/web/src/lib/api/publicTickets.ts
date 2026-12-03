@@ -50,6 +50,7 @@ type TicketSummary = {
   categoryName: string;
   reportCount: number;
   affectedCount: number;
+  thumbnailUrl: string | null;
   confirmedAt: string;
 };
 
@@ -57,7 +58,6 @@ export type PublicTicketCard = TicketSummary & {
   summary: string;
   location: PublicLocation;
   departments: PublicDepartment[];
-  thumbnailUrl: string | null;
   resolvedAt: string | null;
 };
 

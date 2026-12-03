@@ -150,8 +150,12 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	}
 	send(t, app, "GET", public+"/tickets?q="+url.QueryEscape(number+" Lighting"), "").want(t, 200, `"items":[]`)
 	send(t, app, "GET", workspace+"?q="+url.QueryEscape(number+" Lighting"), "", cookies["one"]).want(t, 200, `"items":[]`)
-	execute(`INSERT INTO reports(report_number,reporter_id,status,title,description,location_name,lat,lng,submitted_at,ticket_id)
-		VALUES (?,?,'CONFIRMED','Lamp','Broken lamp','Gate',13.85,100.56,?,?)`, rpt, ids["reporter"], now, ticket)
+	confirmedReportID := uuid.NewString()
+	reportImgID := uuid.NewString()
+	execute(`INSERT INTO reports(id,report_number,reporter_id,status,title,description,location_name,lat,lng,submitted_at,ticket_id)
+		VALUES (?,?,?,'CONFIRMED','Lamp','Broken lamp','Gate',13.85,100.56,?,?)`, confirmedReportID, rpt, ids["reporter"], now, ticket)
+	execute(`INSERT INTO report_images(id,report_id,uploaded_by,storage_key,file_name,mime_type,size_bytes,sort_order)
+		VALUES (?,?,?,?, 'lamp.jpg', 'image/jpeg', 128, 0)`, reportImgID, confirmedReportID, ids["reporter"], "reports/"+reportImgID+".jpg")
 	for i, status := range []string{"PENDING_REVIEW", "REJECTED", "CANCELLED"} {
 		num := fmt.Sprintf("RPT-2026-%05d", i+2)
 		var cancelled *time.Time
@@ -164,7 +168,9 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	}
 	execute("INSERT INTO reports(reporter_id,title) VALUES (?, 'PRIVATE_DRAFT')", ids["reporter"])
 	send(t, app, "GET", public+"/tickets?q="+url.QueryEscape("Broken lamp"), "").want(t, 200, number)
-	send(t, app, "GET", public+"/tickets/map?q="+url.QueryEscape("Broken lamp"), "").want(t, 200, number)
+	mapRes := send(t, app, "GET", public+"/tickets/map?q="+url.QueryEscape("Broken lamp"), "")
+	mapRes.want(t, 200, number)
+	mapRes.want(t, 200, `"/api/v1/media/report-images/`+reportImgID+`"`)
 	send(t, app, "GET", public+"/tickets?q=Private", "").want(t, 200, `"items":[]`)
 	for _, route := range []string{"/tickets", "/tickets/map", "/tickets/" + number, "/reports/" + rpt, "/users/" + strings.ToUpper(names["reporter"])} {
 		res := send(t, app, "GET", public+route, "")

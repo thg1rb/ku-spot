@@ -10,6 +10,7 @@ import PublicProfileScreen from "@/features/public-feed/screens/PublicProfileScr
 import CreateReportScreen from "@/features/reports/screens/CreateReportScreen";
 import PublicReportDetailScreen from "@/features/reports/screens/PublicReportDetailScreen";
 import TicketDetailScreen from "@/features/tickets/screens/TicketDetailScreen";
+import { multiIncompletePinPalette, ticketPinPalettes } from "@/features/map/mapMarkers";
 import type { PublicReport, PublicTicket } from "@/lib/api/publicTickets";
 
 const notices = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
@@ -26,11 +27,16 @@ vi.mock("@/features/map", () => ({
     pins = [],
     onSelect,
   }: {
-    pins?: { id: string; label: string }[];
+    pins?: { id: string; label: string; color?: string; count?: number }[];
     onSelect?: (id: string) => void;
   }) =>
     pins.map((pin) => (
-      <button key={pin.id} onClick={() => onSelect?.(pin.id)}>
+      <button
+        key={pin.id}
+        data-color={pin.color}
+        data-count={pin.count}
+        onClick={() => onSelect?.(pin.id)}
+      >
         Marker: {pin.label}
       </button>
     )),
@@ -153,10 +159,26 @@ it("renders feed loading skeleton and full ticket card metadata on /feed", async
 });
 
 it("shows the guest Feed, carries filters to the Map, and previews a live marker", async () => {
+  const mapThumb = "/api/v1/media/report-images/map-cover";
+  const secondMarker = {
+    ...ticket,
+    ...location,
+    id: "ticket-id-2",
+    ticketNumber: "TKT-2026-00002",
+    title: "Bench broken",
+    status: "RESOLVED" as const,
+    lat: 13.851,
+    lng: 100.561,
+    thumbnailUrl: null,
+  };
   const fetch = fetchWith((path) =>
     Response.json(
       path.includes("/map")
-        ? { items: [{ ...ticket, ...location }], totalItems: 1, truncated: false }
+        ? {
+            items: [{ ...ticket, ...location, thumbnailUrl: mapThumb }, secondMarker],
+            totalItems: 2,
+            truncated: false,
+          }
         : { items: [ticket], pagination },
     ),
   );
@@ -170,8 +192,13 @@ it("shows the guest Feed, carries filters to the Map, and previews a live marker
   navigation.query = map?.split("?")[1] ?? "";
   feed.unmount();
   open(<CampusMapScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: "Marker: Gate lighting" }));
+  const firstPin = await screen.findByRole("button", { name: "Marker: Gate lighting" });
+  expect(firstPin.getAttribute("data-color")).toBe(ticketPinPalettes.IN_PROGRESS.color);
+  fireEvent.click(firstPin);
   const preview = within(await screen.findByRole("region", { name: ticket.title }));
+  expect(preview.getByRole("img", { name: `ภาพประกอบ ${ticket.title}` }).getAttribute("src")).toBe(
+    mapThumb,
+  );
   expect(preview.getByText(ticket.ticketNumber)).toBeTruthy();
   expect(preview.getByText(ticket.categoryName)).toBeTruthy();
   expect(preview.getByText(location.locationName)).toBeTruthy();
@@ -179,6 +206,11 @@ it("shows the guest Feed, carries filters to the Map, and previews a live marker
   expect(preview.getByRole("link", { name: "ดูรายละเอียดเรื่อง" }).getAttribute("href")).toBe(
     "/tickets/" + ticket.ticketNumber,
   );
+  const secondPin = screen.getByRole("button", { name: "Marker: Bench broken" });
+  expect(secondPin.getAttribute("data-color")).toBe(ticketPinPalettes.RESOLVED.color);
+  fireEvent.click(secondPin);
+  const fallbackPreview = within(await screen.findByRole("region", { name: secondMarker.title }));
+  expect(fallbackPreview.queryByRole("img")).toBeNull();
   expect(navigation.push).not.toHaveBeenCalled();
   const mapURL = fetch.mock.calls.find(([path]) =>
     path.startsWith(publicPath + "/tickets/map"),
@@ -186,6 +218,103 @@ it("shows the guest Feed, carries filters to the Map, and previews a live marker
   expect(mapURL).toContain("q=Campus+Gate");
   expect(mapURL).not.toContain("pageSize");
   expect(screen.queryByText(/แสดงหมุดล่าสุด/)).toBeNull();
+});
+
+it("colors multi-ticket location pins by shared status, green when all resolved, and yellow when mixed", async () => {
+  fetchWith(() =>
+    Response.json({
+      items: [
+        {
+          ...ticket,
+          ...location,
+          id: "t1",
+          ticketNumber: "TKT-2026-00010",
+          title: "Mixed 1",
+          status: "RESOLVED",
+          thumbnailUrl: "/api/v1/media/report-images/img-1",
+        },
+        {
+          ...ticket,
+          ...location,
+          id: "t2",
+          ticketNumber: "TKT-2026-00011",
+          title: "Mixed 2",
+          status: "CONFIRMED",
+          thumbnailUrl: "/api/v1/media/report-images/img-2",
+        },
+        {
+          ...ticket,
+          ...location,
+          id: "t3",
+          ticketNumber: "TKT-2026-00012",
+          title: "Done 1",
+          locationName: "Library",
+          lat: 13.852,
+          lng: 100.562,
+          status: "RESOLVED",
+          thumbnailUrl: null,
+        },
+        {
+          ...ticket,
+          ...location,
+          id: "t4",
+          ticketNumber: "TKT-2026-00013",
+          title: "Done 2",
+          locationName: "Library",
+          lat: 13.852,
+          lng: 100.562,
+          status: "RESOLVED",
+          thumbnailUrl: null,
+        },
+        {
+          ...ticket,
+          ...location,
+          id: "t5",
+          ticketNumber: "TKT-2026-00014",
+          title: "Confirmed 1",
+          locationName: "Canteen",
+          lat: 13.853,
+          lng: 100.563,
+          status: "CONFIRMED",
+          thumbnailUrl: null,
+        },
+        {
+          ...ticket,
+          ...location,
+          id: "t6",
+          ticketNumber: "TKT-2026-00015",
+          title: "Confirmed 2",
+          locationName: "Canteen",
+          lat: 13.853,
+          lng: 100.563,
+          status: "CONFIRMED",
+          thumbnailUrl: null,
+        },
+      ],
+      totalItems: 6,
+      truncated: false,
+    }),
+  );
+  open(<CampusMapScreen />);
+  const legend = within(await screen.findByRole("list", { name: "คำอธิบายสีหมุดบนแผนที่" }));
+  expect(legend.getByText("ยืนยันแล้ว")).toBeTruthy();
+  expect(legend.getByText("กำลังดำเนินการ")).toBeTruthy();
+  expect(legend.getByText("แก้ไขเสร็จแล้ว (ทั้งหมด)")).toBeTruthy();
+  expect(legend.queryByText("รอข้อมูลเพิ่มเติม")).toBeNull();
+  const mixedPin = screen.getByRole("button", { name: "Marker: Campus Gate (2 เรื่อง)" });
+  const resolvedPin = screen.getByRole("button", { name: "Marker: Library (2 เรื่อง)" });
+  const confirmedPin = screen.getByRole("button", { name: "Marker: Canteen (2 เรื่อง)" });
+  expect(mixedPin.getAttribute("data-color")).toBe(multiIncompletePinPalette.color);
+  expect(resolvedPin.getAttribute("data-color")).toBe(ticketPinPalettes.RESOLVED.color);
+  expect(confirmedPin.getAttribute("data-color")).toBe(ticketPinPalettes.CONFIRMED.color);
+  fireEvent.click(mixedPin);
+  const groupRegion = within(await screen.findByRole("region", { name: /Campus Gate/ }));
+  expect(groupRegion.getByRole("img", { name: "ภาพประกอบ Mixed 1" }).getAttribute("src")).toBe(
+    "/api/v1/media/report-images/img-1",
+  );
+  expect(groupRegion.getByRole("img", { name: "ภาพประกอบ Mixed 2" }).getAttribute("src")).toBe(
+    "/api/v1/media/report-images/img-2",
+  );
 });
 
 it("shows a truncation notice on the map when results exceed the 500-marker cap", async () => {
