@@ -121,11 +121,7 @@ func get(read func(context.Context, *identity.User, string) (application.ImageCo
 		if err != nil {
 			return mapError(err)
 		}
-		cache := "private, no-store"
-		if img.IsPublic {
-			cache = "public, max-age=3600, immutable"
-		}
-		c.Set("Cache-Control", cache)
+		c.Set("Cache-Control", "private, no-store")
 		c.Set("Content-Type", img.MIMEType)
 		c.Set("X-Content-Type-Options", "nosniff")
 		c.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": img.FileName}))

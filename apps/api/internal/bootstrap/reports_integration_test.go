@@ -449,7 +449,7 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	exec("UPDATE reports SET status='CONFIRMED',ticket_id=? WHERE id=?", ticketID, direct.ID)
 	public := send(t, app, "GET", images+"/"+publicImage.ID, "")
 	public.want(t, 200, "PNG")
-	if !strings.HasPrefix(public.Header.Get("Cache-Control"), "public,") {
+	if public.Header.Get("Cache-Control") != "private, no-store" {
 		t.Fatal(public.Header)
 	}
 	send(t, app, "GET", reports+"/"+direct.ID, "").want(t, 401, "UNAUTHENTICATED")

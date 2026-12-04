@@ -14,6 +14,8 @@ const (
 	Resolved              EventType = "RESOLVED"
 )
 
+const TicketVoided = "ticket voided"
+
 const IneligibleRecipient = "email recipient no longer eligible"
 
 type Event struct {

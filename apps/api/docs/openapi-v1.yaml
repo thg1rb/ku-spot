@@ -411,10 +411,10 @@ paths:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
             Cache-Control:
-              description: private, no-store for private previews or public, max-age=3600, immutable for public images.
+              description: Media access is checked on each request.
               schema:
                 type: string
-                enum: ['private, no-store', 'public, max-age=3600, immutable']
+                enum: ['private, no-store']
             X-Content-Type-Options:
               schema:
                 type: string
@@ -1482,10 +1482,10 @@ paths:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
             Cache-Control:
-              description: private, no-store for private previews or public, max-age=3600, immutable for public images.
+              description: Media access is checked on each request.
               schema:
                 type: string
-                enum: ['private, no-store', 'public, max-age=3600, immutable']
+                enum: ['private, no-store']
             X-Content-Type-Options:
               schema:
                 type: string
@@ -2211,6 +2211,43 @@ paths:
         '422': {"$ref": "#/components/responses/ReviewerReassignmentFields"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/reviewer/tickets/{ticketId}/reports/{reportId}/detach-reject:
+    post:
+      operationId: detachAndRejectConfirmedReport
+      tags: [Reviewer]
+      summary: "Confirmed Report detached and rejected."
+      description: "Rejects and hides a Confirmed Report on an Active Ticket. Ticket Separation of Duties is checked before final status. Report Separation of Duties is checked before reason validation. When the Ticket survives, detach and reject invalidates unsent confirmation and reassignment emails for the Report in the same transaction. Voiding the Ticket ends all unsent delivery for that Ticket. The last Report requires explicit confirmation to void the Ticket."
+      security:
+      - cookieAuth: []
+      parameters:
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"name": "reportId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/DetachRejectReportRequest"}
+      responses:
+        '200':
+          description: Confirmed Report detached and rejected.
+          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/DetachRejectReportResponse"}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/DetachRejectReportConflict"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"$ref": "#/components/responses/ReviewerRejectionFields"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/reviewer/tickets/{ticketId}/split/preview:
     post:
       operationId: previewSplitTicket
@@ -2815,6 +2852,15 @@ components:
             CATEGORY_UNAVAILABLE: {"value": {"error": {"code": "CATEGORY_UNAVAILABLE", "message": "Select an active category.", "details": {}, "requestId": "ku-request-2026"}}}
             DEPARTMENT_REQUIRED: {"value": {"error": {"code": "DEPARTMENT_REQUIRED", "message": "Select at least one department.", "details": {}, "requestId": "ku-request-2026"}}}
             DEPARTMENT_UNAVAILABLE: {"value": {"error": {"code": "DEPARTMENT_UNAVAILABLE", "message": "Select an active department.", "details": {}, "requestId": "ku-request-2026"}}}
+    DetachRejectReportConflict:
+      description: The Ticket is final or voiding requires explicit confirmation.
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "ku-request-2026"}}}
+            CONFIRM_VOID_REQUIRED: {"value": {"error": {"code": "CONFIRM_VOID_REQUIRED", "message": "Confirm permanent deletion of this ticket.", "details": {}, "requestId": "ku-request-2026"}}}
     ReviewerRejectionFields:
       description: "The supplied fields did not pass reviewer validation."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
@@ -3977,6 +4023,24 @@ components:
       properties:
         sourceTicketId: {"type": "string", "format": "uuid"}
         targetTicketId: {"type": "string", "format": "uuid"}
+    DetachRejectReportRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, description: "Required after trimming. Must contain 1 to 1000 Unicode code points and no NUL."}
+        confirmVoidTicket: {type: boolean, default: false}
+    DetachRejectReportResponse:
+      type: object
+      additionalProperties: false
+      required: [ticketId, ticketNumber, reportId, reportNumber, reportStatus, ticketVoided]
+      properties:
+        ticketId: {type: string, format: uuid}
+        ticketNumber: {type: string, pattern: "^TKT-[0-9]{4}-[0-9]{5}$"}
+        reportId: {type: string, format: uuid}
+        reportNumber: {type: string, pattern: "^RPT-[0-9]{4}-[0-9]{5}$"}
+        reportStatus: {type: string, enum: [REJECTED]}
+        ticketVoided: {type: boolean}
     MoveReportRequest: {"type": "object", "required": ["targetTicketId"], "properties": {"targetTicketId": {"type": "string", "format": "uuid"}}, "additionalProperties": false}
     MoveReportResponse: {"type": "object", "required": ["reportId", "reportNumber", "sourceTicketId", "sourceTicketNumber", "targetTicketId", "targetTicketNumber"], "properties": {"reportId": {"type": "string", "format": "uuid"}, "reportNumber": {"type": "string"}, "sourceTicketId": {"type": "string", "format": "uuid"}, "sourceTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}, "targetTicketId": {"type": "string", "format": "uuid"}, "targetTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}}, "additionalProperties": false}
     SplitPreviewRequest: {"type": "object", "required": ["reportIds"], "properties": {"reportIds": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uuid"}}}, "additionalProperties": false}

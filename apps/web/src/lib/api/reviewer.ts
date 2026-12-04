@@ -299,3 +299,24 @@ export function previewSplitReviewerTicket(
 export function splitReviewerTicket(ticketId: string, input: SplitTicketInput) {
   return mutate<SplitTicketResult>(`tickets/${encodeURIComponent(ticketId)}/split`, "POST", input);
 }
+
+export interface DetachRejectReportResult {
+  ticketId: string;
+  ticketNumber: string;
+  reportId: string;
+  reportNumber: string;
+  reportStatus: "REJECTED";
+  ticketVoided: boolean;
+}
+
+export function detachAndRejectReviewerReport(
+  ticketId: string,
+  reportId: string,
+  input: { reason: string; confirmVoidTicket: boolean },
+) {
+  return mutate<DetachRejectReportResult>(
+    `tickets/${encodeURIComponent(ticketId)}/reports/${encodeURIComponent(reportId)}/detach-reject`,
+    "POST",
+    input,
+  );
+}

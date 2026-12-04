@@ -5,10 +5,8 @@ import (
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	"log/slog"
 	"slices"
-	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	audit "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
@@ -78,6 +76,7 @@ type Service struct {
 	reevaluate     ReevaluationHook
 	reevalStore    ReevaluationStore
 	summarizer     TicketSummarizer
+	voidStore      VoidTicketStore
 	reassignment   ReassignmentStore
 	splitPreviewer SplitPreviewer
 	mergeStore     MergeStore
@@ -427,12 +426,9 @@ func (s *Service) Reject(ctx context.Context, actor identity.User, id string, ex
 		if err := domain.CheckPending(actor.ID, r, expected); err != nil {
 			return err
 		}
-		reason = strings.TrimSpace(reason)
-		if reason == "" {
-			return domain.ErrReasonRequired
-		}
-		if strings.ContainsRune(reason, 0) || utf8.RuneCountInString(reason) > 1000 {
-			return domain.ErrInvalid
+		reason, err = rejectionReason(reason)
+		if err != nil {
+			return err
 		}
 		now := s.now().UTC()
 		r.Status, r.RejectionReason, r.ReviewedBy, r.ReviewedAt, r.UpdatedAt = report.Rejected, &reason, &actor.ID, &now, now

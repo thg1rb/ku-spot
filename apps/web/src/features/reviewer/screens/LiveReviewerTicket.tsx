@@ -35,6 +35,7 @@ import { getReviewerTicket, updateTicketDepartments } from "@/lib/api/reviewer";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { formatThaiDateTime } from "@/lib/format";
+import { DetachRejectReportDialog } from "../components/DetachRejectReportDialog";
 import { MoveReportDialog } from "../components/MoveReportDialog";
 import { EditTicketMetadataDialog } from "../components/EditTicketMetadataDialog";
 import { TicketReevaluationPanel } from "../components/TicketReevaluationPanel";
@@ -333,11 +334,18 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
                         )}
                       </div>
                       {active && (
-                        <MoveReportDialog
-                          ticket={ticket}
-                          report={report}
-                          onMoved={resource.reload}
-                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <MoveReportDialog
+                            ticket={ticket}
+                            report={report}
+                            onMoved={resource.reload}
+                          />
+                          <DetachRejectReportDialog
+                            ticket={ticket}
+                            report={report}
+                            onDetached={resource.reload}
+                          />
+                        </div>
                       )}
                     </div>
                     <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">

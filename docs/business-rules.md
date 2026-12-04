@@ -21,7 +21,7 @@ BR-<DOMAIN>-<NUMBER>
 | `BR-GEN-003` | MVP supports Kasetsart University, Bangkhen Campus only. |
 | `BR-GEN-004` | `Report` and `Ticket` are distinct entities with separate lifecycles. |
 | `BR-GEN-005` | One `CONFIRMED` Report references **exactly one** Ticket. |
-| `BR-GEN-006` | One Ticket must contain **at least one** `CONFIRMED` Report (when an Active Ticket is merged into another Active Ticket via [ADR 0017](decisions/0017-reviewer-ticket-merge.md), all Confirmed Reports move to Target and the empty Source Ticket is deleted). Moving the sole Confirmed Report returns `LAST_REPORT_USE_MERGE`; splitting must leave at least one Confirmed Report on Source. |
+| `BR-GEN-006` | One Ticket must contain **at least one** `CONFIRMED` Report (when an Active Ticket is merged into another Active Ticket via [ADR 0017](decisions/0017-reviewer-ticket-merge.md), all Confirmed Reports move to Target and the empty Source Ticket is deleted). Moving the sole Confirmed Report returns `LAST_REPORT_USE_MERGE`; splitting must leave at least one Confirmed Report on Source. UC-REV-011 deletes the empty Active Ticket when the Reviewer explicitly confirms rejection of its last Report. |
 | `BR-GEN-007` | AI operates strictly as Decision Support; humans hold final decision authority. |
 | `BR-GEN-008` | AI failure must never cause Report submission to fail. |
 
@@ -67,7 +67,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-RLC-001` | `DRAFT` is a persistent state; Reporters can resume, edit, and submit it later. |
 | `BR-RLC-002` | Submitting a `DRAFT` (or new report form) transitions the Report to `PENDING_REVIEW`. |
 | `BR-RLC-003` | `PENDING_REVIEW` can transition only to `CONFIRMED`, `REJECTED`, or `CANCELLED`. |
-| `BR-RLC-004` | `CONFIRMED` is a Final State of a Report. |
+| `BR-RLC-004` | `CONFIRMED` is a Final State of a Report, with the audited Active Ticket exception in UC-REV-011. |
 | `BR-RLC-005` | `REJECTED` is a Final State of a Report. |
 | `BR-RLC-006` | `CANCELLED` is a Final Workflow State of a Report. |
 | `BR-RLC-007` | Once `CONFIRMED`, a Report's status does not change as its parent Ticket status changes. |
@@ -134,6 +134,9 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-REV-017` | An active Reviewer may split a nonempty proper subset of Confirmed Reports from an Active Ticket they did not report. The Reviewer supplies canonical fields, at least one distinct active Department, and a primary location Report from the selection. |
 | `BR-REV-018` | Split AI Preview is optional and advisory. Only the selected Reports supply evidence, and an unavailable Preview leaves manual Split available. |
 | `BR-REV-019` | Move and Split atomically preserve Report history, append neutral Source detachment and destination activities, audit both Tickets, and queue reassignment emails. Private thread eligibility follows current Confirmed membership and Ticket status. |
+| `BR-REV-020` | An active Reviewer may detach and reject a Confirmed Report on an Active Ticket. Check Ticket Separation of Duties before final status and Report Separation of Duties before validating the required rejection reason. |
+| `BR-REV-021` | If Confirmed Reports remain, the Ticket stays Active. The detached Report and images become private, Reporter thread access follows remaining Confirmed membership, and the neutral public activity contains no Report number, reason, or PII. Invalidate unsent confirmation and reassignment emails for the detached Report, queue the owner's rejection email, and start AI re-evaluation and embedding refresh. |
+| `BR-REV-022` | Explicit confirmation under the Ticket lock permits rejection of the last Report and permanent deletion of the empty Active Ticket. Preserve email history, end unsent Ticket delivery, audit both entities, and sweep cascaded evidence and thread objects after commit. |
 
 ---
 
@@ -177,7 +180,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-AI-011` | AI may optionally propose a rephrased Report Title (`ai_generated_title`) while preserving the Reporter's authored `title` (see [ADR 0008](decisions/0008-reporter-authored-report-title.md)). |
 | `BR-AI-012` | AI must generate a Ticket Title and Ticket Summary. |
 | `BR-AI-013` | Increasing Report count must **never** automatically increase Ticket Severity. |
-| `BR-AI-014` | Attaching a Confirmed Report via `UC-REV-002` and changing Confirmed membership on a surviving existing Active Ticket via `UC-REV-009` or `UC-REV-010` triggers AI Ticket Re-evaluation (`UC-AI-003`). |
+| `BR-AI-014` | Attaching a Confirmed Report via `UC-REV-002` and changing Confirmed membership on a surviving existing Active Ticket via `UC-REV-009`, `UC-REV-010`, or `UC-REV-011` triggers AI Ticket Re-evaluation (`UC-AI-003`). |
 | `BR-AI-015` | Ticket Re-evaluation output is strictly a recommendation; Reviewers must approve any change to final Ticket data. |
 | `BR-AI-016` | AI must never confirm or reject a Report. |
 | `BR-AI-017` | AI must never create a final operational Ticket autonomously. |
@@ -189,7 +192,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 
 ## 11. Ticket Status Transition Rules
 
-Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`. *(Every Ticket always terminates at `RESOLVED`; `CANNOT_RESOLVE` is retired.)*
+Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`. *(`RESOLVED` is the sole Final status. Merge and UC-REV-011 may delete empty Active Tickets.)*
 
 | Rule ID | Transition / Rule |
 | --- | --- |
@@ -351,6 +354,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Edit Active Ticket Metadata | No | No | Yes | No | No | Active Ticket + **Not a Confirmed Reporter of Ticket** (`BR-REV-015`) |
 | Move Confirmed Report | No | No | Yes | No | No | Both Tickets Active, Source retains a Report, three-point Separation of Duties (BR-REV-016) |
 | Preview or Split Confirmed Reports | No | No | Yes | No | No | Active Source, proper subset of Reports, Ticket-level Separation of Duties (BR-REV-017) |
+| Detach and Reject Confirmed Report | No | No | Yes | No | No | Active Ticket, Report and Ticket Separation of Duties, and explicit confirmation to void the last Report’s Ticket |
 | Start Work / Resume Work / Record Action / Confirm Dept Completion | No | No | No | Yes | No | Assigned Dept + **Not Reporter of Ticket** (`BR-ROLE-005`) |
 | Request Additional Info (`WAITING_INFORMATION`) | No | No | Yes | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept (if Staff) + **Not Reporter of Ticket** (each opening emails eligible Confirmed Reporters) |
 | Read / Post in Additional Information Thread | No | Own Ticket | Any active Reviewer | Assigned Dept | No | Active non-Admin participant (`BR-THR-002`..`005`); **post only in `WAITING_INFORMATION`**, read-only history in `IN_PROGRESS` when messages exist. Follow-up posts do not queue email or a status event |

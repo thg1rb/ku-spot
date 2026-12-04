@@ -93,3 +93,5 @@ Private thread acceptance includes mixed and image-only messages, session orderi
 ### Reviewer Report reassignment
 
 Exercise Move and Split cardinality, role and ownership guards, opposite-direction locking, rollback, location copying, public redaction, live thread access changes, revision-pinned AI and embeddings, event constraints, and owner-only reassignment outbox delivery. Verify optional Preview success, outage, and stale selections in the Reviewer UI.
+
+**Detach and Reject (UC-REV-011).** Verify reason validation and Separation of Duties, both branches and all Active states, last-Report concurrency, public Report and image revocation, Reporter thread revocation, generic public activity, AI and embedding refresh, paired audits, outbox preservation and retry suppression, and both MinIO object types. Exercise compatible and guarded Goose downgrade and the Reviewer dialog’s conflict recovery.

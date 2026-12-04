@@ -672,7 +672,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	}
 	var withheld int64
 	err = db.DB(ctx).Table("email_notification_logs").Where(`ticket_id=? AND recipient_user_id=?
-		AND status='FAILED' AND retry_count=1 AND last_error='email recipient no longer eligible'`, secondTicket, ids["second"]).Count(&withheld).Error
+		AND status='FAILED' AND retry_count=3 AND last_error='email recipient no longer eligible'`, secondTicket, ids["second"]).Count(&withheld).Error
 	if err != nil || withheld != 2 {
 		t.Fatalf("expected 2 terminal withheld deliveries, got %d: %v", withheld, err)
 	}
