@@ -9,7 +9,7 @@ This document is the single source of truth for **Enums**, **Record Numbering**,
 | Enum | Canonical Values | Notes |
 | --- | --- | --- |
 | `Role` | `REPORTER`, `REVIEWER`, `DEPARTMENT_STAFF`, `ADMINISTRATOR` | `ADMINISTRATOR` is exclusive (`BR-ROLE-002`) |
-| `ReportStatus` | `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED` | `CONFIRMED`, `REJECTED`, `CANCELLED` are final workflow states |
+| `ReportStatus` | `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED` | `CONFIRMED`, `REJECTED`, `CANCELLED` are final workflow states subject to the audited Confirmed-to-Rejected transition in UC-REV-011 |
 | `TicketStatus` | `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED` | Active: first 3; Sole Final: `RESOLVED` |
 | `Severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW` | Report count never auto-escalates (`BR-AI-013`) |
 | `AIAnalysisStatus` | `PENDING`, `COMPLETED`, `FAILED` | `FAILED` never blocks submission/review (`BR-AI-020`) |
@@ -245,8 +245,8 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * An index covers `(dimension, reason_code)`. The write transaction inserts reasons with their immutable verdicts.
 * **`email_notification_logs`** & **`audit_logs`**
   * `email_notification_logs`: `id`, `event_type` (`MajorEmailEventType`), `ticket_id`, `report_id`, `recipient_user_id`, `recipient_email`, `subject`, `body_preview` (non-sensitive URL), `payload` (private JSONB snapshot with optional ordered public evidence metadata, default `{}`), `status` (`PENDING` | `SENT` | `FAILED`), `retry_count`, `last_error`, `last_attempt_at`, `sent_at`, `created_at`.
-  * `REPORT_REASSIGNED` rows require both `ticket_id` and `report_id`. The payload stores the previous Ticket number and the destination link at commit.
-  * `REPORT_REJECTED` requires a Report reference and a null Ticket reference. All other events require a Ticket reference. Thread payloads contain Ticket reference, opener role or department, timestamp, and link.
+  * `REPORT_REASSIGNED` rows always require `report_id`. The payload stores the previous Ticket number and the destination link at commit.
+  * `REPORT_REJECTED` requires a Report reference and a null Ticket reference. All other pending events require a Ticket reference. The Ticket foreign key uses `ON DELETE SET NULL`, preserving sent and failed historical snapshots when a Ticket is voided. Thread payloads contain Ticket reference, opener role or department, timestamp, and link.
   * `audit_logs`: `id`, `entity_type` (`REPORT` | `TICKET` | `AI_RUN` | `USER` | `CATEGORY` | `DEPARTMENT` | `LOCATION` | `RETENTION`), `entity_id`, `action`, `actor_type` (`USER` | `SYSTEM` | `AI_SERVICE`), `actor_user_id` (required for `USER`), `actor_roles` JSONB, `department_id`, `details` JSONB, `created_at` (append-only; never updated or deleted).
 
 ---
@@ -262,6 +262,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 | *(new)* / `DRAFT` | `PENDING_REVIEW` | Reporter (owner) | Validate Description + Location/Map Point + 1–5 images; strip EXIF; assign `report_number`; `version = 1`; trigger `UC-AI-001` |
 | `PENDING_REVIEW` | `PENDING_REVIEW` | Reporter (owner) | Edit before decision; `version++`; mark prior AI outdated; trigger `UC-AI-002` |
 | `PENDING_REVIEW` | `CANCELLED` | Reporter (owner) | Set `cancelled_at`; remove from Reviewer queue; audit; purge after 30d |
+| `CONFIRMED` | `REJECTED` | Reviewer (Report and Ticket Separation of Duties) | UC-REV-011 on an Active Ticket, clear `ticket_id`, preserve Report and images, record rejection reason and audit, email owner |
 | `PENDING_REVIEW` | `CONFIRMED` | Reviewer (≠ Reporter) | Latest `version` match; bind `ticket_id` (Active or New Ticket); audit; email Reporter |
 | `PENDING_REVIEW` | `REJECTED` | Reviewer (≠ Reporter) | Latest `version` match; non-empty `rejection_reason`; no `ticket_id`; not public; audit |
 
@@ -277,6 +278,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 | `WAITING_INFORMATION` | `IN_PROGRESS` | Assigned Dept Staff (≠ Reporter) | `UC-TKT-003`; private closing marker + audit + public activity |
 | `WAITING_INFORMATION` | `RESOLVED` | **System** (`UC-TKT-004`) | Reviewer removes incomplete department(s) via `UC-REV-006` leaving all remaining assigned departments already complete (`BR-DEP-007`); set `resolved_at`; sole Final State; email Reporters; open Feedback |
 | *(Active)* | *(Deleted)* | Reviewer (`UC-REV-007`) | Source Ticket merged into a distinct Active Target Ticket ([ADR 0017](decisions/0017-reviewer-ticket-merge.md)); moves Confirmed Reports, unique Affected Users, and `email_notification_logs` to Target, audits both Tickets, and deletes the Source Ticket row without marking it `RESOLVED` |
+| *(Active)* | *(Deleted)* | Reviewer (`UC-REV-011`) | Explicitly confirmed rejection of the last Report deletes the empty Ticket, clears notification and target references, and sweeps cascaded evidence and thread objects |
 
 > **Auto-Resolve Invariant (`BR-DEP-007`):** Direct department completion (`UC-DEP-003`) requires `status == 'IN_PROGRESS'`. However, removing an incomplete department (`UC-REV-006`) is allowed on any Active Ticket; whenever all remaining assigned departments are already complete after department replacement, the System immediately auto-transitions the Ticket to `RESOLVED` (including `WAITING_INFORMATION → RESOLVED`, or any active state in pure domain helpers).
 

@@ -43,6 +43,7 @@
 | `UC-REV-008` | Edit Active Ticket Metadata | Reviewer | `BR-REV-015` |
 | `UC-REV-009` | Move Confirmed Report | Reviewer | `BR-REV-016`, `BR-REV-019` |
 | `UC-REV-010` | Split Confirmed Reports into New Ticket | Reviewer | `BR-REV-017`..`019` |
+| `UC-REV-011` | Detach and Reject Confirmed Report | Reviewer | `BR-REV-020`..`022` |
 | `UC-PUB-001` | Browse Public Feed | Public Visitor | `BR-PUB-001`..`003` |
 | `UC-PUB-002` | Search / Filter / Paginate Tickets | Public Visitor | `BR-PUB-004`..`007` |
 | `UC-PUB-003` | View Ticket Detail | Public Visitor | `BR-PUB-008`, `BR-PUB-010` |
@@ -153,7 +154,7 @@
 * **Exception:** AI failure records `FAILED` without blocking manual review.
 
 ### `UC-AI-003` — Re-evaluate Ticket after Confirmed membership changes
-* **Trigger:** Confirmed membership changes on an existing Active Ticket through attachment, Move, or Split (`UC-REV-002`, `UC-REV-009`, `UC-REV-010`).
+* **Trigger:** Confirmed membership changes on an existing Active Ticket through attachment, Move, Split, or Detach and Reject (`UC-REV-002`, `UC-REV-009` through `UC-REV-011`).
 * **Main Flow:**
   1. Inside the triggering transaction (while holding `FOR UPDATE` on the Ticket row), increment `tickets.reevaluation_revision`, mark prior unreviewed `ticket_ai_reevaluations` rows `is_outdated = true`, and create a new `ticket_ai_reevaluations(status = 'PENDING', ticket_revision = <new_revision>)` row.
   2. After commit, invoke AI Gateway with all Confirmed Reports for that revision snapshot → Re-evaluate suggested Ticket Severity (without auto-escalating purely on count, `BR-AI-013`), Ticket Title/Summary, and Responsible Department recommendations → Update that specific `reevalId` row to `COMPLETED` (or `FAILED` with `error_message` on outage, preserving the confirmed Report and Ticket intact).
@@ -212,6 +213,12 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 ### `UC-REV-010` — Split Confirmed Reports into New Ticket
 * Reviewer selects 1 to N−1 Confirmed Reports from an eligible Active Source, chooses the primary location Report, and confirms the new Ticket fields. Optional AI Preview is read-only and has a manual fallback.
 * Commit the new Confirmed Ticket, incomplete assignments, moved Reports, activities, audit, and owner notifications together. Dispatch Source re-evaluation and refresh both Ticket embeddings after commit.
+
+### `UC-REV-011` — Detach and Reject Confirmed Report
+
+* An active Reviewer opens an Active Ticket, selects a Confirmed Report, and enters a private rejection reason. Under the Ticket lock, verify current membership and Separation of Duties for both records.
+* Reject and detach the Report, audit both entities, and queue the owner's rejection email atomically. When other Confirmed Reports remain, publish a generic detachment activity and dispatch AI re-evaluation and embedding refresh. Public Report visibility and Reporter thread access follow current membership.
+* If the Report is the last one, require explicit confirmation (`409 CONFIRM_VOID_REQUIRED` otherwise). Permanently delete the empty Ticket, preserve notification history with null Ticket references, and sweep cascaded evidence and private thread objects after commit.
 
 ---
 

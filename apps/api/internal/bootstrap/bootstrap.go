@@ -247,6 +247,7 @@ func registerReports(
 	reviewService.SetMerger(reviewRepo, merger, service)
 	splitPreviewer, _ := analyzer.(review.SplitPreviewer)
 	reviewService.SetReassignment(reviewRepo, splitPreviewer)
+	reviewService.SetVoidTicketStore(reviewRepo)
 	reviewHTTP.Register(api, reviewService, auth)
 	return service, reportService, reviewService, nil
 }

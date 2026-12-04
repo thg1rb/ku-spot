@@ -115,6 +115,15 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 			return s.MoveReport(ctx, actor, sourceID, reportID, in)
 		})(c)
 	})
+	write(fiber.MethodPost, "/tickets/:ticketId/reports/:reportId/detach-reject", func(c fiber.Ctx) error {
+		return mutation("ticketId", 200, func(ctx context.Context, actor identity.User, ticketID string, in app.DetachRejectInput) (app.DetachRejectResult, error) {
+			reportID := c.Params("reportId")
+			if err := normalizeID(&reportID); err != nil {
+				return app.DetachRejectResult{}, err
+			}
+			return s.DetachAndReject(ctx, actor, ticketID, reportID, in)
+		})(c)
+	})
 	write(fiber.MethodPost, "/tickets/:ticketId/split/preview", mutation("ticketId", 200,
 		func(ctx context.Context, actor identity.User, id string, in app.SplitPreviewRequest) (app.SplitPreview, error) {
 			if err := normalizeIDs(in.ReportIDs); err != nil {
@@ -337,6 +346,8 @@ func mapError(err error) error {
 		return apperror.New(409, "TICKET_IS_FINAL", "The ticket is resolved.")
 	case errors.Is(err, report.ErrTransition):
 		return apperror.New(409, "TRANSITION_FORBIDDEN", "The report status does not allow this action.")
+	case errors.Is(err, domain.ErrConfirmVoidRequired):
+		return apperror.New(409, "CONFIRM_VOID_REQUIRED", "Confirm permanent deletion of this ticket.")
 	case errors.Is(err, domain.ErrReasonRequired):
 		return apperror.New(422, "REJECTION_REASON_REQUIRED", "Provide a rejection reason.")
 	case errors.Is(err, ticket.ErrDepartmentRequired):

@@ -79,3 +79,5 @@ ADR 0020 adds private image attachments, session markers, metadata-only opening 
 ### Group 1 Phase 3
 
 Reviewer Move and Batch Split support recovery from misassigned Confirmed Reports, with last-Report Merge handoff, optional AI Preview, refreshed AI context, and owner reassignment notifications. Move and Split Preview enforce Separation of Duties before checking final status. Reassignments supersede unsent owner emails transactionally, and reviewers can refresh stale membership and inspect suggested categories and departments before applying AI advice. See [ADR 0023](decisions/0023-reviewer-move-and-batch-split-reports.md).
+
+Reviewer Detach and Reject supports immediate Report retraction from Active Tickets and explicitly confirmed voiding of empty Tickets. See [ADR 0024](decisions/0024-reviewer-detach-reject-and-void-active-ticket.md).

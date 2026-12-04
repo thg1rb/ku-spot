@@ -129,7 +129,7 @@ describe("runtime media proxy", () => {
     {
       mimeType: "image/jpeg",
       data: jpeg,
-      cache: "public, max-age=3600, immutable",
+      cache: "private, no-store",
       fileName: "photo.jpg",
     },
   ])(

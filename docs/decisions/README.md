@@ -33,6 +33,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0021-reviewer-edit-active-ticket-metadata.md](0021-reviewer-edit-active-ticket-metadata.md) | Reviewer direct edit of Active Ticket metadata | Accepted |
 | [0022-duplicate-final-report-to-draft.md](0022-duplicate-final-report-to-draft.md) | Duplicate final Report to Draft | Accepted |
 | [0023-reviewer-move-and-batch-split-reports.md](0023-reviewer-move-and-batch-split-reports.md) | Reviewer Move and Batch Split Reports | Accepted |
+| [0024-reviewer-detach-reject-and-void-active-ticket.md](0024-reviewer-detach-reject-and-void-active-ticket.md) | Reviewer Detach and Reject or Void Active Ticket | Accepted |
 
 ## Template
 

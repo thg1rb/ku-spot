@@ -309,7 +309,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	bindAction(imageID).want(t, 422, "VALIDATION_ERROR")
 	res := send(t, app, "GET", images+"/"+imageID, "")
 	res.want(t, 200, "")
-	if bytes.Contains(res.body, []byte("Exif")) || res.Header.Get("Cache-Control") != "public, max-age=3600, immutable" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
+	if bytes.Contains(res.body, []byte("Exif")) || res.Header.Get("Cache-Control") != "private, no-store" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatal("incorrect public image response")
 	}
 	var expiredKey string

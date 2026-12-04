@@ -21,13 +21,13 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
    WHERE id = (
     SELECT id FROM email_notification_logs
     WHERE (status = 'PENDING' AND (last_attempt_at IS NULL OR last_attempt_at <= clock_timestamp() - interval '1 minute'))
-       OR (status = 'FAILED' AND retry_count < 3 AND last_error IS DISTINCT FROM ? AND
+       OR (status = 'FAILED' AND retry_count < 3 AND last_error IS DISTINCT FROM ? AND last_error IS DISTINCT FROM ? AND
            last_attempt_at <= clock_timestamp() - CASE WHEN retry_count = 1 THEN interval '1 minute' ELSE interval '5 minutes' END)
     ORDER BY created_at, id
     LIMIT 1
     FOR UPDATE SKIP LOCKED
    )
-   RETURNING id, recipient_email, subject, body_preview, event_type, payload`, domain.IneligibleRecipient).Scan(&row)
+   RETURNING id, recipient_email, subject, body_preview, event_type, payload`, domain.IneligibleRecipient, domain.TicketVoided).Scan(&row)
 		if result.Error != nil || result.RowsAffected == 0 {
 			return result.Error
 		}
@@ -35,6 +35,14 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
 		return nil
 	}); err != nil || !found {
 		return found, err
+	}
+
+	// The Ticket may have been voided after this worker claimed the row.
+	var voided bool
+	if err := r.DB.DB(ctx).Raw(`
+		SELECT COALESCE(last_error = ?, false) FROM email_notification_logs WHERE id = ?
+	`, domain.TicketVoided, row.ID).Scan(&voided).Error; err != nil || voided {
+		return true, err
 	}
 
 	switch row.EventType {
@@ -55,8 +63,8 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
 		}
 		if !eligible {
 			return true, r.DB.DB(ctx).Exec(`
- UPDATE email_notification_logs SET status = 'FAILED', last_error = ? WHERE id = ?`,
-				domain.IneligibleRecipient, row.ID).Error
+ UPDATE email_notification_logs SET status = 'FAILED', last_error = ? WHERE id = ? AND last_error IS DISTINCT FROM ?`,
+				domain.IneligibleRecipient, row.ID, domain.TicketVoided).Error
 		}
 	}
 	sendErr := send(ctx, row)
@@ -71,11 +79,12 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
    UPDATE email_notification_logs
    SET status = 'FAILED', last_attempt_at = clock_timestamp(),
        retry_count = retry_count + 1, last_error = ?
-   WHERE id = ? AND last_error IS DISTINCT FROM ?`, sendErr.Error(), row.ID, domain.IneligibleRecipient).Error
+   WHERE id = ? AND last_error IS DISTINCT FROM ? AND last_error IS DISTINCT FROM ?`,
+			sendErr.Error(), row.ID, domain.IneligibleRecipient, domain.TicketVoided).Error
 	}
 	return true, r.DB.DB(writeCtx).Exec(`
   UPDATE email_notification_logs
   SET status = 'SENT', last_attempt_at = clock_timestamp(),
       sent_at = clock_timestamp(), last_error = NULL
-  WHERE id = ?`, row.ID).Error
+  WHERE id = ? AND last_error IS DISTINCT FROM ?`, row.ID, domain.TicketVoided).Error
 }

@@ -12,6 +12,7 @@ import (
 var (
 	ErrSoD                   = errors.New("separation of duties violation")
 	ErrInvalid               = errors.New("invalid reviewer decision")
+	ErrConfirmVoidRequired   = errors.New("confirm permanent deletion of ticket")
 	ErrReasonRequired        = errors.New("rejection reason is required")
 	ErrCategoryUnavailable   = errors.New("category is unavailable")
 	ErrDepartmentUnavailable = errors.New("department is unavailable")

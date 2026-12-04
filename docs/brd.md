@@ -97,21 +97,21 @@ The platform defines **4 roles**:
 
 ```text
 DRAFT ──(Submit)──▶ PENDING_REVIEW
-                        ├──(Reviewer Confirm)──▶ CONFIRMED   [Final]
+                        ├──(Reviewer Confirm)──▶ CONFIRMED
                         ├──(Reviewer Reject)───▶ REJECTED    [Final]
                         └──(Reporter Cancel)───▶ CANCELLED   [Final Workflow State]
 ```
 
 * **`DRAFT`:** Persistent state allowing Reporters to resume later. Purged automatically 30 days after `created_at` (`BR-RET-001`).
 * **`PENDING_REVIEW`:** Created on submission (requires Title `1–200` chars, Description, Location + Map Point, and 1–5 images ≤10 MB in `.png`/`.jpg`/`.jpeg`). Reporter may edit or cancel until Reviewer confirms/rejects. Every edit increments `version`, marks prior AI output outdated, and triggers AI re-analysis (`BR-RPT-008`..`012`).
-* **`CONFIRMED`:** Final state for the Report; linked to exactly one Ticket. Report status does not change as Ticket status evolves (`BR-RLC-007`).
+* **`CONFIRMED`:** Linked to exactly one Ticket. Ticket status changes leave the Report confirmed (`BR-RLC-007`). An eligible Reviewer may detach and reject it on an Active Ticket through `UC-REV-011`.
 * **`REJECTED`:** Final state; requires a mandatory rejection reason; never linked to a Ticket; never public (`BR-RLC-008`, `BR-REV-007`).
 * **`CANCELLED`:** Final workflow state used instead of immediate hard deletion to preserve audit trails. Purged automatically 30 days after `cancelled_at` (`BR-RLC-009`, `BR-RET-002`).
 
 ### 4.2 Ticket Lifecycle (`BR-TKT-001`..`013`, `BR-STA-001`..`011`)
 
 * **Active Tickets:** `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`
-* **Final Ticket:** `RESOLVED` *(every Ticket terminates at `RESOLVED`; there is no `CANNOT_RESOLVE` state)*
+* **Final Ticket:** `RESOLVED` *(sole Final status)*
 
 ```text
 Ticket Candidate (Unpublished)
@@ -129,7 +129,7 @@ WAITING_INFORMATION
 ```
 
 **Critical Ticket Invariants:**
-1. **`RESOLVED` is the sole Final Ticket status** (`BR-STA-009`). Every Ticket ends at `RESOLVED` via multi-department completion; `CANNOT_RESOLVE` is not part of the platform.
+1. **`RESOLVED` is the sole Final Ticket status** (`BR-STA-009`). Multi-department completion resolves the Ticket. Merge and explicitly confirmed last-Report rejection delete empty Active Tickets.
 2. Only **Active Tickets** can accept additional Reports, serve as AI Matching candidates, accept `Mark Affected` toggles, or have Responsible Departments modified (`BR-TKT-001`..`004`).
 3. **Final Tickets** never reopen and cannot be modified operationally (`BR-TKT-005`..`007`, `BR-STA-009`).
 4. **Multi-Department Resolution (`BR-DEP-001`..`007`):** A Ticket may have 1 or more Responsible Departments with **no Primary Department**. Completion is recorded per department. When all assigned departments complete (or when an incomplete department is removed by a Reviewer leaving all remaining departments complete), the System **immediately auto-transitions the Ticket to `RESOLVED`** with no additional Reviewer approval.
