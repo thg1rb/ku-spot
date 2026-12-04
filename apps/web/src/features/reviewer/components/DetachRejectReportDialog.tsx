@@ -163,7 +163,7 @@ export function DetachRejectReportDialog({
               )}
             </div>
           ) : (
-            <ul className="list-disc space-y-1 rounded-md bg-surface-subtle py-3 pr-3 pl-7 text-sm leading-relaxed">
+            <ul className="list-disc space-y-1 rounded-md bg-muted/35 py-3 pr-3 pl-7 text-sm leading-relaxed">
               <li>รายงานจะถูกปฏิเสธและซ่อนจากหน้าสาธารณะทันที ภาพจะเปิดได้เฉพาะผู้แจ้งและผู้ตรวจสอบ</li>
               <li>ผู้แจ้งจะได้รับอีเมล และเสียสิทธิ์สนทนาส่วนตัวหากไม่มีรายงานอื่นในเรื่องนี้</li>
               <li>เรื่องยังดำเนินต่อ และ AI จะประเมินรายงานที่เหลืออีกครั้ง</li>

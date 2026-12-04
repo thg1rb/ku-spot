@@ -170,6 +170,40 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 		return send(t, app, "GET", "/api/v1/tickets/"+ticketID+"/thread", "", user)
 	}
 
+	t.Run("move candidates use report version and eligible active summaries", func(t *testing.T) {
+		path := "/api/v1/reviewer/tickets/" + source + "/reports/" + moved + "/move-candidates"
+		get := func(user *http.Cookie) response {
+			return send(t, app, http.MethodGet, path, "", user)
+		}
+		get(reviewer).want(t, 200, `"aiStatus":"UNAVAILABLE","candidates":[]`)
+		get(owner).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+
+		owned := seedMetadataTicket(t, db, "TKT-2026-99990", "CONFIRMED", cat, reviewerID, now)
+		seedReport(99990, owned, reviewerID, "Gate 1")
+		run("UPDATE tickets SET title = 'Lamp' WHERE id IN ?", []string{source, target, final, owned})
+		run("UPDATE reports SET version = 2 WHERE id = ?", moved)
+		run(`INSERT INTO ai_analysis_runs
+			(report_id, report_version, status, keywords, embedding_model, embedding_dimensions, embedding_text_version, embedding_values)
+			VALUES (?, 1, 'COMPLETED', '{lamp}', 'mock', 2, 'v1', '{1,0}')`, moved)
+		get(reviewer).want(t, 200, `"aiStatus":"UNAVAILABLE","candidates":[]`)
+		run("UPDATE ai_analysis_runs SET report_version = 2 WHERE report_id = ?", moved)
+
+		res := get(reviewer)
+		res.want(t, 200, `"aiStatus":"COMPLETED"`)
+		var result review.MoveCandidatesResult
+		if err := json.Unmarshal(res.body, &result); err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Candidates) != 1 {
+			t.Fatalf("expected only eligible target, got %+v", result.Candidates)
+		}
+		match := result.Candidates[0]
+		if match.Ticket.ID != target || match.Ticket.TicketNumber != "TKT-2026-90002" ||
+			match.Ticket.Title != "Lamp" || match.Ticket.ConfirmedReportCount != 1 || match.Similarity != 55 {
+			t.Fatalf("unexpected match: %+v", match)
+		}
+	})
+
 	move(source, moved, source, reviewer).want(t, 422, "VALIDATION_ERROR")
 	move(source, moved, final, reviewer).want(t, 409, "TICKET_IS_FINAL")
 	move(final, finalReport, target, reviewer).want(t, 409, "TICKET_IS_FINAL")

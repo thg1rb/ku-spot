@@ -33,14 +33,26 @@ func (r *Repository) ConfirmedReportCount(ctx context.Context, id string) (int, 
 	return int(count), err
 }
 
+func (r *Repository) SelfReportedTicketIDs(ctx context.Context, actorID string, ticketIDs []string) ([]string, error) {
+	if len(ticketIDs) == 0 {
+		return nil, nil
+	}
+	var ids []string
+	err := r.db.DB(ctx).Table("reports").
+		Where("reporter_id = ? AND status = 'CONFIRMED' AND ticket_id IN ?", actorID, ticketIDs).
+		Distinct().Pluck("ticket_id", &ids).Error
+	return ids, err
+}
+
 func (r *Repository) SelectedConfirmedReports(ctx context.Context, id string, reportIDs []string) ([]domain.Report, error) {
 	var rows []struct {
 		ID, ReporterID, Title, Description string
 		ReportNumber, AIGeneratedTitle     *string
+		Version                            int
 		PlaceColumns                       `gorm:"embedded"`
 	}
 	err := r.db.DB(ctx).Table("reports").
-		Select("id, reporter_id, title, description, report_number, ai_generated_title, location_id, location_name, location_detail_note, lat, lng").
+		Select("id, reporter_id, title, description, version, report_number, ai_generated_title, location_id, location_name, location_detail_note, lat, lng").
 		Where("ticket_id = ? AND status = 'CONFIRMED' AND id = ANY(string_to_array(?, ',')::uuid[])", id, strings.Join(reportIDs, ",")).
 		Order("submitted_at, id").Scan(&rows).Error
 	if err != nil {
@@ -50,7 +62,7 @@ func (r *Repository) SelectedConfirmedReports(ctx context.Context, id string, re
 	for _, row := range rows {
 		result = append(result, domain.Report{
 			ID: row.ID, ReporterID: row.ReporterID, Title: row.Title, Description: row.Description,
-			ReportNumber: row.ReportNumber, AIGeneratedTitle: row.AIGeneratedTitle,
+			ReportNumber: row.ReportNumber, AIGeneratedTitle: row.AIGeneratedTitle, Version: row.Version,
 			Location: domain.Location{
 				ID: row.LocationID, Name: row.LocationName, DetailNote: row.LocationDetailNote,
 				Lat: row.Lat, Lng: row.Lng,

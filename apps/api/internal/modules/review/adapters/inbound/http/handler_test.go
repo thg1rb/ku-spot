@@ -45,6 +45,24 @@ func (queueStore) Counts(context.Context, string) (app.QueueCounts, error) {
 	return app.QueueCounts{}, nil
 }
 
+func (queueStore) ConfirmedReporterIDs(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
+type moveCandidatesStore struct{ app.ReassignmentStore }
+
+func (moveCandidatesStore) Snapshot(ctx context.Context, read func(context.Context) error) error {
+	return read(ctx)
+}
+
+func (moveCandidatesStore) TicketStatus(context.Context, string) (ticket.TicketStatus, error) {
+	return ticket.Confirmed, nil
+}
+
+func (moveCandidatesStore) SelectedConfirmedReports(_ context.Context, _ string, ids []string) ([]report.Report, error) {
+	return []report.Report{{ID: ids[0], ReporterID: "owner"}}, nil
+}
+
 const origin = "http://localhost:3000"
 const prefix = "/api/v1/reviewer"
 const reportID = "b8b85caf-83f7-4e13-ba54-66c468ba260f"
@@ -59,7 +77,9 @@ func testServer(role identity.Role) (*fiber.App, *http.Cookie) {
 	session := identityapp.New(sessionStore{role: role}, nil, nil, nil, time.Now)
 	handler := auth.New(session, nil, config.Auth{AppBaseURL: origin, SessionSecret: secret}, time.Now)
 	appServer := platform.NewServer(nil, nil)
-	Register(appServer.Group("/api/v1"), app.New(nil, nil, queueStore{}, nil, nil, nil, nil, nil, nil, time.Now), handler)
+	service := app.New(nil, nil, queueStore{}, nil, nil, nil, nil, nil, nil, time.Now)
+	service.SetReassignment(moveCandidatesStore{}, nil)
+	Register(appServer.Group("/api/v1"), service, handler)
 	return appServer, cookie
 }
 
@@ -119,6 +139,43 @@ func TestReviewerMiddleware(t *testing.T) {
 			}
 			request(t, server, cookie, tc.method, prefix+tc.path, "", tc.origin, tc.status, tc.code)
 		})
+	}
+}
+
+func TestMoveCandidatesRequest(t *testing.T) {
+	const path = prefix + "/tickets/" + reportID + "/reports/" + reportID + "/move-candidates"
+	server, cookie := testServer(identity.Reviewer)
+	request(t, server, nil, http.MethodGet, path, "", "", 401, "UNAUTHENTICATED")
+	for _, tc := range []struct {
+		role identity.Role
+		code string
+	}{{identity.Reporter, "FORBIDDEN"}, {identity.Administrator, "ADMIN_NON_OPERATIONAL"}} {
+		otherServer, otherCookie := testServer(tc.role)
+		request(t, otherServer, otherCookie, http.MethodGet, path, "", "", 403, tc.code)
+	}
+	for _, invalidPath := range []string{
+		prefix + "/tickets/bad/reports/" + reportID + "/move-candidates",
+		prefix + "/tickets/" + reportID + "/reports/bad/move-candidates",
+	} {
+		request(t, server, cookie, http.MethodGet, invalidPath, "", "", 400, "INVALID_REQUEST")
+	}
+
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.AddCookie(cookie)
+	res, err := server.Test(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body app.MoveCandidatesResult
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != 200 || body.AIStatus != "UNAVAILABLE" || body.Candidates == nil || len(body.Candidates) != 0 {
+		t.Fatalf("got status %d, body %+v", res.StatusCode, body)
+	}
+	if res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("X-Request-Id") == "" {
+		t.Fatalf("unexpected response headers: %v", res.Header)
 	}
 }
 

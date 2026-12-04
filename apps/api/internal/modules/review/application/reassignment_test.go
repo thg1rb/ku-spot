@@ -14,12 +14,15 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
 )
 
 type reassignmentFixture struct {
-	status     ticket.TicketStatus
-	selected   []report.Report
-	categories []MergePreviewCategory
+	status          ticket.TicketStatus
+	statusErr       error
+	selfReportedIDs []string
+	selected        []report.Report
+	categories      []MergePreviewCategory
 }
 
 func (f reassignmentFixture) Snapshot(ctx context.Context, read func(context.Context) error) error {
@@ -27,7 +30,7 @@ func (f reassignmentFixture) Snapshot(ctx context.Context, read func(context.Con
 }
 
 func (f reassignmentFixture) TicketStatus(context.Context, string) (ticket.TicketStatus, error) {
-	return f.status, nil
+	return f.status, f.statusErr
 }
 
 func (f reassignmentFixture) ConfirmedReportCount(context.Context, string) (int, error) {
@@ -36,6 +39,10 @@ func (f reassignmentFixture) ConfirmedReportCount(context.Context, string) (int,
 
 func (f reassignmentFixture) SelectedConfirmedReports(context.Context, string, []string) ([]report.Report, error) {
 	return f.selected, nil
+}
+
+func (f reassignmentFixture) SelfReportedTicketIDs(context.Context, string, []string) ([]string, error) {
+	return f.selfReportedIDs, nil
 }
 
 func (f reassignmentFixture) ReassignReports(context.Context, string, string, []string, time.Time) error {
@@ -57,6 +64,144 @@ type splitTicketFixture struct{ *reviewPorts }
 func (splitTicketFixture) Insert(context.Context, ticket.Ticket) error { return nil }
 func (splitTicketFixture) NextNumber(context.Context, string) (string, error) {
 	return "TKT-2026-00002", nil
+}
+
+type moveCandidatesQuery struct {
+	*reviewPorts
+	hydratedIDs []string
+}
+
+func (q *moveCandidatesQuery) Tickets(_ context.Context, _ string, filter TicketFilter, _ pagination.Query) ([]TicketSummary, int64, error) {
+	q.hydratedIDs = slices.Clone(filter.IDs)
+	rows := make([]TicketSummary, 0, len(filter.IDs))
+	for _, id := range slices.Backward(filter.IDs) {
+		rows = append(rows, TicketSummary{ID: id, Status: ticket.Confirmed, Title: "Hydrated " + id})
+	}
+	return rows, int64(len(rows)), nil
+}
+
+func TestListMoveCandidatesFiltersBeforeTopFiveAndPreservesRanks(t *testing.T) {
+	s, p, actor := reviewerFixture()
+	p.report.Status = report.Confirmed
+	embedding := &report.Embedding{Model: "test", TextVersion: "v1", Dimensions: 2, Values: []float64{1, 0}}
+	p.latestAI = &report.AIAnalysisRun{
+		Status: report.AICompleted, ReportVersion: p.report.Version, Embedding: embedding, Keywords: []string{"light"},
+	}
+	query := &moveCandidatesQuery{reviewPorts: p}
+	s.queries = query
+	s.SetReassignment(reassignmentFixture{
+		status: ticket.Confirmed, selected: []report.Report{p.report}, selfReportedIDs: []string{"owned"},
+	}, nil)
+	pool := []report.ActiveTicketCandidate{
+		{ID: "source", Title: "Light", Embedding: embedding},
+		{ID: "owned", Title: "Light", Embedding: embedding},
+		{ID: "z-best", Title: "Light", Embedding: embedding},
+		{ID: "f", Title: "Light"},
+		{ID: "e", Title: "Light"},
+		{ID: "d", Title: "Light"},
+		{ID: "c", Title: "Light"},
+		{ID: "b", Title: "Light"},
+		{ID: "a", Title: "Light"},
+		{ID: "below-threshold", Title: "Bench"},
+	}
+	s.SetMatcher(&stubReviewMatcher{candidates: pool})
+	got, err := s.ListMoveCandidates(t.Context(), actor, "source", p.report.ID)
+	want := []string{"z-best", "a", "b", "c", "d"}
+	if err != nil || got.AIStatus != "COMPLETED" || len(got.Candidates) != len(want) || !slices.Equal(query.hydratedIDs, want) {
+		t.Fatalf("got %+v, hydrated %v, err %v, want %v", got, query.hydratedIDs, err, want)
+	}
+	for i, id := range want {
+		score := 40.0
+		if i == 0 {
+			score = 85.0
+		}
+		c := got.Candidates[i]
+		if c.Ticket.ID != id || c.Ticket.Title != "Hydrated "+id || c.Similarity != score {
+			t.Errorf("rank %d: %+v, want %s at %.1f", i+1, c, id, score)
+		}
+	}
+}
+
+func TestListMoveCandidatesCompletesWithoutEligibleMatches(t *testing.T) {
+	s, p, actor := reviewerFixture()
+	p.latestAI = &report.AIAnalysisRun{
+		Status: report.AICompleted, ReportVersion: p.report.Version, Embedding: &report.Embedding{},
+	}
+	s.SetMatcher(&stubReviewMatcher{candidates: []report.ActiveTicketCandidate{{ID: "source"}}})
+	s.SetReassignment(reassignmentFixture{status: ticket.Confirmed, selected: []report.Report{p.report}}, nil)
+	got, err := s.ListMoveCandidates(t.Context(), actor, "source", p.report.ID)
+	if err != nil || got.AIStatus != "COMPLETED" || got.Candidates == nil || len(got.Candidates) != 0 {
+		t.Fatalf("got %+v, err %v", got, err)
+	}
+}
+
+func TestListMoveCandidatesUnavailableWithoutCurrentEmbedding(t *testing.T) {
+	embedding := &report.Embedding{}
+	for _, tc := range []struct {
+		name    string
+		run     *report.AIAnalysisRun
+		matcher bool
+	}{
+		{name: "missing matcher", run: &report.AIAnalysisRun{Status: report.AICompleted, ReportVersion: 2, Embedding: embedding}},
+		{name: "missing run", matcher: true},
+		{name: "failed", matcher: true, run: &report.AIAnalysisRun{Status: report.AIFailed, ReportVersion: 2, Embedding: embedding}},
+		{name: "outdated", matcher: true, run: &report.AIAnalysisRun{Status: report.AICompleted, ReportVersion: 2, Embedding: embedding, IsOutdated: true}},
+		{name: "version mismatch", matcher: true, run: &report.AIAnalysisRun{Status: report.AICompleted, ReportVersion: 1, Embedding: embedding}},
+		{name: "no embedding", matcher: true, run: &report.AIAnalysisRun{Status: report.AICompleted, ReportVersion: 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, actor := reviewerFixture()
+			p.latestAI = tc.run
+			s.SetReassignment(reassignmentFixture{status: ticket.Confirmed, selected: []report.Report{p.report}}, nil)
+			matcher := &stubReviewMatcher{}
+			if tc.matcher {
+				s.SetMatcher(matcher)
+			}
+			got, err := s.ListMoveCandidates(t.Context(), actor, "source", p.report.ID)
+			if err != nil || got.AIStatus != "UNAVAILABLE" || got.Candidates == nil || len(got.Candidates) != 0 || matcher.calls != 0 {
+				t.Fatalf("got %+v, err %v, matching calls %d", got, err, matcher.calls)
+			}
+		})
+	}
+}
+
+func TestListMoveCandidatesSourceGuards(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		status     ticket.TicketStatus
+		statusErr  error
+		ownsTicket bool
+		ownsReport bool
+		linked     bool
+		want       error
+	}{
+		{name: "missing ticket", statusErr: ticket.ErrNotFound, want: ticket.ErrNotFound},
+		{name: "ticket SoD before final", status: ticket.Resolved, ownsTicket: true, want: domain.ErrSoD},
+		{name: "final ticket before report membership", status: ticket.Resolved, want: ticket.ErrFinal},
+		{name: "unlinked report", status: ticket.Confirmed, want: report.ErrNotFound},
+		{name: "report SoD", status: ticket.Confirmed, linked: true, ownsReport: true, want: domain.ErrSoD},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p, actor := reviewerFixture()
+			if tc.ownsTicket {
+				p.reporterIDs = []string{actor.ID}
+			}
+			if tc.ownsReport {
+				p.report.ReporterID = actor.ID
+			}
+			fixture := reassignmentFixture{status: tc.status, statusErr: tc.statusErr}
+			if tc.linked {
+				fixture.selected = []report.Report{p.report}
+			}
+			s.SetReassignment(fixture, nil)
+			matcher := &stubReviewMatcher{}
+			s.SetMatcher(matcher)
+			_, err := s.ListMoveCandidates(t.Context(), actor, "source", p.report.ID)
+			if !errors.Is(err, tc.want) || matcher.calls != 0 {
+				t.Fatalf("got %v, matching calls %d, want %v", err, matcher.calls, tc.want)
+			}
+		})
+	}
 }
 
 func TestReassignmentUnavailableWithoutStore(t *testing.T) {

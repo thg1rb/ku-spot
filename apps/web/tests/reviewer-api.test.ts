@@ -3,6 +3,7 @@ import {
   applyTicketReevaluation,
   confirmExistingTicket,
   confirmNewTicket,
+  getMoveReportCandidates,
   getReviewerTicket,
   listReviewerQueue,
   listReviewerTickets,
@@ -22,6 +23,7 @@ it("uses authenticated same-origin requests and encodes Reviewer filters and rec
   await listReviewerQueue({ q: "@student", aiStatus: "NOT_RUN", page: 2, pageSize: 50 }, signal);
   await listReviewerTickets({ status: "IN_PROGRESS", severity: "HIGH", q: "gate & walk" }, signal);
   await getReviewerTicket("TKT-2026-00001", signal);
+  await getMoveReportCandidates("t/a", "r#1", signal);
   expect(fetch.mock.calls).toEqual([
     [
       "/api/v1/reviewer/queue?q=%40student&aiStatus=NOT_RUN&page=2&pageSize=50",
@@ -32,6 +34,10 @@ it("uses authenticated same-origin requests and encodes Reviewer filters and rec
       expect.objectContaining({ signal }),
     ],
     ["/api/v1/reviewer/tickets/TKT-2026-00001", expect.objectContaining({ signal })],
+    [
+      "/api/v1/reviewer/tickets/t%2Fa/reports/r%231/move-candidates",
+      expect.objectContaining({ signal, credentials: "include", cache: "no-store" }),
+    ],
   ]);
 });
 

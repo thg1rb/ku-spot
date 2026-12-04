@@ -3,9 +3,19 @@
 import { useCallback, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRightLeft } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowRightLeft,
+  Check,
+  ExternalLink,
+  GitMerge,
+  Info,
+  MapPin,
+  Target,
+} from "lucide-react";
 import { toast } from "sonner";
-import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -16,20 +26,29 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
-  listReviewerTickets,
+  getMoveReportCandidates,
   moveReviewerReport,
   type ReviewerConfirmedReport,
   type ReviewerTicketDetail,
   type ReviewerTicketSummary,
 } from "@/lib/api/reviewer";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { isActiveTicket } from "@/lib/domain/permissions";
+import {
+  eligibleMoveTarget,
+  MoveTicketCombobox,
+  MoveTicketLabel,
+  MoveTicketMetadata,
+} from "./MoveTicketCombobox";
 import { reviewerErrorIs, reviewerErrorMessage } from "../liveReviewer";
+
+const headerClass = "shrink-0 rounded-t-lg border-b border-border bg-muted/30 px-5 py-4 sm:px-6";
+const bodyClass = "grid min-h-0 flex-1 content-start gap-5 overflow-y-auto px-5 py-4 sm:px-6";
+const footerClass =
+  "mx-0 mb-0 shrink-0 flex-row flex-wrap justify-end rounded-b-lg border-t border-border bg-muted/30 px-5 py-3.5 sm:px-6";
 
 export function MoveReportDialog({
   ticket,
@@ -65,23 +84,41 @@ export function MoveReportDialog({
           variant="outline"
           size="sm"
           aria-label={`ย้ายเรื่อง ${report.reportNumber}`}
-          className="min-h-11 shrink-0 self-start sm:min-h-0"
+          className="min-h-11 shrink-0"
         >
           <ArrowRightLeft data-icon="inline-start" aria-hidden="true" />
           ย้ายเรื่อง
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg" showCloseButton={!busy}>
+      <DialogContent
+        className="flex max-h-[90dvh] flex-col gap-0 p-0 sm:max-w-2xl"
+        showCloseButton={!busy}
+      >
         {useMerge ? (
           <>
-            <DialogHeader>
-              <DialogTitle>รวมเคสเพื่อย้ายรายงานสุดท้าย</DialogTitle>
-              <DialogDescription>
+            <DialogHeader className={headerClass}>
+              <p className="flex items-center gap-2 text-xs font-semibold text-primary">
+                <GitMerge aria-hidden="true" className="size-4" /> รวมเคส
+              </p>
+              <DialogTitle className="text-lg font-semibold leading-snug">
+                รวมเคสเพื่อย้ายรายงานสุดท้าย
+              </DialogTitle>
+              <DialogDescription className="leading-relaxed">
                 รายงานนี้เป็นรายงานเดียวของเรื่องนี้ หากต้องการย้ายไปรวมกับเรื่องอื่น กรุณาใช้ฟีเจอร์รวมเคส (Merge)
                 เพื่อโอนย้ายผู้ได้รับผลกระทบและข้อมูลหน่วยงานอย่างครบถ้วน
               </DialogDescription>
             </DialogHeader>
-            <DialogFooter>
+            <div className={bodyClass}>
+              <p className="rounded-lg border border-border bg-muted/25 p-3 leading-relaxed">
+                เรื่องต้นทาง <strong className="font-mono tabular-nums">{ticket.ticketNumber}</strong>
+                {" · "}รายงาน{" "}
+                <strong className="font-mono tabular-nums">{report.reportNumber}</strong>
+              </p>
+            </div>
+            <DialogFooter className={footerClass}>
+              <Button type="button" variant="outline" className="min-h-11" onClick={close}>
+                ยกเลิก
+              </Button>
               <Button asChild className="min-h-11">
                 <Link
                   onClick={close}
@@ -92,19 +129,20 @@ export function MoveReportDialog({
               </Button>
             </DialogFooter>
           </>
-        ) : (
+        ) : open ? (
           <MoveReportPicker
             ticket={ticket}
             report={report}
             busy={busy}
             setBusy={setBusy}
+            onCancel={close}
             onLast={() => setHandoff(true)}
             onMoved={() => {
               setOpen(false);
               onMoved();
             }}
           />
-        )}
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -115,6 +153,7 @@ function MoveReportPicker({
   report,
   busy,
   setBusy,
+  onCancel,
   onLast,
   onMoved,
 }: {
@@ -122,26 +161,25 @@ function MoveReportPicker({
   report: ReviewerConfirmedReport;
   busy: boolean;
   setBusy: (value: boolean) => void;
+  onCancel: () => void;
   onLast: () => void;
   onMoved: () => void;
 }) {
-  const id = useId();
   const router = useRouter();
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const pickerId = useId();
   const [target, setTarget] = useState<ReviewerTicketSummary>();
   const [error, setError] = useState("");
   const writing = useRef(false);
-  const q = useDebouncedValue(search.trim());
   const load = useCallback(
-    (signal: AbortSignal) => listReviewerTickets({ q, page, pageSize: 25 }, signal),
-    [q, page],
+    (signal: AbortSignal) => getMoveReportCandidates(ticket.id, report.id, signal),
+    [ticket.id, report.id],
   );
-  const resource = useApiResource(load);
-  const data = resource.result.status === "ready" ? resource.result.value : undefined;
-  const candidates = data?.items.filter(
-    (item) => item.id !== ticket.id && isActiveTicket(item.status) && !item.isSelfReported,
-  );
+  const recommendations = useApiResource(load);
+  const outcome = recommendations.result;
+  const candidates =
+    outcome.status === "ready"
+      ? outcome.value.candidates.filter((item) => eligibleMoveTarget(item.ticket, ticket.id))
+      : [];
   const targetID = target?.id;
 
   async function submit() {
@@ -179,111 +217,244 @@ function MoveReportPicker({
 
   return (
     <>
-      <DialogHeader>
-        <DialogTitle>ย้ายรายงาน {report.reportNumber}</DialogTitle>
-        <DialogDescription>
-          รายงานจะเชื่อมกับเรื่องปลายทาง ระบบจะให้ AI ประเมินทั้งสองเรื่องใหม่และส่งลิงก์ทางอีเมลให้ผู้แจ้ง
-          สิทธิ์สนทนาส่วนตัวจะอิงกับเรื่องที่ผู้แจ้งมีรายงานอยู่
+      <DialogHeader className={headerClass}>
+        <p className="flex items-center gap-2 text-xs font-semibold text-primary">
+          <ArrowRightLeft aria-hidden="true" className="size-4" /> ย้ายรายงานไปยังเรื่องอื่น
+        </p>
+        <DialogTitle className="text-lg font-semibold leading-snug">
+          ย้ายรายงาน <span className="font-mono tabular-nums">{report.reportNumber}</span>
+        </DialogTitle>
+        <DialogDescription className="leading-relaxed">
+          เลือกเรื่องที่เปิดอยู่ซึ่งเป็นเหตุการณ์เดียวกัน เพื่อโอนย้ายรายงานนี้ไปยังเรื่องปลายทาง
         </DialogDescription>
       </DialogHeader>
-      <div className="grid gap-2">
-        <Label htmlFor={id}>ค้นหาเรื่องปลายทาง</Label>
-        <Input
-          id={id}
-          type="search"
-          value={search}
+      <div className={bodyClass}>
+        <div className="grid items-stretch gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <section
+            aria-label="รายงานที่จะย้าย"
+            className="grid min-w-0 content-start gap-1.5 rounded-lg border border-border bg-muted/25 p-3"
+          >
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              รายงานที่จะย้าย · จาก{" "}
+              <span className="font-mono tabular-nums">{ticket.ticketNumber}</span>
+            </p>
+            <Badge variant="outline" className="font-mono tabular-nums" translate="no">
+              {report.reportNumber}
+            </Badge>
+            <p className="line-clamp-2 text-sm font-semibold leading-relaxed wrap-anywhere">
+              {report.aiGeneratedTitle ?? report.title}
+            </p>
+            {report.location.locationName && (
+              <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground wrap-anywhere">
+                <MapPin aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                {report.location.locationName}
+              </p>
+            )}
+          </section>
+          <div
+            aria-hidden="true"
+            className="grid size-8 place-items-center self-center justify-self-center rounded-full border border-border bg-card text-primary"
+          >
+            <ArrowRight className="size-4 rotate-90 sm:rotate-0" />
+          </div>
+          <section
+            aria-label="เรื่องปลายทาง"
+            data-selected={!!target}
+            className="grid min-w-0 content-center gap-2 rounded-lg border border-dashed border-border bg-muted/15 p-3 text-center data-[selected=true]:content-between data-[selected=true]:border-solid data-[selected=true]:border-(--color-brand-border) data-[selected=true]:border-l-4 data-[selected=true]:border-l-primary data-[selected=true]:bg-(--color-brand-soft)/35 data-[selected=true]:text-start"
+          >
+            <div role="status" className="grid min-w-0 gap-1.5">
+              <p className="text-xs font-semibold text-muted-foreground">เรื่องปลายทาง</p>
+              {target ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="outline" className="font-mono tabular-nums" translate="no">
+                      {target.ticketNumber}
+                    </Badge>
+                    <StatusBadge status={target.status} />
+                    <SeverityBadge level={target.severity} />
+                  </div>
+                  <p className="text-sm font-semibold leading-relaxed wrap-anywhere">
+                    {target.title}
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="font-medium">ยังไม่ได้เลือกเรื่องปลายทาง</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    เลือกจากช่องค้นหาหรือรายการแนะนำด้านล่าง
+                  </p>
+                </>
+              )}
+            </div>
+            {target && (
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <InspectTicket ticket={target} />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-11"
+                  disabled={busy}
+                  onClick={() => {
+                    setTarget(undefined);
+                    document.getElementById(pickerId)?.focus();
+                  }}
+                >
+                  ล้าง
+                </Button>
+              </div>
+            )}
+          </section>
+        </div>
+        <div className="grid min-w-0 gap-1.5">
+          <Label htmlFor={pickerId} className="text-sm font-semibold">
+            ค้นหาและเลือกเรื่องปลายทาง
+          </Label>
+          <p id={`${pickerId}-hint`} className="text-xs leading-relaxed text-muted-foreground">
+            ค้นหาจากเลขเรื่อง ชื่อเรื่อง สถานที่ หรือชื่อผู้แจ้ง
+          </p>
+          <MoveTicketCombobox
+            id={pickerId}
+            describedBy={`${pickerId}-hint`}
+            sourceID={ticket.id}
+            selected={target}
+            onChange={setTarget}
+            disabled={busy}
+          />
+        </div>
+        <section className="overflow-hidden rounded-lg border border-border bg-card">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-2.5">
+            <h3 className="flex items-center gap-2 font-semibold leading-snug">
+              <Target aria-hidden="true" className="size-4 shrink-0 text-primary" />
+              เรื่องที่ตรงกับรายงานนี้ · เรียงตามความมั่นใจ
+            </h3>
+            {outcome.status === "ready" && (
+              <Badge variant="outline" className="tabular-nums">
+                {candidates.length} เรื่อง
+              </Badge>
+            )}
+          </div>
+          {outcome.status === "loading" && (
+            <Skeleton role="status" aria-label="กำลังโหลดเรื่องที่แนะนำ" className="m-4 h-24" />
+          )}
+          {outcome.status === "error" && (
+            <Alert data-tone="warning" className="m-4 w-auto">
+              <AlertDescription>
+                โหลดเรื่องที่แนะนำไม่สำเร็จ ยังสามารถค้นหาและเลือกจากรายการด้านบนได้
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-2 min-h-11 w-fit"
+                  disabled={busy}
+                  onClick={recommendations.reload}
+                >
+                  ลองอีกครั้ง
+                </Button>
+              </AlertDescription>
+            </Alert>
+          )}
+          {outcome.status === "ready" && outcome.value.aiStatus === "UNAVAILABLE" && (
+            <p role="status" className="p-4 text-sm leading-relaxed text-muted-foreground">
+              ไม่มีข้อมูลความคล้ายจาก AI สำหรับรายงานนี้ สามารถค้นหาและเลือกเรื่องได้จากรายการด้านบน
+            </p>
+          )}
+          {outcome.status === "ready" &&
+            outcome.value.aiStatus === "COMPLETED" &&
+            candidates.length === 0 && (
+              <p role="status" className="p-4 text-sm leading-relaxed text-muted-foreground">
+                ไม่พบเรื่องที่เปิดอยู่และมีความคล้ายถึงเกณฑ์ ลองค้นหาจากรายการด้านบน
+              </p>
+            )}
+          {candidates.length > 0 && (
+            <ol className="divide-y divide-border">
+              {candidates.map(({ ticket: candidate, similarity }, index) => {
+                const selected = targetID === candidate.id;
+                const confidence = Math.round(similarity);
+                const tone =
+                  confidence >= 65 ? "success" : confidence >= 40 ? "warning" : "neutral";
+                return (
+                  <li
+                    key={candidate.id}
+                    data-selected={selected}
+                    className="grid min-w-0 gap-3 border-l-4 border-l-transparent p-3.5 transition-colors data-[selected=true]:border-l-primary data-[selected=true]:bg-(--color-brand-soft)/35 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+                  >
+                    <div className="grid min-w-0 gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline" data-tone={tone} className="tabular-nums">
+                          อันดับ {index + 1} · ความมั่นใจ {confidence}%
+                        </Badge>
+                        <StatusBadge status={candidate.status} />
+                        <SeverityBadge level={candidate.severity} />
+                      </div>
+                      <h4 className="text-sm font-semibold leading-relaxed wrap-anywhere">
+                        <MoveTicketLabel ticket={candidate} />
+                      </h4>
+                      <MoveTicketMetadata ticket={candidate} showBadges={false} />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={selected ? "default" : "outline"}
+                        className="min-h-11"
+                        aria-pressed={selected}
+                        disabled={busy}
+                        onClick={() => setTarget(candidate)}
+                      >
+                        {selected && <Check aria-hidden="true" />}
+                        {selected ? "เลือกแล้ว" : "เลือกเรื่องนี้"}
+                        <span className="sr-only"> {candidate.ticketNumber}</span>
+                      </Button>
+                      <InspectTicket ticket={candidate} />
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </section>
+        <p className="flex items-start gap-2 rounded-md border border-border bg-muted/25 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+          <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          หลังย้ายรายงาน ระบบจะให้ AI ประเมินทั้งสองเรื่องใหม่ ส่งลิงก์เรื่องปลายทางให้ผู้แจ้งทางอีเมล
+          และสิทธิ์สนทนาส่วนตัวจะอิงกับเรื่องที่ผู้แจ้งมีรายงานอยู่
+        </p>
+      </div>
+      {error && (
+        <div className="shrink-0 px-5 pb-3 sm:px-6">
+          <Alert variant="destructive" role="alert">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        </div>
+      )}
+      <DialogFooter className={footerClass}>
+        <Button
+          type="button"
+          variant="outline"
           className="min-h-11"
           disabled={busy}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setPage(1);
-          }}
-        />
-      </div>
-      {resource.result.status === "loading" && (
-        <Skeleton role="status" aria-label="กำลังค้นหาเรื่อง" className="h-24" />
-      )}
-      {resource.result.status === "error" && (
-        <div role="alert">
-          <p>{reviewerErrorMessage(resource.result.error)}</p>
-          <Button variant="outline" onClick={resource.reload}>
-            ลองอีกครั้ง
-          </Button>
-        </div>
-      )}
-      {data && candidates?.length === 0 && (
-        <p className="text-muted-foreground">
-          {page === 1 && data.pagination.totalPages <= 1
-            ? "ไม่พบเรื่องที่เปิดอยู่ตรงกับการค้นหา"
-            : "ไม่มีเรื่องปลายทางอื่นในหน้านี้ ลองเปลี่ยนหน้าหรือระบุคำค้นหาเพิ่มเติม"}
-        </p>
-      )}
-      {candidates && candidates.length > 0 && (
-        <fieldset className="grid max-h-64 gap-2 overflow-y-auto p-1">
-          <legend className="sr-only">เลือกเรื่องปลายทาง</legend>
-          {candidates.map((candidate) => (
-            <label
-              key={candidate.id}
-              className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md border border-border p-3 has-[:checked]:border-primary"
-            >
-              <input
-                type="radio"
-                name={id}
-                checked={targetID === candidate.id}
-                onChange={() => setTarget(candidate)}
-                disabled={busy}
-                className="mt-1 accent-primary"
-              />
-              <span className="grid min-w-0 gap-1">
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono">{candidate.ticketNumber}</span>
-                  <StatusBadge status={candidate.status} />
-                  <SeverityBadge level={candidate.severity} />
-                </span>
-                <span className="font-medium [overflow-wrap:anywhere]">{candidate.title}</span>
-                <span className="text-xs text-muted-foreground">
-                  {candidate.location.locationName} · {candidate.confirmedReportCount} รายงาน
-                </span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-      )}
-      {data && (page > 1 || data.pagination.totalPages > page) && (
-        <div className="flex justify-between gap-2">
-          <Button
-            variant="outline"
-            className="min-h-11"
-            disabled={busy || page === 1}
-            onClick={() => setPage(page - 1)}
-          >
-            ก่อนหน้า
-          </Button>
-          <Button
-            variant="outline"
-            className="min-h-11"
-            disabled={busy || data.pagination.totalPages <= page}
-            onClick={() => setPage(page + 1)}
-          >
-            ถัดไป
-          </Button>
-        </div>
-      )}
-      {target && (
-        <p role="status">
-          เรื่องปลายทาง <span className="font-mono">{target.ticketNumber}</span>
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
-      <DialogFooter>
+          onClick={onCancel}
+        >
+          ยกเลิก
+        </Button>
         <Button className="min-h-11" disabled={!targetID || busy} onClick={() => void submit()}>
           {busy ? "กำลังย้ายรายงาน…" : "ยืนยันย้ายรายงาน"}
         </Button>
       </DialogFooter>
     </>
+  );
+}
+
+function InspectTicket({ ticket }: { ticket: ReviewerTicketSummary }) {
+  return (
+    <Button asChild variant="ghost" size="sm" className="min-h-11">
+      <Link
+        href={`/reviewer/tickets/${encodeURIComponent(ticket.ticketNumber)}`}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <ExternalLink aria-hidden="true" />
+        เปิดดู<span className="sr-only"> {ticket.ticketNumber}</span>
+      </Link>
+    </Button>
   );
 }
