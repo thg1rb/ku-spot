@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRightLeft } from "lucide-react";
@@ -45,14 +45,19 @@ export function MoveReportDialog({
   const [busy, setBusy] = useState(false);
   const useMerge = handoff || ticket.reports.length === 1;
 
+  function close() {
+    setOpen(false);
+    setHandoff(false);
+    if (handoff) onMoved();
+  }
+
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!busy) {
-          setOpen(next);
-          if (!next) setHandoff(false);
-        }
+        if (busy) return;
+        if (next) setOpen(true);
+        else close();
       }}
     >
       <DialogTrigger asChild>
@@ -79,6 +84,7 @@ export function MoveReportDialog({
             <DialogFooter>
               <Button asChild className="min-h-11">
                 <Link
+                  onClick={close}
                   href={`/reviewer/tickets/merge?source=${encodeURIComponent(ticket.ticketNumber)}`}
                 >
                   ไปหน้ารวมเคส (Merge)
@@ -125,6 +131,7 @@ function MoveReportPicker({
   const [page, setPage] = useState(1);
   const [target, setTarget] = useState<ReviewerTicketSummary>();
   const [error, setError] = useState("");
+  const writing = useRef(false);
   const q = useDebouncedValue(search.trim());
   const load = useCallback(
     (signal: AbortSignal) => listReviewerTickets({ q, page, pageSize: 25 }, signal),
@@ -133,12 +140,13 @@ function MoveReportPicker({
   const resource = useApiResource(load);
   const data = resource.result.status === "ready" ? resource.result.value : undefined;
   const candidates = data?.items.filter(
-    (item) => item.id !== ticket.id && isActiveTicket(item.status),
+    (item) => item.id !== ticket.id && isActiveTicket(item.status) && !item.isSelfReported,
   );
   const targetID = target?.id;
 
   async function submit() {
-    if (!targetID || busy) return;
+    if (!targetID || busy || writing.current) return;
+    writing.current = true;
     setBusy(true);
     setError("");
     try {
@@ -151,19 +159,20 @@ function MoveReportPicker({
       });
       onMoved();
     } catch (cause) {
-      if (reviewerErrorIs(cause, "LAST_REPORT_USE_MERGE")) onLast();
-      else {
+      if (reviewerErrorIs(cause, "LAST_REPORT_USE_MERGE")) {
+        onLast();
+      } else if (
+        ["NOT_FOUND", "TICKET_IS_FINAL", "SEPARATION_OF_DUTIES_VIOLATION"].some((code) =>
+          reviewerErrorIs(cause, code),
+        )
+      ) {
+        toast.error(reviewerErrorMessage(cause));
+        onMoved();
+      } else {
         setError(reviewerErrorMessage(cause));
-        if (
-          ["NOT_FOUND", "TICKET_IS_FINAL", "SEPARATION_OF_DUTIES_VIOLATION"].some((code) =>
-            reviewerErrorIs(cause, code),
-          )
-        ) {
-          setTarget(undefined);
-          resource.reload();
-        }
       }
     } finally {
+      writing.current = false;
       setBusy(false);
     }
   }
@@ -202,8 +211,12 @@ function MoveReportPicker({
           </Button>
         </div>
       )}
-      {candidates?.length === 0 && (
-        <p className="text-muted-foreground">ไม่พบเรื่องที่เปิดอยู่ตรงกับการค้นหา</p>
+      {data && candidates?.length === 0 && (
+        <p className="text-muted-foreground">
+          {page === 1 && data.pagination.totalPages <= 1
+            ? "ไม่พบเรื่องที่เปิดอยู่ตรงกับการค้นหา"
+            : "ไม่มีเรื่องปลายทางอื่นในหน้านี้ ลองเปลี่ยนหน้าหรือระบุคำค้นหาเพิ่มเติม"}
+        </p>
       )}
       {candidates && candidates.length > 0 && (
         <fieldset className="grid max-h-64 gap-2 overflow-y-auto p-1">

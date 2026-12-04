@@ -85,6 +85,9 @@ func (s *Service) MoveReport(ctx context.Context, actor identity.User, sourceID,
 	if err := authorize(actor); err != nil {
 		return MoveReportResult{}, err
 	}
+	if s.reassignment == nil {
+		return MoveReportResult{}, apperror.Unavailable
+	}
 	if err := validateDistinctMergePair(sourceID, in.TargetTicketID); err != nil {
 		return MoveReportResult{}, err
 	}
@@ -175,18 +178,20 @@ func (s *Service) lockMoveTickets(ctx context.Context, sourceID, targetID, actor
 	if err != nil {
 		return firstTicket, secondTicket, err
 	}
-	for _, locked := range []ticket.Ticket{firstTicket, secondTicket} {
-		if err := locked.RequireActive(); err != nil {
-			return firstTicket, secondTicket, err
-		}
-		if err := s.checkTicketSoD(ctx, locked.ID, actorID); err != nil {
-			return firstTicket, secondTicket, err
-		}
+	source, target := firstTicket, secondTicket
+	if first != sourceID {
+		source, target = secondTicket, firstTicket
 	}
-	if first == sourceID {
-		return firstTicket, secondTicket, nil
+	if err := s.checkTicketSoD(ctx, source.ID, actorID); err != nil {
+		return source, target, err
 	}
-	return secondTicket, firstTicket, nil
+	if err := s.checkTicketSoD(ctx, target.ID, actorID); err != nil {
+		return source, target, err
+	}
+	if err := source.RequireActive(); err != nil {
+		return source, target, err
+	}
+	return source, target, target.RequireActive()
 }
 
 func (s *Service) selectedSplitReports(ctx context.Context, sourceID string, ids []string) ([]report.Report, error) {
@@ -211,6 +216,9 @@ func (s *Service) PreviewSplit(ctx context.Context, actor identity.User, sourceI
 	if err := authorize(actor); err != nil {
 		return SplitPreview{}, err
 	}
+	if s.reassignment == nil {
+		return SplitPreview{}, apperror.Unavailable
+	}
 	ids := slices.Clone(in.ReportIDs)
 	slices.Sort(ids)
 	ids = slices.Compact(ids)
@@ -223,11 +231,11 @@ func (s *Service) PreviewSplit(ctx context.Context, actor identity.User, sourceI
 		if err != nil {
 			return err
 		}
-		if !ticket.IsActive(status) {
-			return ticket.ErrFinal
-		}
 		if err := s.checkTicketSoD(snapshot, sourceID, actor.ID); err != nil {
 			return err
+		}
+		if !ticket.IsActive(status) {
+			return ticket.ErrFinal
 		}
 		selected, err := s.selectedSplitReports(snapshot, sourceID, ids)
 		if err != nil {
@@ -256,11 +264,7 @@ func (s *Service) PreviewSplit(ctx context.Context, actor identity.User, sourceI
 		return SplitPreview{}, apperror.Unavailable
 	}
 	input.Reports, input.ActiveDepts = normalized.Reports, normalized.ActiveDepartments
-	for i := range input.ActiveCategories {
-		cat := &input.ActiveCategories[i]
-		cat.Name = truncateRunes(cat.Name, maxReevalCategoryRunes)
-		cat.Description = truncateRunes(cat.Description, 400)
-	}
+	input.ActiveCategories = normalizeSynthesisCategories(input.ActiveCategories)
 	out, err := s.splitPreviewer.PreviewSplitTickets(ctx, input)
 	if err != nil {
 		slog.Warn("ticket split AI preview failed", "source_ticket_id", sourceID, "error", apperror.Diagnostic(err))
@@ -298,6 +302,9 @@ func (s *Service) SplitTicket(ctx context.Context, actor identity.User, sourceID
 	if err := authorize(actor); err != nil {
 		return SplitTicketResult{}, err
 	}
+	if s.reassignment == nil {
+		return SplitTicketResult{}, apperror.Unavailable
+	}
 	title, err := domain.RequiredText(in.Title, 200)
 	if err != nil {
 		return SplitTicketResult{}, err
@@ -324,7 +331,7 @@ func (s *Service) SplitTicket(ctx context.Context, actor identity.User, sourceID
 
 	var result SplitTicketResult
 	var run TicketAIReevaluation
-	var event MajorEvent
+	events := make([]MajorEvent, 0, len(ids))
 	err = s.tx.WithTx(ctx, func(tx context.Context) error {
 		source, err := s.checkTicket(tx, sourceID, actor.ID)
 		if err != nil {
@@ -391,10 +398,11 @@ func (s *Service) SplitTicket(ctx context.Context, actor identity.User, sourceID
 			return err
 		}
 		for _, id := range ids {
-			event = reportReassigned(source, newTicket, id)
+			event := reportReassigned(source, newTicket, id)
 			if err := s.enqueueNotification(tx, event); err != nil {
 				return err
 			}
+			events = append(events, event)
 		}
 		result = SplitTicketResult{
 			SourceTicketID: sourceID, SourceTicketNumber: source.TicketNumber,
@@ -408,7 +416,7 @@ func (s *Service) SplitTicket(ctx context.Context, actor identity.User, sourceID
 	s.dispatchReassignmentRun(ctx, run)
 	s.dispatchTicketEmbed(ctx, sourceID, in.PrimaryLocationReportID)
 	s.dispatchTicketEmbed(ctx, result.NewTicketID, in.PrimaryLocationReportID)
-	s.dispatchNotification(ctx, event)
+	s.dispatchNotifications(ctx, events...)
 	return result, nil
 }
 

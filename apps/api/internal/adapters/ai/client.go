@@ -385,7 +385,14 @@ func (c *Client) PreviewSplitTickets(ctx context.Context, input SummarizeTicketR
 		return SummarizeTicketResponse{}, nil, err
 	}
 	out.SummarizeTicketResponse.Severity = out.Severity.SeverityResult
-	return out.SummarizeTicketResponse, out.Severity.Confidence, nil
+	if out.Severity.Confidence != nil {
+		out.SummarizeTicketResponse.Severity.Confidence = *out.Severity.Confidence
+	}
+	response, err := normalizeTicketSynthesis(out.SummarizeTicketResponse, "/v1/triage/summarize-ticket")
+	if err != nil {
+		return SummarizeTicketResponse{}, nil, err
+	}
+	return response, out.Severity.Confidence, nil
 }
 
 func (c *Client) MergeTickets(ctx context.Context, input MergeTicketsRequest) (MergeTicketsResponse, error) {
@@ -403,6 +410,10 @@ func (c *Client) postTicketSynthesis(ctx context.Context, path string, input any
 	if err := c.postJSON(ctx, path, input, &out); err != nil {
 		return SummarizeTicketResponse{}, err
 	}
+	return normalizeTicketSynthesis(out, path)
+}
+
+func normalizeTicketSynthesis(out SummarizeTicketResponse, path string) (SummarizeTicketResponse, error) {
 	out.TicketTitle = strings.TrimSpace(out.TicketTitle)
 	out.TicketDescription = strings.TrimSpace(out.TicketDescription)
 	if out.TicketTitle == "" || out.TicketDescription == "" {

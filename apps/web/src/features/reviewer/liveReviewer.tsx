@@ -48,6 +48,7 @@ export function ReviewerError({ message, retry }: { message: string; retry: () =
 
 const messages: Record<string, string> = {
   SEPARATION_OF_DUTIES_VIOLATION: "คุณไม่สามารถตรวจสอบรายงานหรือเรื่องที่คุณเป็นผู้แจ้งได้",
+  LAST_REPORT_USE_MERGE: "รายงานนี้เป็นรายงานสุดท้ายของเรื่องนี้ กรุณาใช้ฟีเจอร์รวมเคส (Merge) แทนการย้ายรายงาน",
   LAST_REPORT_REMAINING_REQUIRED: "ต้องเหลืออย่างน้อย 1 รายงานในเรื่องเดิม กรุณาตรวจสอบรายการล่าสุด",
   STALE_REEVALUATION: "ข้อมูลเรื่องเปลี่ยนแปลงระหว่างรอผล AI กรุณาโหลดข้อมูลล่าสุดแล้วลองอีกครั้ง",
   TICKET_IS_FINAL: "เรื่องนี้แก้ไขเสร็จแล้ว กรุณาตรวจสอบสถานะล่าสุด",

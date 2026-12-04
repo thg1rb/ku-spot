@@ -106,6 +106,28 @@ func validateDistinctMergePair(sourceID, targetID string) error {
 	return nil
 }
 
+func normalizeSynthesisCategories(activeCats []MergePreviewCategory) []MergePreviewCategory {
+	const (
+		maxMergeCategories    = 50
+		maxMergeCategoryDescr = 400
+	)
+	catLimit := min(len(activeCats), maxMergeCategories)
+	normalizedCats := make([]MergePreviewCategory, 0, catLimit)
+	for _, cat := range activeCats[:catLimit] {
+		id := strings.TrimSpace(cat.ID)
+		name := truncateRunes(cat.Name, maxReevalCategoryRunes)
+		if id == "" || utf8.RuneCountInString(id) > 64 || name == "" {
+			continue
+		}
+		normalizedCats = append(normalizedCats, MergePreviewCategory{
+			ID:          id,
+			Name:        name,
+			Description: truncateRunes(cat.Description, maxMergeCategoryDescr),
+		})
+	}
+	return normalizedCats
+}
+
 // PreviewMerge validates two distinct active tickets and requests advisory synthesis from apps/ai without mutating state.
 func (s *Service) PreviewMerge(ctx context.Context, actor identity.User, in PreviewMergeInput) (MergeTicketsPreview, error) {
 	if err := authorize(actor); err != nil {
@@ -131,10 +153,6 @@ func (s *Service) PreviewMerge(ctx context.Context, actor identity.User, in Prev
 		return MergeTicketsPreview{}, err
 	}
 
-	const (
-		maxMergeCategories    = 50
-		maxMergeCategoryDescr = 400
-	)
 	normalizeContext := func(tc MergeTicketContext) MergeTicketContext {
 		tc.ID = truncateRunes(tc.ID, 128)
 		tc.Title = truncateRunes(tc.Title, maxReevalTitleRunes)
@@ -150,20 +168,7 @@ func (s *Service) PreviewMerge(ctx context.Context, actor identity.User, in Prev
 		tc.DepartmentIDs = normalizeMergeOrReevalDeptIDs(tc.DepartmentIDs)
 		return tc
 	}
-	catLimit := min(len(activeCats), maxMergeCategories)
-	normalizedCats := make([]MergePreviewCategory, 0, catLimit)
-	for _, cat := range activeCats[:catLimit] {
-		id := strings.TrimSpace(cat.ID)
-		name := truncateRunes(cat.Name, maxReevalCategoryRunes)
-		if id == "" || utf8.RuneCountInString(id) > 64 || name == "" {
-			continue
-		}
-		normalizedCats = append(normalizedCats, MergePreviewCategory{
-			ID:          id,
-			Name:        name,
-			Description: truncateRunes(cat.Description, maxMergeCategoryDescr),
-		})
-	}
+	normalizedCats := normalizeSynthesisCategories(activeCats)
 	normalizedDepts := normalizeActiveDepartmentsList(activeDepts)
 
 	out, err := s.merger.MergeTickets(ctx, MergePreviewInput{

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -276,6 +277,42 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 	badInput = inputSplit
 	badInput.ReportIDs = []string{splitA, splitB, remaining}
 	postSplit(source, "", badInput, reviewer).want(t, 409, "LAST_REPORT_REMAINING_REQUIRED")
+	var inactiveCategory, inactiveDepartment string
+	if err := db.DB(ctx).Raw("SELECT id FROM categories WHERE is_active AND id <> ? ORDER BY id LIMIT 1", cat).Scan(&inactiveCategory).Error; err != nil || inactiveCategory == "" {
+		t.Fatalf("find category fixture: %v", err)
+	}
+	if err := db.DB(ctx).Raw("SELECT id FROM departments WHERE is_active AND id <> ? ORDER BY id LIMIT 1", dept).Scan(&inactiveDepartment).Error; err != nil || inactiveDepartment == "" {
+		t.Fatalf("find department fixture: %v", err)
+	}
+	run("UPDATE categories SET is_active = false WHERE id = ?", inactiveCategory)
+	run("UPDATE departments SET is_active = false WHERE id = ?", inactiveDepartment)
+	for _, tc := range []struct {
+		name, code           string
+		category             string
+		departments, reports []string
+	}{
+		{name: "inactive category", code: "CATEGORY_UNAVAILABLE", category: inactiveCategory},
+		{name: "missing category", code: "CATEGORY_UNAVAILABLE", category: uuid.NewString()},
+		{name: "inactive department", code: "DEPARTMENT_UNAVAILABLE", departments: []string{inactiveDepartment}},
+		{name: "missing department", code: "DEPARTMENT_UNAVAILABLE", departments: []string{uuid.NewString()}},
+		{name: "empty departments", code: "DEPARTMENT_REQUIRED", departments: []string{}},
+		{name: "duplicate departments", code: "VALIDATION_ERROR", departments: []string{dept, dept}},
+		{name: "duplicate reports", code: "VALIDATION_ERROR", reports: []string{splitA, splitB, splitB}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := inputSplit
+			if tc.category != "" {
+				input.CategoryID = tc.category
+			}
+			if tc.departments != nil {
+				input.DepartmentIDs = tc.departments
+			}
+			if tc.reports != nil {
+				input.ReportIDs = tc.reports
+			}
+			postSplit(source, "", input, reviewer).want(t, 422, tc.code)
+		})
+	}
 	outbox.fail.Store(true)
 	postSplit(source, "", inputSplit, reviewer).want(t, 500, "INTERNAL_ERROR")
 	assertCount(3, "SELECT count(*) FROM reports WHERE ticket_id = ?", source)
@@ -339,21 +376,87 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 	assertCount(2, "SELECT count(*) FROM reports WHERE ticket_id = ?", source)
 	assertCount(2, "SELECT count(*) FROM reports WHERE ticket_id = ?", target)
 
-	down := func(shouldSucceed bool) {
-		t.Helper()
-		command := exec.CommandContext(ctx, "make", "migrate-down")
-		command.Dir = "../../../.."
-		command.Env = append(os.Environ(), "MIGRATION_DATABASE_URL="+dsn)
-		if output, err := command.CombinedOutput(); (err == nil) != shouldSucceed {
-			t.Fatalf("unexpected Goose rollback result: %v %s", err, output)
+	t.Run("bounce back sends only the latest notification", func(t *testing.T) {
+		run("DELETE FROM email_notification_logs WHERE event_type = 'REPORT_REASSIGNED'")
+		bounce := seedReport(9, source, ownerID, "Bounce")
+		move(source, bounce, target, reviewer).want(t, 200, "")
+		assertCount(1, "SELECT count(*) FROM email_notification_logs WHERE report_id = ? AND ticket_id = ? AND status = 'PENDING'", bounce, target)
+		move(target, bounce, source, reviewer).want(t, 200, "")
+		move(source, bounce, target, reviewer).want(t, 200, "")
+		wait()
+		assertCount(2, "SELECT count(*) FROM email_notification_logs WHERE report_id = ? AND status = 'FAILED' AND last_error = ?", bounce, notification.IneligibleRecipient)
+		// Make any obsolete retryable failures immediately eligible for a retry.
+		run("UPDATE email_notification_logs SET last_attempt_at = clock_timestamp() - interval '10 minutes' WHERE report_id = ?", bounce)
+		var delivered []notification.Delivery
+		for range 4 {
+			found, err := outbox.repo.DeliverNext(ctx, func(_ context.Context, item notification.Delivery) error {
+				delivered = append(delivered, item)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !found {
+				break
+			}
 		}
-	}
-	run("DELETE FROM public_activity_events WHERE type = 'REPORT_DETACHED'")
-	down(false)
-	run("DELETE FROM email_notification_logs WHERE event_type = 'REPORT_REASSIGNED'")
-	run(`INSERT INTO public_activity_events (ticket_id, type, actor_id, actor_role, summary)
-	     VALUES (?, 'REPORT_DETACHED', ?, 'REVIEWER', 'Test rollback guard')`, source, reviewerID)
-	down(false)
-	run("DELETE FROM public_activity_events WHERE type = 'REPORT_DETACHED'")
-	down(true)
+		if len(delivered) != 1 {
+			t.Fatalf("expected one reassignment email, got %d", len(delivered))
+		}
+		var payload struct {
+			PreviousTicketNumber string
+		}
+		if err := json.Unmarshal(delivered[0].Payload, &payload); err != nil || payload.PreviousTicketNumber != "TKT-2026-90001" {
+			t.Fatalf("unexpected reassignment payload: %+v (%v)", payload, err)
+		}
+		assertCount(1, "SELECT count(*) FROM email_notification_logs WHERE id = ? AND report_id = ? AND ticket_id = ? AND status = 'SENT'", delivered[0].ID, bounce, target)
+	})
+
+	t.Run("inactive owner does not receive Move or Split email", func(t *testing.T) {
+		run("UPDATE users SET is_active = false WHERE id = ?", ownerID)
+		t.Cleanup(func() { run("UPDATE users SET is_active = true WHERE id = ?", ownerID) })
+		inactiveReport := seedReport(10, source, ownerID, "Inactive owner")
+		move(source, inactiveReport, target, reviewer).want(t, 200, "")
+		wait()
+		assertCount(1, "SELECT count(*) FROM reports WHERE id = ? AND ticket_id = ?", inactiveReport, target)
+		assertCount(0, "SELECT count(*) FROM email_notification_logs WHERE report_id = ?", inactiveReport)
+		input := inputSplit
+		input.ReportIDs, input.PrimaryLocationReportID = []string{inactiveReport}, inactiveReport
+		response := postSplit(target, "", input, reviewer)
+		response.want(t, 201, "")
+		wait()
+		result := reviewJSON[review.SplitTicketResult](t, response)
+		assertCount(1, "SELECT count(*) FROM reports WHERE id = ? AND ticket_id = ?", inactiveReport, result.NewTicketID)
+		assertCount(0, "SELECT count(*) FROM email_notification_logs WHERE report_id = ?", inactiveReport)
+	})
+
+	t.Run("rollback rejects both reassignment event types", func(t *testing.T) {
+		goose := func(wantFailure bool, args ...string) {
+			t.Helper()
+			limit, cancel := context.WithTimeout(ctx, 3*time.Minute)
+			defer cancel()
+			command := exec.CommandContext(limit, "go", append([]string{
+				"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations",
+			}, args...)...)
+			command.Dir = "../.."
+			command.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
+			output, err := command.CombinedOutput()
+			safeOutput := strings.ReplaceAll(string(output), dsn, "[database URL]")
+			if (!wantFailure && err != nil) || (wantFailure && (err == nil ||
+				!strings.Contains(safeOutput, "Cannot downgrade while report reassignment events exist"))) {
+				t.Fatalf("unexpected Goose %v result: %v\n%s", args, err, safeOutput)
+			}
+		}
+		const predecessor = "20261203074732"
+		goose(false, "down-to", "20261203145304")
+		run("DELETE FROM public_activity_events WHERE type = 'REPORT_DETACHED'")
+		goose(true, "down-to", predecessor)
+		run("DELETE FROM email_notification_logs WHERE event_type = 'REPORT_REASSIGNED'")
+		run(`INSERT INTO public_activity_events (ticket_id, type, actor_id, actor_role, summary)
+			 VALUES (?, 'REPORT_DETACHED', ?, 'REVIEWER', 'Test rollback guard')`, source, reviewerID)
+		goose(true, "down-to", predecessor)
+		run("DELETE FROM public_activity_events WHERE type = 'REPORT_DETACHED'")
+		goose(false, "down-to", predecessor)
+		goose(false, "up")
+	})
 }

@@ -37,6 +37,14 @@ import {
 
 const remainingHint = "ต้องเหลืออย่างน้อย 1 รายงานในเรื่องเดิม";
 
+const sourceConflictCodes = [
+  "NOT_FOUND",
+  "TICKET_IS_FINAL",
+  "SEPARATION_OF_DUTIES_VIOLATION",
+  "LAST_REPORT_REMAINING_REQUIRED",
+  "VALIDATION_ERROR",
+];
+
 export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
   const router = useRouter();
   const validNumber = validReviewerNumber(ticketNumber, "TKT");
@@ -64,6 +72,7 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
       | { status: "error"; unavailable: boolean; message: string }
     )
   >();
+  const writing = useRef(false);
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -79,6 +88,11 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
   const references = master.result.status === "ready" ? master.result.value : undefined;
   const categories = references?.categories.filter((item) => item.isActive) ?? [];
   const activeDepartments = references?.departments.filter((item) => item.isActive) ?? [];
+  const advice = currentPreview?.status === "ready" ? currentPreview.data : undefined;
+  const suggestedCategory = categories.find((item) => item.id === advice?.suggestedCategoryId);
+  const suggestedDepartments = activeDepartments.filter((item) =>
+    advice?.recommendedDepartmentIds.includes(item.id),
+  );
   const titleLength = Array.from(title.trim()).length;
   const summaryLength = Array.from(summary.trim()).length;
   const valid =
@@ -103,8 +117,23 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
     setPrimary(next.includes(primaryID) ? primaryID : (next[0] ?? ""));
   }
 
+  function reloadSource() {
+    request.current?.abort();
+    setPreview(undefined);
+    setSelection([]);
+    setPrimary("");
+    resource.reload();
+  }
+
   async function loadPreview() {
-    if (!ticket || selected.length === 0 || currentPreview?.status === "loading") return;
+    if (
+      !ticket ||
+      writing.current ||
+      resource.result.status !== "ready" ||
+      selected.length === 0 ||
+      currentPreview?.status === "loading"
+    )
+      return;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
@@ -114,7 +143,13 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
       if (!controller.signal.aborted) setPreview({ key: selectionKey, status: "ready", data });
     } catch (cause) {
       if (controller.signal.aborted) return;
-      const unavailable = cause instanceof ApiError && cause.status === 503;
+      if (sourceConflictCodes.some((code) => reviewerErrorIs(cause, code))) {
+        setError(reviewerErrorMessage(cause));
+        reloadSource();
+        return;
+      }
+      const unavailable =
+        !(cause instanceof ApiError) || reviewerErrorIs(cause, "SERVICE_UNAVAILABLE");
       setPreview({
         key: selectionKey,
         status: "error",
@@ -125,6 +160,7 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
   }
 
   function applySuggestion(data: SplitPreview) {
+    if (!references || writing.current) return;
     setTitle(data.suggestedTitle);
     setSummary(data.suggestedSummary);
     setSeverity(data.suggestedSeverity);
@@ -142,7 +178,10 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!ticket || !valid || !severity || busy) return;
+    if (!ticket || !valid || !severity || busy || writing.current) return;
+    writing.current = true;
+    request.current?.abort();
+    setPreview(undefined);
     setBusy(true);
     setError("");
     try {
@@ -160,18 +199,7 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
       });
       router.push(`/reviewer/tickets/${result.newTicketNumber}`);
     } catch (cause) {
-      const membershipChanged = [
-        "NOT_FOUND",
-        "TICKET_IS_FINAL",
-        "SEPARATION_OF_DUTIES_VIOLATION",
-        "LAST_REPORT_REMAINING_REQUIRED",
-        "VALIDATION_ERROR",
-      ].some((code) => reviewerErrorIs(cause, code));
-      if (membershipChanged) {
-        request.current?.abort();
-        setPreview(undefined);
-        resource.reload();
-      }
+      if (sourceConflictCodes.some((code) => reviewerErrorIs(cause, code))) reloadSource();
       if (
         ["CATEGORY_UNAVAILABLE", "DEPARTMENT_UNAVAILABLE"].some((code) =>
           reviewerErrorIs(cause, code),
@@ -180,6 +208,8 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
         master.reload();
       setError(reviewerErrorMessage(cause));
       setBusy(false);
+    } finally {
+      writing.current = false;
     }
   }
 
@@ -332,12 +362,18 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
                         <> · ความมั่นใจ {Math.round(currentPreview.data.severityConfidence * 100)}%</>
                       )}
                     </p>
+                    {suggestedCategory && <p>ประเภทปัญหา {suggestedCategory.name}</p>}
+                    {suggestedDepartments.length > 0 && (
+                      <p>
+                        หน่วยงานที่แนะนำ {suggestedDepartments.map((item) => item.name).join(", ")}
+                      </p>
+                    )}
                     {currentPreview.data.rationale && <p>{currentPreview.data.rationale}</p>}
                     <Button
                       type="button"
                       variant="outline"
                       className="min-h-11 w-fit"
-                      disabled={busy}
+                      disabled={busy || !references}
                       onClick={() => applySuggestion(currentPreview.data)}
                     >
                       ใช้คำแนะนำ

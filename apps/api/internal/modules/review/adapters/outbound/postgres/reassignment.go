@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 	app "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
 	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
@@ -60,17 +61,23 @@ func (r *Repository) SelectedConfirmedReports(ctx context.Context, id string, re
 }
 
 func (r *Repository) ReassignReports(ctx context.Context, from, to string, ids []string, now time.Time) error {
-	result := r.db.DB(ctx).Exec(`
+	db := r.db.DB(ctx)
+	reportIDs := strings.Join(ids, ",")
+	result := db.Exec(`
 		UPDATE reports SET ticket_id = ?, updated_at = ?
 		WHERE ticket_id = ? AND status = 'CONFIRMED' AND id = ANY(string_to_array(?, ',')::uuid[])
-	`, to, now, from, strings.Join(ids, ","))
+	`, to, now, from, reportIDs)
 	if result.Error != nil {
 		return result.Error
 	}
 	if result.RowsAffected != int64(len(ids)) {
 		return review.ErrInvalid
 	}
-	return nil
+	return db.Exec(`
+		UPDATE email_notification_logs
+		SET status = 'FAILED', last_error = ?
+		WHERE event_type = ? AND report_id = ANY(string_to_array(?, ',')::uuid[]) AND status <> 'SENT'
+	`, notifications.IneligibleRecipient, notifications.EventReportReassigned, reportIDs).Error
 }
 
 func (r *Repository) ActiveSynthesisReferences(ctx context.Context) ([]app.MergePreviewCategory, []app.ReevaluationDepartment, error) {

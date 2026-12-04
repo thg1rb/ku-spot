@@ -575,12 +575,18 @@ func (s *Service) dispatchReevaluation(ctx context.Context, reevalID, ticketID, 
 }
 
 func (s *Service) dispatchNotification(ctx context.Context, event MajorEvent) {
+	s.dispatchNotifications(ctx, event)
+}
+
+func (s *Service) dispatchNotifications(ctx context.Context, events ...MajorEvent) {
 	hook := s.notify
-	if hook == nil {
+	if hook == nil || len(events) == 0 {
 		return
 	}
-	s.dispatch(ctx, event.TicketID, event.ReportID, func(ctx context.Context) {
-		hook.OnMajorEvent(ctx, event)
+	s.dispatch(ctx, events[0].TicketID, events[0].ReportID, func(ctx context.Context) {
+		for _, event := range events {
+			hook.OnMajorEvent(ctx, event)
+		}
 	})
 }
 

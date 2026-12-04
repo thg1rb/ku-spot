@@ -2179,7 +2179,7 @@ paths:
       operationId: moveConfirmedReport
       tags: [Reviewer]
       summary: "Report moved to the destination Ticket."
-      description: "Moves one Confirmed Report between distinct Active Tickets while retaining at least one on Source."
+      description: "Moves one Confirmed Report between distinct Active Tickets while retaining at least one on Source. Separation of Duties is checked on both Tickets before status. Superseded unsent reassignment emails are invalidated."
       security:
       - cookieAuth: []
       parameters:
@@ -2216,7 +2216,7 @@ paths:
       operationId: previewSplitTicket
       tags: [Reviewer]
       summary: "Advisory split suggestion."
-      description: "Validates the selected Confirmed Reports and synchronously requests read-only AI synthesis. A valid selection of more than 50 Reports uses the manual fallback."
+      description: "Checks Source Separation of Duties before status, validates the selected Confirmed Reports, and synchronously requests read-only AI synthesis. A valid selection of more than 50 Reports uses the manual fallback."
       security:
       - cookieAuth: []
       parameters:
@@ -2252,7 +2252,7 @@ paths:
       operationId: splitTicket
       tags: [Reviewer]
       summary: "New Ticket created from selected Reports."
-      description: "Atomically creates a Confirmed Ticket from a proper subset of Reports using the selected primary Report’s stored location."
+      description: "Atomically creates a Confirmed Ticket from a proper subset of Reports using the selected primary Report’s stored location. Superseded unsent reassignment emails are invalidated."
       security:
       - cookieAuth: []
       parameters:
