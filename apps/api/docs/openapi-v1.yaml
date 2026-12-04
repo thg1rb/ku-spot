@@ -2174,6 +2174,32 @@ paths:
         '422': {"$ref": "#/components/responses/ReviewerConfirmationFields"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/reviewer/tickets/{ticketId}/reports/{reportId}/move-candidates:
+    get:
+      operationId: listMoveReportCandidates
+      tags: [Reviewer]
+      summary: "List suggested destinations for a Confirmed Report"
+      description: "Checks the Source Ticket, Ticket-level Separation of Duties, Active status, Confirmed Report membership, and Report ownership. Returns advisory matches from the existing Active pool after excluding Source and Tickets reported by the caller. Scores are ordered descending with Ticket UUID ascending for ties. Without a matcher or a valid stored embedding from a fresh completed Report analysis, the operation yields UNAVAILABLE with an empty list. COMPLETED with an empty list means no eligible match scored at least 40. Uses stored data without calling the AI gateway."
+      security:
+      - cookieAuth: []
+      parameters:
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"name": "reportId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"$ref": "#/components/parameters/RequestId"}
+      responses:
+        '200':
+          description: Ranked advisory destinations or an empty list.
+          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MoveReportCandidatesResponse"}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/ReviewerDetailReadForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/TicketFinal"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/reviewer/tickets/{ticketId}/reports/{reportId}/move:
     post:
       operationId: moveConfirmedReport
@@ -4041,6 +4067,22 @@ components:
         reportNumber: {type: string, pattern: "^RPT-[0-9]{4}-[0-9]{5}$"}
         reportStatus: {type: string, enum: [REJECTED]}
         ticketVoided: {type: boolean}
+    MoveReportCandidatesResponse:
+      type: object
+      required: [aiStatus, candidates]
+      additionalProperties: false
+      properties:
+        aiStatus: {type: string, enum: [COMPLETED, UNAVAILABLE]}
+        candidates:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [similarity, ticket]
+            additionalProperties: false
+            properties:
+              similarity: {type: number, minimum: 40, maximum: 100}
+              ticket: {"$ref": "#/components/schemas/ReviewerTicketSummary"}
     MoveReportRequest: {"type": "object", "required": ["targetTicketId"], "properties": {"targetTicketId": {"type": "string", "format": "uuid"}}, "additionalProperties": false}
     MoveReportResponse: {"type": "object", "required": ["reportId", "reportNumber", "sourceTicketId", "sourceTicketNumber", "targetTicketId", "targetTicketNumber"], "properties": {"reportId": {"type": "string", "format": "uuid"}, "reportNumber": {"type": "string"}, "sourceTicketId": {"type": "string", "format": "uuid"}, "sourceTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}, "targetTicketId": {"type": "string", "format": "uuid"}, "targetTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}}, "additionalProperties": false}
     SplitPreviewRequest: {"type": "object", "required": ["reportIds"], "properties": {"reportIds": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uuid"}}}, "additionalProperties": false}

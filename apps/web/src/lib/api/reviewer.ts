@@ -276,6 +276,19 @@ export type SplitTicketResult = {
   movedReportCount: number;
 };
 
+export type MoveCandidate = { similarity: number; ticket: ReviewerTicketSummary };
+export type MoveCandidatesResult = {
+  aiStatus: "COMPLETED" | "UNAVAILABLE";
+  candidates: MoveCandidate[];
+};
+
+export function getMoveReportCandidates(ticketId: string, reportId: string, signal?: AbortSignal) {
+  return apiFetch<MoveCandidatesResult>(
+    `/reviewer/tickets/${encodeURIComponent(ticketId)}/reports/${encodeURIComponent(reportId)}/move-candidates`,
+    { signal },
+  );
+}
+
 export function moveReviewerReport(ticketId: string, reportId: string, targetTicketId: string) {
   return mutate<MoveReportResult>(
     `tickets/${encodeURIComponent(ticketId)}/reports/${encodeURIComponent(reportId)}/move`,

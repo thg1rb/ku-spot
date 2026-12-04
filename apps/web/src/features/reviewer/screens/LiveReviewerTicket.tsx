@@ -12,6 +12,7 @@ import {
   GitMerge,
   GitBranch,
   History,
+  ImageIcon,
   MapPin,
 } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
@@ -35,6 +36,7 @@ import { getReviewerTicket, updateTicketDepartments } from "@/lib/api/reviewer";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { formatThaiDateTime } from "@/lib/format";
+import { ConfirmedReportMetadata } from "../components/ConfirmedReportMetadata";
 import { DetachRejectReportDialog } from "../components/DetachRejectReportDialog";
 import { MoveReportDialog } from "../components/MoveReportDialog";
 import { EditTicketMetadataDialog } from "../components/EditTicketMetadataDialog";
@@ -294,7 +296,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
                   {ticket.reports.length} รายงาน
                 </Badge>
                 {active && ticket.reports.length >= 2 && (
-                  <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-0">
+                  <Button asChild variant="outline" size="sm" className="min-h-11">
                     <Link href={`/reviewer/tickets/${ticket.ticketNumber}/split`}>
                       <GitBranch data-icon="inline-start" aria-hidden="true" />
                       แยกเป็นเรื่องใหม่
@@ -304,36 +306,42 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
               </div>
             </div>
             <div className="grid min-w-0 divide-y divide-border">
-              {ticket.reports.map((report) => {
+              {ticket.reports.map((report, index) => {
                 const reportLocation = [report.location.locationName, report.location.detailNote]
                   .map((part) => part?.trim())
                   .filter(Boolean)
                   .join(" · ");
                 return (
                   <article key={report.id} className="grid min-w-0 gap-3 p-4 sm:p-5">
-                    <div className="flex flex-wrap justify-between gap-2">
-                      <div className="grid min-w-0 flex-1 gap-1">
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                          <span className="font-mono font-medium text-foreground tabular-nums">
-                            {report.reportNumber}
-                          </span>
-                          <span>·</span>
-                          <span>@{report.reporterUsername}</span>
-                          <span>·</span>
-                          <span className="font-mono tabular-nums">v{report.version}</span>
-                          <span>·</span>
-                          <span>ส่งเมื่อ {formatThaiDateTime(report.submittedAt)}</span>
-                        </div>
-                        <h3 className="text-base font-semibold text-foreground [overflow-wrap:anywhere]">
-                          {report.aiGeneratedTitle ?? report.title}
-                        </h3>
-                        {reportLocation && (
-                          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                            {reportLocation}
-                          </p>
-                        )}
+                    <ConfirmedReportMetadata report={report} />
+                    <div className="grid min-w-0 gap-1.5">
+                      <h3 className="text-[15px] font-semibold leading-snug text-foreground wrap-anywhere sm:text-base">
+                        {report.aiGeneratedTitle ?? report.title}
+                      </h3>
+                      {reportLocation && (
+                        <p className="inline-flex items-start gap-1.5 text-xs font-medium leading-relaxed text-muted-foreground wrap-anywhere">
+                          <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                          <span>{reportLocation}</span>
+                        </p>
+                      )}
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/95 wrap-anywhere">
+                        {report.description}
+                      </p>
+                    </div>
+                    {report.images.length > 0 && (
+                      <div className="grid gap-2">
+                        <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground tabular-nums">
+                          <ImageIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                          ภาพหลักฐาน ({report.images.length} ภาพ)
+                        </p>
+                        <EvidenceGallery images={reviewerImages(report.images)} />
                       </div>
-                      {active && (
+                    )}
+                    {active && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          รายงานที่ {index + 1} / {ticket.reports.length}
+                        </p>
                         <div className="flex flex-wrap items-center gap-2">
                           <MoveReportDialog
                             ticket={ticket}
@@ -346,12 +354,8 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
                             onDetached={resource.reload}
                           />
                         </div>
-                      )}
-                    </div>
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">
-                      {report.description}
-                    </p>
-                    <EvidenceGallery images={reviewerImages(report.images)} />
+                      </div>
+                    )}
                   </article>
                 );
               })}
@@ -360,9 +364,7 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
         </div>
 
         <div className="grid min-w-0 content-start gap-5">
-          <DepartmentAssignmentProgress departments={ticket.departments} />
-
-          {active && data && (
+          {active && data ? (
             <DepartmentManager
               key={ticket.departments.map(({ departmentId }) => departmentId).join(",")}
               assignments={ticket.departments}
@@ -375,6 +377,8 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
                 return { resolved: result.status === "RESOLVED" };
               }}
             />
+          ) : (
+            <DepartmentAssignmentProgress departments={ticket.departments} />
           )}
 
           <LivePrivateThread ticketId={ticket.id} status={ticket.status} />

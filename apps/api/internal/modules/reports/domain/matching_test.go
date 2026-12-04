@@ -5,6 +5,34 @@ import (
 	"testing"
 )
 
+func TestRankActiveTicketsLimitThresholdAndTieBreak(t *testing.T) {
+	report := Report{Title: "Broken lamp"}
+	pool := []ActiveTicketCandidate{
+		{ID: "b", Title: "Lamp"},
+		{ID: "low", Title: "Bench"},
+		{ID: "a", Title: "Lamp"},
+	}
+	for _, tc := range []struct {
+		limit int
+		want  []string
+	}{
+		{limit: 0},
+		{limit: -1},
+		{limit: 1, want: []string{"a"}},
+		{limit: 5, want: []string{"a", "b"}},
+	} {
+		got := RankActiveTickets(report, []string{"lamp"}, nil, pool, tc.limit)
+		if got == nil || len(got) != len(tc.want) {
+			t.Fatalf("limit %d: got %+v, want %v", tc.limit, got, tc.want)
+		}
+		for i, id := range tc.want {
+			if got[i] != (SimilarCandidate{TicketID: id, Similarity: CandidateMinScore}) {
+				t.Errorf("limit %d: got %+v at rank %d, want %s at threshold", tc.limit, got[i], i+1, id)
+			}
+		}
+	}
+}
+
 func TestCosineSimilarity(t *testing.T) {
 	base := &Embedding{Model: "gemini-embedding-001", Dimensions: 3, TextVersion: "v1", Values: []float64{0.6, 0.8, 0.0}}
 	same := &Embedding{Model: "gemini-embedding-001", Dimensions: 3, TextVersion: "v1", Values: []float64{0.6, 0.8, 0.0}}

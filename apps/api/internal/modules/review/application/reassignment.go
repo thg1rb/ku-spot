@@ -15,7 +15,20 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
 )
+
+const maxMoveCandidates = 5
+
+type MoveCandidate struct {
+	Similarity float64       `json:"similarity"`
+	Ticket     TicketSummary `json:"ticket"`
+}
+
+type MoveCandidatesResult struct {
+	AIStatus   string          `json:"aiStatus"`
+	Candidates []MoveCandidate `json:"candidates"`
+}
 
 type MoveReportInput struct {
 	TargetTicketID string `json:"targetTicketId"`
@@ -68,6 +81,7 @@ type ReassignmentStore interface {
 	TicketStatus(context.Context, string) (ticket.TicketStatus, error)
 	ConfirmedReportCount(context.Context, string) (int, error)
 	SelectedConfirmedReports(context.Context, string, []string) ([]report.Report, error)
+	SelfReportedTicketIDs(context.Context, string, []string) ([]string, error)
 	ReassignReports(context.Context, string, string, []string, time.Time) error
 	ActiveSynthesisReferences(context.Context) ([]MergePreviewCategory, []ReevaluationDepartment, error)
 }
@@ -79,6 +93,117 @@ type SplitPreviewer interface {
 func (s *Service) SetReassignment(store ReassignmentStore, previewer SplitPreviewer) {
 	s.reassignment = store
 	s.splitPreviewer = previewer
+}
+
+func (s *Service) ListMoveCandidates(ctx context.Context, actor identity.User, sourceID, reportID string) (MoveCandidatesResult, error) {
+	if err := authorize(actor); err != nil {
+		return MoveCandidatesResult{}, err
+	}
+	if s.reassignment == nil {
+		return MoveCandidatesResult{}, apperror.Unavailable
+	}
+
+	result := MoveCandidatesResult{AIStatus: "UNAVAILABLE", Candidates: []MoveCandidate{}}
+	err := s.reassignment.Snapshot(ctx, func(snapshot context.Context) error {
+		status, err := s.reassignment.TicketStatus(snapshot, sourceID)
+		if err != nil {
+			return err
+		}
+		if err := s.checkTicketSoD(snapshot, sourceID, actor.ID); err != nil {
+			return err
+		}
+		if !ticket.IsActive(status) {
+			return ticket.ErrFinal
+		}
+
+		selected, err := s.reassignment.SelectedConfirmedReports(snapshot, sourceID, []string{reportID})
+		if err != nil {
+			return err
+		}
+		if len(selected) != 1 {
+			return report.ErrNotFound
+		}
+		moved := selected[0]
+		if err := domain.CheckReportSoD(actor.ID, moved.ReporterID); err != nil {
+			return err
+		}
+		if s.matcher == nil {
+			return nil
+		}
+		run, err := s.queries.LatestAnalysis(snapshot, moved.ID)
+		if err != nil {
+			return err
+		}
+		if !hasCurrentMatchEvidence(moved, run) {
+			return nil
+		}
+		candidates, err := s.rankMoveCandidates(snapshot, actor.ID, sourceID, moved, run)
+		if err != nil {
+			return err
+		}
+		result = MoveCandidatesResult{AIStatus: "COMPLETED", Candidates: candidates}
+		return nil
+	})
+	if err != nil {
+		return MoveCandidatesResult{}, err
+	}
+	return result, nil
+}
+
+func (s *Service) rankMoveCandidates(
+	ctx context.Context, actorID, sourceID string, moved report.Report, run *report.AIAnalysisRun,
+) ([]MoveCandidate, error) {
+	pool, err := s.matcher.ListActiveMatchCandidates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(pool))
+	for _, candidate := range pool {
+		if candidate.ID != sourceID {
+			ids = append(ids, candidate.ID)
+		}
+	}
+	excludedIDs, err := s.reassignment.SelfReportedTicketIDs(ctx, actorID, ids)
+	if err != nil {
+		return nil, err
+	}
+	excluded := make(map[string]bool, len(excludedIDs)+1)
+	excluded[sourceID] = true
+	for _, id := range excludedIDs {
+		excluded[id] = true
+	}
+	eligible := make([]report.ActiveTicketCandidate, 0, len(ids))
+	for _, candidate := range pool {
+		if !excluded[candidate.ID] {
+			eligible = append(eligible, candidate)
+		}
+	}
+	ranked := report.RankActiveTickets(moved, run.Keywords, run.Embedding, eligible, maxMoveCandidates)
+	results := make([]MoveCandidate, 0, len(ranked))
+	if len(ranked) == 0 {
+		return results, nil
+	}
+
+	ids = ids[:0]
+	for _, item := range ranked {
+		ids = append(ids, item.TicketID)
+	}
+	rows, _, err := s.queries.Tickets(ctx, actorID, TicketFilter{IDs: ids}, pagination.Query{Page: 1, Size: maxMoveCandidates})
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]TicketSummary, len(rows))
+	for _, row := range rows {
+		if ticket.IsActive(row.Status) && !row.IsSelfReported {
+			byID[row.ID] = row
+		}
+	}
+	for _, item := range ranked {
+		if row, ok := byID[item.TicketID]; ok {
+			results = append(results, MoveCandidate{Similarity: item.Similarity, Ticket: row})
+		}
+	}
+	return results, nil
 }
 
 func (s *Service) MoveReport(ctx context.Context, actor identity.User, sourceID, reportID string, in MoveReportInput) (MoveReportResult, error) {

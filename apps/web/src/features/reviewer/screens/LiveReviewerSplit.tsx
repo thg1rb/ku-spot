@@ -1,13 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { Bot, FilePlus2, FileText, GitBranch, MapPin, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { BackButton } from "@/components/shared/BackButton";
-import { severityLabels } from "@/components/shared/Badges";
+import { SeverityBadge, StatusBadge, severityLabels } from "@/components/shared/Badges";
 import { Choice, labelOptions, namedOptions, PageFrame } from "@/components/shared/Controls";
 import { TextField } from "@/components/shared/FormControls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,6 +27,7 @@ import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { isSeverity } from "@/lib/domain/validation";
 import type { Severity } from "@/types/domain";
+import { ConfirmedReportMetadata } from "../components/ConfirmedReportMetadata";
 import { ReviewDepartmentPicker } from "../components/ReviewDepartmentPicker";
 import {
   ReviewerError,
@@ -56,7 +60,7 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
   const master = useApiResource(getPublicMasterData, validNumber);
   const ticket =
     resource.result.status === "ready" ? resource.result.value : resource.previousValue;
-  const active = !!ticket && isActiveTicket(ticket.status);
+  const active = !!ticket && !ticket.isSelfReported && isActiveTicket(ticket.status);
 
   const [selection, setSelection] = useState<string[]>([]);
   const [primary, setPrimary] = useState("");
@@ -83,6 +87,8 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
     .filter((id) => reports.some((item) => item.id === id))
     .slice(0, Math.max(0, reports.length - 1));
   const primaryID = selected.includes(primary) ? primary : (selected[0] ?? "");
+  const primaryReport = reports.find((report) => report.id === primaryID);
+  const remainingCount = reports.length - selected.length;
   const selectionKey = JSON.stringify([ticket?.reevaluationRevision, selected]);
   const currentPreview = preview?.key === selectionKey ? preview : undefined;
   const references = master.result.status === "ready" ? master.result.value : undefined;
@@ -229,12 +235,19 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
       </PageFrame>
     );
   }
+  if (ticket?.isSelfReported)
+    return <ReviewerSelfReportedAccessDenied ticketNumber={ticketNumber} />;
   if (!ticket) {
     return (
       <PageFrame wide>
-        <div role="status" aria-label="กำลังโหลดเรื่อง" className="grid gap-4 lg:grid-cols-2">
-          <Skeleton className="h-80" />
-          <Skeleton className="h-80" />
+        <div role="status" aria-label="กำลังโหลดเรื่อง" className="grid gap-5">
+          <Skeleton className="h-11 w-36" />
+          <Skeleton className="h-44 w-full" />
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,11fr)_minmax(0,13fr)]">
+            <Skeleton className="h-72" />
+            <Skeleton className="h-80" />
+          </div>
+          <Skeleton className="h-20 w-full" />
         </div>
       </PageFrame>
     );
@@ -247,7 +260,50 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
         label="กลับเรื่องเดิม"
         breadcrumb={{ parent: ticket.ticketNumber, current: "แยกรายงาน" }}
       />
-      <h1 className="text-2xl font-semibold">แยกเป็นเรื่องใหม่</h1>
+      <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
+        <div className="grid lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="grid min-w-0 gap-3 p-5 sm:p-6">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-primary">
+              <GitBranch className="size-4" aria-hidden="true" /> จัดการกลุ่มรายงาน
+            </p>
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-[1.75rem]">
+              แยกเป็นเรื่องใหม่
+            </h1>
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              เลือกรายงานที่เป็นคนละปัญหากับเรื่องเดิม แล้วกำหนดรายละเอียดและหน่วยงานสำหรับเรื่องใหม่
+            </p>
+            <div className="grid gap-1.5 border-t border-border/70 pt-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant="outline" className="font-mono tabular-nums" translate="no">
+                  {ticket.ticketNumber}
+                </Badge>
+                <StatusBadge status={ticket.status} />
+                <SeverityBadge level={ticket.severity} />
+              </div>
+              <p className="font-semibold leading-snug wrap-anywhere">{ticket.title}</p>
+              <LocationLine location={ticket.location.locationName} />
+            </div>
+          </div>
+          <dl className="grid grid-cols-2 divide-x divide-border border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
+            <div className="grid content-center gap-1 p-4">
+              <dt className="text-xs leading-relaxed text-muted-foreground">คงเหลือในเรื่องเดิม</dt>
+              <dd className="font-semibold tabular-nums">
+                <span className="text-2xl">{remainingCount}</span> รายงาน
+              </dd>
+              <dd className="text-xs text-muted-foreground">อย่างน้อย 1 รายงาน</dd>
+            </div>
+            <div className="grid content-center gap-1 p-4">
+              <dt className="text-xs leading-relaxed text-muted-foreground">แยกไปเรื่องใหม่</dt>
+              <dd
+                data-selected={selected.length > 0}
+                className="font-semibold tabular-nums data-[selected=true]:text-primary"
+              >
+                <span className="text-2xl">{selected.length}</span> รายงาน
+              </dd>
+            </div>
+          </dl>
+        </div>
+      </header>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -261,190 +317,336 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
         </Alert>
       ) : (
         <form onSubmit={(event) => void submit(event)} className="grid gap-5">
-          <div className="grid items-start gap-5 lg:grid-cols-2">
-            <fieldset disabled={busy} className="campus-panel grid min-w-0 gap-3 p-4">
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,11fr)_minmax(0,13fr)]">
+            <fieldset
+              disabled={busy}
+              className="campus-panel grid min-w-0 content-start overflow-hidden"
+            >
               <legend className="sr-only">เลือกรายงานที่จะแยก</legend>
-              <h2 className="font-semibold">เลือกรายงานที่จะแยก</h2>
-              <p aria-live="polite" className="text-sm text-muted-foreground">
-                เลือกแล้ว {selected.length} จาก {reports.length} รายงาน ({remainingHint})
-              </p>
-              {reports.map((report) => {
-                const checked = selected.includes(report.id);
-                const atLimit = !checked && selected.length >= reports.length - 1;
-                return (
-                  <article
-                    key={report.id}
-                    className="grid gap-2 rounded-md border border-border p-3"
-                  >
-                    <label className="flex min-h-11 cursor-pointer items-center gap-3">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={atLimit}
-                        onChange={() => toggle(report.id)}
-                        className="size-4 shrink-0 accent-primary"
-                      />
-                      <span className="grid min-w-0 text-start">
-                        <span className="font-mono text-xs">{report.reportNumber}</span>
-                        <span className="text-sm font-medium [overflow-wrap:anywhere]">
-                          {report.aiGeneratedTitle ?? report.title}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
+                <h2 className="flex items-center gap-2 font-semibold">
+                  <FileText className="size-4 text-primary" aria-hidden="true" />
+                  เลือกรายงานที่จะแยก
+                </h2>
+                <Badge variant="outline" aria-live="polite" className="tabular-nums">
+                  เลือกแล้ว {selected.length} / {reports.length - 1} สูงสุด
+                </Badge>
+              </div>
+              <div className="grid gap-3 p-4 sm:p-5">
+                <p className="rounded-md border border-border bg-muted/35 p-3 text-xs leading-relaxed text-muted-foreground">
+                  {remainingHint} เรื่องใหม่จะใช้พิกัดและสถานที่จากรายงานที่เลือกเป็นหลัก
+                </p>
+                {reports.map((report) => {
+                  const checked = selected.includes(report.id);
+                  const atLimit = !checked && selected.length >= reports.length - 1;
+                  return (
+                    <article
+                      key={report.id}
+                      data-selected={checked}
+                      data-locked={atLimit}
+                      className="grid min-w-0 gap-2 rounded-md border border-border bg-card p-3 transition-colors hover:border-(--color-border-strong) data-[locked=true]:bg-muted/40 data-[locked=true]:opacity-85 data-[selected=true]:border-primary data-[selected=true]:border-l-4 data-[selected=true]:bg-(--color-brand-soft)/35"
+                    >
+                      <label className="flex min-h-11 cursor-pointer items-start gap-3 has-[:disabled]:cursor-default">
+                        <input
+                          type="checkbox"
+                          aria-label={`${report.reportNumber} ${report.aiGeneratedTitle ?? report.title}`}
+                          checked={checked}
+                          disabled={atLimit}
+                          onChange={() => toggle(report.id)}
+                          className="mt-1 size-4 shrink-0 accent-primary"
+                        />
+                        <span className="grid min-w-0 gap-1.5 text-start">
+                          <ConfirmedReportMetadata report={report} />
+                          <span className="text-sm font-semibold leading-snug wrap-anywhere">
+                            {report.aiGeneratedTitle ?? report.title}
+                          </span>
                         </span>
-                      </span>
-                    </label>
-                    <p className="text-sm text-muted-foreground">
-                      {[report.location.locationName, report.location.detailNote]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                    <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">
-                      {report.description}
-                    </p>
-                    {atLimit && <p className="text-xs text-muted-foreground">{remainingHint}</p>}
-                    {checked && (
-                      <>
-                        <EvidenceGallery images={reviewerImages(report.images)} />
-                        <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 rounded-full border border-border px-3 text-sm has-[:checked]:border-primary">
-                          <input
-                            type="radio"
-                            name="primary-location"
-                            checked={primaryID === report.id}
-                            onChange={() => setPrimary(report.id)}
-                            className="accent-primary"
-                          />
-                          ใช้พิกัด/สถานที่นี้เป็นหลัก
-                          <span className="sr-only"> {report.reportNumber}</span>
-                        </label>
-                      </>
-                    )}
-                  </article>
-                );
-              })}
+                      </label>
+                      <LocationLine
+                        location={report.location.locationName}
+                        detailNote={report.location.detailNote}
+                      />
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed wrap-anywhere">
+                        {report.description}
+                      </p>
+                      {atLimit && (
+                        <Badge variant="outline" className="max-w-full whitespace-normal">
+                          คงไว้ในเรื่องเดิม · ต้องเหลืออย่างน้อย 1 รายงาน
+                        </Badge>
+                      )}
+                      {checked && (
+                        <>
+                          {report.images.length > 0 && (
+                            <EvidenceGallery images={reviewerImages(report.images)} />
+                          )}
+                          <label className="flex min-h-11 w-fit cursor-pointer items-center gap-2 rounded-full border border-border px-3 text-sm leading-relaxed has-[:checked]:border-primary has-[:checked]:bg-card has-[:checked]:font-medium has-[:checked]:text-primary">
+                            <input
+                              type="radio"
+                              name="primary-location"
+                              checked={primaryID === report.id}
+                              onChange={() => setPrimary(report.id)}
+                              className="accent-primary"
+                            />
+                            <MapPin className="size-4 shrink-0" aria-hidden="true" />
+                            ใช้พิกัด/สถานที่นี้เป็นหลัก
+                            <span className="sr-only"> {report.reportNumber}</span>
+                          </label>
+                        </>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
             </fieldset>
 
-            <section className="campus-panel grid min-w-0 gap-4 p-4">
-              <h2 className="font-semibold">รายละเอียดเรื่องใหม่</h2>
-              <div className="grid gap-2 rounded-md border border-border bg-surface-subtle p-3">
-                <Button
-                  type="button"
+            <section className="campus-panel grid min-w-0 content-start overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
+                <h2 className="flex items-center gap-2 font-semibold">
+                  <FilePlus2 className="size-4 text-primary" aria-hidden="true" />
+                  รายละเอียดเรื่องใหม่
+                </h2>
+                <Badge
                   variant="outline"
-                  className="min-h-11 w-fit whitespace-normal"
-                  disabled={
-                    busy ||
-                    resource.isRefreshing ||
-                    selected.length === 0 ||
-                    currentPreview?.status === "loading"
-                  }
-                  onClick={() => void loadPreview()}
+                  data-tone={valid ? "success" : "neutral"}
+                  aria-live="polite"
                 >
-                  {currentPreview?.status === "loading"
-                    ? "กำลังสรุปรายงาน…"
-                    : "ให้ AI ช่วยสรุปจากรายงานที่เลือก"}
-                </Button>
-                {currentPreview?.status === "error" && (
-                  <Alert data-tone={currentPreview.unavailable ? "warning" : "danger"}>
-                    <AlertTitle>
-                      {currentPreview.unavailable ? "AI ยังสรุปรายงานชุดนี้ไม่ได้" : "สร้างคำแนะนำไม่สำเร็จ"}
-                    </AlertTitle>
-                    <AlertDescription>
-                      {currentPreview.unavailable
-                        ? "กรอกข้อมูลด้วยตนเองและแยกรายงานต่อได้"
-                        : currentPreview.message}
-                    </AlertDescription>
-                  </Alert>
-                )}
-                {currentPreview?.status === "ready" && (
-                  <div className="grid gap-2 text-sm" aria-live="polite">
-                    <p className="font-medium">{currentPreview.data.suggestedTitle}</p>
-                    <p className="whitespace-pre-wrap">{currentPreview.data.suggestedSummary}</p>
-                    <p>
-                      ระดับความรุนแรง {severityLabels[currentPreview.data.suggestedSeverity]}
-                      {currentPreview.data.severityConfidence !== null && (
-                        <> · ความมั่นใจ {Math.round(currentPreview.data.severityConfidence * 100)}%</>
-                      )}
+                  {valid ? "พร้อมสร้างเรื่องใหม่" : "กรอกข้อมูลให้ครบ"}
+                </Badge>
+              </div>
+              <div className="grid min-w-0 gap-4 p-4 sm:p-5">
+                <div className="grid gap-3 rounded-lg border border-border bg-muted/35 p-4">
+                  <div>
+                    <h3 className="flex items-center gap-2 text-sm font-semibold">
+                      <Bot className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                      ให้ AI ช่วยสรุปข้อมูลเรื่องใหม่
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      ตรวจสอบและแก้ไขคำแนะนำก่อนยืนยันแยกรายงาน
                     </p>
-                    {suggestedCategory && <p>ประเภทปัญหา {suggestedCategory.name}</p>}
-                    {suggestedDepartments.length > 0 && (
-                      <p>
-                        หน่วยงานที่แนะนำ {suggestedDepartments.map((item) => item.name).join(", ")}
-                      </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11 w-fit whitespace-normal"
+                    disabled={
+                      busy ||
+                      resource.isRefreshing ||
+                      selected.length === 0 ||
+                      currentPreview?.status === "loading"
+                    }
+                    onClick={() => void loadPreview()}
+                  >
+                    {currentPreview?.status === "loading" && (
+                      <RefreshCw className="motion-safe:animate-spin" aria-hidden="true" />
                     )}
-                    {currentPreview.data.rationale && <p>{currentPreview.data.rationale}</p>}
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="min-h-11 w-fit"
-                      disabled={busy || !references}
-                      onClick={() => applySuggestion(currentPreview.data)}
+                    {currentPreview?.status === "loading"
+                      ? "กำลังสรุปรายงาน…"
+                      : "ให้ AI ช่วยสรุปจากรายงานที่เลือก"}
+                  </Button>
+                  {currentPreview?.status === "error" && (
+                    <Alert data-tone={currentPreview.unavailable ? "warning" : "danger"}>
+                      <AlertTitle>
+                        {currentPreview.unavailable
+                          ? "AI ยังสรุปรายงานชุดนี้ไม่ได้"
+                          : "สร้างคำแนะนำไม่สำเร็จ"}
+                      </AlertTitle>
+                      <AlertDescription>
+                        {currentPreview.unavailable
+                          ? "กรอกข้อมูลด้วยตนเองและแยกรายงานต่อได้"
+                          : `${currentPreview.message} กรอกข้อมูลด้วยตนเองและแยกรายงานต่อได้`}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                  {currentPreview?.status === "ready" && (
+                    <div
+                      className="grid min-w-0 gap-2 rounded-md border border-(--color-brand-border) bg-card p-3.5 text-sm leading-relaxed wrap-anywhere"
+                      aria-live="polite"
                     >
-                      ใช้คำแนะนำ
-                    </Button>
+                      <p className="font-semibold">{currentPreview.data.suggestedTitle}</p>
+                      <p className="whitespace-pre-wrap">{currentPreview.data.suggestedSummary}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <SeverityBadge level={currentPreview.data.suggestedSeverity} />
+                        {currentPreview.data.severityConfidence !== null && (
+                          <Badge variant="outline" className="tabular-nums">
+                            ความมั่นใจ {Math.round(currentPreview.data.severityConfidence * 100)}%
+                          </Badge>
+                        )}
+                        {suggestedCategory && (
+                          <Badge variant="outline" className="max-w-full whitespace-normal">
+                            ประเภทปัญหา {suggestedCategory.name}
+                          </Badge>
+                        )}
+                        {suggestedDepartments.map((item) => (
+                          <Badge
+                            key={item.id}
+                            variant="outline"
+                            className="max-w-full whitespace-normal"
+                          >
+                            หน่วยงานที่แนะนำ {item.name}
+                          </Badge>
+                        ))}
+                      </div>
+                      {currentPreview.data.rationale && (
+                        <p className="border-t border-border/70 pt-2 text-muted-foreground">
+                          {currentPreview.data.rationale}
+                        </p>
+                      )}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-11 w-fit"
+                        disabled={busy || !references}
+                        onClick={() => applySuggestion(currentPreview.data)}
+                      >
+                        ใช้คำแนะนำ
+                      </Button>
+                    </div>
+                  )}
+                </div>
+                {master.result.status === "loading" && (
+                  <Skeleton role="status" aria-label="กำลังโหลดข้อมูลอ้างอิง" className="h-12" />
+                )}
+                {master.result.status === "error" && (
+                  <ReviewerError
+                    message={reviewerErrorMessage(master.result.error)}
+                    retry={master.reload}
+                  />
+                )}
+                {primaryReport && (
+                  <div className="grid gap-1 rounded-md border border-border bg-muted/30 px-3.5 py-2.5">
+                    <p className="text-xs font-semibold leading-relaxed">
+                      พิกัดและสถานที่ของเรื่องใหม่ (จาก{" "}
+                      <span className="font-mono" translate="no">
+                        {primaryReport.reportNumber}
+                      </span>
+                      )
+                    </p>
+                    <LocationLine
+                      location={primaryReport.location.locationName}
+                      detailNote={primaryReport.location.detailNote}
+                    />
                   </div>
                 )}
+                <FieldGroup>
+                  <CountedField
+                    label="ชื่อเรื่อง (1–200 ตัวอักษร)"
+                    required
+                    disabled={busy}
+                    length={titleLength}
+                    limit={200}
+                    value={title}
+                    onChange={setTitle}
+                  />
+                  <CountedField
+                    label="สรุปปัญหา (1–5000 ตัวอักษร)"
+                    required
+                    multiline
+                    disabled={busy}
+                    length={summaryLength}
+                    limit={5000}
+                    value={summary}
+                    onChange={setSummary}
+                  />
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Choice
+                      label="ประเภทปัญหา"
+                      searchable
+                      value={category}
+                      options={namedOptions(categories)}
+                      disabled={busy || !references}
+                      onChange={setCategory}
+                    />
+                    <Choice
+                      label="ระดับความรุนแรง"
+                      value={severity}
+                      options={labelOptions(severityLabels)}
+                      disabled={busy}
+                      onChange={(value) => {
+                        if (isSeverity(value)) setSeverity(value);
+                      }}
+                    />
+                  </div>
+                  <ReviewDepartmentPicker
+                    label="หน่วยงานที่รับผิดชอบ"
+                    options={activeDepartments}
+                    selected={departments}
+                    disabled={busy || !references}
+                    onChange={setDepartments}
+                  />
+                </FieldGroup>
               </div>
-              {master.result.status === "loading" && (
-                <Skeleton role="status" aria-label="กำลังโหลดข้อมูลอ้างอิง" className="h-12" />
-              )}
-              {master.result.status === "error" && (
-                <ReviewerError
-                  message={reviewerErrorMessage(master.result.error)}
-                  retry={master.reload}
-                />
-              )}
-              <FieldGroup>
-                <TextField
-                  label="ชื่อเรื่อง (1–200 ตัวอักษร)"
-                  required
-                  disabled={busy}
-                  invalid={titleLength > 200}
-                  value={title}
-                  onChange={setTitle}
-                />
-                <TextField
-                  label="สรุปปัญหา (1–5000 ตัวอักษร)"
-                  required
-                  multiline
-                  disabled={busy}
-                  invalid={summaryLength > 5000}
-                  value={summary}
-                  onChange={setSummary}
-                />
-                <Choice
-                  label="ประเภทปัญหา"
-                  searchable
-                  value={category}
-                  options={namedOptions(categories)}
-                  disabled={busy || !references}
-                  onChange={setCategory}
-                />
-                <Choice
-                  label="ระดับความรุนแรง"
-                  value={severity}
-                  options={labelOptions(severityLabels)}
-                  disabled={busy}
-                  onChange={(value) => {
-                    if (isSeverity(value)) setSeverity(value);
-                  }}
-                />
-                <ReviewDepartmentPicker
-                  label="หน่วยงานที่รับผิดชอบ"
-                  options={activeDepartments}
-                  selected={departments}
-                  disabled={busy || !references}
-                  onChange={setDepartments}
-                />
-              </FieldGroup>
             </section>
           </div>
-          <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card p-3">
-            <p className="text-sm text-muted-foreground">
-              ย้าย {selected.length} รายงาน ระบบจะประเมินเรื่องเดิมใหม่และแจ้งผู้ส่งรายงาน
-            </p>
-            <Button type="submit" disabled={!valid || busy} className="min-h-11">
-              {busy ? "กำลังแยกรายงาน…" : "ยืนยันแยกเป็นเรื่องใหม่"}
-            </Button>
+          <footer className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card/98 p-4 shadow-sm">
+            <div className="grid gap-1">
+              <p className="text-sm font-medium leading-relaxed tabular-nums">
+                แยก {selected.length} รายงานไปยังเรื่องใหม่ · คงเหลือ {remainingCount} รายงานใน{" "}
+                <span className="font-mono" translate="no">
+                  {ticket.ticketNumber}
+                </span>
+              </p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                ระบบจะประเมินเรื่องเดิมใหม่และแจ้งผู้ส่งรายงานทางอีเมล
+              </p>
+              {!valid && (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {selected.length === 0
+                    ? "เลือกรายงานอย่างน้อย 1 รายงาน"
+                    : "กรอกข้อมูลเรื่องใหม่ให้ครบก่อนยืนยัน"}
+                </p>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {busy ? (
+                <Button type="button" variant="outline" className="min-h-11" disabled>
+                  ยกเลิก
+                </Button>
+              ) : (
+                <Button asChild variant="outline" className="min-h-11">
+                  <Link href={sourcePath}>ยกเลิก</Link>
+                </Button>
+              )}
+              <Button type="submit" disabled={!valid || busy} className="min-h-11">
+                {busy ? "กำลังแยกรายงาน…" : "ยืนยันแยกเป็นเรื่องใหม่"}
+              </Button>
+            </div>
           </footer>
         </form>
       )}
     </PageFrame>
+  );
+}
+
+function LocationLine({ location, detailNote }: { location: string; detailNote?: string | null }) {
+  const text = [location, detailNote].filter(Boolean).join(" · ");
+  if (!text) return null;
+  return (
+    <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground wrap-anywhere">
+      <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <span>{text}</span>
+    </p>
+  );
+}
+
+function CountedField({
+  length,
+  limit,
+  ...field
+}: Omit<React.ComponentProps<typeof TextField>, "invalid" | "describedBy"> & {
+  length: number;
+  limit: number;
+}) {
+  const counterID = useId();
+  return (
+    <div className="grid min-w-0 gap-1">
+      <TextField {...field} invalid={length > limit} describedBy={counterID} />
+      <p
+        id={counterID}
+        data-invalid={length > limit}
+        className="text-end text-xs text-muted-foreground tabular-nums data-[invalid=true]:text-destructive"
+      >
+        {length}/{limit}
+      </p>
+    </div>
   );
 }

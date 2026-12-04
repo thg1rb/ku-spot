@@ -17,7 +17,7 @@ const (
 )
 
 // ActiveTicketCandidate holds the read-only attributes of an Active Ticket needed
-// to rank duplicate candidates for a pending Report (BR-AI-001..005).
+// to rank duplicate candidates for a Report (BR-AI-001..005).
 type ActiveTicketCandidate struct {
 	ID         string
 	Title      string
@@ -45,12 +45,35 @@ func MatchActiveTickets(
 	reportEmbedding *Embedding,
 	activeTickets []ActiveTicketCandidate,
 ) MatchOutcome {
-	outcome := MatchOutcome{
-		Decision:          AINoMatch,
-		SimilarCandidates: []SimilarCandidate{},
+	ranked := RankActiveTickets(report, reportKeywords, reportEmbedding, activeTickets, MaxSimilarCandidates)
+	outcome := MatchOutcome{Decision: AINoMatch, SimilarCandidates: ranked}
+
+	if len(ranked) > 0 && ranked[0].Similarity >= MatchedThreshold {
+		topID := ranked[0].TicketID
+		topScore := int(math.Round(ranked[0].Similarity))
+		if topScore < 0 {
+			topScore = 0
+		}
+		if topScore > 100 {
+			topScore = 100
+		}
+		outcome.Decision = AIMatched
+		outcome.CandidateTicketID = &topID
+		outcome.CandidateSimilarity = &topScore
 	}
-	if len(activeTickets) == 0 {
-		return outcome
+	return outcome
+}
+
+// RankActiveTickets scores eligible Active Tickets and returns up to limit matches in rank order.
+func RankActiveTickets(
+	report Report,
+	reportKeywords []string,
+	reportEmbedding *Embedding,
+	activeTickets []ActiveTicketCandidate,
+	limit int,
+) []SimilarCandidate {
+	if limit <= 0 || len(activeTickets) == 0 {
+		return []SimilarCandidate{}
 	}
 
 	reportText := strings.ToLower(strings.Join([]string{report.Title, report.Description, strings.Join(reportKeywords, " ")}, " "))
@@ -89,25 +112,10 @@ func MatchActiveTickets(
 		return ranked[i].TicketID < ranked[j].TicketID
 	})
 
-	if len(ranked) > MaxSimilarCandidates {
-		ranked = ranked[:MaxSimilarCandidates]
+	if len(ranked) > limit {
+		ranked = ranked[:limit]
 	}
-	outcome.SimilarCandidates = ranked
-
-	if len(ranked) > 0 && ranked[0].Similarity >= MatchedThreshold {
-		topID := ranked[0].TicketID
-		topScore := int(math.Round(ranked[0].Similarity))
-		if topScore < 0 {
-			topScore = 0
-		}
-		if topScore > 100 {
-			topScore = 100
-		}
-		outcome.Decision = AIMatched
-		outcome.CandidateTicketID = &topID
-		outcome.CandidateSimilarity = &topScore
-	}
-	return outcome
+	return ranked
 }
 
 // RescaleCosineRelevance stretches embedding cosine similarity from [CosineBaseline, 1.0]
@@ -122,16 +130,17 @@ func RescaleCosineRelevance(cos float64) float64 {
 	return (cos - CosineBaseline) / (1 - CosineBaseline)
 }
 
+// Valid reports whether the embedding has usable model and dimension metadata.
+func (e *Embedding) Valid() bool {
+	return e != nil && strings.TrimSpace(e.Model) != "" &&
+		e.Dimensions > 0 && len(e.Values) == e.Dimensions
+}
+
 // CosineSimilarity returns clamped cosine similarity in [0, 1] when both embeddings
 // exist and share identical (Model, Dimensions, TextVersion).
 func CosineSimilarity(a, b *Embedding) float64 {
-	if a == nil || b == nil {
-		return 0
-	}
-	if a.Model == "" || a.Model != b.Model ||
-		a.Dimensions <= 0 || a.Dimensions != b.Dimensions ||
-		a.TextVersion != b.TextVersion ||
-		len(a.Values) != a.Dimensions || len(b.Values) != b.Dimensions {
+	if !a.Valid() || !b.Valid() || a.Model != b.Model ||
+		a.Dimensions != b.Dimensions || a.TextVersion != b.TextVersion {
 		return 0
 	}
 	var dot, normA, normB float64

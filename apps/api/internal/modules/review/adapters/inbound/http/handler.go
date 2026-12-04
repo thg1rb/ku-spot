@@ -82,6 +82,19 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		value, err := s.GetTicket(c.Context(), actor, number)
 		return respond(c, 200, value, err)
 	})
+	read("/tickets/:ticketId/reports/:reportId/move-candidates", func(c fiber.Ctx) error {
+		ticketID := c.Params("ticketId")
+		reportID := c.Params("reportId")
+		if err := normalizeID(&ticketID); err != nil {
+			return err
+		}
+		if err := normalizeID(&reportID); err != nil {
+			return err
+		}
+		actor, _ := auth.Actor(c)
+		value, err := s.ListMoveCandidates(c.Context(), actor, ticketID, reportID)
+		return respond(c, 200, value, err)
+	})
 	write(fiber.MethodPost, "/reports/:id/confirm-new", mutation("id", 201,
 		func(ctx context.Context, actor identity.User, id string, in app.ConfirmNewInput) (app.ConfirmResult, error) {
 			if err := normalizeConfirmation(&in.Confirmation); err != nil {

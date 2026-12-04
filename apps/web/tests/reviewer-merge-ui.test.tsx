@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import type { ReactNode } from "react";
+import { toast } from "sonner";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Option } from "@/components/shared/Controls";
@@ -150,6 +151,7 @@ function open(element: ReactNode) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   push.mockReset();
 });
 
@@ -383,7 +385,7 @@ const splitReports = [1, 2, 3].map((number) => ({
   reportNumber: `RPT-2026-0000${number}`,
   version: 1,
   title: `Lamp ${number}`,
-  aiGeneratedTitle: null,
+  aiGeneratedTitle: number === 1 ? "AI lamp title" : null,
   description: `Report description ${number}`,
   location: { ...sourceTicket.location, locationName: `Gate ${number}` },
   images: [],
@@ -392,6 +394,9 @@ const splitReports = [1, 2, 3].map((number) => ({
 }));
 const detailPath = `/api/v1/reviewer/tickets/${sourceTicket.ticketNumber}`;
 const movePath = `/api/v1/reviewer/tickets/${sourceTicket.id}/reports/${splitReports[0].id}/move`;
+const moveCandidatesPath = `${movePath}-candidates`;
+const movePickerLabel = /ค้นหาและเลือกเรื่องปลายทาง/;
+const ticketListPath = "/api/v1/reviewer/tickets?";
 const splitPath = `/api/v1/reviewer/tickets/${sourceTicket.id}/split`;
 
 it.each([false, true])(
@@ -400,6 +405,7 @@ it.each([false, true])(
     const submit = vi.fn();
     const fetch = installFetch((path, options) => {
       if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+      if (path === moveCandidatesPath) return fail(503, "SERVICE_UNAVAILABLE");
       if (path.startsWith("/api/v1/reviewer/tickets?")) {
         return Response.json({
           items: [sourceTicket, targetTicket],
@@ -428,12 +434,21 @@ it.each([false, true])(
     );
     fireEvent.click(screen.getByRole("button", { name: /ย้ายเรื่อง RPT-2026-00001/ }));
     const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "Burst" } });
+    expect(await within(dialog).findByText(/โหลดเรื่องที่แนะนำไม่สำเร็จ/)).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: "ลองอีกครั้ง" })).toBeTruthy();
+    expect(fetch.mock.calls.filter(([path]) => path.startsWith(ticketListPath))).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: movePickerLabel }));
+    const search = within(dialog).getByRole("combobox", { name: "ค้นหาเลขเรื่องหรือชื่อเรื่อง" });
+    fireEvent.change(search, { target: { value: "Burst" } });
     await waitFor(() =>
       expect(fetch.mock.calls.some(([path]) => path.includes("q=Burst"))).toBe(true),
     );
-    expect(within(dialog).queryByRole("radio", { name: /TKT-2026-00001/ })).toBeNull();
-    fireEvent.click(await within(dialog).findByRole("radio", { name: /TKT-2026-00002/ }));
+    expect(within(dialog).queryByRole("option", { name: /TKT-2026-00001/ })).toBeNull();
+    const option = await within(dialog).findByRole("option", { name: /TKT-2026-00002 - Burst/ });
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(search.getAttribute("aria-activedescendant")).toBe(option.id);
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(within(dialog).queryByRole("listbox")).toBeNull();
     const confirm = within(dialog).getByRole("button", { name: "ยืนยันย้ายรายงาน" });
     act(() => {
       confirm.click();
@@ -481,6 +496,8 @@ it.each([
         ? fail(status, code)
         : Response.json({ ...sourceTicket, status: "RESOLVED", reports: splitReports });
     }
+    if (path === moveCandidatesPath)
+      return Response.json({ aiStatus: "UNAVAILABLE", candidates: [] });
     if (path.startsWith("/api/v1/reviewer/tickets?")) {
       return Response.json({
         items: [targetTicket],
@@ -491,29 +508,167 @@ it.each([
   });
   open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
   fireEvent.click(await screen.findByRole("button", { name: /ย้ายเรื่อง RPT-2026-00001/ }));
-  fireEvent.click(await screen.findByRole("radio", { name: /TKT-2026-00002/ }));
+  fireEvent.click(screen.getByRole("button", { name: movePickerLabel }));
+  fireEvent.click(await screen.findByRole("option", { name: /TKT-2026-00002/ }));
   fireEvent.click(screen.getByRole("button", { name: "ยืนยันย้ายรายงาน" }));
   await waitFor(() => expect(reads).toBe(2));
   await waitFor(() => expect(screen.queryByRole("button", { name: /ย้ายเรื่อง/ })).toBeNull());
 });
 
+it.each([
+  [409, "TICKET_IS_FINAL", "เรื่องนี้แก้ไขเสร็จแล้ว กรุณาตรวจสอบสถานะล่าสุด"],
+  [404, "NOT_FOUND", "ไม่พบรายงานหรือเรื่องที่ระบุ"],
+  [403, "SEPARATION_OF_DUTIES_VIOLATION", "คุณไม่สามารถตรวจสอบรายงานหรือเรื่องที่คุณเป็นผู้แจ้งได้"],
+] as const)("closes and refreshes on shortlist conflict %s %s", async (status, code, message) => {
+  const errorToast = vi.spyOn(toast, "error");
+  const fetch = installFetch((path) => {
+    if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+    if (path === moveCandidatesPath) return fail(status, code);
+    return fail(500, "INTERNAL_ERROR");
+  });
+
+  open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: "ย้ายเรื่อง RPT-2026-00001" }));
+  await waitFor(() => expect(errorToast).toHaveBeenCalledExactlyOnceWith(message));
+  await screen.findByRole("button", { name: "ย้ายเรื่อง RPT-2026-00001" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fetch.mock.calls.filter(([path]) => path === detailPath)).toHaveLength(2);
+  expect(fetch.mock.calls.filter(([path]) => path.startsWith(ticketListPath))).toHaveLength(0);
+});
+
+it("fetches Move destinations only while open and refreshes page one on reopen", async () => {
+  let initialPageReads = 0;
+  let searchSignal: AbortSignal | null | undefined;
+  const nextTitle = "Fresh active destination";
+  const fetch = installFetch((path, options) => {
+    if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+    if (path === moveCandidatesPath)
+      return Response.json({ aiStatus: "COMPLETED", candidates: [] });
+    if (path.startsWith(ticketListPath)) {
+      if (path.includes("q=Burst")) {
+        searchSignal = options.signal;
+        return new Promise<Response>((_, reject) => {
+          searchSignal?.addEventListener("abort", () => reject(searchSignal?.reason), {
+            once: true,
+          });
+        });
+      }
+      initialPageReads++;
+      return Response.json({
+        items: [
+          { ...targetTicket, title: initialPageReads === 1 ? targetTicket.title : nextTitle },
+        ],
+        pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+      });
+    }
+    return fail(500, "INTERNAL_ERROR");
+  });
+  const listCalls = () => fetch.mock.calls.filter(([path]) => path.startsWith(ticketListPath));
+
+  open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: "ย้ายเรื่อง RPT-2026-00001" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByText("0 เรื่อง")).toBeTruthy();
+  expect(listCalls()).toHaveLength(0);
+
+  const trigger = dialog.getByRole("button", { name: movePickerLabel });
+  fireEvent.keyDown(trigger, { key: "ArrowDown" });
+  const search = dialog.getByRole<HTMLInputElement>("combobox", { name: "ค้นหาเลขเรื่องหรือชื่อเรื่อง" });
+  await dialog.findByRole("option", { name: /Burst water pipe/ });
+  fireEvent.change(search, { target: { value: "Burst" } });
+  expect(fireEvent.keyDown(search, { key: "Home" })).toBe(true);
+  expect(fireEvent.keyDown(search, { key: "End" })).toBe(true);
+  expect(fireEvent.keyDown(search, { key: "ArrowDown" })).toBe(true);
+  await waitFor(() => expect(searchSignal).toBeDefined());
+  fireEvent.keyDown(search, { key: "Escape" });
+  expect(searchSignal?.aborted).toBe(true);
+  expect(dialog.queryByRole("listbox")).toBeNull();
+
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
+  expect(listCalls()).toHaveLength(2);
+  fireEvent.click(trigger);
+  expect(dialog.queryByRole("option", { name: /Burst water pipe/ })).toBeNull();
+  expect(await dialog.findByRole("option", { name: /Fresh active destination/ })).toBeTruthy();
+  expect(listCalls().map(([path]) => path)).toEqual([
+    ticketListPath + "page=1&pageSize=25",
+    ticketListPath + "q=Burst&page=1&pageSize=25",
+    ticketListPath + "page=1&pageSize=25",
+  ]);
+});
+
+it("closes and aborts the destination picker when a Move starts", async () => {
+  let listSignal: AbortSignal | null | undefined;
+  let finishMove: (response: Response) => void = () => {};
+  installFetch((path, options) => {
+    if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+    if (path === moveCandidatesPath)
+      return Response.json({
+        aiStatus: "COMPLETED",
+        candidates: [{ similarity: 85, ticket: targetTicket }],
+      });
+    if (path.startsWith(ticketListPath)) {
+      listSignal = options.signal;
+      return new Promise<Response>((_, reject) => {
+        listSignal?.addEventListener("abort", () => reject(listSignal?.reason), { once: true });
+      });
+    }
+    if (path === movePath)
+      return new Promise<Response>((resolve) => {
+        finishMove = resolve;
+      });
+    return fail(500, "INTERNAL_ERROR");
+  });
+  open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: "ย้ายเรื่อง RPT-2026-00001" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(await dialog.findByRole("button", { name: /เลือกเรื่องนี้/ }));
+  const trigger = dialog.getByRole<HTMLButtonElement>("button", { name: movePickerLabel });
+  fireEvent.click(trigger);
+  expect(dialog.getByRole("listbox")).toBeTruthy();
+
+  fireEvent.click(dialog.getByRole("button", { name: "ยืนยันย้ายรายงาน" }));
+  expect(trigger.disabled).toBe(true);
+  expect(dialog.queryByRole("listbox")).toBeNull();
+  expect(listSignal?.aborted).toBe(true);
+
+  finishMove(fail(503, "SERVICE_UNAVAILABLE"));
+  await waitFor(() => expect(trigger.disabled).toBe(false));
+  expect(dialog.queryByRole("listbox")).toBeNull();
+});
+
 it("filters self-reported Move destinations and offers the next page", async () => {
   installFetch((path) => {
     if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+    if (path === moveCandidatesPath)
+      return Response.json({ aiStatus: "UNAVAILABLE", candidates: [] });
     const secondPage = new URL(path, "http://localhost").searchParams.get("page") === "2";
     return Response.json({
       items: secondPage
         ? [targetTicket]
-        : [sourceTicket, { ...targetTicket, isSelfReported: true }],
+        : [
+            sourceTicket,
+            { ...targetTicket, isSelfReported: true },
+            { ...targetTicket, status: "RESOLVED" },
+          ],
       pagination: { page: secondPage ? 2 : 1, pageSize: 25, totalItems: 26, totalPages: 2 },
     });
   });
   open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
   fireEvent.click(await screen.findByRole("button", { name: /ย้ายเรื่อง RPT-2026-00001/ }));
+  expect(await screen.findByText(/ไม่มีข้อมูลความคล้ายจาก AI/)).toBeTruthy();
+  expect(screen.queryByText("0 เรื่อง")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: movePickerLabel }));
   expect(await screen.findByText(/ไม่มีเรื่องปลายทางอื่นในหน้านี้/)).toBeTruthy();
-  expect(screen.queryByRole("radio")).toBeNull();
+  expect(within(screen.getByRole("listbox")).queryByRole("option")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "ถัดไป" }));
-  expect(await screen.findByRole("radio", { name: /TKT-2026-00002/ })).toBeTruthy();
+  expect(await screen.findByRole("option", { name: /TKT-2026-00002/ })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "ค้นหาเลขเรื่องหรือชื่อเรื่อง" }), {
+    key: "Escape",
+  });
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeTruthy();
 });
 
 it("keeps Move discoverable on a single-Report Ticket and opens the Merge handoff directly", async () => {
@@ -529,8 +684,92 @@ it("keeps Move discoverable on a single-Report Ticket and opens the Merge handof
     within(dialog).getByRole("link", { name: "ไปหน้ารวมเคส (Merge)" }).getAttribute("href"),
   ).toBe(`/reviewer/tickets/merge?source=${sourceTicket.ticketNumber}`);
   expect(screen.queryByRole("link", { name: "แยกเป็นเรื่องใหม่" })).toBeNull();
-  expect(fetch.mock.calls.some(([path]) => path.startsWith("/api/v1/reviewer/tickets?"))).toBe(
-    false,
+  expect(
+    fetch.mock.calls.some(
+      ([path]) => path.startsWith("/api/v1/reviewer/tickets?") || path === moveCandidatesPath,
+    ),
+  ).toBe(false);
+});
+
+it("shows ranked Move advice and synchronizes both ways with manual selection", async () => {
+  const other = {
+    ...targetTicket,
+    id: "other",
+    ticketNumber: "TKT-2026-00003",
+    title: "Gate walkway",
+  };
+  installFetch((path) => {
+    if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+    if (path === moveCandidatesPath)
+      return Response.json({
+        aiStatus: "COMPLETED",
+        candidates: [
+          { similarity: 86.5, ticket: targetTicket },
+          { similarity: 51.2, ticket: other },
+        ],
+      });
+    if (path.startsWith("/api/v1/reviewer/tickets?"))
+      return Response.json({
+        items: [other, targetTicket],
+        pagination: { page: 1, pageSize: 25, totalItems: 2, totalPages: 1 },
+      });
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
+  const trigger = await screen.findByRole("button", { name: "ย้ายเรื่อง RPT-2026-00001" });
+  const article = trigger.closest("article")!;
+  const report = within(article);
+  expect(report.getByRole("heading", { level: 3 })).toBeTruthy();
+  expect(report.queryByText(/ภาพหลักฐาน/)).toBeNull();
+  const detach = report.getByRole("button", { name: "ถอนและปฏิเสธ RPT-2026-00001" });
+  expect(trigger.parentElement).toBe(detach.parentElement);
+  expect([trigger, detach].every((button) => button.classList.contains("min-h-11"))).toBe(true);
+  fireEvent.click(trigger);
+  const dialog = within(await screen.findByRole("dialog"));
+  const source = within(dialog.getByRole("region", { name: "รายงานที่จะย้าย" }));
+  const destination = within(dialog.getByRole("region", { name: "เรื่องปลายทาง" }));
+  expect(source.getByText(splitReports[0].reportNumber)).toBeTruthy();
+  expect(source.getByText(splitReports[0].aiGeneratedTitle ?? splitReports[0].title)).toBeTruthy();
+  expect(destination.getByText("ยังไม่ได้เลือกเรื่องปลายทาง")).toBeTruthy();
+  const picker = dialog.getByRole<HTMLButtonElement>("button", {
+    name: /ค้นหาและเลือกเรื่องปลายทาง เลือกเรื่องปลายทาง/,
+  });
+  expect(picker.labels?.[0]?.textContent).toBe("ค้นหาและเลือกเรื่องปลายทาง");
+  await dialog.findByText("อันดับ 1 · ความมั่นใจ 87%");
+  const recommendations = dialog.getAllByRole("listitem");
+  expect(recommendations.map((item) => item.textContent)).toEqual([
+    expect.stringContaining("อันดับ 1 · ความมั่นใจ 87%"),
+    expect.stringContaining("อันดับ 2 · ความมั่นใจ 51%"),
+  ]);
+  const suggestion = within(recommendations[0]).getByRole("button", { name: /เลือกเรื่องนี้/ });
+  fireEvent.click(suggestion);
+  expect(suggestion.getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(suggestion);
+  expect(suggestion.getAttribute("aria-pressed")).toBe("false");
+  expect(destination.getByText("ยังไม่ได้เลือกเรื่องปลายทาง")).toBeTruthy();
+  fireEvent.click(suggestion);
+  expect(destination.getByRole("status").textContent).toContain(targetTicket.ticketNumber);
+  expect(destination.getByText(targetTicket.title)).toBeTruthy();
+  fireEvent.click(
+    dialog.getByRole("button", {
+      name: `ค้นหาและเลือกเรื่องปลายทาง ${targetTicket.ticketNumber} - ${targetTicket.title}`,
+    }),
+  );
+  fireEvent.click(await dialog.findByRole("option", { name: /TKT-2026-00003 - Gate walkway/ }));
+  expect(
+    within(recommendations[1])
+      .getByRole("button", { name: /เลือกเรื่องนี้/ })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(
+    dialog.getByRole("button", { name: "ค้นหาและเลือกเรื่องปลายทาง TKT-2026-00003 - Gate walkway" }),
+  ).toBeTruthy();
+  expect(destination.getByRole("status").textContent).toContain(other.ticketNumber);
+  fireEvent.click(dialog.getByRole("button", { name: "ล้าง" }));
+  expect(destination.getByText("ยังไม่ได้เลือกเรื่องปลายทาง")).toBeTruthy();
+  expect(document.activeElement).toBe(picker);
+  expect(dialog.getByRole<HTMLButtonElement>("button", { name: "ยืนยันย้ายรายงาน" }).disabled).toBe(
+    true,
   );
 });
 
@@ -573,11 +812,19 @@ it("enforces Split selection and location, ignores stale AI, and submits after a
   });
 
   open(<ReviewerSplitScreen ticketNumber={sourceTicket.ticketNumber} />);
-  const check = (number: number) =>
-    screen.getByRole<HTMLInputElement>("checkbox", { name: new RegExp(`RPT-2026-0000${number}`) });
+  const check = (number: number) => {
+    const report = splitReports[number - 1];
+    return screen.getByRole<HTMLInputElement>("checkbox", {
+      name: `${report.reportNumber} ${report.aiGeneratedTitle ?? report.title}`,
+    });
+  };
   const radio = (number: number) =>
     screen.getByRole<HTMLInputElement>("radio", { name: new RegExp(`RPT-2026-0000${number}`) });
   await screen.findByRole("heading", { name: "เลือกรายงานที่จะแยก" });
+  expect(screen.getByText(sourceTicket.title)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "ยกเลิก" }).getAttribute("href")).toBe(
+    `/reviewer/tickets/${sourceTicket.ticketNumber}`,
+  );
   const previewButton = () =>
     screen.getByRole<HTMLButtonElement>("button", { name: "ให้ AI ช่วยสรุปจากรายงานที่เลือก" });
   const submitButton = screen.getByRole<HTMLButtonElement>("button", { name: "ยืนยันแยกเป็นเรื่องใหม่" });
@@ -591,6 +838,8 @@ it("enforces Split selection and location, ignores stale AI, and submits after a
   expect(check(3).disabled).toBe(true);
   fireEvent.click(check(1));
   expect(radio(2).checked).toBe(true);
+  expect(screen.getByText(/พิกัดและสถานที่ของเรื่องใหม่/).textContent).toContain("RPT-2026-00002");
+  expect(screen.getByText(/แยก 1 รายงานไปยังเรื่องใหม่ · คงเหลือ 2 รายงาน/)).toBeTruthy();
   expect(check(3).disabled).toBe(false);
   resolveOld?.(Response.json({ ...splitAdvice, suggestedTitle: "Old AI title" }));
   fireEvent.click(previewButton());
@@ -607,6 +856,7 @@ it("enforces Split selection and location, ignores stale AI, and submits after a
   expect(submitButton.disabled).toBe(true);
   fireEvent.change(title, { target: { value: " ".concat("ก".repeat(201)) } });
   expect(submitButton.disabled).toBe(true);
+  expect(screen.getByText("201/200").getAttribute("data-invalid")).toBe("true");
   fireEvent.change(title, { target: { value: "  Manual title  " } });
   fireEvent.click(previewButton());
   await waitFor(() => expect(pendingPreviewSignal).toBeTruthy());
