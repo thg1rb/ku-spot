@@ -354,3 +354,67 @@ func TestClientMergeTickets(t *testing.T) {
 		t.Fatalf("unexpected response: %+v", res)
 	}
 }
+
+func TestPreviewSplitTicketsUsesAdvisorySynthesis(t *testing.T) {
+	for _, tc := range []struct {
+		name, confidence string
+		want             float64
+	}{
+		{name: "absent"},
+		{name: "zero", confidence: `,"confidence":0`},
+		{name: "nonzero", confidence: `,"confidence":0.81`, want: 0.81},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/v1/triage/summarize-ticket" {
+					t.Errorf("unexpected gateway request: %s %s", r.Method, r.URL.Path)
+				}
+				var input SummarizeTicketRequest
+				if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+					t.Errorf("decode synthesis input: %v", err)
+				}
+				if input.IncludeEmbedding || len(input.Reports) != 2 || len(input.Categories) != 1 || len(input.Departments) != 1 ||
+					input.CurrentTicket != nil || r.Header.Get("X-API-Key") != "test-key" {
+					t.Errorf("unexpected synthesis input: %+v", input)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"ticket_title":" Lamp ","ticket_description":" Repair lamps ","severity":{"level":"LOW","reason":"Low risk"` +
+					tc.confidence + `},"classification":{"category_code":"lighting"},"keywords":["lamp"]}`))
+			}))
+			defer server.Close()
+
+			res, got, err := NewClient(server.URL, "test-key").PreviewSplitTickets(t.Context(), SummarizeTicketRequest{
+				Reports: []TicketReportSource{{Title: "Lamp 1"}, {Title: "Lamp 2"}}, IncludeEmbedding: true,
+				Categories: []CategoryOption{{Code: "lighting"}}, Departments: []DepartmentOption{{Code: "operations"}},
+			})
+			if err != nil || res.TicketTitle != "Lamp" || res.TicketDescription != "Repair lamps" ||
+				res.Severity.Level != "LOW" || res.Severity.Reason != "Low risk" ||
+				res.Classification == nil || res.Classification.CategoryCode != "lighting" {
+				t.Fatalf("unexpected synthesis response: %+v, %v", res, err)
+			}
+			if res.Severity.Confidence != tc.want || (tc.confidence == "" && got != nil) ||
+				(tc.confidence != "" && (got == nil || *got != tc.want)) {
+				t.Fatalf("unexpected confidence: optional=%v, response=%v", got, res.Severity.Confidence)
+			}
+		})
+	}
+}
+
+func TestPreviewSplitTicketsRejectsBlankOutput(t *testing.T) {
+	for _, tc := range []struct{ name, body string }{
+		{name: "title", body: `{"ticket_title":" ","ticket_description":"Repair lamps"}`},
+		{name: "description", body: `{"ticket_title":"Lamp","ticket_description":" "}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			_, _, err := NewClient(server.URL, "test-key").PreviewSplitTickets(t.Context(), SummarizeTicketRequest{})
+			if !errors.Is(err, ErrUnavailable) {
+				t.Fatalf("expected unavailable, got %v", err)
+			}
+		})
+	}
+}

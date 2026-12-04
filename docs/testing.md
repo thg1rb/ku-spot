@@ -89,3 +89,7 @@ Before releasing prompt, model, or similarity scoring changes in `apps/ai`, benc
 * **Latency & Reliability:** p50 / p95 inference latency under the `15s` upstream budget and valid JSON schema compliance rate (`100%` after parser/validation layer).
 
 Private thread acceptance includes mixed and image-only messages, session ordering, status-gated reads, sanitized attachments, and storage failure retry on all resolution paths.
+
+### Reviewer Report reassignment
+
+Exercise Move and Split cardinality, role and ownership guards, opposite-direction locking, rollback, location copying, public redaction, live thread access changes, revision-pinned AI and embeddings, event constraints, and owner-only reassignment outbox delivery. Verify optional Preview success, outage, and stale selections in the Reviewer UI.

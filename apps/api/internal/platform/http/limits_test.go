@@ -40,10 +40,12 @@ func TestDecodeJSONSizeLimit(t *testing.T) {
 		}
 		return c.SendStatus(204)
 	})
+	// Sending and decoding a 4 MiB JSON body under -race and parallel CI load can exceed Fiber's 1s default test timeout.
+	testConfig := fiber.TestConfig{Timeout: 15 * time.Second}
 	atLimit := "\"" + strings.Repeat("x", maxJSONBytes-2) + "\""
 	valid := httptest.NewRequest(http.MethodPost, "/api/v1/example", strings.NewReader(atLimit))
 	valid.Header.Set("Content-Type", "application/json")
-	res, err := app.Test(valid)
+	res, err := app.Test(valid, testConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +71,7 @@ func TestDecodeJSONSizeLimit(t *testing.T) {
 		if compressed {
 			req.Header.Set("Content-Encoding", "gzip")
 		}
-		res, err := app.Test(req)
+		res, err := app.Test(req, testConfig)
 		if err != nil {
 			t.Fatal(err)
 		}

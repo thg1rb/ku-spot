@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Option } from "@/components/shared/Controls";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import ReviewerMergeScreen from "@/features/reviewer/screens/ReviewerMergeScreen";
+import ReviewerSplitScreen from "@/features/reviewer/screens/ReviewerSplitScreen";
 import ReviewerQueueScreen from "@/features/reviewer/screens/ReviewerQueueScreen";
 import ReviewerTicketScreen from "@/features/reviewer/screens/ReviewerTicketScreen";
+import { reviewerErrorMessage } from "@/features/reviewer/liveReviewer";
+import { ApiError } from "@/lib/api/client";
 import type { ReviewerTicketDetail } from "@/lib/api/reviewer";
 import type { Role } from "@/types/domain";
 
@@ -126,13 +129,14 @@ const fail = (status: number, code: string) =>
 function installFetch(
   handle: (path: string, options: RequestInit) => Response | Promise<Response>,
   roles: Role[] | null = ["REVIEWER"],
+  loadMaster = () => Promise.resolve(Response.json(master)),
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
       return roles
         ? Response.json({ id: "session-reviewer", username: "reviewer", roles })
         : fail(401, "UNAUTHENTICATED");
-    if (path === "/api/v1/public/master-data") return Response.json(master);
+    if (path === "/api/v1/public/master-data") return loadMaster();
     return handle(path, options);
   });
   vi.stubGlobal("fetch", fetch);
@@ -372,4 +376,318 @@ it("does not mask 409 TICKET_IS_FINAL preview error as AI unavailable and clears
     ),
   ).toBeTruthy();
   expect(previewCalls).toBe(1);
+});
+
+const splitReports = [1, 2, 3].map((number) => ({
+  id: `report-${number}`,
+  reportNumber: `RPT-2026-0000${number}`,
+  version: 1,
+  title: `Lamp ${number}`,
+  aiGeneratedTitle: null,
+  description: `Report description ${number}`,
+  location: { ...sourceTicket.location, locationName: `Gate ${number}` },
+  images: [],
+  reporterUsername: "reporter",
+  submittedAt: stamp,
+}));
+const detailPath = `/api/v1/reviewer/tickets/${sourceTicket.ticketNumber}`;
+const movePath = `/api/v1/reviewer/tickets/${sourceTicket.id}/reports/${splitReports[0].id}/move`;
+const splitPath = `/api/v1/reviewer/tickets/${sourceTicket.id}/split`;
+
+it.each([false, true])(
+  "moves a Report or hands a stale last-Report attempt to Merge (%s)",
+  async (last) => {
+    const submit = vi.fn();
+    const fetch = installFetch((path, options) => {
+      if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+      if (path.startsWith("/api/v1/reviewer/tickets?")) {
+        return Response.json({
+          items: [sourceTicket, targetTicket],
+          pagination: { page: 1, pageSize: 25, totalItems: 2, totalPages: 1 },
+        });
+      }
+      if (path === movePath) {
+        submit(JSON.parse(String(options.body)));
+        return last
+          ? fail(409, "LAST_REPORT_USE_MERGE")
+          : Response.json({
+              reportId: splitReports[0].id,
+              reportNumber: splitReports[0].reportNumber,
+              sourceTicketId: sourceTicket.id,
+              sourceTicketNumber: sourceTicket.ticketNumber,
+              targetTicketId: targetTicket.id,
+              targetTicketNumber: targetTicket.ticketNumber,
+            });
+      }
+      return fail(404, "NOT_FOUND");
+    });
+
+    open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
+    expect((await screen.findByRole("link", { name: "แยกเป็นเรื่องใหม่" })).getAttribute("href")).toBe(
+      `/reviewer/tickets/${sourceTicket.ticketNumber}/split`,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /ย้ายเรื่อง RPT-2026-00001/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "Burst" } });
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([path]) => path.includes("q=Burst"))).toBe(true),
+    );
+    expect(within(dialog).queryByRole("radio", { name: /TKT-2026-00001/ })).toBeNull();
+    fireEvent.click(await within(dialog).findByRole("radio", { name: /TKT-2026-00002/ }));
+    const confirm = within(dialog).getByRole("button", { name: "ยืนยันย้ายรายงาน" });
+    act(() => {
+      confirm.click();
+      confirm.click();
+    });
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledExactlyOnceWith({ targetTicketId: targetTicket.id }),
+    );
+    if (last) {
+      expect(
+        (await within(dialog).findByRole("link", { name: "ไปหน้ารวมเคส (Merge)" })).getAttribute(
+          "href",
+        ),
+      ).toBe(`/reviewer/tickets/merge?source=${sourceTicket.ticketNumber}`);
+      expect(fetch.mock.calls.filter(([path]) => path === detailPath)).toHaveLength(1);
+      fireEvent.keyDown(dialog, { key: "Escape" });
+    }
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() =>
+      expect(fetch.mock.calls.filter(([path]) => path === detailPath)).toHaveLength(2),
+    );
+  },
+);
+
+it("explains that the last Report must use Merge", () => {
+  const error = new ApiError(409, {
+    code: "LAST_REPORT_USE_MERGE",
+    message: "",
+    details: {},
+    requestId: null,
+  });
+  expect(reviewerErrorMessage(error)).toMatch(/รายงานสุดท้าย.*รวมเคส/);
+});
+
+it.each([
+  [409, "TICKET_IS_FINAL"],
+  [404, "NOT_FOUND"],
+] as const)("refreshes the Move source after %s %s", async (status, code) => {
+  let reads = 0;
+  installFetch((path) => {
+    if (path === detailPath) {
+      reads++;
+      if (reads === 1) return Response.json({ ...sourceTicket, reports: splitReports });
+      return code === "NOT_FOUND"
+        ? fail(status, code)
+        : Response.json({ ...sourceTicket, status: "RESOLVED", reports: splitReports });
+    }
+    if (path.startsWith("/api/v1/reviewer/tickets?")) {
+      return Response.json({
+        items: [targetTicket],
+        pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+      });
+    }
+    return fail(status, code);
+  });
+  open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: /ย้ายเรื่อง RPT-2026-00001/ }));
+  fireEvent.click(await screen.findByRole("radio", { name: /TKT-2026-00002/ }));
+  fireEvent.click(screen.getByRole("button", { name: "ยืนยันย้ายรายงาน" }));
+  await waitFor(() => expect(reads).toBe(2));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /ย้ายเรื่อง/ })).toBeNull());
+});
+
+it("filters self-reported Move destinations and offers the next page", async () => {
+  installFetch((path) => {
+    if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+    const secondPage = new URL(path, "http://localhost").searchParams.get("page") === "2";
+    return Response.json({
+      items: secondPage
+        ? [targetTicket]
+        : [sourceTicket, { ...targetTicket, isSelfReported: true }],
+      pagination: { page: secondPage ? 2 : 1, pageSize: 25, totalItems: 26, totalPages: 2 },
+    });
+  });
+  open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: /ย้ายเรื่อง RPT-2026-00001/ }));
+  expect(await screen.findByText(/ไม่มีเรื่องปลายทางอื่นในหน้านี้/)).toBeTruthy();
+  expect(screen.queryByRole("radio")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "ถัดไป" }));
+  expect(await screen.findByRole("radio", { name: /TKT-2026-00002/ })).toBeTruthy();
+});
+
+it("keeps Move discoverable on a single-Report Ticket and opens the Merge handoff directly", async () => {
+  const fetch = installFetch((path) =>
+    path === detailPath
+      ? Response.json({ ...sourceTicket, reports: [splitReports[0]] })
+      : fail(404, "NOT_FOUND"),
+  );
+  open(<ReviewerTicketScreen ticketNumber={sourceTicket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: /ย้ายเรื่อง RPT-2026-00001/ }));
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByRole("link", { name: "ไปหน้ารวมเคส (Merge)" }).getAttribute("href"),
+  ).toBe(`/reviewer/tickets/merge?source=${sourceTicket.ticketNumber}`);
+  expect(screen.queryByRole("link", { name: "แยกเป็นเรื่องใหม่" })).toBeNull();
+  expect(fetch.mock.calls.some(([path]) => path.startsWith("/api/v1/reviewer/tickets?"))).toBe(
+    false,
+  );
+});
+
+const splitAdvice = {
+  suggestedTitle: "AI title",
+  suggestedSummary: "AI summary",
+  suggestedCategoryId: "cat-1",
+  suggestedSeverity: "HIGH",
+  severityConfidence: 0.81,
+  rationale: "เหตุผลจากรายงาน",
+  recommendedDepartmentIds: [deptA.id],
+  keywords: [],
+  modelVersion: "test",
+};
+
+it("enforces Split selection and location, ignores stale AI, and submits after an outage", async () => {
+  let resolveOld: ((response: Response) => void) | undefined;
+  const submit = vi.fn();
+  let previews = 0;
+  let pendingPreviewSignal: AbortSignal | null | undefined;
+  installFetch((path, options) => {
+    if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+    if (path === `${splitPath}/preview`) {
+      previews++;
+      if (previews === 1)
+        return new Promise<Response>((resolve) => {
+          resolveOld = resolve;
+        });
+      if (previews === 2) return Response.json(splitAdvice);
+      if (previews === 3) return fail(503, "SERVICE_UNAVAILABLE");
+      if (previews === 4) throw new TypeError("network unavailable");
+      pendingPreviewSignal = options.signal;
+      return new Promise<Response>(() => {});
+    }
+    if (path === splitPath) {
+      submit(JSON.parse(String(options.body)));
+      return Response.json({ newTicketNumber: targetTicket.ticketNumber }, { status: 201 });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+
+  open(<ReviewerSplitScreen ticketNumber={sourceTicket.ticketNumber} />);
+  const check = (number: number) =>
+    screen.getByRole<HTMLInputElement>("checkbox", { name: new RegExp(`RPT-2026-0000${number}`) });
+  const radio = (number: number) =>
+    screen.getByRole<HTMLInputElement>("radio", { name: new RegExp(`RPT-2026-0000${number}`) });
+  await screen.findByRole("heading", { name: "เลือกรายงานที่จะแยก" });
+  const previewButton = () =>
+    screen.getByRole<HTMLButtonElement>("button", { name: "ให้ AI ช่วยสรุปจากรายงานที่เลือก" });
+  const submitButton = screen.getByRole<HTMLButtonElement>("button", { name: "ยืนยันแยกเป็นเรื่องใหม่" });
+  expect(previewButton().disabled).toBe(true);
+  expect(submitButton.disabled).toBe(true);
+  fireEvent.click(check(1));
+  expect(radio(1).checked).toBe(true);
+  fireEvent.click(previewButton());
+  await waitFor(() => expect(resolveOld).toBeDefined());
+  fireEvent.click(check(2));
+  expect(check(3).disabled).toBe(true);
+  fireEvent.click(check(1));
+  expect(radio(2).checked).toBe(true);
+  expect(check(3).disabled).toBe(false);
+  resolveOld?.(Response.json({ ...splitAdvice, suggestedTitle: "Old AI title" }));
+  fireEvent.click(previewButton());
+  expect(await screen.findByText(/ความมั่นใจ 81%/)).toBeTruthy();
+  expect(screen.queryByText("Old AI title")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "ใช้คำแนะนำ" }));
+  expect(submitButton.disabled).toBe(false);
+  fireEvent.click(previewButton());
+  expect(await screen.findByText("กรอกข้อมูลด้วยตนเองและแยกรายงานต่อได้")).toBeTruthy();
+  fireEvent.click(previewButton());
+  expect(await screen.findByText("กรอกข้อมูลด้วยตนเองและแยกรายงานต่อได้")).toBeTruthy();
+  const title = screen.getByRole<HTMLInputElement>("textbox", { name: /ชื่อเรื่อง/ });
+  fireEvent.change(title, { target: { value: " ".repeat(3) } });
+  expect(submitButton.disabled).toBe(true);
+  fireEvent.change(title, { target: { value: " ".concat("ก".repeat(201)) } });
+  expect(submitButton.disabled).toBe(true);
+  fireEvent.change(title, { target: { value: "  Manual title  " } });
+  fireEvent.click(previewButton());
+  await waitFor(() => expect(pendingPreviewSignal).toBeTruthy());
+  const form = submitButton.form!;
+  act(() => {
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+  });
+  await waitFor(() =>
+    expect(push).toHaveBeenCalledWith(`/reviewer/tickets/${targetTicket.ticketNumber}`),
+  );
+  expect(pendingPreviewSignal?.aborted).toBe(true);
+  expect(submit).toHaveBeenCalledExactlyOnceWith({
+    reportIds: [splitReports[1].id],
+    primaryLocationReportId: splitReports[1].id,
+    title: "Manual title",
+    summary: "AI summary",
+    categoryId: "cat-1",
+    severity: "HIGH",
+    departmentIds: [deptA.id],
+  });
+});
+
+it.each(["TICKET_IS_FINAL", "LAST_REPORT_REMAINING_REQUIRED"])(
+  "refreshes the Split source and clears stale selection after %s",
+  async (code) => {
+    let reads = 0;
+    installFetch((path) => {
+      if (path === detailPath) {
+        reads++;
+        const updated = reads > 1;
+        return Response.json({
+          ...sourceTicket,
+          status: updated && code === "TICKET_IS_FINAL" ? "RESOLVED" : sourceTicket.status,
+          reports: updated ? splitReports.slice(0, 2) : splitReports,
+        });
+      }
+      return fail(409, code);
+    });
+    open(<ReviewerSplitScreen ticketNumber={sourceTicket.ticketNumber} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: /RPT-2026-00001/ }));
+    fireEvent.click(screen.getByRole("button", { name: "ให้ AI ช่วยสรุปจากรายงานที่เลือก" }));
+    const message = code === "TICKET_IS_FINAL" ? /กรุณาตรวจสอบสถานะล่าสุด/ : /กรุณาตรวจสอบรายการล่าสุด/;
+    expect((await screen.findByRole("alert")).textContent).toMatch(message);
+    await waitFor(() => expect(reads).toBe(2));
+    if (code === "TICKET_IS_FINAL") {
+      expect(await screen.findByText(/เรื่องนี้ปิดงานแล้ว/)).toBeTruthy();
+    } else {
+      await waitFor(() =>
+        expect(screen.queryByRole("checkbox", { name: /RPT-2026-00003/ })).toBeNull(),
+      );
+      expect(
+        screen.getByRole<HTMLInputElement>("checkbox", { name: /RPT-2026-00001/ }).checked,
+      ).toBe(false);
+      expect(
+        screen.getByRole<HTMLButtonElement>("button", { name: "ยืนยันแยกเป็นเรื่องใหม่" }).disabled,
+      ).toBe(true);
+    }
+  },
+);
+
+it("shows Split recommendation names and waits for master data before applying advice", async () => {
+  let resolveMaster!: (value: Response) => void;
+  const delayedMaster = new Promise<Response>((resolve) => {
+    resolveMaster = resolve;
+  });
+  installFetch(
+    (path) => {
+      if (path === detailPath) return Response.json({ ...sourceTicket, reports: splitReports });
+      return Response.json(splitAdvice);
+    },
+    ["REVIEWER"],
+    () => delayedMaster,
+  );
+  open(<ReviewerSplitScreen ticketNumber={sourceTicket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("checkbox", { name: /RPT-2026-00001/ }));
+  fireEvent.click(screen.getByRole("button", { name: "ให้ AI ช่วยสรุปจากรายงานที่เลือก" }));
+  const apply = await screen.findByRole<HTMLButtonElement>("button", { name: "ใช้คำแนะนำ" });
+  expect(apply.disabled).toBe(true);
+  resolveMaster(Response.json(master));
+  expect(await screen.findByText("ประเภทปัญหา ไฟฟ้า")).toBeTruthy();
+  expect(screen.getByText("หน่วยงานที่แนะนำ ซ่อมบำรุง")).toBeTruthy();
+  expect(apply.disabled).toBe(false);
 });

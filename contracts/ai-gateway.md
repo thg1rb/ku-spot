@@ -49,7 +49,7 @@ The AI Gateway is strictly **stateless** and acts solely as a **Decision Support
 
 ## 4. Ticket Re-evaluation Freshness Invariants (`UC-AI-003`)
 
-* Each re-evaluation triggered by `UC-REV-002` is pinned to `tickets.reevaluation_revision` (`ticket_ai_reevaluations.ticket_revision`), and prior unreviewed runs are marked `is_outdated = true` under `SELECT ... FOR UPDATE` on `tickets`.
+* Each automatic re-evaluation triggered by `UC-REV-002`, `UC-REV-009`, or `UC-REV-010` is pinned to `tickets.reevaluation_revision` (`ticket_ai_reevaluations.ticket_revision`), and prior unreviewed runs are marked `is_outdated = true` under `SELECT ... FOR UPDATE` on `tickets`.
 * `apps/api` updates only the triggered `reevalId` row (`status = 'COMPLETED'` or `'FAILED'`), never mutating live Ticket fields without Reviewer approval (`BR-AI-015`) and never allowing slower earlier runs to supersede newer revisions (`409 STALE_REEVALUATION` on stale apply).
 * Severity suggestions MUST be grounded in physical hazard/impact rubric signals — never upgraded solely because linked Report count increased (`BR-AI-013`).
 
@@ -68,3 +68,7 @@ As defined by `ErrorResponse` in [contracts/ai-triage.v1.yaml](ai-triage.v1.yaml
   }
 }
 ```
+
+### Split preview
+
+For UC-REV-010, API sends the selected Confirmed Reports, active candidate Categories and Departments, and `include_embedding: false` to `/v1/triage/summarize-ticket`. A valid selection over the gateway’s 50-Report limit uses the manual fallback.

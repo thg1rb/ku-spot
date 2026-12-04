@@ -185,6 +185,7 @@ type SummarizeTicketRequest struct {
 	CurrentTicket    *CurrentTicketInput  `json:"current_ticket,omitempty"`
 	Reports          []TicketReportSource `json:"reports"`
 	Departments      []DepartmentOption   `json:"departments,omitempty"`
+	Categories       []CategoryOption     `json:"categories,omitempty"`
 	IncludeEmbedding bool                 `json:"include_embedding"`
 }
 
@@ -368,6 +369,32 @@ func (c *Client) SummarizeTicket(ctx context.Context, input SummarizeTicketReque
 	return c.postTicketSynthesis(ctx, "/v1/triage/summarize-ticket", input)
 }
 
+// PreviewSplitTickets synthesizes advisory fields without generating an embedding.
+func (c *Client) PreviewSplitTickets(ctx context.Context, input SummarizeTicketRequest) (SummarizeTicketResponse, *float64, error) {
+	input.IncludeEmbedding = false
+	input.Domain = "campus_facilities"
+	input.Language = "th"
+	var out struct {
+		SummarizeTicketResponse
+		Severity struct {
+			SeverityResult
+			Confidence *float64 `json:"confidence"`
+		} `json:"severity"`
+	}
+	if err := c.postJSON(ctx, "/v1/triage/summarize-ticket", input, &out); err != nil {
+		return SummarizeTicketResponse{}, nil, err
+	}
+	out.SummarizeTicketResponse.Severity = out.Severity.SeverityResult
+	if out.Severity.Confidence != nil {
+		out.SummarizeTicketResponse.Severity.Confidence = *out.Severity.Confidence
+	}
+	response, err := normalizeTicketSynthesis(out.SummarizeTicketResponse, "/v1/triage/summarize-ticket")
+	if err != nil {
+		return SummarizeTicketResponse{}, nil, err
+	}
+	return response, out.Severity.Confidence, nil
+}
+
 func (c *Client) MergeTickets(ctx context.Context, input MergeTicketsRequest) (MergeTicketsResponse, error) {
 	if input.Domain == "" {
 		input.Domain = "campus_facilities"
@@ -383,6 +410,10 @@ func (c *Client) postTicketSynthesis(ctx context.Context, path string, input any
 	if err := c.postJSON(ctx, path, input, &out); err != nil {
 		return SummarizeTicketResponse{}, err
 	}
+	return normalizeTicketSynthesis(out, path)
+}
+
+func normalizeTicketSynthesis(out SummarizeTicketResponse, path string) (SummarizeTicketResponse, error) {
 	out.TicketTitle = strings.TrimSpace(out.TicketTitle)
 	out.TicketDescription = strings.TrimSpace(out.TicketDescription)
 	if out.TicketTitle == "" || out.TicketDescription == "" {

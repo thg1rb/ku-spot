@@ -147,7 +147,7 @@ AI operates strictly as a **Decision Support System**:
   4. **Duplicate / Ticket Matching** comparing against **Active Tickets only**, using Images + Description + Location + extracted keywords and semantic embedding vectors (the AI Gateway produces unit-normalized report/ticket embeddings and keywords while `apps/api` computes hybrid cosine similarity + keyword matching + spatial proximity ranking without a recency penalty). Returns either `MATCHED` (ranked Active Ticket candidates + similarity %) or `NO_MATCH` (prepares an unpublished `Ticket Candidate`).
   5. **Multi-Department Recommendation** based on Category, Description, Location, Images, and Department responsibility scopes.
   6. **Report Title** generation (short summary of each Report for Ticket Detail) and **Ticket Title / Summary (Description)** synthesis across all linked Reports.
-  7. **Ticket Re-evaluation (`UC-AI-003`):** Triggered when a Confirmed Report is added to an Existing Active Ticket. Produces recommendations and updated ticket vectors only; never mutates final Ticket fields without Reviewer approval (`BR-AI-014`, `BR-AI-015`).
+  7. **Ticket Re-evaluation (`UC-AI-003`):** Triggered when Confirmed Report membership changes on an existing Active Ticket through attachment, Move, or Split. Produces recommendations and updated ticket vectors only; never mutates final Ticket fields without Reviewer approval (`BR-AI-014`, `BR-AI-015`).
 * **Hard Guardrails:** AI must **never** confirm, reject, resolve, delete, hide, or mutate final operational Tickets (`BR-AI-016`..`019`).
 * **Failure Resilience:** AI timeouts, errors, or outages must **never** block Report submission or manual Reviewer operations (`BR-GEN-008`, `BR-AI-020`).
 
@@ -195,7 +195,7 @@ AI operates strictly as a **Decision Support System**:
 
 ### 6.5 Major Event Email Notifications (`BR-NOT-001`..`006`)
 
-* Confirmation of a new or existing Ticket and rejection of a Report email the affected Report’s owner.
+* Confirmation of a new or existing Ticket and rejection of a Report email the affected Report’s owner. Move and Split email the active owner of each reassigned Report.
 * Each thread opening emails distinct active Confirmed Reporters with the Ticket reference, opener role or department, timestamp, and private thread link.
 * Department progress updates email distinct active Confirmed Reporters the progress note and attached evidence. Auto-resolution emails them the resolution summary, completion notes and evidence from currently assigned completed departments, and a Feedback link. Each email includes Thai plain text and HTML. Affected-only users are excluded.
 

@@ -103,6 +103,41 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		func(ctx context.Context, actor identity.User, id string, in rejectRequest) (app.ReportResult, error) {
 			return s.Reject(ctx, actor, id, in.ExpectedVersion, in.Reason)
 		}))
+	write(fiber.MethodPost, "/tickets/:ticketId/reports/:reportId/move", func(c fiber.Ctx) error {
+		reportID := c.Params("reportId")
+		if err := normalizeID(&reportID); err != nil {
+			return err
+		}
+		return mutation("ticketId", 200, func(ctx context.Context, actor identity.User, sourceID string, in app.MoveReportInput) (app.MoveReportResult, error) {
+			if err := normalizeID(&in.TargetTicketID); err != nil {
+				return app.MoveReportResult{}, err
+			}
+			return s.MoveReport(ctx, actor, sourceID, reportID, in)
+		})(c)
+	})
+	write(fiber.MethodPost, "/tickets/:ticketId/split/preview", mutation("ticketId", 200,
+		func(ctx context.Context, actor identity.User, id string, in app.SplitPreviewRequest) (app.SplitPreview, error) {
+			if err := normalizeIDs(in.ReportIDs); err != nil {
+				return app.SplitPreview{}, err
+			}
+			return s.PreviewSplit(ctx, actor, id, in)
+		}))
+	write(fiber.MethodPost, "/tickets/:ticketId/split", mutation("ticketId", 201,
+		func(ctx context.Context, actor identity.User, id string, in app.SplitTicketInput) (app.SplitTicketResult, error) {
+			if err := normalizeID(&in.PrimaryLocationReportID); err != nil {
+				return app.SplitTicketResult{}, err
+			}
+			if err := normalizeID(&in.CategoryID); err != nil {
+				return app.SplitTicketResult{}, err
+			}
+			if err := normalizeIDs(in.ReportIDs); err != nil {
+				return app.SplitTicketResult{}, err
+			}
+			if err := normalizeIDs(in.DepartmentIDs); err != nil {
+				return app.SplitTicketResult{}, err
+			}
+			return s.SplitTicket(ctx, actor, id, in)
+		}))
 	write(fiber.MethodPost, "/tickets/merge/preview", writeBody(200,
 		func(ctx context.Context, actor identity.User, in app.PreviewMergeInput) (app.MergeTicketsPreview, error) {
 			if err := normalizeID(&in.SourceTicketID); err != nil {
@@ -294,6 +329,10 @@ func mapError(err error) error {
 		return apperror.NotFound
 	case errors.Is(err, domain.ErrStaleReevaluation):
 		return apperror.New(409, "STALE_REEVALUATION", "The ticket re-evaluation is outdated or already reviewed.")
+	case errors.Is(err, domain.ErrLastReportUseMerge):
+		return apperror.New(409, "LAST_REPORT_USE_MERGE", "Use ticket merge to move the last confirmed report.")
+	case errors.Is(err, domain.ErrLastReportRemaining):
+		return apperror.New(409, "LAST_REPORT_REMAINING_REQUIRED", "Leave at least one confirmed report on the source ticket.")
 	case errors.Is(err, ticket.ErrFinal):
 		return apperror.New(409, "TICKET_IS_FINAL", "The ticket is resolved.")
 	case errors.Is(err, report.ErrTransition):

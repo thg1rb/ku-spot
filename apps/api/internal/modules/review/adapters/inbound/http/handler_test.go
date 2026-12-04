@@ -122,6 +122,38 @@ func TestReviewerMiddleware(t *testing.T) {
 	}
 }
 
+func TestReassignmentMiddleware(t *testing.T) {
+	for _, route := range []struct{ name, path string }{
+		{name: "move", path: "/tickets/" + reportID + "/reports/" + reportID + "/move"},
+		{name: "preview split", path: "/tickets/" + reportID + "/split/preview"},
+		{name: "split", path: "/tickets/" + reportID + "/split"},
+	} {
+		t.Run(route.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				name   string
+				role   identity.Role
+				origin string
+				status int
+				code   string
+			}{
+				{name: "guest", origin: origin, status: 401, code: "UNAUTHENTICATED"},
+				{name: "reporter", role: identity.Reporter, origin: origin, status: 403, code: "FORBIDDEN"},
+				{name: "staff", role: identity.Staff, origin: origin, status: 403, code: "FORBIDDEN"},
+				{name: "bad origin", role: identity.Reviewer, origin: "https://invalid.example", status: 403, code: "FORBIDDEN"},
+				{name: "admin", role: identity.Administrator, origin: origin, status: 403, code: "ADMIN_NON_OPERATIONAL"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					server, cookie := testServer(tc.role)
+					if tc.role == "" {
+						cookie = nil
+					}
+					request(t, server, cookie, http.MethodPost, prefix+route.path, "{}", tc.origin, tc.status, tc.code)
+				})
+			}
+		})
+	}
+}
+
 func TestReviewerRequestValidation(t *testing.T) {
 	server, cookie := testServer(identity.Reviewer)
 	for _, tc := range []struct{ method, path, body string }{
@@ -136,6 +168,10 @@ func TestReviewerRequestValidation(t *testing.T) {
 		{"GET", "/tickets/bad", ""},
 		{"POST", "/reports/bad/confirm-new", "{}"},
 		{"POST", "/reports/" + reportID + "/confirm-existing", `{"targetTicketId":"bad"}`},
+		{"POST", "/tickets/" + reportID + "/reports/bad/move", `{"targetTicketId":"` + reportID + `"}`},
+		{"POST", "/tickets/" + reportID + "/reports/" + reportID + "/move", `{"targetTicketId":"bad"}`},
+		{"POST", "/tickets/" + reportID + "/split/preview", `{"reportIds":["bad"]}`},
+		{"POST", "/tickets/" + reportID + "/split", `{"primaryLocationReportId":"bad"}`},
 		{"POST", "/tickets/merge/preview", `{"sourceTicketId":"bad","targetTicketId":"` + reportID + `"}`},
 		{"POST", "/tickets/merge", `{"sourceTicketId":"` + reportID + `","targetTicketId":"bad","title":"x","summary":"y","categoryId":"` + reportID + `","severity":"HIGH","departmentIds":["` + reportID + `"]}`},
 		{"PUT", "/tickets/" + reportID + "/departments", `{"departmentIds":["bad"]}`},
@@ -162,6 +198,9 @@ func TestReviewerErrorMapping(t *testing.T) {
 		{domain.ErrSoD, 403, "SEPARATION_OF_DUTIES_VIOLATION"}, {report.ErrNotFound, 404, "NOT_FOUND"},
 		{ticket.ErrNotFound, 404, "NOT_FOUND"}, {ticket.ErrFinal, 409, "TICKET_IS_FINAL"},
 		{report.ErrTransition, 409, "TRANSITION_FORBIDDEN"}, {domain.StaleVersion{Expected: 1, Current: 2}, 409, "STALE_REPORT_VERSION"},
+		{domain.ErrLastReportUseMerge, 409, "LAST_REPORT_USE_MERGE"},
+		{domain.ErrLastReportRemaining, 409, "LAST_REPORT_REMAINING_REQUIRED"},
+		{domain.ErrStaleReevaluation, 409, "STALE_REEVALUATION"},
 		{domain.ErrReasonRequired, 422, "REJECTION_REASON_REQUIRED"}, {ticket.ErrDepartmentRequired, 422, "DEPARTMENT_REQUIRED"},
 		{domain.ErrDepartmentUnavailable, 422, "DEPARTMENT_UNAVAILABLE"}, {domain.ErrCategoryUnavailable, 422, "CATEGORY_UNAVAILABLE"},
 		{domain.ErrInvalid, 422, "VALIDATION_ERROR"},

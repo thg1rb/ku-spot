@@ -234,3 +234,35 @@ func TestResolutionGalleryMixesInlineImagesAndPreviewLinks(t *testing.T) {
 		t.Fatal("accepted an unsafe reference from the snapshot")
 	}
 }
+
+func TestReportReassignedLayout(t *testing.T) {
+	const link = "https://ku.example/tickets/TKT-2026-00002"
+	payload, err := json.Marshal(map[string]string{
+		"baseURL": "https://ku.example", "ctaURL": link,
+		"reportNumber": "RPT-2026-00003", "previousTicketNumber": "TKT-2026-00001",
+		"ticketNumber": "TKT-2026-00002", "ticketTitle": "<script>Campus lamp</script>",
+		"email": "private@ku.th", "realName": "Private person", "threadMessage": "Private thread",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, rich, err := Render(domain.EventReportReassigned, "[KU Spot] ย้ายรายงาน", link, payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, body := range []string{plain, rich} {
+		for _, value := range []string{"RPT-2026-00003", "TKT-2026-00001", "TKT-2026-00002", "Campus lamp", link} {
+			if !strings.Contains(body, value) {
+				t.Fatalf("missing %q in reassignment email", value)
+			}
+		}
+		for _, value := range []string{"private@ku.th", "Private person", "Private thread"} {
+			if strings.Contains(body, value) {
+				t.Fatalf("private value %q leaked in reassignment email", value)
+			}
+		}
+	}
+	if strings.Contains(rich, "<script>") || !strings.Contains(rich, "&lt;script&gt;") {
+		t.Fatal("HTML did not escape the title")
+	}
+}

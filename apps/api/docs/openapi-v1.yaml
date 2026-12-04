@@ -2174,6 +2174,115 @@ paths:
         '422': {"$ref": "#/components/responses/ReviewerConfirmationFields"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/reviewer/tickets/{ticketId}/reports/{reportId}/move:
+    post:
+      operationId: moveConfirmedReport
+      tags: [Reviewer]
+      summary: "Report moved to the destination Ticket."
+      description: "Moves one Confirmed Report between distinct Active Tickets while retaining at least one on Source. Separation of Duties is checked on both Tickets before status. Superseded unsent reassignment emails are invalidated."
+      security:
+      - cookieAuth: []
+      parameters:
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"name": "reportId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/MoveReportRequest"}
+      responses:
+        '200':
+          description: Report moved to the destination Ticket.
+          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MoveReportResponse"}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/MoveReportConflict"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"$ref": "#/components/responses/ReviewerReassignmentFields"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/reviewer/tickets/{ticketId}/split/preview:
+    post:
+      operationId: previewSplitTicket
+      tags: [Reviewer]
+      summary: "Advisory split suggestion."
+      description: "Checks Source Separation of Duties before status, validates the selected Confirmed Reports, and synchronously requests read-only AI synthesis. A valid selection of more than 50 Reports uses the manual fallback."
+      security:
+      - cookieAuth: []
+      parameters:
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/SplitPreviewRequest"}
+      responses:
+        '200':
+          description: Advisory split suggestion.
+          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/SplitPreviewResponse"}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/SplitTicketConflict"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"$ref": "#/components/responses/ReviewerReassignmentFields"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/reviewer/tickets/{ticketId}/split:
+    post:
+      operationId: splitTicket
+      tags: [Reviewer]
+      summary: "New Ticket created from selected Reports."
+      description: "Atomically creates a Confirmed Ticket from a proper subset of Reports using the selected primary Report’s stored location. Superseded unsent reassignment emails are invalidated."
+      security:
+      - cookieAuth: []
+      parameters:
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {"$ref": "#/components/schemas/SplitTicketRequest"}
+      responses:
+        '201':
+          description: New Ticket created from selected Reports.
+          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/SplitTicketResponse"}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/ReviewerWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/SplitTicketConflict"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"$ref": "#/components/responses/ReviewerConfirmationFields"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/reviewer/tickets/merge/preview:
     post:
       operationId: previewMergeTickets
@@ -2614,6 +2723,32 @@ components:
             FORBIDDEN: {"value": {"error": {"code": "FORBIDDEN", "message": "You do not have access.", "details": {}, "requestId": "ku-request-2026"}}}
             ADMIN_NON_OPERATIONAL: {"value": {"error": {"code": "ADMIN_NON_OPERATIONAL", "message": "Administrators cannot perform operational actions.", "details": {}, "requestId": "ku-request-2026"}}}
             SEPARATION_OF_DUTIES_VIOLATION: {"value": {"error": {"code": "SEPARATION_OF_DUTIES_VIOLATION", "message": "A reporter cannot act as reviewer on their own report or ticket.", "details": {}, "requestId": "ku-request-2026"}}}
+    MoveReportConflict:
+      description: Ticket is final or Source has only one Report.
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "ku-request-2026"}}}
+            LAST_REPORT_USE_MERGE: {"value": {"error": {"code": "LAST_REPORT_USE_MERGE", "message": "Use ticket merge to move the last confirmed report.", "details": {}, "requestId": "ku-request-2026"}}}
+    SplitTicketConflict:
+      description: Ticket is final or would have no Reports after Split.
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "ku-request-2026"}}}
+            LAST_REPORT_REMAINING_REQUIRED: {"value": {"error": {"code": "LAST_REPORT_REMAINING_REQUIRED", "message": "Leave at least one confirmed report on the source ticket.", "details": {}, "requestId": "ku-request-2026"}}}
+    ReviewerReassignmentFields:
+      description: Invalid UUIDs or Report selection.
+      headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Check the reviewer decision fields.", "details": {}, "requestId": "ku-request-2026"}}}
     TicketFinal:
       description: "The ticket is resolved."
       headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
@@ -3620,7 +3755,7 @@ components:
         evidenceImageIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 5, "uniqueItems": true}
     TicketStatus: {"type": "string", "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED"]}
     Severity: {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}
-    PublicActivityType: {"type": "string", "enum": ["TICKET_CONFIRMED", "TICKET_UPDATED", "REPORT_ATTACHED", "STATUS_CHANGED", "DEPARTMENT_ADDED", "DEPARTMENT_REMOVED", "DEPARTMENT_ACTION", "DEPARTMENT_COMPLETED", "AUTO_RESOLVED"]}
+    PublicActivityType: {"type": "string", "enum": ["TICKET_CONFIRMED", "TICKET_UPDATED", "REPORT_ATTACHED", "REPORT_DETACHED", "STATUS_CHANGED", "DEPARTMENT_ADDED", "DEPARTMENT_REMOVED", "DEPARTMENT_ACTION", "DEPARTMENT_COMPLETED", "AUTO_RESOLVED"]}
     ReviewerLocation:
       type: object
       additionalProperties: false
@@ -3842,6 +3977,12 @@ components:
       properties:
         sourceTicketId: {"type": "string", "format": "uuid"}
         targetTicketId: {"type": "string", "format": "uuid"}
+    MoveReportRequest: {"type": "object", "required": ["targetTicketId"], "properties": {"targetTicketId": {"type": "string", "format": "uuid"}}, "additionalProperties": false}
+    MoveReportResponse: {"type": "object", "required": ["reportId", "reportNumber", "sourceTicketId", "sourceTicketNumber", "targetTicketId", "targetTicketNumber"], "properties": {"reportId": {"type": "string", "format": "uuid"}, "reportNumber": {"type": "string"}, "sourceTicketId": {"type": "string", "format": "uuid"}, "sourceTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}, "targetTicketId": {"type": "string", "format": "uuid"}, "targetTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}}, "additionalProperties": false}
+    SplitPreviewRequest: {"type": "object", "required": ["reportIds"], "properties": {"reportIds": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uuid"}}}, "additionalProperties": false}
+    SplitPreviewResponse: {"type": "object", "required": ["suggestedTitle", "suggestedSummary", "suggestedCategoryId", "suggestedSeverity", "recommendedDepartmentIds", "keywords", "rationale", "modelVersion", "severityConfidence"], "properties": {"suggestedTitle": {"type": "string"}, "suggestedSummary": {"type": "string"}, "suggestedCategoryId": {"type": "string", "nullable": true, "format": "uuid"}, "suggestedSeverity": {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}, "recommendedDepartmentIds": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "keywords": {"type": "array", "items": {"type": "string"}}, "rationale": {"type": "string", "nullable": true}, "modelVersion": {"type": "string", "nullable": true}, "severityConfidence": {"type": "number", "nullable": true, "minimum": 0, "maximum": 1}}, "additionalProperties": false}
+    SplitTicketRequest: {"type": "object", "required": ["reportIds", "primaryLocationReportId", "title", "summary", "categoryId", "severity", "departmentIds"], "properties": {"reportIds": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uuid"}, "uniqueItems": true}, "primaryLocationReportId": {"type": "string", "format": "uuid"}, "title": {"type": "string", "minLength": 1, "maxLength": 200}, "summary": {"type": "string", "minLength": 1, "maxLength": 5000}, "categoryId": {"type": "string", "format": "uuid"}, "severity": {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}, "departmentIds": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uuid"}, "uniqueItems": true}}, "additionalProperties": false}
+    SplitTicketResponse: {"type": "object", "required": ["sourceTicketId", "sourceTicketNumber", "newTicketId", "newTicketNumber", "movedReportCount"], "properties": {"sourceTicketId": {"type": "string", "format": "uuid"}, "sourceTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}, "newTicketId": {"type": "string", "format": "uuid"}, "newTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}, "movedReportCount": {"type": "integer", "minimum": 1}}, "additionalProperties": false}
     MergeTicketsPreviewResponse:
       type: object
       additionalProperties: false

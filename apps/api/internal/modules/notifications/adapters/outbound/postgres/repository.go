@@ -11,8 +11,6 @@ import (
 
 type Repository struct{ DB *database.Connection }
 
-const ineligibleRecipient = "email recipient no longer eligible"
-
 func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, domain.Delivery) error) (bool, error) {
 	var row domain.Delivery
 	var found bool
@@ -29,7 +27,7 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
     LIMIT 1
     FOR UPDATE SKIP LOCKED
    )
-   RETURNING id, recipient_email, subject, body_preview, event_type, payload`, ineligibleRecipient).Scan(&row)
+   RETURNING id, recipient_email, subject, body_preview, event_type, payload`, domain.IneligibleRecipient).Scan(&row)
 		if result.Error != nil || result.RowsAffected == 0 {
 			return result.Error
 		}
@@ -40,23 +38,25 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
 	}
 
 	switch row.EventType {
-	case domain.WaitingInformation, domain.DepartmentAction, domain.Resolved:
+	case domain.WaitingInformation, domain.DepartmentAction, domain.Resolved, domain.EventReportReassigned:
 		var eligible bool
 		err := r.DB.DB(ctx).Raw(`
  SELECT EXISTS (
    SELECT 1 FROM email_notification_logs n JOIN users u ON u.id = n.recipient_user_id
    WHERE n.id = ? AND u.is_active AND u.email = n.recipient_email
+     AND n.last_error IS DISTINCT FROM ?
      AND EXISTS (
        SELECT 1 FROM reports p WHERE p.ticket_id = n.ticket_id AND p.reporter_id = u.id AND p.status = 'CONFIRMED'
+         AND (n.event_type <> 'REPORT_REASSIGNED' OR p.id = n.report_id)
      )
- )`, row.ID).Scan(&eligible).Error
+ )`, row.ID, domain.IneligibleRecipient).Scan(&eligible).Error
 		if err != nil {
 			return true, err
 		}
 		if !eligible {
 			return true, r.DB.DB(ctx).Exec(`
  UPDATE email_notification_logs SET status = 'FAILED', last_error = ? WHERE id = ?`,
-				ineligibleRecipient, row.ID).Error
+				domain.IneligibleRecipient, row.ID).Error
 		}
 	}
 	sendErr := send(ctx, row)
@@ -71,7 +71,7 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
    UPDATE email_notification_logs
    SET status = 'FAILED', last_attempt_at = clock_timestamp(),
        retry_count = retry_count + 1, last_error = ?
-   WHERE id = ?`, sendErr.Error(), row.ID).Error
+   WHERE id = ? AND last_error IS DISTINCT FROM ?`, sendErr.Error(), row.ID, domain.IneligibleRecipient).Error
 	}
 	return true, r.DB.DB(writeCtx).Exec(`
   UPDATE email_notification_logs

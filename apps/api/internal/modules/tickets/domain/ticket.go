@@ -79,6 +79,7 @@ const (
 	TicketConfirmed     PublicActivityType = "TICKET_CONFIRMED"
 	TicketUpdated       PublicActivityType = "TICKET_UPDATED"
 	ReportAttached      PublicActivityType = "REPORT_ATTACHED"
+	ReportDetached      PublicActivityType = "REPORT_DETACHED"
 	StatusChanged       PublicActivityType = "STATUS_CHANGED"
 	DepartmentAdded     PublicActivityType = "DEPARTMENT_ADDED"
 	DepartmentRemoved   PublicActivityType = "DEPARTMENT_REMOVED"

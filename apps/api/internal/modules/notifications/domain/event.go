@@ -5,16 +5,20 @@ import "encoding/json"
 type EventType string
 
 const (
-	ConfirmedNew       EventType = "CONFIRMED_NEW_TICKET"
-	ConfirmedExisting  EventType = "CONFIRMED_EXISTING_TICKET"
-	ReportRejected     EventType = "REPORT_REJECTED"
-	WaitingInformation EventType = "WAITING_INFORMATION"
-	DepartmentAction   EventType = "DEPARTMENT_ACTION"
-	Resolved           EventType = "RESOLVED"
+	ConfirmedNew          EventType = "CONFIRMED_NEW_TICKET"
+	ConfirmedExisting     EventType = "CONFIRMED_EXISTING_TICKET"
+	EventReportReassigned EventType = "REPORT_REASSIGNED"
+	ReportRejected        EventType = "REPORT_REJECTED"
+	WaitingInformation    EventType = "WAITING_INFORMATION"
+	DepartmentAction      EventType = "DEPARTMENT_ACTION"
+	Resolved              EventType = "RESOLVED"
 )
+
+const IneligibleRecipient = "email recipient no longer eligible"
 
 type Event struct {
 	Type                                                EventType
+	PreviousTicketNumber                                string
 	TicketID, ReportID, AuthorID, MessageID, ActivityID string
 }
 

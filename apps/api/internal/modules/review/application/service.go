@@ -67,26 +67,28 @@ func (NoopHooks) OnMajorEvent(context.Context, MajorEvent)                      
 const maxConcurrentHooks = 32
 
 type Service struct {
-	threadPurger  interface{ Wake() }
-	tickets       TicketStore
-	reports       ReportStore
-	queries       QueryStore
-	refs          References
-	tx            reports.TxManager
-	numbers       reports.Numbering
-	audit         reports.AuditRecorder
-	reevaluate    ReevaluationHook
-	reevalStore   ReevaluationStore
-	summarizer    TicketSummarizer
-	mergeStore    MergeStore
-	merger        TicketMerger
-	objectDeleter ObjectDeleter
-	notify        NotificationHook
-	embedder      TicketEmbedHook
-	matcher       ActiveTicketMatcher
-	now           func() time.Time
-	hookSem       chan struct{}
-	hooksWG       sync.WaitGroup
+	threadPurger   interface{ Wake() }
+	tickets        TicketStore
+	reports        ReportStore
+	queries        QueryStore
+	refs           References
+	tx             reports.TxManager
+	numbers        reports.Numbering
+	audit          reports.AuditRecorder
+	reevaluate     ReevaluationHook
+	reevalStore    ReevaluationStore
+	summarizer     TicketSummarizer
+	reassignment   ReassignmentStore
+	splitPreviewer SplitPreviewer
+	mergeStore     MergeStore
+	merger         TicketMerger
+	objectDeleter  ObjectDeleter
+	notify         NotificationHook
+	embedder       TicketEmbedHook
+	matcher        ActiveTicketMatcher
+	now            func() time.Time
+	hookSem        chan struct{}
+	hooksWG        sync.WaitGroup
 }
 
 func New(tickets TicketStore, reportsRepo ReportStore, queries QueryStore, refs References, tx reports.TxManager,
@@ -565,7 +567,7 @@ func (s *Service) dispatchReevaluation(ctx context.Context, reevalID, ticketID, 
 			hook.OnTicketConfirmedReportChanged(ctx, ticketID, reportID, revision)
 		})
 	}
-	if s.reevalStore != nil && s.summarizer != nil && reevalID != "" {
+	if s.reevalStore != nil && reevalID != "" {
 		s.dispatch(ctx, ticketID, reportID, func(ctx context.Context) {
 			s.runReevaluation(ctx, reevalID, ticketID, revision)
 		})
@@ -573,12 +575,18 @@ func (s *Service) dispatchReevaluation(ctx context.Context, reevalID, ticketID, 
 }
 
 func (s *Service) dispatchNotification(ctx context.Context, event MajorEvent) {
+	s.dispatchNotifications(ctx, event)
+}
+
+func (s *Service) dispatchNotifications(ctx context.Context, events ...MajorEvent) {
 	hook := s.notify
-	if hook == nil {
+	if hook == nil || len(events) == 0 {
 		return
 	}
-	s.dispatch(ctx, event.TicketID, event.ReportID, func(ctx context.Context) {
-		hook.OnMajorEvent(ctx, event)
+	s.dispatch(ctx, events[0].TicketID, events[0].ReportID, func(ctx context.Context) {
+		for _, event := range events {
+			hook.OnMajorEvent(ctx, event)
+		}
 	})
 }
 

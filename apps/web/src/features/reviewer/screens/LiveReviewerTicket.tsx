@@ -10,6 +10,7 @@ import {
   ExternalLink,
   FileText,
   GitMerge,
+  GitBranch,
   History,
   MapPin,
 } from "lucide-react";
@@ -34,6 +35,7 @@ import { getReviewerTicket, updateTicketDepartments } from "@/lib/api/reviewer";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { formatThaiDateTime } from "@/lib/format";
+import { MoveReportDialog } from "../components/MoveReportDialog";
 import { EditTicketMetadataDialog } from "../components/EditTicketMetadataDialog";
 import { TicketReevaluationPanel } from "../components/TicketReevaluationPanel";
 import { DepartmentManager } from "../components/TicketReviewControls";
@@ -286,9 +288,19 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
                 <FileText size={16} className="shrink-0 text-primary" aria-hidden="true" />
                 รายงานที่ยืนยันแล้ว
               </h2>
-              <Badge variant="outline" data-tone="neutral" className="tabular-nums">
-                {ticket.reports.length} รายงาน
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" data-tone="neutral" className="tabular-nums">
+                  {ticket.reports.length} รายงาน
+                </Badge>
+                {active && ticket.reports.length >= 2 && (
+                  <Button asChild variant="outline" size="sm" className="min-h-11 sm:min-h-0">
+                    <Link href={`/reviewer/tickets/${ticket.ticketNumber}/split`}>
+                      <GitBranch data-icon="inline-start" aria-hidden="true" />
+                      แยกเป็นเรื่องใหม่
+                    </Link>
+                  </Button>
+                )}
+              </div>
             </div>
             <div className="grid min-w-0 divide-y divide-border">
               {ticket.reports.map((report) => {
@@ -298,25 +310,34 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
                   .join(" · ");
                 return (
                   <article key={report.id} className="grid min-w-0 gap-3 p-4 sm:p-5">
-                    <div className="grid min-w-0 gap-1">
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                        <span className="font-mono font-medium text-foreground tabular-nums">
-                          {report.reportNumber}
-                        </span>
-                        <span>·</span>
-                        <span>@{report.reporterUsername}</span>
-                        <span>·</span>
-                        <span className="font-mono tabular-nums">v{report.version}</span>
-                        <span>·</span>
-                        <span>ส่งเมื่อ {formatThaiDateTime(report.submittedAt)}</span>
+                    <div className="flex flex-wrap justify-between gap-2">
+                      <div className="grid min-w-0 flex-1 gap-1">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <span className="font-mono font-medium text-foreground tabular-nums">
+                            {report.reportNumber}
+                          </span>
+                          <span>·</span>
+                          <span>@{report.reporterUsername}</span>
+                          <span>·</span>
+                          <span className="font-mono tabular-nums">v{report.version}</span>
+                          <span>·</span>
+                          <span>ส่งเมื่อ {formatThaiDateTime(report.submittedAt)}</span>
+                        </div>
+                        <h3 className="text-base font-semibold text-foreground [overflow-wrap:anywhere]">
+                          {report.aiGeneratedTitle ?? report.title}
+                        </h3>
+                        {reportLocation && (
+                          <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
+                            {reportLocation}
+                          </p>
+                        )}
                       </div>
-                      <h3 className="text-base font-semibold text-foreground [overflow-wrap:anywhere]">
-                        {report.aiGeneratedTitle ?? report.title}
-                      </h3>
-                      {reportLocation && (
-                        <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                          {reportLocation}
-                        </p>
+                      {active && (
+                        <MoveReportDialog
+                          ticket={ticket}
+                          report={report}
+                          onMoved={resource.reload}
+                        />
                       )}
                     </div>
                     <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">

@@ -1,0 +1,455 @@
+package application
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
+	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
+	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
+)
+
+type MoveReportInput struct {
+	TargetTicketID string `json:"targetTicketId"`
+}
+
+type MoveReportResult struct {
+	ReportID           string `json:"reportId"`
+	ReportNumber       string `json:"reportNumber"`
+	SourceTicketID     string `json:"sourceTicketId"`
+	SourceTicketNumber string `json:"sourceTicketNumber"`
+	TargetTicketID     string `json:"targetTicketId"`
+	TargetTicketNumber string `json:"targetTicketNumber"`
+}
+
+type SplitPreviewRequest struct {
+	ReportIDs []string `json:"reportIds"`
+}
+
+type SplitTicketInput struct {
+	ReportIDs               []string        `json:"reportIds"`
+	PrimaryLocationReportID string          `json:"primaryLocationReportId"`
+	Title                   string          `json:"title"`
+	Summary                 string          `json:"summary"`
+	CategoryID              string          `json:"categoryId"`
+	Severity                ticket.Severity `json:"severity"`
+	DepartmentIDs           []string        `json:"departmentIds"`
+}
+
+type SplitTicketResult struct {
+	SourceTicketID     string `json:"sourceTicketId"`
+	SourceTicketNumber string `json:"sourceTicketNumber"`
+	NewTicketID        string `json:"newTicketId"`
+	NewTicketNumber    string `json:"newTicketNumber"`
+	MovedReportCount   int    `json:"movedReportCount"`
+}
+
+type SplitPreviewInput struct {
+	Reports          []ReevaluationReportInput
+	ActiveCategories []MergePreviewCategory
+	ActiveDepts      []ReevaluationDepartment
+}
+
+type SplitPreview struct {
+	MergeTicketsPreview
+	SeverityConfidence *float64 `json:"severityConfidence"`
+}
+
+type ReassignmentStore interface {
+	Snapshot(context.Context, func(context.Context) error) error
+	TicketStatus(context.Context, string) (ticket.TicketStatus, error)
+	ConfirmedReportCount(context.Context, string) (int, error)
+	SelectedConfirmedReports(context.Context, string, []string) ([]report.Report, error)
+	ReassignReports(context.Context, string, string, []string, time.Time) error
+	ActiveSynthesisReferences(context.Context) ([]MergePreviewCategory, []ReevaluationDepartment, error)
+}
+
+type SplitPreviewer interface {
+	PreviewSplitTickets(context.Context, SplitPreviewInput) (SplitPreview, error)
+}
+
+func (s *Service) SetReassignment(store ReassignmentStore, previewer SplitPreviewer) {
+	s.reassignment = store
+	s.splitPreviewer = previewer
+}
+
+func (s *Service) MoveReport(ctx context.Context, actor identity.User, sourceID, reportID string, in MoveReportInput) (MoveReportResult, error) {
+	if err := authorize(actor); err != nil {
+		return MoveReportResult{}, err
+	}
+	if s.reassignment == nil {
+		return MoveReportResult{}, apperror.Unavailable
+	}
+	if err := validateDistinctMergePair(sourceID, in.TargetTicketID); err != nil {
+		return MoveReportResult{}, err
+	}
+
+	var result MoveReportResult
+	var sourceRun, targetRun TicketAIReevaluation
+	var event MajorEvent
+	err := s.tx.WithTx(ctx, func(tx context.Context) error {
+		source, target, err := s.lockMoveTickets(tx, sourceID, in.TargetTicketID, actor.ID)
+		if err != nil {
+			return err
+		}
+		selected, err := s.reassignment.SelectedConfirmedReports(tx, sourceID, []string{reportID})
+		if err != nil {
+			return err
+		}
+		if len(selected) != 1 || selected[0].ReportNumber == nil {
+			return report.ErrNotFound
+		}
+		moved := selected[0]
+		if err := domain.CheckReportSoD(actor.ID, moved.ReporterID); err != nil {
+			return err
+		}
+		count, err := s.reassignment.ConfirmedReportCount(tx, sourceID)
+		if err != nil {
+			return err
+		}
+		if count <= 1 {
+			return domain.ErrLastReportUseMerge
+		}
+
+		now := s.now().UTC()
+		if err := s.reassignment.ReassignReports(tx, source.ID, target.ID, []string{reportID}, now); err != nil {
+			return err
+		}
+		number := *moved.ReportNumber
+		if err := s.appendReassignmentActivity(tx, actor.ID, source.ID, ticket.ReportDetached, "ย้ายรายงาน "+number+" ออกจากเรื่องนี้", nil, now); err != nil {
+			return err
+		}
+		if err := s.appendReassignmentActivity(tx, actor.ID, target.ID, ticket.ReportAttached, "เพิ่มรายงาน "+number+" ในเรื่องนี้", nil, now); err != nil {
+			return err
+		}
+		sourceRun, err = s.reassignmentReevaluation(tx, source, reportID, now)
+		if err != nil {
+			return err
+		}
+		targetRun, err = s.reassignmentReevaluation(tx, target, reportID, now)
+		if err != nil {
+			return err
+		}
+		details := map[string]any{
+			"reportId": reportID, "reportNumber": number,
+			"sourceTicketId": source.ID, "sourceTicketNumber": source.TicketNumber,
+			"targetTicketId": target.ID, "targetTicketNumber": target.TicketNumber,
+		}
+		if err := s.recordReassignment(tx, actor, source.ID, target.ID, "MOVE_REPORT", details); err != nil {
+			return err
+		}
+		event = reportReassigned(source, target, reportID)
+		result = MoveReportResult{
+			ReportID: reportID, ReportNumber: number,
+			SourceTicketID: source.ID, SourceTicketNumber: source.TicketNumber,
+			TargetTicketID: target.ID, TargetTicketNumber: target.TicketNumber,
+		}
+		return s.enqueueNotification(tx, event)
+	})
+	if err != nil {
+		return MoveReportResult{}, err
+	}
+	s.dispatchReassignmentRun(ctx, sourceRun)
+	s.dispatchReassignmentRun(ctx, targetRun)
+	s.dispatchTicketEmbed(ctx, result.SourceTicketID, reportID)
+	s.dispatchTicketEmbed(ctx, result.TargetTicketID, reportID)
+	s.dispatchNotification(ctx, event)
+	return result, nil
+}
+
+func (s *Service) lockMoveTickets(ctx context.Context, sourceID, targetID, actorID string) (ticket.Ticket, ticket.Ticket, error) {
+	first, second := sourceID, targetID
+	if first > second {
+		first, second = second, first
+	}
+	firstTicket, err := s.tickets.Lock(ctx, first)
+	if err != nil {
+		return firstTicket, ticket.Ticket{}, err
+	}
+	secondTicket, err := s.tickets.Lock(ctx, second)
+	if err != nil {
+		return firstTicket, secondTicket, err
+	}
+	source, target := firstTicket, secondTicket
+	if first != sourceID {
+		source, target = secondTicket, firstTicket
+	}
+	if err := s.checkTicketSoD(ctx, source.ID, actorID); err != nil {
+		return source, target, err
+	}
+	if err := s.checkTicketSoD(ctx, target.ID, actorID); err != nil {
+		return source, target, err
+	}
+	if err := source.RequireActive(); err != nil {
+		return source, target, err
+	}
+	return source, target, target.RequireActive()
+}
+
+func (s *Service) selectedSplitReports(ctx context.Context, sourceID string, ids []string) ([]report.Report, error) {
+	reports, err := s.reassignment.SelectedConfirmedReports(ctx, sourceID, ids)
+	if err != nil {
+		return nil, err
+	}
+	if len(reports) != len(ids) {
+		return nil, domain.ErrInvalid
+	}
+	count, err := s.reassignment.ConfirmedReportCount(ctx, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	if len(reports) >= count {
+		return nil, domain.ErrLastReportRemaining
+	}
+	return reports, nil
+}
+
+func (s *Service) PreviewSplit(ctx context.Context, actor identity.User, sourceID string, in SplitPreviewRequest) (SplitPreview, error) {
+	if err := authorize(actor); err != nil {
+		return SplitPreview{}, err
+	}
+	if s.reassignment == nil {
+		return SplitPreview{}, apperror.Unavailable
+	}
+	ids := slices.Clone(in.ReportIDs)
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if len(ids) == 0 {
+		return SplitPreview{}, domain.ErrInvalid
+	}
+	var input SplitPreviewInput
+	err := s.reassignment.Snapshot(ctx, func(snapshot context.Context) error {
+		status, err := s.reassignment.TicketStatus(snapshot, sourceID)
+		if err != nil {
+			return err
+		}
+		if err := s.checkTicketSoD(snapshot, sourceID, actor.ID); err != nil {
+			return err
+		}
+		if !ticket.IsActive(status) {
+			return ticket.ErrFinal
+		}
+		selected, err := s.selectedSplitReports(snapshot, sourceID, ids)
+		if err != nil {
+			return err
+		}
+		if len(selected) > maxReevalReports || s.splitPreviewer == nil {
+			return apperror.Unavailable
+		}
+		for _, item := range selected {
+			title := item.Title
+			if item.AIGeneratedTitle != nil && strings.TrimSpace(*item.AIGeneratedTitle) != "" {
+				title = *item.AIGeneratedTitle
+			}
+			input.Reports = append(input.Reports, ReevaluationReportInput{
+				ReportID: item.ID, Title: title, Description: item.Description, LocationName: item.Location.Name,
+			})
+		}
+		input.ActiveCategories, input.ActiveDepts, err = s.reassignment.ActiveSynthesisReferences(snapshot)
+		return err
+	})
+	if err != nil {
+		return SplitPreview{}, err
+	}
+	normalized := normalizeReevaluationInput(ReevaluationInput{Reports: input.Reports, ActiveDepartments: input.ActiveDepts})
+	if len(normalized.Reports) != len(ids) {
+		return SplitPreview{}, apperror.Unavailable
+	}
+	input.Reports, input.ActiveDepts = normalized.Reports, normalized.ActiveDepartments
+	input.ActiveCategories = normalizeSynthesisCategories(input.ActiveCategories)
+	out, err := s.splitPreviewer.PreviewSplitTickets(ctx, input)
+	if err != nil {
+		slog.Warn("ticket split AI preview failed", "source_ticket_id", sourceID, "error", apperror.Diagnostic(err))
+		return SplitPreview{}, apperror.Unavailable
+	}
+	out.SuggestedTitle = truncateRunes(out.SuggestedTitle, 200)
+	out.SuggestedSummary = truncateRunes(out.SuggestedSummary, 5000)
+	if out.SuggestedTitle == "" || out.SuggestedSummary == "" || !out.SuggestedSeverity.Valid() {
+		return SplitPreview{}, apperror.Unavailable
+	}
+	if out.SuggestedCategoryID != nil && !slices.ContainsFunc(input.ActiveCategories, func(cat MergePreviewCategory) bool {
+		return cat.ID == *out.SuggestedCategoryID
+	}) {
+		out.SuggestedCategoryID = nil
+	}
+	depts := make([]string, 0, len(out.RecommendedDepartmentIDs))
+	for _, id := range out.RecommendedDepartmentIDs {
+		if !slices.Contains(depts, id) && slices.ContainsFunc(input.ActiveDepts, func(dept ReevaluationDepartment) bool {
+			return dept.ID == id
+		}) {
+			depts = append(depts, id)
+		}
+	}
+	out.RecommendedDepartmentIDs = depts
+	if out.Keywords == nil {
+		out.Keywords = []string{}
+	}
+	if c := out.SeverityConfidence; c != nil && !(*c >= 0 && *c <= 1) {
+		out.SeverityConfidence = nil
+	}
+	return out, nil
+}
+
+func (s *Service) SplitTicket(ctx context.Context, actor identity.User, sourceID string, in SplitTicketInput) (SplitTicketResult, error) {
+	if err := authorize(actor); err != nil {
+		return SplitTicketResult{}, err
+	}
+	if s.reassignment == nil {
+		return SplitTicketResult{}, apperror.Unavailable
+	}
+	title, err := domain.RequiredText(in.Title, 200)
+	if err != nil {
+		return SplitTicketResult{}, err
+	}
+	summary, err := domain.RequiredText(in.Summary, 5000)
+	if err != nil {
+		return SplitTicketResult{}, err
+	}
+	if !in.Severity.Valid() || !slices.Contains(in.ReportIDs, in.PrimaryLocationReportID) {
+		return SplitTicketResult{}, domain.ErrInvalid
+	}
+	ids := slices.Clone(in.ReportIDs)
+	slices.Sort(ids)
+	if len(slices.Compact(ids)) != len(in.ReportIDs) {
+		return SplitTicketResult{}, domain.ErrInvalid
+	}
+	depts, err := ticket.DistinctDepartments(in.DepartmentIDs)
+	if err != nil {
+		return SplitTicketResult{}, err
+	}
+	if len(depts) != len(in.DepartmentIDs) {
+		return SplitTicketResult{}, domain.ErrInvalid
+	}
+
+	var result SplitTicketResult
+	var run TicketAIReevaluation
+	events := make([]MajorEvent, 0, len(ids))
+	err = s.tx.WithTx(ctx, func(tx context.Context) error {
+		source, err := s.checkTicket(tx, sourceID, actor.ID)
+		if err != nil {
+			return err
+		}
+		selected, err := s.selectedSplitReports(tx, sourceID, ids)
+		if err != nil {
+			return err
+		}
+		active, err := s.refs.IsActiveCategory(tx, in.CategoryID)
+		if err != nil {
+			return err
+		}
+		if !active {
+			return domain.ErrCategoryUnavailable
+		}
+		if err := s.validateDepartments(tx, depts); err != nil {
+			return err
+		}
+		primaryIndex := slices.IndexFunc(selected, func(r report.Report) bool { return r.ID == in.PrimaryLocationReportID })
+		if primaryIndex < 0 {
+			return domain.ErrInvalid
+		}
+		primary := selected[primaryIndex]
+		now := s.now().UTC()
+		number, err := s.numbers.NextNumber(tx, "TKT")
+		if err != nil {
+			return err
+		}
+		newTicket := ticket.Ticket{
+			ID: uuid.NewString(), TicketNumber: number, Title: title, Summary: summary, Status: ticket.Confirmed,
+			CategoryID: in.CategoryID, Severity: in.Severity, Location: primary.Location,
+			ConfirmedBy: actor.ID, ConfirmedAt: now, CreatedAt: now, UpdatedAt: now,
+		}
+		if err := s.tickets.Insert(tx, newTicket); err != nil {
+			return err
+		}
+		for _, id := range depts {
+			if err := s.assignment(tx, newTicket.ID, id, actor.ID, now); err != nil {
+				return err
+			}
+		}
+		if err := s.reassignment.ReassignReports(tx, sourceID, newTicket.ID, ids, now); err != nil {
+			return err
+		}
+		message := fmt.Sprintf("แยก %d รายงานไปยังเรื่องใหม่", len(ids))
+		if err := s.appendReassignmentActivity(tx, actor.ID, sourceID, ticket.ReportDetached, message, nil, now); err != nil {
+			return err
+		}
+		message = fmt.Sprintf("สร้างเรื่องจาก %d รายงาน", len(ids))
+		if err := s.appendReassignmentActivity(tx, actor.ID, newTicket.ID, ticket.TicketConfirmed, message, &newTicket.Status, now); err != nil {
+			return err
+		}
+		run, err = s.reassignmentReevaluation(tx, source, primary.ID, now)
+		if err != nil {
+			return err
+		}
+		details := map[string]any{
+			"sourceTicketId": sourceID, "sourceTicketNumber": source.TicketNumber,
+			"newTicketId": newTicket.ID, "newTicketNumber": number,
+			"reportIds": ids, "primaryLocationReportId": primary.ID,
+		}
+		if err := s.recordReassignment(tx, actor, sourceID, newTicket.ID, "SPLIT_REPORTS", details); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			event := reportReassigned(source, newTicket, id)
+			if err := s.enqueueNotification(tx, event); err != nil {
+				return err
+			}
+			events = append(events, event)
+		}
+		result = SplitTicketResult{
+			SourceTicketID: sourceID, SourceTicketNumber: source.TicketNumber,
+			NewTicketID: newTicket.ID, NewTicketNumber: number, MovedReportCount: len(ids),
+		}
+		return nil
+	})
+	if err != nil {
+		return SplitTicketResult{}, err
+	}
+	s.dispatchReassignmentRun(ctx, run)
+	s.dispatchTicketEmbed(ctx, sourceID, in.PrimaryLocationReportID)
+	s.dispatchTicketEmbed(ctx, result.NewTicketID, in.PrimaryLocationReportID)
+	s.dispatchNotifications(ctx, events...)
+	return result, nil
+}
+
+func (s *Service) reassignmentReevaluation(ctx context.Context, t ticket.Ticket, reportID string, now time.Time) (TicketAIReevaluation, error) {
+	t.ReevaluationRevision++
+	t.UpdatedAt = now
+	if err := s.tickets.SaveState(ctx, t); err != nil {
+		return TicketAIReevaluation{}, err
+	}
+	return s.createPendingReevaluation(ctx, t.ID, reportID, t.ReevaluationRevision, now)
+}
+
+func (s *Service) dispatchReassignmentRun(ctx context.Context, run TicketAIReevaluation) {
+	s.dispatchReevaluation(ctx, run.ID, run.TicketID, run.TriggeredByReportID, run.TicketRevision)
+}
+
+func (s *Service) appendReassignmentActivity(ctx context.Context, actorID, ticketID string, kind ticket.PublicActivityType, summary string, status *ticket.TicketStatus, now time.Time) error {
+	return s.tickets.AppendActivity(ctx, ticket.PublicActivityEvent{
+		TicketID: ticketID, ActorID: &actorID, ActorRole: "REVIEWER",
+		Type: kind, Summary: summary, NewStatus: status, CreatedAt: now,
+	})
+}
+
+func (s *Service) recordReassignment(ctx context.Context, actor identity.User, sourceID, destinationID, action string, details map[string]any) error {
+	if err := s.record(ctx, actor, "TICKET", sourceID, action, details); err != nil {
+		return err
+	}
+	return s.record(ctx, actor, "TICKET", destinationID, action, details)
+}
+
+func reportReassigned(source, destination ticket.Ticket, reportID string) MajorEvent {
+	return MajorEvent{
+		Type: notifications.EventReportReassigned, TicketID: destination.ID, ReportID: reportID,
+		PreviousTicketNumber: source.TicketNumber,
+	}
+}
