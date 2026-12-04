@@ -164,10 +164,10 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 		`, id, number, ownerID, now, ticketID)
 		return id
 	}
-	detach := func(t *testing.T, ticketID, reportID, reason string, confirm bool, user *http.Cookie) response {
+	detach := func(t *testing.T, ticketID, reportID, reason string, confirm bool, users ...*http.Cookie) response {
 		t.Helper()
 		path := "/api/v1/reviewer/tickets/" + ticketID + "/reports/" + reportID + "/detach-reject"
-		return send(t, app, "POST", path, fmt.Sprintf(`{"reason":%q,"confirmVoidTicket":%t}`, reason, confirm), user)
+		return send(t, app, "POST", path, fmt.Sprintf(`{"reason":%q,"confirmVoidTicket":%t}`, reason, confirm), users...)
 	}
 	assertRejected := func(t *testing.T, ticketID, reportID, action string) {
 		t.Helper()
@@ -190,6 +190,26 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 		ownReport := seedReport(t, "RPT-2026-90008", ownTicket, reviewerID)
 		finalTicket := seedMetadataTicket(t, db, "TKT-2026-90009", "RESOLVED", category, reviewerID, now)
 		finalReport := seedReport(t, "RPT-2026-90009", finalTicket, ownerID)
+		pendingEmail := func(event notification.EventType, reportID, recipientID, email string) string {
+			t.Helper()
+			id := uuid.NewString()
+			run(t, `INSERT INTO email_notification_logs
+			        (id,event_type,ticket_id,report_id,recipient_user_id,recipient_email,subject,body_preview,created_at)
+			        VALUES (?,?,?,?,?,?,'Confirmation','Link',?)`, id, event, ticketID, reportID, recipientID, email, now.Add(-time.Hour))
+			return id
+		}
+		var pending []string
+		for _, event := range []notification.EventType{
+			notification.ConfirmedNew, notification.ConfirmedExisting, notification.EventReportReassigned,
+		} {
+			pending = append(pending, pendingEmail(event, reportID, ownerID, "owner@ku.th"))
+		}
+		assertIneligible := func(id string) {
+			t.Helper()
+			count(t, 1, `SELECT count(*) FROM email_notification_logs
+			            WHERE id=? AND status='FAILED' AND retry_count >= 3 AND last_error=? AND sent_at IS NULL`,
+				id, notification.IneligibleRecipient)
+		}
 		imageID := uuid.NewString()
 		run(t, `INSERT INTO report_images (id, report_id, uploaded_by, storage_key, file_name, mime_type, size_bytes)
 		        VALUES (?, ?, ?, ?, 'proof.png', 'image/png', 5)`, imageID, reportID, ownerID, put(t, "reports"))
@@ -204,18 +224,59 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 		if image.Header.Get("Cache-Control") != "private, no-store" {
 			t.Fatal("public image must be fetched with fresh authorization")
 		}
+		detach(t, ticketID, reportID, "reason", false).want(t, 401, "UNAUTHENTICATED")
+		detach(t, ticketID, reportID, "reason", false, owner).want(t, 403, "FORBIDDEN")
+		detach(t, "invalid", reportID, "reason", false, reviewer).want(t, 400, "INVALID_REQUEST")
+		detach(t, ticketID, "invalid", "reason", false, reviewer).want(t, 400, "INVALID_REQUEST")
+		detach(t, uuid.NewString(), reportID, "", false, reviewer).want(t, 404, "NOT_FOUND")
 		detach(t, ticketID, reportID, "  ", false, reviewer).want(t, 422, "REJECTION_REASON_REQUIRED")
 		detach(t, ticketID, reportID, strings.Repeat("ก", 1001), false, reviewer).want(t, 422, "VALIDATION_ERROR")
-		detach(t, ticketID, reportID, "reason", false, admin).want(t, 403, "")
-		detach(t, ownTicket, ownReport, "reason", false, reviewer).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+		detach(t, ticketID, reportID, "reason", false, admin).want(t, 403, "ADMIN_NON_OPERATIONAL")
+		detach(t, ownTicket, ownReport, "  ", false, reviewer).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 		detach(t, finalTicket, finalReport, "reason", true, reviewer).want(t, 409, "TICKET_IS_FINAL")
+		seedReport(t, "RPT-2026-90007", finalTicket, reviewerID)
+		detach(t, finalTicket, finalReport, "reason", true, reviewer).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 		detach(t, ticketID, finalReport, "reason", false, reviewer).want(t, 404, "NOT_FOUND")
 		outbox.fail.Store(true)
 		detach(t, ticketID, reportID, "Private reason", false, reviewer).want(t, 500, "")
 		outbox.fail.Store(false)
 		count(t, 2, "SELECT count(*) FROM reports WHERE ticket_id=? AND status='CONFIRMED'", ticketID)
 		count(t, 0, "SELECT count(*) FROM public_activity_events WHERE ticket_id=?", ticketID)
+		for _, id := range pending {
+			count(t, 1, "SELECT count(*) FROM email_notification_logs WHERE id=? AND status='PENDING'", id)
+		}
 		detach(t, ticketID, reportID, "  Private reason  ", false, reviewer).want(t, 200, `"ticketVoided":false`)
+		for _, id := range pending {
+			assertIneligible(id)
+		}
+		// Model a stale confirmation that reaches the worker after membership changed.
+		staleID := pendingEmail(notification.ConfirmedExisting, reportID, ownerID, "owner@ku.th")
+		found, err := outbox.repo.DeliverNext(ctx, func(context.Context, notification.Delivery) error {
+			t.Error("stale confirmation must not reach the sender")
+			return nil
+		})
+		if err != nil || !found {
+			t.Fatalf("processing stale confirmation: found=%t, err=%v", found, err)
+		}
+		assertIneligible(staleID)
+
+		// A terminal invalidation during SMTP I/O must survive a successful send callback.
+		inFlightID := pendingEmail(notification.ConfirmedNew, remaining, otherID, "other@ku.th")
+		var sent bool
+		found, err = outbox.repo.DeliverNext(ctx, func(_ context.Context, delivery notification.Delivery) error {
+			if delivery.ID != inFlightID {
+				t.Errorf("claimed %q, want %q", delivery.ID, inFlightID)
+			}
+			sent = true
+			return db.DB(ctx).Exec(`UPDATE email_notification_logs
+				SET status='FAILED', retry_count=3, last_error=? WHERE id=?`,
+				notification.IneligibleRecipient, inFlightID).Error
+		})
+		if err != nil || !found || !sent {
+			t.Fatalf("processing in-flight confirmation: found=%t, sent=%t, err=%v", found, sent, err)
+		}
+		assertIneligible(inFlightID)
+
 		detach(t, ticketID, remaining, "reason", false, reviewer).want(t, 409, "CONFIRM_VOID_REQUIRED")
 		assertRejected(t, ticketID, reportID, "DETACH_AND_REJECT_REPORT")
 		send(t, app, "GET", publicReport, "").want(t, 404, "")
@@ -277,6 +338,11 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 			detach(t, ticketID, reportID, "Private reason", false, reviewer).want(t, 409, "CONFIRM_VOID_REQUIRED")
 			count(t, 1, "SELECT count(*) FROM tickets WHERE id=?", ticketID)
 			detach(t, ticketID, reportID, "Private reason", true, reviewer).want(t, 200, `"ticketVoided":true`)
+			for _, key := range []string{evidence, private} {
+				if _, err := objects.Get(ctx, key); !errors.Is(err, storage.ErrObjectNotFound) {
+					t.Fatalf("cascaded object exists or read failed: %s: %v", key, err)
+				}
+			}
 			wait(t)
 			assertRejected(t, ticketID, reportID, "VOID_TICKET_AND_REJECT_REPORT")
 			send(t, app, "GET", "/api/v1/public/tickets/"+number, "").want(t, 404, "")
@@ -290,12 +356,7 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 			count(t, 1, `SELECT count(*) FROM email_notification_logs WHERE id=? AND ticket_id IS NULL
 			            AND status='SENT' AND payload='{"snapshot":true}'::jsonb`, sentID)
 			count(t, 1, `SELECT count(*) FROM email_notification_logs WHERE id=? AND ticket_id IS NULL
-			            AND status='FAILED' AND last_error='ticket voided'`, pendingID)
-			for _, key := range []string{evidence, private} {
-				if _, err := objects.Get(ctx, key); !errors.Is(err, storage.ErrObjectNotFound) {
-					t.Fatalf("cascaded object exists or read failed: %s: %v", key, err)
-				}
-			}
+			            AND status='FAILED' AND retry_count >= 3 AND last_error='ticket voided'`, pendingID)
 		})
 	}
 

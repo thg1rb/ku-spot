@@ -30,6 +30,7 @@ type DetachRejectResult struct {
 
 type VoidTicketStore interface {
 	VoidEmptyTicket(ctx context.Context, ticketID string) ([]string, error)
+	InvalidateReportNotifications(ctx context.Context, reportID string) error
 }
 
 func (s *Service) SetVoidTicketStore(store VoidTicketStore) {
@@ -62,12 +63,14 @@ func (s *Service) DetachAndReject(
 	var objectKeys []string
 	event := MajorEvent{Type: notifications.ReportRejected, ReportID: reportID}
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
-		reason, err := rejectionReason(in.Reason)
+		t, err := s.tickets.Lock(tx, ticketID)
 		if err != nil {
 			return err
 		}
-		t, err := s.checkTicket(tx, ticketID, actor.ID)
-		if err != nil {
+		if err := s.checkTicketSoD(tx, ticketID, actor.ID); err != nil {
+			return err
+		}
+		if err := t.RequireActive(); err != nil {
 			return err
 		}
 		// The Ticket lock protects confirmed membership and avoids locking Reports on other Tickets.
@@ -79,6 +82,10 @@ func (s *Service) DetachAndReject(
 			return report.ErrNotFound
 		}
 		if err := domain.CheckReportSoD(actor.ID, r.ReporterID); err != nil {
+			return err
+		}
+		reason, err := rejectionReason(in.Reason)
+		if err != nil {
 			return err
 		}
 		count, err := s.reassignment.ConfirmedReportCount(tx, ticketID)
@@ -100,6 +107,9 @@ func (s *Service) DetachAndReject(
 		if void {
 			objectKeys, err = s.voidStore.VoidEmptyTicket(tx, ticketID)
 		} else {
+			if err := s.voidStore.InvalidateReportNotifications(tx, reportID); err != nil {
+				return err
+			}
 			run, err = s.recordDetachment(tx, actor.ID, t, reportID, now)
 		}
 		if err != nil {
@@ -120,10 +130,8 @@ func (s *Service) DetachAndReject(
 	}
 
 	if result.TicketVoided {
-		if len(objectKeys) != 0 && s.objectDeleter != nil {
-			s.dispatch(ctx, ticketID, reportID, func(ctx context.Context) {
-				s.objectDeleter.DeleteObjects(ctx, objectKeys)
-			})
+		if len(objectKeys) > 0 && s.objectDeleter != nil {
+			s.objectDeleter.DeleteObjects(ctx, objectKeys)
 		}
 	} else {
 		s.dispatchReassignmentRun(ctx, run)

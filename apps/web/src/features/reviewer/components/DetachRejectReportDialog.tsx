@@ -57,12 +57,17 @@ export function DetachRejectReportDialog({
   const invalidReason = count > reasonLimit || trimmedReason.includes("\0");
   const canSubmit = count > 0 && !invalidReason && (!voidMode || acknowledged);
 
-  function close() {
+  function reset() {
     setOpen(false);
     setReason("");
     setEscalated(false);
     setAcknowledged(false);
     setError("");
+  }
+
+  function dismiss() {
+    reset();
+    if (escalated) onDetached();
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -76,7 +81,7 @@ export function DetachRejectReportDialog({
         reason: trimmedReason,
         confirmVoidTicket: voidMode && acknowledged,
       });
-      close();
+      reset();
       if (result.ticketVoided) {
         toast.success("ลบเรื่องและปฏิเสธรายงานแล้ว");
         router.replace("/reviewer");
@@ -93,9 +98,11 @@ export function DetachRejectReportDialog({
           reviewerErrorIs(cause, code),
         )
       ) {
-        close();
+        reset();
         toast.error(reviewerErrorMessage(cause));
         onDetached();
+      } else if (reviewerErrorIs(cause, "SERVICE_UNAVAILABLE")) {
+        setError("ระบบไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกครั้ง");
       } else {
         setError(reviewerErrorMessage(cause));
       }
@@ -111,7 +118,7 @@ export function DetachRejectReportDialog({
       onOpenChange={(next) => {
         if (writing.current) return;
         if (next) setOpen(true);
-        else close();
+        else dismiss();
       }}
     >
       <DialogTrigger asChild>
@@ -223,7 +230,7 @@ export function DetachRejectReportDialog({
               variant="outline"
               className="min-h-11"
               disabled={busy}
-              onClick={close}
+              onClick={dismiss}
             >
               ยกเลิก
             </Button>

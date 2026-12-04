@@ -2216,7 +2216,7 @@ paths:
       operationId: detachAndRejectConfirmedReport
       tags: [Reviewer]
       summary: "Confirmed Report detached and rejected."
-      description: "Rejects and hides a Confirmed Report on an Active Ticket. The last Report requires explicit confirmation to void the Ticket."
+      description: "Rejects and hides a Confirmed Report on an Active Ticket. Ticket Separation of Duties is checked before final status. Report Separation of Duties is checked before reason validation. When the Ticket survives, detach and reject invalidates unsent confirmation and reassignment emails for the Report in the same transaction. Voiding the Ticket ends all unsent delivery for that Ticket. The last Report requires explicit confirmation to void the Ticket."
       security:
       - cookieAuth: []
       parameters:
@@ -4036,9 +4036,9 @@ components:
       required: [ticketId, ticketNumber, reportId, reportNumber, reportStatus, ticketVoided]
       properties:
         ticketId: {type: string, format: uuid}
-        ticketNumber: {type: string}
+        ticketNumber: {type: string, pattern: "^TKT-[0-9]{4}-[0-9]{5}$"}
         reportId: {type: string, format: uuid}
-        reportNumber: {type: string}
+        reportNumber: {type: string, pattern: "^RPT-[0-9]{4}-[0-9]{5}$"}
         reportStatus: {type: string, enum: [REJECTED]}
         ticketVoided: {type: boolean}
     MoveReportRequest: {"type": "object", "required": ["targetTicketId"], "properties": {"targetTicketId": {"type": "string", "format": "uuid"}}, "additionalProperties": false}

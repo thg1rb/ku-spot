@@ -6,14 +6,15 @@ import { DetachRejectReportDialog } from "@/features/reviewer/components/DetachR
 import { ApiError } from "@/lib/api/client";
 import type { ReviewerTicketDetail } from "@/lib/api/reviewer";
 
-const { detach, replace, success } = vi.hoisted(() => ({
+const { detach, replace, success, error } = vi.hoisted(() => ({
   detach: vi.fn(),
   replace: vi.fn(),
   success: vi.fn(),
+  error: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
-vi.mock("sonner", () => ({ toast: { success, error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success, error } }));
 vi.mock("@/lib/api/reviewer", () => ({ detachAndRejectReviewerReport: detach }));
 
 const report = { id: "report-id", reportNumber: "RPT-2026-00001" };
@@ -39,6 +40,10 @@ function open(status: ReviewerTicketDetail["status"], count: 1 | 2) {
 
 function button(label: string) {
   return screen.getByRole("button", { name: label }) as HTMLButtonElement;
+}
+
+function apiError(status: number, code: string) {
+  return new ApiError(status, { code, message: "", details: {}, requestId: null });
 }
 
 beforeEach(() => vi.resetAllMocks());
@@ -91,16 +96,9 @@ it.each(["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION"] as const)(
 
 it("preserves the reason when a concurrent change makes this the last Report", async () => {
   detach
-    .mockRejectedValueOnce(
-      new ApiError(409, {
-        code: "CONFIRM_VOID_REQUIRED",
-        message: "",
-        details: {},
-        requestId: null,
-      }),
-    )
+    .mockRejectedValueOnce(apiError(409, "CONFIRM_VOID_REQUIRED"))
     .mockResolvedValueOnce({ ticketVoided: true });
-  const { reason } = open("CONFIRMED", 2);
+  const { reload, reason } = open("CONFIRMED", 2);
   fireEvent.change(reason, { target: { value: "เหตุผลเดิม" } });
   fireEvent.click(button(detachLabel));
   await screen.findByText(/รายงานอื่นถูกนำออกแล้ว/);
@@ -109,8 +107,57 @@ it("preserves the reason when a concurrent change makes this the last Report", a
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(button(voidLabel));
   await waitFor(() => expect(replace).toHaveBeenCalledWith("/reviewer"));
+  expect(reload).not.toHaveBeenCalled();
   expect(detach).toHaveBeenNthCalledWith(2, "ticket-id", report.id, {
     reason: "เหตุผลเดิม",
     confirmVoidTicket: true,
   });
+});
+
+it.each(["ยกเลิก", "ปิด"])(
+  "refreshes the Ticket when dismissed with %s after escalation",
+  async (label) => {
+    detach.mockRejectedValueOnce(apiError(409, "CONFIRM_VOID_REQUIRED"));
+    const { reload, reason } = open("CONFIRMED", 2);
+    fireEvent.change(reason, { target: { value: "ข้อมูลไม่ชัดเจน" } });
+    fireEvent.click(button(detachLabel));
+    await screen.findByText(/รายงานอื่นถูกนำออกแล้ว/);
+    expect(reload).not.toHaveBeenCalled();
+
+    fireEvent.click(button(label));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(replace).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  [404, "NOT_FOUND", "ไม่พบรายงานหรือเรื่องที่ระบุ"],
+  [409, "TICKET_IS_FINAL", "เรื่องนี้แก้ไขเสร็จแล้ว กรุณาตรวจสอบสถานะล่าสุด"],
+  [403, "SEPARATION_OF_DUTIES_VIOLATION", "คุณไม่สามารถตรวจสอบรายงานหรือเรื่องที่คุณเป็นผู้แจ้งได้"],
+])("closes and refreshes the Ticket on %i %s", async (status, code, message) => {
+  detach.mockRejectedValueOnce(apiError(status, code));
+  const { reload, reason } = open("CONFIRMED", 2);
+  fireEvent.change(reason, { target: { value: "ข้อมูลไม่ชัดเจน" } });
+  fireEvent.click(button(detachLabel));
+
+  await waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith(message));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(reload).toHaveBeenCalledOnce();
+  expect(replace).not.toHaveBeenCalled();
+});
+
+it("keeps the dialog open with retry guidance on service unavailability", async () => {
+  detach.mockRejectedValueOnce(apiError(503, "SERVICE_UNAVAILABLE"));
+  const { reload, reason } = open("CONFIRMED", 2);
+  fireEvent.change(reason, { target: { value: "ข้อมูลไม่ชัดเจน" } });
+  fireEvent.click(button(detachLabel));
+
+  expect(await screen.findByText("ระบบไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกครั้ง")).toBeTruthy();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(reason.value).toBe("ข้อมูลไม่ชัดเจน");
+  expect(button(detachLabel).disabled).toBe(false);
+  expect(error).not.toHaveBeenCalled();
+  expect(reload).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
 });

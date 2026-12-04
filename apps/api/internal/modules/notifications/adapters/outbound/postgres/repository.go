@@ -37,35 +37,47 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
 		return found, err
 	}
 
-	// The Ticket may have been voided after this worker claimed the row.
-	var voided bool
+	// The notification may have been invalidated after this worker claimed it.
+	var invalidated bool
 	if err := r.DB.DB(ctx).Raw(`
-		SELECT COALESCE(last_error = ?, false) FROM email_notification_logs WHERE id = ?
-	`, domain.TicketVoided, row.ID).Scan(&voided).Error; err != nil || voided {
+		SELECT COALESCE(last_error IN (?, ?), false) FROM email_notification_logs WHERE id = ?
+	`, domain.TicketVoided, domain.IneligibleRecipient, row.ID).Scan(&invalidated).Error; err != nil || invalidated {
 		return true, err
 	}
 
+	eligible := true
+	var err error
 	switch row.EventType {
+	case domain.ConfirmedNew, domain.ConfirmedExisting:
+		err = r.DB.DB(ctx).Raw(`
+ SELECT EXISTS (
+   SELECT 1 FROM email_notification_logs n
+   WHERE n.id = ? AND n.last_error IS DISTINCT FROM ? AND n.last_error IS DISTINCT FROM ?
+     AND EXISTS (
+       SELECT 1 FROM reports p WHERE p.id = n.report_id AND p.ticket_id = n.ticket_id AND p.status = 'CONFIRMED'
+     )
+ )`, row.ID, domain.IneligibleRecipient, domain.TicketVoided).Scan(&eligible).Error
 	case domain.WaitingInformation, domain.DepartmentAction, domain.Resolved, domain.EventReportReassigned:
-		var eligible bool
-		err := r.DB.DB(ctx).Raw(`
+		err = r.DB.DB(ctx).Raw(`
  SELECT EXISTS (
    SELECT 1 FROM email_notification_logs n JOIN users u ON u.id = n.recipient_user_id
    WHERE n.id = ? AND u.is_active AND u.email = n.recipient_email
-     AND n.last_error IS DISTINCT FROM ?
+     AND n.last_error IS DISTINCT FROM ? AND n.last_error IS DISTINCT FROM ?
      AND EXISTS (
        SELECT 1 FROM reports p WHERE p.ticket_id = n.ticket_id AND p.reporter_id = u.id AND p.status = 'CONFIRMED'
          AND (n.event_type <> 'REPORT_REASSIGNED' OR p.id = n.report_id)
      )
- )`, row.ID, domain.IneligibleRecipient).Scan(&eligible).Error
-		if err != nil {
-			return true, err
-		}
-		if !eligible {
-			return true, r.DB.DB(ctx).Exec(`
- UPDATE email_notification_logs SET status = 'FAILED', last_error = ? WHERE id = ? AND last_error IS DISTINCT FROM ?`,
-				domain.IneligibleRecipient, row.ID, domain.TicketVoided).Error
-		}
+ )`, row.ID, domain.IneligibleRecipient, domain.TicketVoided).Scan(&eligible).Error
+	}
+	if err != nil {
+		return true, err
+	}
+	if !eligible {
+		return true, r.DB.DB(ctx).Exec(`
+ UPDATE email_notification_logs
+ SET status = 'FAILED', retry_count = GREATEST(retry_count, 3), last_error = ?
+ WHERE id = ? AND last_error IS DISTINCT FROM ?`,
+			domain.IneligibleRecipient, row.ID, domain.TicketVoided).Error
 	}
 	sendErr := send(ctx, row)
 	if sendErr != nil && errors.Is(ctx.Err(), context.Canceled) {
@@ -86,5 +98,6 @@ func (r Repository) DeliverNext(ctx context.Context, send func(context.Context, 
   UPDATE email_notification_logs
   SET status = 'SENT', last_attempt_at = clock_timestamp(),
       sent_at = clock_timestamp(), last_error = NULL
-  WHERE id = ? AND last_error IS DISTINCT FROM ?`, row.ID, domain.TicketVoided).Error
+  WHERE id = ? AND last_error IS DISTINCT FROM ? AND last_error IS DISTINCT FROM ?`,
+		row.ID, domain.IneligibleRecipient, domain.TicketVoided).Error
 }

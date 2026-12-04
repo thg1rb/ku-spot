@@ -216,8 +216,8 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 
 ### `UC-REV-011` — Detach and Reject Confirmed Report
 
-* An active Reviewer opens an Active Ticket, selects a Confirmed Report, and enters a private rejection reason. Under the Ticket lock, verify current membership and Separation of Duties for both records.
-* Reject and detach the Report, audit both entities, and queue the owner's rejection email atomically. When other Confirmed Reports remain, publish a generic detachment activity and dispatch AI re-evaluation and embedding refresh. Public Report visibility and Reporter thread access follow current membership.
+* An active Reviewer opens an Active Ticket, selects a Confirmed Report, and enters a private rejection reason. Under the Ticket lock, check Ticket Separation of Duties before checking final status. Verify current Report membership and Report Separation of Duties before validating the reason.
+* Reject and detach the Report, audit both entities, and queue the owner's rejection email atomically. When other Confirmed Reports remain, invalidate unsent confirmation and reassignment emails for the detached Report in the same transaction, publish a generic detachment activity and dispatch AI re-evaluation and embedding refresh. Public Report visibility and Reporter thread access follow current membership.
 * If the Report is the last one, require explicit confirmation (`409 CONFIRM_VOID_REQUIRED` otherwise). Permanently delete the empty Ticket, preserve notification history with null Ticket references, and sweep cascaded evidence and private thread objects after commit.
 
 ---
