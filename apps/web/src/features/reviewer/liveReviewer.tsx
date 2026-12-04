@@ -117,6 +117,12 @@ export function ReviewerSelfReportedAccessDenied({ ticketNumber }: { ticketNumbe
   );
 }
 
+export const ticketConflictCodes = [
+  "NOT_FOUND",
+  "TICKET_IS_FINAL",
+  "SEPARATION_OF_DUTIES_VIOLATION",
+] as const;
+
 export function reviewerErrorIs(error: unknown, code: string) {
   return error instanceof ApiError && error.code === code;
 }

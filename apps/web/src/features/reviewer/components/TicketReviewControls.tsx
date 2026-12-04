@@ -26,7 +26,7 @@ import {
 import { Button } from "@/components/ui/button";
 import type { Department, TicketDepartmentAssignment } from "@/types/domain";
 import { sameDepartmentSelection } from "@/lib/domain/validation";
-import { reviewerErrorIs, reviewerErrorMessage } from "../liveReviewer";
+import { reviewerErrorIs, reviewerErrorMessage, ticketConflictCodes } from "../liveReviewer";
 
 export function DepartmentManager({
   assignments,
@@ -79,8 +79,11 @@ export function DepartmentManager({
     wasEditing.current = inEditMode;
   }, [inEditMode]);
 
+  if (disabled && editing) endEdit();
+
   function endEdit() {
     setEditing(false);
+    setWarning(false);
     setIds(originalIds);
     setError("");
   }
@@ -108,7 +111,8 @@ export function DepartmentManager({
         );
       }
     } catch (cause) {
-      if (reviewerErrorIs(cause, "TICKET_IS_FINAL")) {
+      if (ticketConflictCodes.some((code) => reviewerErrorIs(cause, code))) {
+        toast.error(reviewerErrorMessage(cause));
         endEdit();
         onFinal?.();
       } else {
@@ -295,7 +299,9 @@ export function DepartmentManager({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>กลับ</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void submit()}>ยืนยันการเปลี่ยนหน่วยงาน</AlertDialogAction>
+            <AlertDialogAction disabled={busy} onClick={() => void submit()}>
+              ยืนยันการเปลี่ยนหน่วยงาน
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -339,6 +345,12 @@ function DepartmentDropdown({
   const id = useId();
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+  const isOpen = open && !disabled;
+  if (disabled && open) {
+    setOpen(false);
+    setQuery("");
+  }
   const term = query.trim().toLowerCase();
   const matches = options.filter((item) => item.name.toLowerCase().includes(term));
 
@@ -348,8 +360,11 @@ function DepartmentDropdown({
         เพิ่มหรือเลือกหน่วยงานที่รับผิดชอบ
       </FieldLabel>
       <Popover
-        onOpenChange={(open) => {
-          if (!open) setQuery("");
+        open={isOpen}
+        onOpenChange={(next) => {
+          if (next && disabled) return;
+          setOpen(next);
+          if (!next) setQuery("");
         }}
       >
         <PopoverTrigger asChild>
@@ -389,6 +404,7 @@ function DepartmentDropdown({
             <Input
               ref={search}
               type="search"
+              disabled={disabled}
               aria-label="ค้นหาชื่อหน่วยงาน"
               placeholder="ค้นหาชื่อหน่วยงาน…"
               autoComplete="off"
@@ -403,6 +419,7 @@ function DepartmentDropdown({
                 size="icon"
                 className="size-11 shrink-0"
                 aria-label="ล้างคำค้น"
+                disabled={disabled}
                 onClick={() => {
                   setQuery("");
                   search.current?.focus();

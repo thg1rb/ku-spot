@@ -349,7 +349,7 @@ export function LiveReviewerSplit({ ticketNumber }: { ticketNumber: string }) {
                       <label className="flex min-h-11 cursor-pointer items-start gap-3 has-[:disabled]:cursor-default">
                         <input
                           type="checkbox"
-                          aria-label={report.reportNumber}
+                          aria-label={`${report.reportNumber} ${report.aiGeneratedTitle ?? report.title}`}
                           checked={checked}
                           disabled={atLimit}
                           onChange={() => toggle(report.id)}

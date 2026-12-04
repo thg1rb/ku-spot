@@ -125,7 +125,7 @@ func TestListMoveCandidatesFiltersBeforeTopFiveAndPreservesRanks(t *testing.T) {
 func TestListMoveCandidatesCompletesWithoutEligibleMatches(t *testing.T) {
 	s, p, actor := reviewerFixture()
 	p.latestAI = &report.AIAnalysisRun{
-		Status: report.AICompleted, ReportVersion: p.report.Version, Embedding: &report.Embedding{},
+		Status: report.AICompleted, ReportVersion: p.report.Version, Embedding: &report.Embedding{Model: "test", TextVersion: "v1", Dimensions: 2, Values: []float64{1, 0}},
 	}
 	s.SetMatcher(&stubReviewMatcher{candidates: []report.ActiveTicketCandidate{{ID: "source"}}})
 	s.SetReassignment(reassignmentFixture{status: ticket.Confirmed, selected: []report.Report{p.report}}, nil)
@@ -136,7 +136,7 @@ func TestListMoveCandidatesCompletesWithoutEligibleMatches(t *testing.T) {
 }
 
 func TestListMoveCandidatesUnavailableWithoutCurrentEmbedding(t *testing.T) {
-	embedding := &report.Embedding{}
+	embedding := &report.Embedding{Model: "test", TextVersion: "v1", Dimensions: 2, Values: []float64{1, 0}}
 	for _, tc := range []struct {
 		name    string
 		run     *report.AIAnalysisRun
@@ -148,6 +148,17 @@ func TestListMoveCandidatesUnavailableWithoutCurrentEmbedding(t *testing.T) {
 		{name: "outdated", matcher: true, run: &report.AIAnalysisRun{Status: report.AICompleted, ReportVersion: 2, Embedding: embedding, IsOutdated: true}},
 		{name: "version mismatch", matcher: true, run: &report.AIAnalysisRun{Status: report.AICompleted, ReportVersion: 1, Embedding: embedding}},
 		{name: "no embedding", matcher: true, run: &report.AIAnalysisRun{Status: report.AICompleted, ReportVersion: 2}},
+		{name: "empty embedding", matcher: true, run: &report.AIAnalysisRun{
+			Status: report.AICompleted, ReportVersion: 2, Embedding: &report.Embedding{},
+		}},
+		{name: "dimension mismatch", matcher: true, run: &report.AIAnalysisRun{
+			Status: report.AICompleted, ReportVersion: 2,
+			Embedding: &report.Embedding{Model: "test", Dimensions: 2, Values: []float64{1}},
+		}},
+		{name: "blank model", matcher: true, run: &report.AIAnalysisRun{
+			Status: report.AICompleted, ReportVersion: 2,
+			Embedding: &report.Embedding{Model: " ", Dimensions: 2, Values: []float64{1, 0}},
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p, actor := reviewerFixture()

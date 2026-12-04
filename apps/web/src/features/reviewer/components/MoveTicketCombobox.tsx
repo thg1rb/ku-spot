@@ -63,6 +63,7 @@ const searchPlaceholder = "ค้นหาเลขเรื่องหรื�
 
 export function MoveTicketCombobox({
   id,
+  labelId,
   describedBy,
   sourceID,
   selected,
@@ -70,6 +71,7 @@ export function MoveTicketCombobox({
   disabled,
 }: {
   id?: string;
+  labelId?: string;
   describedBy?: string;
   sourceID: string;
   selected: ReviewerTicketSummary | undefined;
@@ -91,7 +93,9 @@ export function MoveTicketCombobox({
     (signal: AbortSignal) => listReviewerTickets({ q, page, pageSize: 25 }, signal),
     [q, page],
   );
-  const resource = useApiResource(load, !waiting);
+  const isOpen = open && !disabled;
+  const resource = useApiResource(load, isOpen && !waiting);
+  const valueId = `${listboxId}-value`;
   const data = resource.result.status === "ready" ? resource.result.value : undefined;
   const matches = data?.items.filter((ticket) => eligibleMoveTarget(ticket, sourceID)) ?? [];
   const value = selected?.id;
@@ -100,6 +104,11 @@ export function MoveTicketCombobox({
     setQuery(next);
     setPage(1);
     setHighlighted(undefined);
+  }
+
+  if (disabled && open) {
+    setOpen(false);
+    updateSearch("");
   }
 
   function changePage(next: number) {
@@ -112,8 +121,10 @@ export function MoveTicketCombobox({
   const optionId = (index: number) => `${listboxId}-${matches[index].id}`;
 
   function changeOpen(next: boolean) {
+    if (next && (disabled || isOpen)) return;
     setOpen(next);
     if (next) {
+      resource.reload();
       setPortalContainer(
         trigger.current?.closest<HTMLElement>('[data-slot="dialog-content"]') ?? null,
       );
@@ -124,6 +135,7 @@ export function MoveTicketCombobox({
   }
 
   function choose(next: ReviewerTicketSummary) {
+    if (disabled) return;
     changeOpen(false);
     onChange(next);
   }
@@ -140,16 +152,12 @@ export function MoveTicketCombobox({
     const last = matches.length - 1;
     switch (event.key) {
       case "ArrowDown":
+        if (!matches.length) return;
         highlight(Math.min(last, activeIndex + 1));
         break;
       case "ArrowUp":
+        if (!matches.length) return;
         highlight(activeIndex < 0 ? last : Math.max(0, activeIndex - 1));
-        break;
-      case "Home":
-        highlight(0);
-        break;
-      case "End":
-        highlight(last);
         break;
       case "Enter": {
         const option = matches[activeIndex] ?? (matches.length === 1 ? matches[0] : undefined);
@@ -163,14 +171,14 @@ export function MoveTicketCombobox({
   }
 
   return (
-    <Popover open={open} onOpenChange={changeOpen}>
+    <Popover open={isOpen} onOpenChange={changeOpen}>
       <PopoverTrigger
         ref={trigger}
         id={id}
-        aria-label={selected ? `${selected.ticketNumber} - ${selected.title}` : placeholder}
+        aria-labelledby={labelId ? `${labelId} ${valueId}` : valueId}
         aria-describedby={describedBy}
         aria-haspopup="listbox"
-        aria-controls={open ? listboxId : undefined}
+        aria-controls={isOpen ? listboxId : undefined}
         disabled={disabled}
         data-placeholder={!selected || undefined}
         className="campus-control-surface flex min-h-11 w-full min-w-0 items-center justify-between gap-1.5 px-3 text-sm outline-none enabled:hover:bg-muted/40 aria-expanded:enabled:border-foreground/55 aria-expanded:enabled:bg-muted/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 disabled:cursor-not-allowed data-placeholder:text-muted-foreground"
@@ -178,16 +186,18 @@ export function MoveTicketCombobox({
           if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
           event.preventDefault();
           changeOpen(true);
-          if (!selected) setHighlighted(matches.at(event.key === "ArrowUp" ? -1 : 0)?.id);
         }}
       >
-        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 py-1 text-start leading-relaxed wrap-anywhere">
+        <span
+          id={valueId}
+          className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 py-1 text-start leading-relaxed wrap-anywhere"
+        >
           {selected ? (
             <>
               <span className="rounded border border-border bg-muted/35 px-1.5 font-mono text-xs font-semibold tabular-nums">
                 {selected.ticketNumber}
-              </span>
-              <span> - {selected.title}</span>
+              </span>{" "}
+              <span>- {selected.title}</span>
             </>
           ) : (
             <>
@@ -198,7 +208,7 @@ export function MoveTicketCombobox({
         </span>
         <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       </PopoverTrigger>
-      {open && (
+      {isOpen && (
         <PopoverContent
           role="presentation"
           portalContainer={portalContainer}
@@ -248,6 +258,7 @@ export function MoveTicketCombobox({
               aria-activedescendant={activeIndex >= 0 ? optionId(activeIndex) : undefined}
               className="min-h-11 pl-8"
               placeholder={searchPlaceholder}
+              disabled={disabled}
               autoComplete="off"
               value={query}
               onChange={(event) => updateSearch(event.target.value)}
@@ -260,6 +271,7 @@ export function MoveTicketCombobox({
                 size="icon"
                 className="size-11 shrink-0"
                 aria-label="ล้างคำค้น"
+                disabled={disabled}
                 onClick={() => {
                   updateSearch("");
                   search.current?.focus();
@@ -319,6 +331,7 @@ export function MoveTicketCombobox({
                 type="button"
                 variant="outline"
                 className="min-h-11 w-fit"
+                disabled={disabled}
                 onClick={() => {
                   resource.reload();
                   search.current?.focus();
@@ -341,7 +354,7 @@ export function MoveTicketCombobox({
                 type="button"
                 variant="outline"
                 className="min-h-11"
-                disabled={page === 1}
+                disabled={disabled || page === 1}
                 onClick={() => changePage(page - 1)}
               >
                 ก่อนหน้า
@@ -353,7 +366,7 @@ export function MoveTicketCombobox({
                 type="button"
                 variant="outline"
                 className="min-h-11"
-                disabled={page >= data.pagination.totalPages}
+                disabled={disabled || page >= data.pagination.totalPages}
                 onClick={() => changePage(page + 1)}
               >
                 ถัดไป

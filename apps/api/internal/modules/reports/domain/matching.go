@@ -130,16 +130,17 @@ func RescaleCosineRelevance(cos float64) float64 {
 	return (cos - CosineBaseline) / (1 - CosineBaseline)
 }
 
+// Valid reports whether the embedding has usable model and dimension metadata.
+func (e *Embedding) Valid() bool {
+	return e != nil && strings.TrimSpace(e.Model) != "" &&
+		e.Dimensions > 0 && len(e.Values) == e.Dimensions
+}
+
 // CosineSimilarity returns clamped cosine similarity in [0, 1] when both embeddings
 // exist and share identical (Model, Dimensions, TextVersion).
 func CosineSimilarity(a, b *Embedding) float64 {
-	if a == nil || b == nil {
-		return 0
-	}
-	if a.Model == "" || a.Model != b.Model ||
-		a.Dimensions <= 0 || a.Dimensions != b.Dimensions ||
-		a.TextVersion != b.TextVersion ||
-		len(a.Values) != a.Dimensions || len(b.Values) != b.Dimensions {
+	if !a.Valid() || !b.Valid() || a.Model != b.Model ||
+		a.Dimensions != b.Dimensions || a.TextVersion != b.TextVersion {
 		return 0
 	}
 	var dot, normA, normB float64

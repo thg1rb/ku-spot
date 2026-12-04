@@ -2179,7 +2179,7 @@ paths:
       operationId: listMoveReportCandidates
       tags: [Reviewer]
       summary: "List suggested destinations for a Confirmed Report"
-      description: "Checks the Source Ticket, Ticket-level Separation of Duties, Active status, Confirmed Report membership, and Report ownership. Returns advisory matches from the existing Active pool after excluding Source and Tickets reported by the caller. Scores are ordered descending with Ticket UUID ascending for ties. A missing matcher or fresh completed Report embedding yields UNAVAILABLE with an empty list. COMPLETED with an empty list means no eligible match scored at least 40. Uses stored data without calling the AI gateway."
+      description: "Checks the Source Ticket, Ticket-level Separation of Duties, Active status, Confirmed Report membership, and Report ownership. Returns advisory matches from the existing Active pool after excluding Source and Tickets reported by the caller. Scores are ordered descending with Ticket UUID ascending for ties. Without a matcher or a valid stored embedding from a fresh completed Report analysis, the operation yields UNAVAILABLE with an empty list. COMPLETED with an empty list means no eligible match scored at least 40. Uses stored data without calling the AI gateway."
       security:
       - cookieAuth: []
       parameters:

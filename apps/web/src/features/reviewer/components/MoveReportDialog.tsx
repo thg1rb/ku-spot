@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -36,6 +36,7 @@ import {
   type ReviewerTicketDetail,
   type ReviewerTicketSummary,
 } from "@/lib/api/reviewer";
+import { ApiError } from "@/lib/api/client";
 import { useApiResource } from "@/lib/api/useApiResource";
 import {
   eligibleMoveTarget,
@@ -43,7 +44,7 @@ import {
   MoveTicketLabel,
   MoveTicketMetadata,
 } from "./MoveTicketCombobox";
-import { reviewerErrorIs, reviewerErrorMessage } from "../liveReviewer";
+import { reviewerErrorIs, reviewerErrorMessage, ticketConflictCodes } from "../liveReviewer";
 
 const headerClass = "shrink-0 rounded-t-lg border-b border-border bg-muted/30 px-5 py-4 sm:px-6";
 const bodyClass = "grid min-h-0 flex-1 content-start gap-5 overflow-y-auto px-5 py-4 sm:px-6";
@@ -170,6 +171,7 @@ function MoveReportPicker({
   const [target, setTarget] = useState<ReviewerTicketSummary>();
   const [error, setError] = useState("");
   const writing = useRef(false);
+  const handledConflict = useRef(false);
   const load = useCallback(
     (signal: AbortSignal) => getMoveReportCandidates(ticket.id, report.id, signal),
     [ticket.id, report.id],
@@ -181,9 +183,19 @@ function MoveReportPicker({
       ? outcome.value.candidates.filter((item) => eligibleMoveTarget(item.ticket, ticket.id))
       : [];
   const targetID = target?.id;
+  const sourceConflict =
+    outcome.status === "error" &&
+    ticketConflictCodes.some((code) => reviewerErrorIs(outcome.error, code));
+
+  useEffect(() => {
+    if (outcome.status !== "error" || !sourceConflict || busy || handledConflict.current) return;
+    handledConflict.current = true;
+    toast.error(reviewerErrorMessage(outcome.error));
+    onMoved();
+  }, [outcome, sourceConflict, busy, onMoved]);
 
   async function submit() {
-    if (!targetID || busy || writing.current) return;
+    if (!targetID || busy || sourceConflict || writing.current) return;
     writing.current = true;
     setBusy(true);
     setError("");
@@ -199,11 +211,7 @@ function MoveReportPicker({
     } catch (cause) {
       if (reviewerErrorIs(cause, "LAST_REPORT_USE_MERGE")) {
         onLast();
-      } else if (
-        ["NOT_FOUND", "TICKET_IS_FINAL", "SEPARATION_OF_DUTIES_VIOLATION"].some((code) =>
-          reviewerErrorIs(cause, code),
-        )
-      ) {
+      } else if (ticketConflictCodes.some((code) => reviewerErrorIs(cause, code))) {
         toast.error(reviewerErrorMessage(cause));
         onMoved();
       } else {
@@ -307,7 +315,7 @@ function MoveReportPicker({
           </section>
         </div>
         <div className="grid min-w-0 gap-1.5">
-          <Label htmlFor={pickerId} className="text-sm font-semibold">
+          <Label id={`${pickerId}-label`} htmlFor={pickerId} className="text-sm font-semibold">
             ค้นหาและเลือกเรื่องปลายทาง
           </Label>
           <p id={`${pickerId}-hint`} className="text-xs leading-relaxed text-muted-foreground">
@@ -315,6 +323,7 @@ function MoveReportPicker({
           </p>
           <MoveTicketCombobox
             id={pickerId}
+            labelId={`${pickerId}-label`}
             describedBy={`${pickerId}-hint`}
             sourceID={ticket.id}
             selected={target}
@@ -328,7 +337,7 @@ function MoveReportPicker({
               <Target aria-hidden="true" className="size-4 shrink-0 text-primary" />
               เรื่องที่ตรงกับรายงานนี้ · เรียงตามความมั่นใจ
             </h3>
-            {outcome.status === "ready" && (
+            {outcome.status === "ready" && outcome.value.aiStatus === "COMPLETED" && (
               <Badge variant="outline" className="tabular-nums">
                 {candidates.length} เรื่อง
               </Badge>
@@ -337,22 +346,31 @@ function MoveReportPicker({
           {outcome.status === "loading" && (
             <Skeleton role="status" aria-label="กำลังโหลดเรื่องที่แนะนำ" className="m-4 h-24" />
           )}
-          {outcome.status === "error" && (
-            <Alert data-tone="warning" className="m-4 w-auto">
-              <AlertDescription>
-                โหลดเรื่องที่แนะนำไม่สำเร็จ ยังสามารถค้นหาและเลือกจากรายการด้านบนได้
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="mt-2 min-h-11 w-fit"
-                  disabled={busy}
-                  onClick={recommendations.reload}
-                >
-                  ลองอีกครั้ง
-                </Button>
-              </AlertDescription>
-            </Alert>
-          )}
+          {outcome.status === "error" &&
+            !sourceConflict &&
+            (outcome.error instanceof ApiError &&
+            outcome.error.status < 500 &&
+            outcome.error.status !== 408 &&
+            outcome.error.status !== 429 ? (
+              <Alert className="m-4 w-auto">
+                <AlertDescription>{reviewerErrorMessage(outcome.error)}</AlertDescription>
+              </Alert>
+            ) : (
+              <Alert data-tone="warning" className="m-4 w-auto">
+                <AlertDescription>
+                  โหลดเรื่องที่แนะนำไม่สำเร็จ ยังสามารถค้นหาและเลือกจากรายการด้านบนได้
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="mt-2 min-h-11 w-fit"
+                    disabled={busy}
+                    onClick={recommendations.reload}
+                  >
+                    ลองอีกครั้ง
+                  </Button>
+                </AlertDescription>
+              </Alert>
+            ))}
           {outcome.status === "ready" && outcome.value.aiStatus === "UNAVAILABLE" && (
             <p role="status" className="p-4 text-sm leading-relaxed text-muted-foreground">
               ไม่มีข้อมูลความคล้ายจาก AI สำหรับรายงานนี้ สามารถค้นหาและเลือกเรื่องได้จากรายการด้านบน
@@ -399,10 +417,10 @@ function MoveReportPicker({
                         className="min-h-11"
                         aria-pressed={selected}
                         disabled={busy}
-                        onClick={() => setTarget(candidate)}
+                        onClick={() => setTarget(selected ? undefined : candidate)}
                       >
                         {selected && <Check aria-hidden="true" />}
-                        {selected ? "เลือกแล้ว" : "เลือกเรื่องนี้"}
+                        เลือกเรื่องนี้
                         <span className="sr-only"> {candidate.ticketNumber}</span>
                       </Button>
                       <InspectTicket ticket={candidate} />
@@ -436,7 +454,11 @@ function MoveReportPicker({
         >
           ยกเลิก
         </Button>
-        <Button className="min-h-11" disabled={!targetID || busy} onClick={() => void submit()}>
+        <Button
+          className="min-h-11"
+          disabled={!targetID || busy || sourceConflict}
+          onClick={() => void submit()}
+        >
           {busy ? "กำลังย้ายรายงาน…" : "ยืนยันย้ายรายงาน"}
         </Button>
       </DialogFooter>

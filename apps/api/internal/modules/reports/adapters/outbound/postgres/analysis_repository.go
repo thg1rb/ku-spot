@@ -85,15 +85,13 @@ func (r analysisRow) toDomain() (domain.AIAnalysisRun, error) {
 	}
 	if r.EmbeddingModel != nil && r.EmbeddingDimensions != nil && r.EmbeddingTextVersion != nil &&
 		len(r.EmbeddingValues) > 0 && string(r.EmbeddingValues) != "null" {
-		var values []float64
-		if err := json.Unmarshal(r.EmbeddingValues, &values); err != nil {
-			return domain.AIAnalysisRun{}, err
-		}
-		run.Embedding = &domain.Embedding{
+		embedding := domain.Embedding{
 			Model:       *r.EmbeddingModel,
 			Dimensions:  *r.EmbeddingDimensions,
 			TextVersion: *r.EmbeddingTextVersion,
-			Values:      values,
+		}
+		if err := json.Unmarshal(r.EmbeddingValues, &embedding.Values); err == nil && embedding.Valid() {
+			run.Embedding = &embedding
 		}
 	}
 	return run, nil

@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import type { Option } from "@/components/shared/Controls";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
+import { DepartmentManager } from "@/features/reviewer/components/TicketReviewControls";
 import { AIRecommendationStrip } from "@/features/reviewer/components/AIRecommendationStrip";
 import ReviewerQueueScreen from "@/features/reviewer/screens/ReviewerQueueScreen";
 import ReviewerReportScreen from "@/features/reviewer/screens/ReviewerReportScreen";
@@ -925,6 +926,7 @@ it("reloads the resolved Ticket and keeps the metadata conflict visible", async 
 
 it("reloads after a final Ticket conflict from department replacement", async () => {
   let status = ticket.status;
+  const errorToast = vi.spyOn(toast, "error");
   const fetch = installFetch((path) => {
     if (path === ticketURL) return Response.json({ ...ticket, status });
     status = "RESOLVED";
@@ -945,7 +947,82 @@ it("reloads after a final Ticket conflict from department replacement", async ()
     }),
   );
   await screen.findByText("เรื่องนี้อยู่ในสถานะสิ้นสุดแล้ว");
+  expect(errorToast).toHaveBeenCalledExactlyOnceWith("เรื่องนี้แก้ไขเสร็จแล้ว กรุณาตรวจสอบสถานะล่าสุด");
+  expect(screen.queryByRole("button", { name: "บันทึกหน่วยงานที่รับผิดชอบ" })).toBeNull();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(fetch.mock.calls.filter(([path]) => path === ticketURL)).toHaveLength(2);
+});
+
+it.each(["cancel", "disable"] as const)(
+  "clears the auto-resolution warning on edit %s",
+  async (exit) => {
+    const save = vi.fn(async () => ({}));
+    const manager = (disabled: boolean) => (
+      <DepartmentManager
+        assignments={assignments}
+        departments={master.departments}
+        disabled={disabled}
+        save={save}
+      />
+    );
+    const { rerender } = render(manager(false));
+    const edit = () => fireEvent.click(screen.getByRole("button", { name: "แก้ไขหน่วยงาน" }));
+    edit();
+    fireEvent.click(screen.getByRole("button", { name: `นำ ${secondDepartment.name} ออก` }));
+    fireEvent.click(screen.getByRole("button", { name: "บันทึกหน่วยงานที่รับผิดชอบ" }));
+    const warning = await screen.findByRole("alertdialog");
+    if (exit === "cancel") {
+      fireEvent.click(within(warning).getByRole("button", { name: "กลับ" }));
+      fireEvent.click(screen.getByRole("button", { name: "ยกเลิก" }));
+    } else {
+      rerender(manager(true));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      rerender(manager(false));
+    }
+
+    edit();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.getByText("หน่วยงานที่เลือก (2)")).toBeTruthy();
+    expect(save).not.toHaveBeenCalled();
+  },
+);
+
+it("closes the department picker while saving and allows reopening after a recoverable failure", async () => {
+  let finishSave: (result: { error: string }) => void = () => {};
+  const save = vi.fn(
+    () =>
+      new Promise<{ error: string }>((resolve) => {
+        finishSave = resolve;
+      }),
+  );
+  render(
+    <DepartmentManager
+      assignments={assignments}
+      departments={master.departments}
+      disabled={false}
+      save={save}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "แก้ไขหน่วยงาน" }));
+  fireEvent.click(screen.getByRole("button", { name: `นำ ${department.name} ออก` }));
+  const picker = screen.getByRole<HTMLButtonElement>("button", {
+    name: /เพิ่มหรือเลือกหน่วยงานที่รับผิดชอบ/,
+  });
+  fireEvent.click(picker);
+  const input = await screen.findByRole("searchbox", { name: "ค้นหาชื่อหน่วยงาน" });
+  fireEvent.change(input, { target: { value: department.name } });
+  fireEvent.click(screen.getByRole("button", { name: "บันทึกหน่วยงานที่รับผิดชอบ" }));
+  expect(picker.disabled).toBe(true);
+  expect(screen.queryByRole("dialog", { name: "เลือกหน่วยงาน" })).toBeNull();
+
+  finishSave({ error: "บันทึกไม่สำเร็จ" });
+  await screen.findByText("บันทึกไม่สำเร็จ");
+  expect(picker.disabled).toBe(false);
+  expect(screen.queryByRole("dialog", { name: "เลือกหน่วยงาน" })).toBeNull();
+  fireEvent.click(picker);
+  expect(
+    (await screen.findByRole<HTMLInputElement>("searchbox", { name: "ค้นหาชื่อหน่วยงาน" })).value,
+  ).toBe("");
 });
 
 it("copies selected ticket classification defaults with one click when attaching to an existing ticket", async () => {

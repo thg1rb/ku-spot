@@ -292,7 +292,7 @@ func applyDomainMatchOutcome(run *report.AIAnalysisRun, outcome report.MatchOutc
 
 func hasCurrentMatchEvidence(r report.Report, run *report.AIAnalysisRun) bool {
 	return run != nil && !run.IsOutdated && run.ReportVersion == r.Version &&
-		run.Status == report.AICompleted && run.Embedding != nil
+		run.Status == report.AICompleted && run.Embedding.Valid()
 }
 
 func (s *Service) recomputeMatch(ctx context.Context, r report.Report, run *report.AIAnalysisRun) (report.MatchOutcome, bool) {
