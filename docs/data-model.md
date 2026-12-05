@@ -15,7 +15,7 @@ This document is the single source of truth for **Enums**, **Record Numbering**,
 | `AIAnalysisStatus` | `PENDING`, `COMPLETED`, `FAILED` | `FAILED` never blocks submission/review (`BR-AI-020`) |
 | `AIMatchDecision` | `MATCHED`, `NO_MATCH` | `NO_MATCH` produces unpublished `Ticket Candidate` |
 | `CampusLocationType` | `BUILDING`, `COMMON_AREA`, `ROAD`, `ACTIVITY_PLAZA`, `SERVICE_POINT`, `LANDMARK` | KU Bangkhen master data |
-| `PublicActivityType` | `TICKET_CONFIRMED`, `TICKET_UPDATED`, `REPORT_ATTACHED`, `REPORT_DETACHED`, `STATUS_CHANGED`, `DEPARTMENT_ADDED`, `DEPARTMENT_REMOVED`, `DEPARTMENT_ACTION`, `DEPARTMENT_COMPLETED`, `AUTO_RESOLVED` | Public timeline events only (never private thread text) |
+| `PublicActivityType` | `TICKET_CONFIRMED`, `TICKET_UPDATED`, `REPORT_ATTACHED`, `REPORT_DETACHED`, `STATUS_CHANGED`, `DEPARTMENT_ADDED`, `DEPARTMENT_REMOVED`, `DEPARTMENT_ACTION`, `DEPARTMENT_COMPLETED`, `DEPARTMENT_COMPLETION_REVERTED`, `AUTO_RESOLVED` | Public timeline events only (never private thread text) |
 | `MajorEmailEventType` | `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `REPORT_REJECTED`, `REPORT_REASSIGNED`, `WAITING_INFORMATION`, `DEPARTMENT_ACTION`, `RESOLVED` | Sent to eligible Reporters only (`BR-NOT-003`..`005`) |
 | `AuthProvider` | `GOOGLE` *(extensible via `AuthProvider` boundary, e.g., future `KU_ALL`)* | Initial MVP provider is Google OAuth 2.0 (`@ku.th`) (`BR-AUTH-001`, `BR-AUTH-004`) |
 
@@ -192,7 +192,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `completed_by` UUID NULL REFERENCES `users(id)`, `completed_at` TIMESTAMPTZ NULL, `completion_note` TEXT NULL
   * `PRIMARY KEY (ticket_id, department_id)`
   * *Invariants:* No `is_primary` column (`BR-TKT-011`); no `assigned_staff_id` column (`BR-TKT-012`); every Ticket has `≥ 1` row (`BR-TKT-010`).
-  * *Concurrency Serialization:* Every transaction mutating Ticket status, assignments (`UC-REV-006`, re-evaluation apply), or department completion (`UC-DEP-003`) MUST acquire `SELECT ... FROM tickets WHERE id = $1 FOR UPDATE` before reading assignments/status and evaluating Auto-`RESOLVED` so concurrent completions/removals under PostgreSQL `READ COMMITTED` cannot miss the `RESOLVED` transition or emit duplicate `AUTO_RESOLVED` events.
+  * *Concurrency Serialization:* Every transaction mutating Ticket status, assignments (`UC-REV-006`, re-evaluation apply), or department completion or undo (`UC-DEP-003`, `UC-DEP-005`) MUST acquire `SELECT ... FROM tickets WHERE id = $1 FOR UPDATE` before reading assignments/status and evaluating Auto-`RESOLVED` so concurrent completions/removals under PostgreSQL `READ COMMITTED` cannot miss the `RESOLVED` transition or emit duplicate `AUTO_RESOLVED` events.
 * **`ticket_ai_reevaluations`** (`UC-AI-003`)
   * `id` UUID PK, `ticket_id` UUID NOT NULL REFERENCES `tickets(id)` ON DELETE CASCADE
   * `triggered_by_report_id` UUID NOT NULL REFERENCES `reports(id)`
@@ -227,6 +227,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `old_status` TEXT NULL, `new_status` TEXT NULL
   * `summary` TEXT NOT NULL *(public-safe summary; never thread content)*
   * `evidence_images` JSONB NOT NULL DEFAULT `'[]'`
+  * `activity_sequence` BIGINT NULL, assigned by a database sequence on insert. Legacy rows retain NULL. The value disambiguates timeline ties and orders completion and undo for resolution evidence.
   * `created_at` TIMESTAMPTZ NOT NULL
 * **`feedback_submissions`** (`BR-FBK-001`..`009`)
   * `id` UUID PK, `ticket_id` UUID NOT NULL REFERENCES `tickets(id)` ON DELETE CASCADE

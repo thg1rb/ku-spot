@@ -28,6 +28,7 @@ import {
   MessageSquareWarning,
   Pencil,
   RefreshCw,
+  RotateCcw,
   ThumbsDown,
   ThumbsUp,
   Wrench,
@@ -144,6 +145,11 @@ const eventStyles = {
   DEPARTMENT_REMOVED: { Icon: Building2, tone: "neutral", label: "นำหน่วยงานออก" },
   DEPARTMENT_ACTION: { Icon: ClipboardCheck, tone: "teal", label: "บันทึกการดำเนินงาน" },
   DEPARTMENT_COMPLETED: { Icon: CheckCheck, tone: "success", label: "หน่วยงานเสร็จสิ้น" },
+  DEPARTMENT_COMPLETION_REVERTED: {
+    Icon: RotateCcw,
+    tone: "warning",
+    label: "ยกเลิกการยืนยันเสร็จสิ้น",
+  },
   AUTO_RESOLVED: { Icon: BadgeCheck, tone: "success", label: "แก้ไขเสร็จสิ้นอัตโนมัติ" },
 } satisfies Record<PublicActivityType, { Icon: typeof Clock; tone: string; label: string }>;
 

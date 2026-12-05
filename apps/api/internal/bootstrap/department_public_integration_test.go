@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,14 +27,25 @@ import (
 	analyticsDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/analytics/adapters/outbound/postgres"
 	analytics "github.com/thg1rb/ku-spot/apps/api/internal/modules/analytics/application"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	threadsHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/adapters/inbound/http"
+	threadsDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/adapters/outbound/postgres"
+	threads "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/application"
 	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
 	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
 	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 )
 
-type resolutionHook struct{ calls atomic.Int32 }
+type resolutionHook struct {
+	calls    atomic.Int32
+	enqueues atomic.Int32
+}
 
-func (*resolutionHook) Enqueue(context.Context, notifications.Event) error { return nil }
+func (h *resolutionHook) Enqueue(context.Context, notifications.Event) error {
+	h.enqueues.Add(1)
+	return nil
+}
+
+func (*resolutionHook) Wake() {}
 
 func (h *resolutionHook) OnMajorEvent(_ context.Context, event notifications.Event) {
 	if event.Type == notifications.Resolved {
@@ -88,6 +100,12 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	}
 	hook := &resolutionHook{}
 	service, activity := registerTicketOperations(app, db, auth, objects, audit, hook, clock)
+	threadsHTTP.Register(app.Group("/api/v1"), threads.Service{
+		Store:         threadsDB.Repository{Repository: ticketDB.New(db), Connection: db},
+		Notifications: hook,
+		Audit:         audit,
+		Now:           clock,
+	}, auth)
 	analyticsHTTP.Register(app.Group("/api/v1"), analytics.Service{Store: analyticsDB.Repository{DB: db}}, auth)
 	cookies := map[string]*http.Cookie{}
 	ids := map[string]string{}
@@ -205,14 +223,15 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		list := reviewJSON[tickets.DepartmentList](t, res)
 		if list.Items == nil || len(list.Items) != int(total) || list.Pagination.TotalItems != total || list.Pagination.TotalPages != total ||
 			list.Summary.DepartmentID != depts[0] || list.Summary.DepartmentName != "Searchable maintenance team" ||
-			list.Summary.ActiveCount != active || list.Summary.ResolvedCount != resolved {
+			list.Summary.ActiveCount != active || list.Summary.ResolvedCount != resolved ||
+			list.Summary.PendingCount+list.Summary.WaitingOthersCount != active {
 			t.Fatalf("%s %s returned unexpected workspace: %s", person, query, res.body)
 		}
 		if total == 1 && (list.Items[0].TicketNumber != number || list.Items[0].IsSelfReported) {
 			t.Fatalf("unexpected eligible item: %s", res.body)
 		}
 	}
-	for _, query := range []string{"?group=active", "?group=active&q=Lighting", "?status=CONFIRMED"} {
+	for _, query := range []string{"?group=active", "?group=active&q=Lighting", "?status=CONFIRMED", "?myCompletion=pending"} {
 		checkWorkspace(query, "reporter", 0, 0, 0)
 		checkWorkspace(query, "one", 1, 0, 1)
 	}
@@ -329,6 +348,59 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	send(t, app, "GET", images+"/"+completionID, "").want(t, 200, "")
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["one"]).want(t, 409, "ALREADY_COMPLETED")
 	send(t, app, "POST", path+"/actions", `{"summary":"Post-completion handoff note"}`, cookies["one"]).want(t, 201, "Post-completion handoff note")
+	const undoRoute = "/departments/undo-complete"
+	const reason = `{"reason":"   Inspect again   "}`
+	for _, query := range []string{"?myCompletion=all", "?group=resolved&myCompletion=pending", "?status=IN_PROGRESS,RESOLVED&myCompletion=completed"} {
+		send(t, app, "GET", workspace+query, "", cookies["one"]).want(t, 400, "INVALID_REQUEST")
+	}
+	checkWorkspace("?myCompletion=completed", "reporter", 0, 0, 0)
+	checkWorkspace("?myCompletion=pending", "one", 1, 0, 0)
+	checkWorkspace("?myCompletion=completed", "one", 1, 0, 1)
+	send(t, app, "GET", workspace+"?q=missing", "", cookies["one"]).want(t, 200, `"waitingOthersCount":1`)
+	send(t, app, "POST", path+undoRoute, reason).want(t, 401, "UNAUTHENTICATED")
+	send(t, app, "POST", path+undoRoute, reason, cookies["admin"]).want(t, 403, "ADMIN_NON_OPERATIONAL")
+	send(t, app, "POST", path+undoRoute, reason, cookies["outsider"]).want(t, 403, "FORBIDDEN")
+	send(t, app, "POST", path+undoRoute, reason, cookies["reporter"]).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	send(t, app, "POST", api+"/tickets/"+uuid.NewString()+undoRoute, reason, cookies["one"]).want(t, 404, "NOT_FOUND")
+	for _, invalid := range []string{`{"reason":"  "}`, `{"reason":"a\u0000b"}`, fmt.Sprintf(`{"reason":%q}`, strings.Repeat("🔧", 2001))} {
+		send(t, app, "POST", path+undoRoute, invalid, cookies["one"]).want(t, 422, "VALIDATION_ERROR")
+	}
+	send(t, app, "POST", path+undoRoute, `{"reason":"again","extra":true}`, cookies["one"]).want(t, 400, "INVALID_REQUEST")
+
+	// Use a different member of the completing department.
+	execute("UPDATE users SET department_id=? WHERE id=?", depts[0], ids["two"])
+	beforeUndo := hook.enqueues.Load()
+	undone := send(t, app, "POST", path+undoRoute, reason, cookies["two"])
+	undone.want(t, 200, "Inspect again")
+	updated := reviewJSON[tickets.DepartmentDetail](t, undone)
+	if updated.Status != "IN_PROGRESS" || updated.MyAssignment.IsCompleted ||
+		updated.MyAssignment.CompletedAt != nil || updated.MyAssignment.CompletionNote != nil ||
+		hook.enqueues.Load() != beforeUndo {
+		t.Fatalf("unexpected undo response or email enqueue: %s", undone.body)
+	}
+	var cleared bool
+	if err := db.DB(ctx).Raw(`SELECT NOT is_completed AND completed_by IS NULL AND completed_at IS NULL
+  AND completion_note IS NULL FROM ticket_department_assignments WHERE ticket_id=? AND department_id=?`,
+		ticket, depts[0]).Scan(&cleared).Error; err != nil || !cleared {
+		t.Fatalf("assignment was not fully cleared: %v", err)
+	}
+	var undoAudit int64
+	if err := db.DB(ctx).Raw(`SELECT count(*) FROM audit_logs a JOIN public_activity_events e
+  ON e.id::text=a.details->>'activityId' WHERE a.entity_id=? AND a.action='DEPARTMENT_COMPLETION_REVERTED'
+  AND a.actor_type='USER' AND a.actor_user_id=? AND a.department_id=? AND a.details->>'reason'='Inspect again'
+  AND a.details->>'previousCompletedBy'=? AND (a.details->>'previousCompletedAt')::timestamptz=?
+  AND a.details->>'oldStatus'='IN_PROGRESS' AND a.details->>'newStatus'='IN_PROGRESS'
+  AND a.details->'evidenceImageIds'='[]'::jsonb AND a.details->>'autoResolved'='false'
+  AND e.type=a.action AND e.actor_id=a.actor_user_id AND e.actor_role='DEPARTMENT_STAFF'
+  AND e.department_id=a.department_id AND e.summary='Inspect again' AND e.evidence_images='[]'::jsonb
+  AND e.old_status IS NULL AND e.new_status IS NULL`, ticket, ids["two"], depts[0], ids["one"], now).
+		Scan(&undoAudit).Error; err != nil || undoAudit != 1 {
+		t.Fatalf("undo audit and public activity mismatch: %d, %v", undoAudit, err)
+	}
+	send(t, app, "POST", path+undoRoute, reason, cookies["one"]).want(t, 409, "NOT_COMPLETED")
+	execute("UPDATE users SET department_id=? WHERE id=?", depts[1], ids["two"])
+	send(t, app, "POST", path+"/departments/complete", `{"note":"Fixed again"}`, cookies["one"]).want(t, 200, "IN_PROGRESS")
+
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["two"]).want(t, 200, `"autoResolved":true`)
 	for _, query := range []string{"?group=resolved", "?group=resolved&q=Lighting", "?status=RESOLVED"} {
 		checkWorkspace(query, "reporter", 0, 0, 0)
@@ -337,21 +409,51 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	send(t, app, "GET", workspace+"/"+number, "", cookies["reporter"]).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["two"]).want(t, 409, "TICKET_IS_FINAL")
+	send(t, app, "POST", path+undoRoute, reason, cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "POST", path+"/actions", `{"summary":"Too late"}`, cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "PUT", path+"/affected", "", cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "DELETE", path+"/affected", "", cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
-	send(t, app, "GET", public+"/tickets/"+number, "").want(t, 200, "Fixed")
+	// The frozen clock ties the events. This UUID sorts before the generated completion UUIDs.
+	execute(`UPDATE public_activity_events SET id='00000000-0000-0000-0000-000000000002'
+		WHERE ticket_id=? AND type='DEPARTMENT_COMPLETION_REVERTED'`, ticket)
+	publicDetail := send(t, app, "GET", public+"/tickets/"+number, "")
+	publicDetail.want(t, 200, "Fixed")
 	reviewerURL := api + "/reviewer/tickets/"
 	firstWorkspace := send(t, app, "GET", reviewerURL+number, "", cookies["outsider"])
 	firstWorkspace.want(t, 200, completionID)
-	for _, event := range reviewJSON[struct {
-		PublicActivities []struct {
-			Type                 string
-			OldStatus, NewStatus *string
+	for _, detail := range []struct {
+		name   string
+		result response
+	}{
+		{"public", publicDetail},
+		{"reviewer", firstWorkspace},
+	} {
+		order := []string{}
+		for _, event := range reviewJSON[tickets.TicketDetail](t, detail.result).PublicActivities {
+			switch event.Type {
+			case "DEPARTMENT_ACTION", "DEPARTMENT_COMPLETED", "DEPARTMENT_COMPLETION_REVERTED":
+				if event.OldStatus != nil || event.NewStatus != nil {
+					t.Fatalf("%s non-transition activity includes status: %+v", detail.name, event)
+				}
+			}
+			if event.DepartmentID == nil || *event.DepartmentID != depts[0] {
+				continue
+			}
+			switch event.Type {
+			case "DEPARTMENT_COMPLETED", "DEPARTMENT_COMPLETION_REVERTED":
+				if !event.CreatedAt.Equal(now) {
+					t.Fatalf("%s activity did not share the frozen timestamp: %+v", detail.name, event)
+				}
+				order = append(order, string(event.Type)+": "+event.Summary)
+			}
 		}
-	}](t, firstWorkspace).PublicActivities {
-		if (event.Type == "DEPARTMENT_ACTION" || event.Type == "DEPARTMENT_COMPLETED") && (event.OldStatus != nil || event.NewStatus != nil) {
-			t.Fatalf("non-transition activity includes status: %+v", event)
+		want := []string{
+			"DEPARTMENT_COMPLETED: Fixed",
+			"DEPARTMENT_COMPLETION_REVERTED: Inspect again",
+			"DEPARTMENT_COMPLETED: Fixed again",
+		}
+		if !slices.Equal(order, want) {
+			t.Fatalf("%s timeline order = %q, want %q", detail.name, order, want)
 		}
 	}
 	race := makeTicket("TKT-2026-00002", "WAITING_INFORMATION")
@@ -469,6 +571,78 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 			t.Fatalf("auto-resolution activity count: %d %v", count, err)
 		}
 	}
+
+	waitingID := makeTicket("TKT-2026-00004", "IN_PROGRESS")
+	waitingPath := api + "/tickets/" + waitingID
+	send(t, app, "POST", waitingPath+"/departments/complete", `{}`, cookies["one"]).want(t, 200, "IN_PROGRESS")
+	send(t, app, "POST", waitingPath+"/thread/request-info", "", cookies["two"]).want(t, 201, "SESSION_OPENED")
+	beforeThread := send(t, app, "GET", waitingPath+"/thread", "", cookies["two"])
+	beforeThread.want(t, 200, `"canPost":true`)
+	send(t, app, "POST", waitingPath+undoRoute, reason, cookies["one"]).want(t, 200, `"status":"WAITING_INFORMATION"`)
+	afterThread := send(t, app, "GET", waitingPath+"/thread", "", cookies["two"])
+	afterThread.want(t, 200, `"canPost":true`)
+	if !bytes.Equal(beforeThread.body, afterThread.body) {
+		t.Fatal("undo changed the active private thread")
+	}
+	send(t, app, "PUT", reviewerURL+waitingID+"/departments",
+		fmt.Sprintf(`{"departmentIds":[%q]}`, depts[0]), cookies["outsider"]).want(t, 200, `"status":"WAITING_INFORMATION"`)
+
+	runTogether := func(first, second func() response) (response, response) {
+		t.Helper()
+		var a, b response
+		var calls sync.WaitGroup
+		ready := make(chan struct{})
+		calls.Go(func() { <-ready; a = first() })
+		calls.Go(func() { <-ready; b = second() })
+		close(ready)
+		calls.Wait()
+		return a, b
+	}
+	raceID := makeTicket("TKT-2026-00005", "IN_PROGRESS")
+	undoRacePath := api + "/tickets/" + raceID
+	send(t, app, "POST", undoRacePath+"/departments/complete", `{}`, cookies["one"]).want(t, 200, "IN_PROGRESS")
+	a, b := runTogether(
+		func() response { return send(t, app, "POST", undoRacePath+undoRoute, reason, cookies["one"]) },
+		func() response {
+			return send(t, app, "POST", undoRacePath+"/departments/complete", `{}`, cookies["two"])
+		},
+	)
+	b.want(t, 200, "")
+	committed := reviewJSON[tickets.DepartmentDetail](t, send(t, app, "GET", workspace+"/TKT-2026-00005", "", cookies["one"]))
+
+	minResolutionHooks := int32(2)
+	if a.StatusCode == 409 {
+		minResolutionHooks++
+		a.want(t, 409, "TICKET_IS_FINAL")
+		if committed.Status != "RESOLVED" || !committed.MyAssignment.IsCompleted {
+			t.Fatalf("completion won without resolving: %+v", committed)
+		}
+	} else {
+		a.want(t, 200, "")
+		if committed.Status != "IN_PROGRESS" || committed.MyAssignment.IsCompleted || len(committed.Departments) != 2 {
+			t.Fatalf("undo won with incorrect state: %+v", committed)
+		}
+		for _, assignment := range committed.Departments {
+			if assignment.IsCompleted != (assignment.DepartmentID == depts[1]) {
+				t.Fatalf("wrong completion after race: %+v", assignment)
+			}
+		}
+	}
+
+	doubleID := makeTicket("TKT-2026-00006", "IN_PROGRESS")
+	doublePath := api + "/tickets/" + doubleID
+	send(t, app, "POST", doublePath+"/departments/complete", `{}`, cookies["one"]).want(t, 200, "IN_PROGRESS")
+	execute("UPDATE users SET department_id=? WHERE id=?", depts[0], ids["two"])
+	a, b = runTogether(
+		func() response { return send(t, app, "POST", doublePath+undoRoute, reason, cookies["one"]) },
+		func() response { return send(t, app, "POST", doublePath+undoRoute, reason, cookies["two"]) },
+	)
+
+	if a.StatusCode == 409 {
+		a, b = b, a
+	}
+	a.want(t, 200, "")
+	b.want(t, 409, "NOT_COMPLETED")
 	execute(`WITH inserted AS (
 		INSERT INTO tickets(ticket_number,title,summary,status,severity,category_id,location_name,lat,lng,confirmed_by)
 		SELECT 'TKT-2026-' || lpad(n::text,5,'0'),'Map cap fixture','Map cap fixture','CONFIRMED','LOW',?,'Gate',13.85,100.56,?
@@ -500,7 +674,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	execute("UPDATE users SET is_active=false WHERE id=?", ids["reporter"])
 	send(t, app, "GET", public+"/users/renamedreporter", "").want(t, 200, rpt)
 
-	if err := service.Wait(ctx); err != nil || (hook.calls.Load() < 2 || hook.calls.Load() > 3) {
+	if err := service.Wait(ctx); err != nil || (hook.calls.Load() < minResolutionHooks || hook.calls.Load() > minResolutionHooks+1) {
 		t.Fatalf("expected one hook per resolution: %d, %v", hook.calls.Load(), err)
 	}
 }

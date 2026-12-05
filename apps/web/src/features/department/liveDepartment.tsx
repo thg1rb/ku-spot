@@ -36,6 +36,7 @@ const messages: Record<string, string> = {
   FORBIDDEN: "คุณไม่มีสิทธิ์ดำเนินงานในเรื่องนี้",
   ADMIN_NON_OPERATIONAL: "บัญชีผู้ดูแลระบบไม่มีสิทธิ์ดำเนินงาน",
   SEPARATION_OF_DUTIES_VIOLATION: "คุณไม่สามารถดำเนินงานในเรื่องที่ตนเองแจ้ง",
+  NOT_COMPLETED: "หน่วยงานของคุณยังไม่ได้ยืนยันเสร็จสิ้น",
   ALREADY_COMPLETED: "หน่วยงานของคุณดำเนินการเสร็จแล้ว",
   TICKET_IS_FINAL: "เรื่องนี้แก้ไขเสร็จแล้ว",
   TRANSITION_FORBIDDEN: "สถานะเรื่องเปลี่ยนแล้ว กรุณาตรวจสอบสถานะล่าสุด",

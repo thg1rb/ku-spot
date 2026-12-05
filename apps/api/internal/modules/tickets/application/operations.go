@@ -211,6 +211,7 @@ const (
 	Resume       Operation = "RESUME_TICKET"
 	RecordAction Operation = "DEPARTMENT_ACTION"
 	Complete     Operation = "DEPARTMENT_COMPLETED"
+	UndoComplete Operation = "DEPARTMENT_COMPLETION_REVERTED"
 )
 
 var ErrValidation = apperror.New(422, "VALIDATION_ERROR", "Provide valid operation text and staged evidence images.")
@@ -226,7 +227,9 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 		return OperationResult{}, err
 	}
 	text = strings.TrimSpace(text)
-	if strings.ContainsRune(text, 0) || utf8.RuneCountInString(text) > 2000 || (op == RecordAction && text == "") {
+	requiresText := op == RecordAction || op == UndoComplete
+	if strings.ContainsRune(text, 0) || utf8.RuneCountInString(text) > 2000 ||
+		(requiresText && text == "") || (op == UndoComplete && len(ids) > 0) {
 		return OperationResult{}, ErrValidation
 	}
 	var result OperationResult
@@ -251,6 +254,7 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 		now := s.now().UTC()
 		old := t.Status
 		event := domain.StatusChanged
+		var auditDetails map[string]any
 		switch op {
 		case Start:
 			err = t.Start(now)
@@ -274,6 +278,17 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 			if text == "" {
 				text = "หน่วยงานยืนยันการดำเนินการเสร็จสิ้น"
 			}
+		case UndoComplete:
+			auditDetails = map[string]any{
+				"reason":              text,
+				"previousCompletedAt": my.CompletedAt,
+				"previousCompletedBy": my.CompletedBy,
+			}
+			err = t.UndoCompletion(&my)
+			if err == nil {
+				err = s.store.SaveCompletion(tx, my)
+			}
+			event = domain.DepartmentCompletionReverted
 		default:
 			return apperror.Invalid
 		}
@@ -311,7 +326,7 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 			}
 			result.AutoResolved = t.ResolveCompleted(updated, now)
 		}
-		if err := s.record(tx, id, string(op), actor, old, current, activityID, ids, result.AutoResolved); err != nil {
+		if err := s.record(tx, id, string(op), actor, old, current, activityID, ids, result.AutoResolved, auditDetails); err != nil {
 			return err
 		}
 		if result.AutoResolved {
@@ -320,7 +335,7 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 				ActorRole: "SYSTEM", OldStatus: &current, NewStatus: &t.Status, Summary: domain.DefaultResolutionSummary, CreatedAt: now}); err != nil {
 				return err
 			}
-			if err := s.record(tx, id, "AUTO_RESOLVED", identity.User{}, current, t.Status, resolvedID, nil, true); err != nil {
+			if err := s.record(tx, id, "AUTO_RESOLVED", identity.User{}, current, t.Status, resolvedID, nil, true, nil); err != nil {
 				return err
 			}
 		}
@@ -357,10 +372,13 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 	return result, err
 }
 
-func (s *Service) record(ctx context.Context, id, action string, actor identity.User, old, current domain.TicketStatus, activityID string, evidenceIDs []string, autoResolved bool) error {
+func (s *Service) record(ctx context.Context, id, action string, actor identity.User, old, current domain.TicketStatus, activityID string, evidenceIDs []string, autoResolved bool, extraDetails map[string]any) error {
 	entry := audit.Entry{EntityType: "TICKET", EntityID: id, Action: action, ActorType: "SYSTEM",
 		Details: map[string]any{"oldStatus": old, "newStatus": current, "activityId": activityID,
 			"evidenceImageIds": append([]string{}, evidenceIDs...), "autoResolved": autoResolved}}
+	for key, value := range extraDetails {
+		entry.Details[key] = value
+	}
 	if actor.ID != "" {
 		entry.ActorType = "USER"
 		entry.ActorUserID = &actor.ID

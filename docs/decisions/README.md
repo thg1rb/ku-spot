@@ -34,6 +34,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0022-duplicate-final-report-to-draft.md](0022-duplicate-final-report-to-draft.md) | Duplicate final Report to Draft | Accepted |
 | [0023-reviewer-move-and-batch-split-reports.md](0023-reviewer-move-and-batch-split-reports.md) | Reviewer Move and Batch Split Reports | Accepted |
 | [0024-reviewer-detach-reject-and-void-active-ticket.md](0024-reviewer-detach-reject-and-void-active-ticket.md) | Reviewer Detach and Reject or Void Active Ticket | Accepted |
+| [0025-department-work-filter-and-undo-completion.md](0025-department-work-filter-and-undo-completion.md) | Department Work Filter and Undo Completion | Accepted |
 
 ## Template
 

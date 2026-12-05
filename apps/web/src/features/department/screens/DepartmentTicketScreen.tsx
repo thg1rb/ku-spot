@@ -10,7 +10,6 @@ import {
   FileText,
   MapPin,
   Users,
-  Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ActionLabel, useActionFeedback } from "@/components/shared/ActionFeedback";
@@ -19,7 +18,8 @@ import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
 import { ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TextField } from "@/components/shared/FormControls";
-import { Badge } from "@/components/ui/badge";
+import { DepartmentWorkBadge } from "../components/DepartmentWorkBadge";
+import { UndoCompletionDialog } from "../components/UndoCompletionDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -368,21 +368,10 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
               </div>
             </dl>
             <div className="grid gap-2 p-4">
-              {ticket.myAssignment.isCompleted ? (
-                <Badge
-                  variant="outline"
-                  data-tone="success"
-                  className="justify-center py-1.5 text-xs"
-                >
-                  <CheckCircle2 aria-hidden="true" />
-                  หน่วยงานของคุณดำเนินการเสร็จแล้ว
-                </Badge>
-              ) : (
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Wrench size={14} className="shrink-0 text-primary" aria-hidden="true" />
-                  <span>สถานะงานของหน่วยงาน: รอดำเนินการให้เสร็จสิ้น</span>
-                </p>
-              )}
+              <DepartmentWorkBadge
+                status={ticket.status}
+                completed={ticket.myAssignment.isCompleted}
+              />
               <Button asChild variant="outline" className="w-full justify-center">
                 <Link href={`/tickets/${ticket.ticketNumber}`}>
                   เปิดรายละเอียดสาธารณะ
@@ -435,15 +424,21 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
                   onUpdated={setTicket}
                   onConflict={reload}
                 />
-                <OperationDialog
-                  ticket={ticket}
-                  disabled={disabled || ticket.myAssignment.isCompleted}
-                  complete
-                  onUpdated={setTicket}
-                  onConflict={reload}
-                />
+                {!ticket.myAssignment.isCompleted && (
+                  <OperationDialog
+                    ticket={ticket}
+                    disabled={disabled}
+                    complete
+                    onUpdated={setTicket}
+                    onConflict={reload}
+                  />
+                )}
               </>
             )}
+            {(ticket.status === "IN_PROGRESS" || ticket.status === "WAITING_INFORMATION") &&
+              ticket.myAssignment.isCompleted && (
+                <UndoCompletionDialog ticket={ticket} onUpdated={setTicket} onConflict={reload} />
+              )}
           </div>
         </section>
       )}

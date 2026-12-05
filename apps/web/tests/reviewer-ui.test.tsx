@@ -750,6 +750,18 @@ it("renders historical category, mapped location text and enriched activities fo
           evidenceImages: [],
         },
         {
+          id: "completion-undo",
+          type: "DEPARTMENT_COMPLETION_REVERTED",
+          actorRole: "DEPARTMENT_STAFF",
+          departmentId: "old-department",
+          departmentName: "หน่วยงานเดิม",
+          oldStatus: null,
+          newStatus: null,
+          summary: "ตรวจสอบจุดเดิมอีกครั้ง",
+          createdAt: stamp,
+          evidenceImages: [],
+        },
+        {
           id: "system",
           type: "STATUS_CHANGED",
           actorRole: "SYSTEM",
@@ -777,8 +789,8 @@ it("renders historical category, mapped location text and enriched activities fo
   expect(await screen.findByText("ประเภทเดิม")).toBeTruthy();
   expect(screen.getByText("North gate · ทางเข้าด้านซ้าย")).toBeTruthy();
   const history = within(screen.getByRole("region", { name: "ประวัติการดำเนินงาน" }));
-  expect(history.getByText("2 รายการ")).toBeTruthy();
-  const [assignment, system] = history.getAllByRole("listitem");
+  expect(history.getByText("3 รายการ")).toBeTruthy();
+  const [assignment, undo, system] = history.getAllByRole("listitem");
   expect(within(assignment).getByText("เพิ่มหน่วยงาน").dataset.tone).toBe("violet");
   expect(within(assignment).getByText("ผู้ตรวจสอบ")).toBeTruthy();
   expect(within(assignment).getByText("หน่วยงานเดิม")).toBeTruthy();
@@ -786,6 +798,13 @@ it("renders historical category, mapped location text and enriched activities fo
   expect(transition.textContent).toBe("ยืนยันแล้ว→กำลังดำเนินการ");
   expect(transition.querySelector('[data-tone="info"]')?.textContent).toBe("ยืนยันแล้ว");
   expect(transition.querySelector('[data-tone="warning"]')?.textContent).toBe("กำลังดำเนินการ");
+  expect(within(undo).getByText("ตรวจสอบจุดเดิมอีกครั้ง")).toBeTruthy();
+  const undoBadge = within(undo).getByText("ยกเลิกการยืนยันเสร็จสิ้น");
+  expect(undoBadge.getAttribute("data-variant")).toBe("outline");
+  expect(undoBadge.getAttribute("data-tone")).toBe("warning");
+  expect(within(undo).getByText("เจ้าหน้าที่หน่วยงาน")).toBeTruthy();
+  expect(within(undo).getByText("หน่วยงานเดิม")).toBeTruthy();
+  expect(undo.querySelector("svg.lucide-rotate-ccw")).toBeTruthy();
   expect(within(system).getByText("เปลี่ยนสถานะ")).toBeTruthy();
   expect(within(system).getByText("ระบบ")).toBeTruthy();
   expect(system.querySelector("time")?.dateTime).toBe(stamp);

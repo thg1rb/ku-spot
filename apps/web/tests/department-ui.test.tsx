@@ -86,7 +86,14 @@ it("uses caller-eligible items and summary counts in both tabs", async () => {
     if (path.includes("group=resolved")) return resolvedRequest.promise;
     return Response.json({
       items: [{ ...ticket, myDepartmentCompleted: false }],
-      summary: { departmentId: "dep", departmentName: "Repairs", activeCount: 1, resolvedCount: 2 },
+      summary: {
+        departmentId: "dep",
+        departmentName: "Repairs",
+        activeCount: 1,
+        pendingCount: 1,
+        waitingOthersCount: 0,
+        resolvedCount: 2,
+      },
       pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
     });
   });
@@ -114,7 +121,14 @@ it("uses caller-eligible items and summary counts in both tabs", async () => {
   resolvedRequest.resolve(
     Response.json({
       items: [],
-      summary: { departmentId: "dep", departmentName: "Repairs", activeCount: 1, resolvedCount: 2 },
+      summary: {
+        departmentId: "dep",
+        departmentName: "Repairs",
+        activeCount: 1,
+        pendingCount: 1,
+        waitingOthersCount: 0,
+        resolvedCount: 2,
+      },
       pagination: { page: 1, pageSize: 25, totalItems: 0, totalPages: 1 },
     }),
   );
@@ -271,3 +285,176 @@ it("refreshes the live session when start work reports an expired session", asyn
   );
   expect(await screen.findByRole("link", { name: /เข้าสู่ระบบ/ })).toBeTruthy();
 });
+
+it("switches Active completion segments, clears the filter, and hides stale rows", async () => {
+  const pending = Promise.withResolvers<Response>();
+  const completedLabel = "หน่วยงานเราเสร็จสิ้นแล้ว (รอหน่วยงานอื่น)";
+  const payload = (title: string, done: boolean, status = "IN_PROGRESS") =>
+    Response.json({
+      items: [{ ...ticket, title, status, myDepartmentCompleted: done }],
+      summary: {
+        departmentId: "dep",
+        departmentName: "Repairs",
+        activeCount: 7,
+        pendingCount: 4,
+        waitingOthersCount: 3,
+        resolvedCount: 2,
+      },
+      pagination: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+    });
+  const fetch = fetchWith((path) => {
+    if (path.includes("myCompletion=pending")) return pending.promise;
+    if (path.includes("myCompletion=completed")) return payload("Completed assignment", true);
+    if (path.includes("group=resolved")) return payload("Resolved ticket", true, "RESOLVED");
+    return payload("All assignments", false);
+  });
+  open(<DepartmentDashboardScreen />);
+  await screen.findByText("All assignments");
+  const segments = within(screen.getByRole("group", { name: "สถานะงานของหน่วยงาน" }));
+  expect(segments.getByRole("button", { name: "ทั้งหมด 7" }).getAttribute("aria-pressed")).toBe(
+    "true",
+  );
+  expect(screen.getByText("กำลังดำเนินการ (หน่วยงานเรา)").getAttribute("data-tone")).toBe("teal");
+  fireEvent.click(segments.getByRole("button", { name: "รอหน่วยงานเราทำ 4" }));
+  expect(screen.queryByText("All assignments")).toBeNull();
+  pending.resolve(payload("Pending assignment", false));
+  await screen.findByText("Pending assignment");
+  fireEvent.click(segments.getByRole("button", { name: completedLabel + " 3" }));
+  await screen.findByText("Completed assignment");
+  expect(
+    within(screen.getByRole("listitem")).getByText(completedLabel).getAttribute("data-tone"),
+  ).toBe("success");
+  fireEvent.click(screen.getByRole("button", { name: "ล้างตัวกรอง" }));
+  await screen.findByText("All assignments");
+  expect(segments.getByRole("button", { name: "ทั้งหมด 7" }).getAttribute("aria-pressed")).toBe(
+    "true",
+  );
+  fireEvent.mouseDown(screen.getByRole("tab", { name: /แก้ไขเสร็จแล้ว/ }), {
+    button: 0,
+    ctrlKey: false,
+  });
+  await screen.findByText("Resolved ticket");
+  expect(screen.queryByRole("group", { name: "สถานะงานของหน่วยงาน" })).toBeNull();
+  expect(screen.queryByText(completedLabel)).toBeNull();
+  const paths = fetch.mock.calls.map(([path]) => path);
+  expect(
+    paths.filter((path) => path.includes("group=active") && !path.includes("myCompletion")),
+  ).toHaveLength(2);
+  expect(paths.find((path) => path.includes("group=resolved"))).not.toContain("myCompletion");
+});
+
+it.each([
+  ["IN_PROGRESS", "ย้อนสถานะเป็นกำลังดำเนินการ"],
+  ["WAITING_INFORMATION", "ยกเลิกการยืนยันเสร็จสิ้น"],
+] as const)("undoes Department completion in %s", async (status, label) => {
+  const completed = { ...department, isCompleted: true, completedAt: stamp };
+  const fetch = fetchWith((path) =>
+    path === detail
+      ? Response.json({ ...ticket, status, myAssignment: completed })
+      : Response.json({ ...ticket, status }),
+  );
+  open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: label }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const input = dialog.getByLabelText("เหตุผลในการยกเลิกการยืนยันเสร็จสิ้น");
+  const submit = dialog.getByRole<HTMLButtonElement>("button", { name: "ยืนยันการยกเลิก" });
+  expect(Boolean(dialog.queryByText(/สถานะรวมของเรื่องยังคงเป็นรอข้อมูลเพิ่มเติม/))).toBe(
+    status === "WAITING_INFORMATION",
+  );
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(input, { target: { value: " \n " } });
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(input, { target: { value: "🔧".repeat(2001) } });
+  expect(dialog.getByRole("alert").textContent).toContain("2,000");
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(input, { target: { value: "Inspect\0again" } });
+  expect(dialog.getByRole("alert").textContent).toBe("เหตุผลมีอักขระที่ไม่สามารถบันทึกได้");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(submit.disabled).toBe(true);
+
+  const reason = "🔧".repeat(2000);
+  fireEvent.change(input, { target: { value: `  ${reason} \n ` } });
+  expect(dialog.getByText("2000 / 2000")).toBeTruthy();
+  expect(dialog.queryByRole("alert")).toBeNull();
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(fetch).toHaveBeenCalledWith(
+    command + "/departments/undo-complete",
+    expect.objectContaining({ body: JSON.stringify({ reason }) }),
+  );
+  expect(screen.queryByRole("button", { name: label })).toBeNull();
+  if (status === "IN_PROGRESS") {
+    expect(screen.getByRole("button", { name: "บันทึกการดำเนินงาน" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "ยืนยันเสร็จสิ้นในส่วนของหน่วยงาน" })).toBeTruthy();
+  }
+});
+
+it("shows reason-specific validation when the server rejects undo", async () => {
+  fetchWith((path) =>
+    path === detail
+      ? Response.json({
+          ...ticket,
+          status: "IN_PROGRESS",
+          myAssignment: { ...department, isCompleted: true },
+        })
+      : Response.json({ error: { code: "VALIDATION_ERROR", requestId: "test" } }, { status: 422 }),
+  );
+  open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: "ย้อนสถานะเป็นกำลังดำเนินการ" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("เหตุผลในการยกเลิกการยืนยันเสร็จสิ้น"), {
+    target: { value: "Inspect again" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "ยืนยันการยกเลิก" }));
+  expect(
+    await dialog.findByText("กรุณาระบุเหตุผลไม่เกิน 2,000 ตัวอักษร และไม่มีอักขระที่ไม่สามารถบันทึกได้"),
+  ).toBeTruthy();
+  expect(dialog.queryByText(/รูปแนบ|หมดอายุ/)).toBeNull();
+});
+
+it.each(["CONFIRMED", "RESOLVED"])(
+  "hides undo on a %s ticket with a completed assignment",
+  async (status) => {
+    fetchWith(() =>
+      Response.json({ ...ticket, status, myAssignment: { ...department, isCompleted: true } }),
+    );
+    open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
+    await screen.findByText(ticket.title);
+    expect(
+      screen.queryByRole("button", { name: /ย้อนสถานะเป็นกำลังดำเนินการ|ยกเลิกการยืนยันเสร็จสิ้น/ }),
+    ).toBeNull();
+  },
+);
+
+it.each(["TICKET_IS_FINAL", "NOT_COMPLETED"])(
+  "reloads the workspace after undo returns %s",
+  async (code) => {
+    let conflicted = false;
+    const fetch = fetchWith((path) => {
+      if (path === detail) {
+        return Response.json({
+          ...ticket,
+          status: conflicted && code === "TICKET_IS_FINAL" ? "RESOLVED" : "IN_PROGRESS",
+          myAssignment: { ...department, isCompleted: !conflicted },
+        });
+      }
+      conflicted = true;
+      return Response.json({ error: { code, requestId: "test" } }, { status: 409 });
+    });
+    open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
+    const label = "ย้อนสถานะเป็นกำลังดำเนินการ";
+    fireEvent.click(await screen.findByRole("button", { name: label }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("เหตุผลในการยกเลิกการยืนยันเสร็จสิ้น"), {
+      target: { value: "Reason" },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "ยืนยันการยกเลิก" }));
+    await waitFor(() =>
+      expect(fetch.mock.calls.filter(([path]) => path === detail)).toHaveLength(2),
+    );
+    await screen.findByText(ticket.title);
+    expect(screen.queryByRole("button", { name: label })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+);

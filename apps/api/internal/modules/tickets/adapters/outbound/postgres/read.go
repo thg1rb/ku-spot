@@ -218,7 +218,7 @@ func (r *Repository) activities(ctx context.Context, id string) ([]app.Activity,
 	err := r.db.DB(ctx).Table("public_activity_events e").Select(`e.id,e.type,e.actor_role,e.department_id,
 		d.name AS department_name,e.old_status,e.new_status,e.summary,e.evidence_images AS evidence_json,e.created_at`).
 		Joins("LEFT JOIN departments d ON d.id=e.department_id").Where("e.ticket_id=?", id).
-		Order("e.created_at,(e.type='AUTO_RESOLVED'),e.id").Scan(&rows).Error
+		Order("e.created_at,(e.type='AUTO_RESOLVED'),e.activity_sequence ASC NULLS FIRST,e.id").Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -351,8 +351,10 @@ func (r *Repository) ListDepartment(ctx context.Context, actor identity.User, f 
 	id := *actor.DepartmentID
 	var summary app.DepartmentSummary
 	err := r.db.DB(ctx).Table("departments d").Select(`d.id AS department_id,d.name AS department_name,
-		count(*) FILTER (WHERE t.status<>'RESOLVED') AS active_count,
-		count(*) FILTER (WHERE t.status='RESOLVED') AS resolved_count`).
+		count(*) FILTER (WHERE t.id IS NOT NULL AND t.status <> 'RESOLVED') AS active_count,
+  count(*) FILTER (WHERE t.id IS NOT NULL AND t.status <> 'RESOLVED' AND NOT a.is_completed) AS pending_count,
+  count(*) FILTER (WHERE t.id IS NOT NULL AND t.status <> 'RESOLVED' AND a.is_completed) AS waiting_others_count,
+  count(*) FILTER (WHERE t.id IS NOT NULL AND t.status = 'RESOLVED') AS resolved_count`).
 		Joins("LEFT JOIN ticket_department_assignments a ON a.department_id=d.id").
 		Joins("LEFT JOIN tickets t ON t.id=a.ticket_id AND NOT "+confirmedReporter, actor.ID).
 		Where("d.id=?", id).Group("d.id,d.name").Scan(&summary).Error
@@ -362,6 +364,9 @@ func (r *Repository) ListDepartment(ctx context.Context, actor identity.User, f 
 	q := filterTickets(r.ticketQuery(ctx), f, false).
 		Joins("JOIN ticket_department_assignments my_a ON my_a.ticket_id=t.id AND my_a.department_id=?", id).
 		Where("NOT "+confirmedReporter, actor.ID)
+	if f.MyCompletion != nil {
+		q = q.Where("my_a.is_completed = ?", *f.MyCompletion)
+	}
 	rows, depts, total, err := r.cards(ctx, q, cardColumns+`,my_a.is_completed AS my_department_completed,
 		`+confirmedReporter+` AS is_self_reported`, page, actor.ID)
 	items := make([]app.DepartmentCard, 0, len(rows))

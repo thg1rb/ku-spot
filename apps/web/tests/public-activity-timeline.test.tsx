@@ -42,6 +42,32 @@ it.each([
   expect(within(transition).getByText("→").getAttribute("aria-hidden")).toBe("true");
 });
 
+it("renders an undo activity with the public reason and warning icon", () => {
+  render(
+    <PublicActivityTimeline
+      events={[
+        {
+          id: "undo",
+          type: "DEPARTMENT_COMPLETION_REVERTED",
+          actorRole: "DEPARTMENT_STAFF",
+          departmentId: "repairs",
+          departmentName: "Repairs",
+          oldStatus: null,
+          newStatus: null,
+          summary: "Inspect again",
+          evidenceImages: [],
+          createdAt: "2026-12-05T08:00:00Z",
+        },
+      ]}
+    />,
+  );
+  const event = screen.getByRole("listitem");
+  expect(within(event).getByText("Inspect again")).toBeTruthy();
+  expect(within(event).getByText("Repairs")).toBeTruthy();
+  expect(within(event).getByText("ยกเลิกการยืนยันเสร็จสิ้น").dataset.tone).toBe("warning");
+  expect(event.querySelector("svg.lucide-rotate-ccw")).toBeTruthy();
+});
+
 it("shows department attribution and adds the actor role when requested", () => {
   const system: PublicActivity = {
     ...waiting,

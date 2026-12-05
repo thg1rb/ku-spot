@@ -362,7 +362,9 @@ func (r *Repository) Ticket(ctx context.Context, actor, number string) (app.Tick
 	var activityRows []activityRow
 	err = r.db.DB(ctx).Table("public_activity_events e").Select("e.*, d.name AS department_name").
 		Joins("LEFT JOIN departments d ON d.id = e.department_id").
-		Where("e.ticket_id = ?", row.ID).Order("e.created_at, (e.type='AUTO_RESOLVED'), e.id").Scan(&activityRows).Error
+		Where("e.ticket_id = ?", row.ID).
+		Order("e.created_at, (e.type='AUTO_RESOLVED'), e.activity_sequence ASC NULLS FIRST, e.id").
+		Scan(&activityRows).Error
 	if err != nil {
 		return app.TicketDetail{}, err
 	}

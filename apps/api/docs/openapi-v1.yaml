@@ -151,7 +151,7 @@ paths:
       operationId: listDepartmentTickets
       tags: ["Department Operations"]
       summary: "List assigned Tickets"
-      description: "Lists Tickets assigned to the staff member’s department. Items and active and resolved summary counts exclude Tickets where the caller is a Confirmed Reporter. Summary counts are independent of request filters and pagination. Direct workspace detail access also enforces Separation of Duties. Department analytics cover the entire department."
+      description: "Lists Tickets assigned to the staff member’s department. Items and all four summary counts exclude Tickets where the caller is a Confirmed Reporter. Summary counts are independent of request filters and pagination. Direct workspace detail access also enforces Separation of Duties. Department analytics cover the entire department."
       security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
@@ -163,6 +163,7 @@ paths:
       - {"name": "categoryId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}, "description": "Category ID."}
       - {"name": "locationId", "in": "query", "required": false, "schema": {"type": "string", "format": "uuid"}, "description": "Campus location ID."}
       - {"name": "group", "in": "query", "required": false, "schema": {"type": "string", "enum": ["active", "resolved"]}, "description": "Status group. Send group or status."}
+      - {"name": "myCompletion", "in": "query", "required": false, "schema": {"type": "string", "enum": ["pending", "completed"]}, "description": "Filter by the caller’s Department completion. Combining with group=resolved or a status list containing RESOLVED returns INVALID_REQUEST."}
       responses:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketPage"}}}}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
@@ -282,6 +283,32 @@ paths:
         '403': {"$ref": "#/components/responses/DepartmentWriteForbidden"}
         '404': {"$ref": "#/components/responses/NotFound"}
         '409': {"$ref": "#/components/responses/CompletionConflict"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
+        '422': {"$ref": "#/components/responses/OperationValidation"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
+  /api/v1/tickets/{ticketId}/departments/undo-complete:
+    post:
+      operationId: undoDepartmentCompletion
+      tags: ["Department Operations"]
+      summary: "Undo Department completion"
+      description: "Clears the caller’s completed Department assignment on an IN_PROGRESS or WAITING_INFORMATION Ticket. The public reason is trimmed and must contain 1–2000 Unicode code points and no NUL. The Ticket status remains unchanged and no email is queued."
+      security: [{"cookieAuth": []}]
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      - {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}, "description": "The ticketId identifying the resource."}
+      - {"$ref": "#/components/parameters/Origin"}
+      - {"$ref": "#/components/parameters/Referer"}
+      - {"$ref": "#/components/parameters/SecFetchSite"}
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentUndoCompletionInput"}}}}
+      responses:
+        '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DepartmentTicketDetail"}}}}
+        '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/DepartmentWriteForbidden"}
+        '404': {"$ref": "#/components/responses/NotFound"}
+        '409': {"$ref": "#/components/responses/UndoCompletionConflict"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
         '415': {"$ref": "#/components/responses/UnsupportedMediaType"}
         '422': {"$ref": "#/components/responses/OperationValidation"}
@@ -3500,6 +3527,17 @@ components:
             TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "phase6-example"}}}
             TRANSITION_FORBIDDEN: {"value": {"error": {"code": "TRANSITION_FORBIDDEN", "message": "This operation is unavailable in the current ticket status.", "details": {}, "requestId": "phase6-example"}}}
             ALREADY_COMPLETED: {"value": {"error": {"code": "ALREADY_COMPLETED", "message": "The department has already completed work.", "details": {}, "requestId": "phase6-example"}}}
+    UndoCompletionConflict:
+      description: Ticket or assignment status disallows undoing completion.
+      headers:
+        X-Request-Id: {"$ref": "#/components/headers/X-Request-Id"}
+        Cache-Control: {"$ref": "#/components/headers/Cache-Control"}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            TICKET_IS_FINAL: {"value": {"error": {"code": "TICKET_IS_FINAL", "message": "The ticket is resolved.", "details": {}, "requestId": "phase6-example"}}}
+            NOT_COMPLETED: {"value": {"error": {"code": "NOT_COMPLETED", "message": "The department has not completed work.", "details": {}, "requestId": "phase6-example"}}}
     AffectedTicketFinal:
       description: The affected state is immutable on resolved Tickets.
       headers:
@@ -3743,7 +3781,7 @@ components:
       properties:
         items: {"type": "array", "items": {"$ref": "#/components/schemas/DepartmentTicketCard"}}
         pagination: {"$ref": "#/components/schemas/PaginationMeta"}
-        summary: {"type": "object", "additionalProperties": false, "required": ["departmentId", "departmentName", "activeCount", "resolvedCount"], "properties": {"departmentId": {"type": "string", "format": "uuid"}, "departmentName": {"type": "string"}, "activeCount": {"type": "integer", "minimum": 0}, "resolvedCount": {"type": "integer", "minimum": 0}}}
+        summary: {"type": "object", "additionalProperties": false, "required": ["departmentId", "departmentName", "activeCount", "pendingCount", "waitingOthersCount", "resolvedCount"], "properties": {"departmentId": {"type": "string", "format": "uuid"}, "departmentName": {"type": "string"}, "activeCount": {"type": "integer", "minimum": 0}, "pendingCount": {"type": "integer", "minimum": 0}, "waitingOthersCount": {"type": "integer", "minimum": 0}, "resolvedCount": {"type": "integer", "minimum": 0}}}
     DepartmentTicketDetail:
       type: object
       additionalProperties: false
@@ -3819,6 +3857,7 @@ components:
       properties:
         summary: {"type": "string", "minLength": 1, "maxLength": 2000}
         evidenceImageIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 5, "uniqueItems": true}
+    DepartmentUndoCompletionInput: {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": "string", "minLength": 1, "maxLength": 2000}}}
     DepartmentCompletionInput:
       type: object
       additionalProperties: false
@@ -3827,7 +3866,7 @@ components:
         evidenceImageIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "maxItems": 5, "uniqueItems": true}
     TicketStatus: {"type": "string", "enum": ["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED"]}
     Severity: {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}
-    PublicActivityType: {"type": "string", "enum": ["TICKET_CONFIRMED", "TICKET_UPDATED", "REPORT_ATTACHED", "REPORT_DETACHED", "STATUS_CHANGED", "DEPARTMENT_ADDED", "DEPARTMENT_REMOVED", "DEPARTMENT_ACTION", "DEPARTMENT_COMPLETED", "AUTO_RESOLVED"]}
+    PublicActivityType: {"type": "string", "enum": ["TICKET_CONFIRMED", "TICKET_UPDATED", "REPORT_ATTACHED", "REPORT_DETACHED", "STATUS_CHANGED", "DEPARTMENT_ADDED", "DEPARTMENT_REMOVED", "DEPARTMENT_ACTION", "DEPARTMENT_COMPLETED", "DEPARTMENT_COMPLETION_REVERTED", "AUTO_RESOLVED"]}
     ReviewerLocation:
       type: object
       additionalProperties: false

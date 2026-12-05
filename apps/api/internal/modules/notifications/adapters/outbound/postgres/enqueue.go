@@ -126,7 +126,13 @@ WITH snapshot AS (
               SELECT e.id FROM public_activity_events e
               WHERE e.ticket_id = a.ticket_id AND e.department_id = a.department_id
                 AND e.type = 'DEPARTMENT_COMPLETED'
-              ORDER BY e.created_at DESC, e.id DESC LIMIT 1
+              AND NOT EXISTS (
+                  SELECT 1 FROM public_activity_events rev
+                  WHERE rev.ticket_id = e.ticket_id AND rev.department_id = e.department_id
+                    AND rev.type = 'DEPARTMENT_COMPLETION_REVERTED'
+                    AND (e.activity_sequence IS NULL OR rev.activity_sequence > e.activity_sequence)
+                )
+              ORDER BY e.activity_sequence DESC NULLS LAST, e.created_at DESC, e.id DESC LIMIT 1
             ) completion ON true
             JOIN activity_evidence_images img ON img.activity_event_id = completion.id
             WHERE a.ticket_id = t.id AND a.is_completed
