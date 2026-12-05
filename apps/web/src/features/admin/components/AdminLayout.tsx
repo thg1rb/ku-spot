@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { useLiveSession } from "@/features/auth/LiveSession";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { AccessNotice, ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { isExclusiveAdmin } from "@/lib/domain/permissions";
@@ -13,8 +14,12 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   const path = usePathname();
   if (session.status === "loading")
     return (
-      <PageFrame>
-        <p role="status">กำลังตรวจสอบสิทธิ์…</p>
+      <PageFrame wide>
+        <div role="status" className="grid min-w-0 gap-5">
+          <span className="sr-only">กำลังตรวจสอบสิทธิ์…</span>
+          <Skeleton className="h-36 w-full rounded-lg" />
+          <Skeleton className="h-56 w-full rounded-lg" />
+        </div>
       </PageFrame>
     );
   if (session.status === "unavailable")

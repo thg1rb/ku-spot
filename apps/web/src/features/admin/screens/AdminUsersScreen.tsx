@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { UserCog, Users } from "lucide-react";
+import { UserCog } from "lucide-react";
 import { toast } from "sonner";
 import { ActionLabel, useActionFeedback } from "@/components/shared/ActionFeedback";
 import { Button } from "@/components/ui/button";
@@ -14,14 +14,14 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { TableCell, TableRow } from "@/components/ui/table";
+import { TableRow } from "@/components/ui/table";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { CampusHeading } from "@/components/shared/CampusHeading";
+import { AdminPageHeader } from "../components/AdminPageHeader";
 import { PaginationBar } from "@/components/shared/PaginationBar";
 import { allResults, ResultFilters } from "@/components/shared/ResultFilters";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { usePagination } from "@/hooks/usePagination";
-import { AccountStatus, adminContext, AdminTable, statusOptions } from "../components/AdminTable";
+import { AccountStatus, AdminCell, AdminTable, statusOptions } from "../components/AdminTable";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Choice, ErrorNotice, labelOptions, namedOptions } from "@/components/shared/Controls";
@@ -79,40 +79,47 @@ function UserDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button disabled={disabled} variant="outline" aria-label={`แก้ไขสิทธิ์ @${person.username}`}>
+        <Button
+          disabled={disabled}
+          variant="outline"
+          className="w-full md:w-auto"
+          aria-label={`แก้ไขสิทธิ์ @${person.username}`}
+        >
           <UserCog aria-hidden="true" /> แก้ไขสิทธิ์
         </Button>
       </DialogTrigger>
-      <DialogContent>
-        <div className="-m-4 grid max-h-[85dvh] gap-4 overflow-y-auto rounded-lg p-4">
-          <DialogHeader>
-            <DialogTitle>แก้ไขสิทธิ์ @{person.username}</DialogTitle>
-            <DialogDescription>กำหนดบทบาท สถานะบัญชี และหน่วยงานที่สังกัด</DialogDescription>
-          </DialogHeader>
-          <MultiChoice
-            legend="บทบาท"
-            options={labelOptions(roleLabels)}
-            selected={roles}
-            onChange={setRoles}
-          />
-          <Choice
-            label="หน่วยงานที่สังกัด"
-            searchable
-            searchPlaceholder="ค้นหาหน่วยงาน…"
-            options={[
-              noDepartment,
-              ...namedOptions(
-                departments.filter((item) => item.isActive || item.id === person.departmentId),
-              ),
-            ]}
-            value={departmentId}
-            onChange={setDepartmentId}
-          />
-          <Label className="min-h-11">
-            <Switch checked={isActive} onCheckedChange={setActive} /> เปิดใช้งานบัญชี
-          </Label>
-          {error && <ErrorNotice message={error} />}
-          <DialogFooter>
+      <DialogContent className="max-h-[85dvh] min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0">
+        <DialogHeader className="min-w-0 px-4 pt-4 pr-16 [overflow-wrap:anywhere]">
+          <DialogTitle>แก้ไขสิทธิ์ @{person.username}</DialogTitle>
+          <DialogDescription>กำหนดบทบาท สถานะบัญชี และหน่วยงานที่สังกัด</DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 min-w-0 overflow-y-auto">
+          <div className="grid min-w-0 gap-4 p-4 pt-0">
+            <MultiChoice
+              legend="บทบาท"
+              options={labelOptions(roleLabels)}
+              selected={roles}
+              onChange={setRoles}
+            />
+            <Choice
+              label="หน่วยงานที่สังกัด"
+              searchable
+              searchPlaceholder="ค้นหาหน่วยงาน…"
+              options={[
+                noDepartment,
+                ...namedOptions(
+                  departments.filter((item) => item.isActive || item.id === person.departmentId),
+                ),
+              ]}
+              value={departmentId}
+              onChange={setDepartmentId}
+            />
+            <Label className="min-h-11">
+              <Switch checked={isActive} onCheckedChange={setActive} /> เปิดใช้งานบัญชี
+            </Label>
+            {error && <ErrorNotice message={error} />}
+          </div>
+          <DialogFooter className="mx-0 mb-0">
             <Button
               disabled={disabled || action.pending}
               onClick={() => {
@@ -207,7 +214,11 @@ export default function AdminUsersScreen() {
 
   return (
     <>
-      <CampusHeading title="จัดการผู้ใช้และสิทธิ์" context={adminContext} icon={Users} />
+      <AdminPageHeader
+        title="จัดการผู้ใช้และสิทธิ์"
+        description="ค้นหาบัญชีและจัดการบทบาท หน่วยงาน และสถานะการใช้งาน"
+        total={page?.controls.total}
+      />
       <ResultFilters
         label="ค้นหาผู้ใช้"
         placeholder={"ค้นหาชื่อผู้ใช้ ชื่อจริง หรืออีเมล…"}
@@ -219,7 +230,7 @@ export default function AdminUsersScreen() {
           setStatus("all");
         }}
       >
-        <div className="w-full sm:w-52">
+        <div className="w-full lg:w-52">
           <Choice
             label="บทบาท"
             value={role}
@@ -229,7 +240,7 @@ export default function AdminUsersScreen() {
             }}
           />
         </div>
-        <div className="w-full sm:w-48">
+        <div className="w-full lg:w-48">
           <Choice
             label="สถานะบัญชี"
             value={status}
@@ -240,54 +251,57 @@ export default function AdminUsersScreen() {
           />
         </div>
       </ResultFilters>
-      {remote.status !== "ready" && (
-        <AdminRequestStatus request={remote} retry={usersRequest.reload} />
+      <AdminRequestStatus request={remote} retry={usersRequest.reload} hasData={!!page} />
+      {page && departmentRequest.result.status === "error" && (
+        <AdminRequestStatus
+          request={departmentRequest.result}
+          retry={departmentRequest.reload}
+          hasData
+        />
       )}
       {page && (
-        <div className="grid gap-4" aria-busy={usersRequest.isRefreshing}>
-          {departmentRequest.result.status !== "ready" && (
-            <AdminRequestStatus
-              request={departmentRequest.result}
-              retry={departmentRequest.reload}
-            />
-          )}
+        <div
+          className="grid min-w-0 gap-4 motion-safe:transition-opacity aria-busy:opacity-80"
+          aria-busy={usersRequest.isRefreshing}
+        >
           <AdminTable
             label="ผู้ใช้และสิทธิ์"
             headings={["บัญชีผู้ใช้", "บทบาท", "หน่วยงาน", "สถานะ", "จัดการ"]}
+            className="md:min-w-[48rem]"
             empty={!page.items.length ? "ไม่พบผู้ใช้ที่ตรงกับตัวกรอง" : undefined}
           >
             {page.items.map((person) => (
-              <TableRow key={person.id}>
-                <TableCell>
-                  <div className="flex items-center gap-3 font-medium">
+              <TableRow key={person.id} role="row">
+                <AdminCell label="บัญชีผู้ใช้" className="md:w-1/3">
+                  <div className="flex min-w-0 items-start gap-2 font-medium">
                     <Avatar aria-hidden="true">
                       <AvatarFallback className="bg-accent text-primary">
                         {person.username.slice(0, 1).toUpperCase()}
                       </AvatarFallback>
                     </Avatar>
                     <div className="grid min-w-0 gap-0.5 whitespace-normal [overflow-wrap:anywhere]">
-                      <span>@{person.username}</span>
+                      <span className="font-semibold">@{person.username}</span>
                       <span className="text-sm font-normal">{person.realName}</span>
-                      <span className="text-xs font-normal text-muted-foreground">
+                      <span className="text-xs font-normal break-all text-muted-foreground">
                         {person.email}
                       </span>
                     </div>
                   </div>
-                </TableCell>
-                <TableCell className="min-w-44 whitespace-normal">
+                </AdminCell>
+                <AdminCell label="บทบาท">
                   <div className="flex flex-wrap gap-1.5">
                     {person.roles.map((role) => (
                       <RoleBadge key={role} role={role} />
                     ))}
                   </div>
-                </TableCell>
-                <TableCell className="min-w-32 whitespace-normal">
+                </AdminCell>
+                <AdminCell label="หน่วยงาน">
                   {departments.get(person.departmentId ?? "") ?? "—"}
-                </TableCell>
-                <TableCell>
+                </AdminCell>
+                <AdminCell label="สถานะ" className="md:w-px">
                   <AccountStatus active={person.isActive} />
-                </TableCell>
-                <TableCell>
+                </AdminCell>
+                <AdminCell label="จัดการ" className="md:w-px">
                   {departmentRequest.result.status === "ready" && (
                     <UserDialog
                       person={person}
@@ -296,7 +310,7 @@ export default function AdminUsersScreen() {
                       disabled={stale}
                     />
                   )}
-                </TableCell>
+                </AdminCell>
               </TableRow>
             ))}
           </AdminTable>

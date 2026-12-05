@@ -33,10 +33,10 @@ export function ResultFilters({
   const id = useId();
   return (
     <section
-      className="campus-panel flex min-w-0 flex-col gap-3 p-3 sm:flex-row sm:flex-wrap sm:items-end sm:p-4 md:flex-nowrap md:[&>div]:min-w-0"
+      className="campus-panel grid min-w-0 grid-cols-1 gap-3 p-3.5 sm:grid-cols-2 sm:items-end sm:p-4 sm:max-lg:[&>div]:w-full lg:flex lg:flex-wrap lg:items-end [&>div]:min-w-0"
       aria-label={`ตัวกรอง${label}`}
     >
-      <div className="grid w-full min-w-0 gap-1.5 sm:w-auto sm:flex-[1_0_10rem]">
+      <div className="grid w-full min-w-0 gap-1.5 sm:col-span-2 lg:w-auto lg:flex-[1_1_16rem]">
         <Label htmlFor={id}>{label}</Label>
         <div className="relative min-w-0">
           <Search
@@ -60,7 +60,7 @@ export function ResultFilters({
       <Button
         type="button"
         variant="outline"
-        className="w-full sm:ms-auto sm:w-auto"
+        className="w-full sm:col-start-2 sm:w-auto sm:justify-self-end lg:ms-auto lg:shrink-0"
         onClick={onClear}
       >
         <RotateCcw aria-hidden="true" /> ล้างตัวกรอง

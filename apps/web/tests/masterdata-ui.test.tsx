@@ -89,7 +89,15 @@ it("creates, edits, and toggles live categories with targeted PATCH bodies and r
   });
   vi.stubGlobal("fetch", fetch);
   open("categories");
-  await screen.findByText("Existing");
+  const table = within(await screen.findByRole("table", { name: "ประเภทปัญหา" }));
+  expect(table.getAllByRole("cell").map((cell) => cell.dataset.label)).toEqual([
+    "ประเภทปัญหา",
+    "รายละเอียด",
+    "สถานะ",
+    "จัดการ",
+  ]);
+  expect(table.getAllByRole("button", { name: "แก้ไข Existing" })).toHaveLength(1);
+  expect(screen.queryByRole("navigation", { name: "ส่วนงานผู้ดูแลระบบ" })).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: "เพิ่มประเภทปัญหา" }));
   const create = within(screen.getByRole("dialog"));
