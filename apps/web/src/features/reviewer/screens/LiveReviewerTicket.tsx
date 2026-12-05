@@ -403,6 +403,11 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
                       <p className="font-medium text-foreground [overflow-wrap:anywhere]">
                         {event.summary}
                       </p>
+                      {event.type === "DEPARTMENT_COMPLETION_REVERTED" && (
+                        <Badge variant="outline" data-tone="warning">
+                          ยกเลิกการยืนยันเสร็จสิ้น
+                        </Badge>
+                      )}
                       {event.newStatus && (
                         <p className="justify-self-start rounded-sm border border-border bg-muted/50 px-2 py-0.5 text-xs font-medium text-foreground">
                           {event.oldStatus && `${ticketStatusLabels[event.oldStatus]} → `}

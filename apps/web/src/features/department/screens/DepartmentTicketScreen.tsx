@@ -435,9 +435,10 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
                 )}
               </>
             )}
-            {ticket.myAssignment.isCompleted && (
-              <UndoCompletionDialog ticket={ticket} onUpdated={setTicket} onConflict={reload} />
-            )}
+            {(ticket.status === "IN_PROGRESS" || ticket.status === "WAITING_INFORMATION") &&
+              ticket.myAssignment.isCompleted && (
+                <UndoCompletionDialog ticket={ticket} onUpdated={setTicket} onConflict={reload} />
+              )}
           </div>
         </section>
       )}

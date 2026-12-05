@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -398,7 +399,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	}
 	send(t, app, "POST", path+undoRoute, reason, cookies["one"]).want(t, 409, "NOT_COMPLETED")
 	execute("UPDATE users SET department_id=? WHERE id=?", depts[1], ids["two"])
-	send(t, app, "POST", path+"/departments/complete", `{"note":"Fixed"}`, cookies["one"]).want(t, 200, "IN_PROGRESS")
+	send(t, app, "POST", path+"/departments/complete", `{"note":"Fixed again"}`, cookies["one"]).want(t, 200, "IN_PROGRESS")
 
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["two"]).want(t, 200, `"autoResolved":true`)
 	for _, query := range []string{"?group=resolved", "?group=resolved&q=Lighting", "?status=RESOLVED"} {
@@ -412,18 +413,47 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	send(t, app, "POST", path+"/actions", `{"summary":"Too late"}`, cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "PUT", path+"/affected", "", cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
 	send(t, app, "DELETE", path+"/affected", "", cookies["one"]).want(t, 409, "TICKET_IS_FINAL")
-	send(t, app, "GET", public+"/tickets/"+number, "").want(t, 200, "Fixed")
+	// The frozen clock ties the events. This UUID sorts before the generated completion UUIDs.
+	execute(`UPDATE public_activity_events SET id='00000000-0000-0000-0000-000000000002'
+		WHERE ticket_id=? AND type='DEPARTMENT_COMPLETION_REVERTED'`, ticket)
+	publicDetail := send(t, app, "GET", public+"/tickets/"+number, "")
+	publicDetail.want(t, 200, "Fixed")
 	reviewerURL := api + "/reviewer/tickets/"
 	firstWorkspace := send(t, app, "GET", reviewerURL+number, "", cookies["outsider"])
 	firstWorkspace.want(t, 200, completionID)
-	for _, event := range reviewJSON[struct {
-		PublicActivities []struct {
-			Type                 string
-			OldStatus, NewStatus *string
+	for _, detail := range []struct {
+		name   string
+		result response
+	}{
+		{"public", publicDetail},
+		{"reviewer", firstWorkspace},
+	} {
+		order := []string{}
+		for _, event := range reviewJSON[tickets.TicketDetail](t, detail.result).PublicActivities {
+			switch event.Type {
+			case "DEPARTMENT_ACTION", "DEPARTMENT_COMPLETED", "DEPARTMENT_COMPLETION_REVERTED":
+				if event.OldStatus != nil || event.NewStatus != nil {
+					t.Fatalf("%s non-transition activity includes status: %+v", detail.name, event)
+				}
+			}
+			if event.DepartmentID == nil || *event.DepartmentID != depts[0] {
+				continue
+			}
+			switch event.Type {
+			case "DEPARTMENT_COMPLETED", "DEPARTMENT_COMPLETION_REVERTED":
+				if !event.CreatedAt.Equal(now) {
+					t.Fatalf("%s activity did not share the frozen timestamp: %+v", detail.name, event)
+				}
+				order = append(order, string(event.Type)+": "+event.Summary)
+			}
 		}
-	}](t, firstWorkspace).PublicActivities {
-		if (event.Type == "DEPARTMENT_ACTION" || event.Type == "DEPARTMENT_COMPLETED") && (event.OldStatus != nil || event.NewStatus != nil) {
-			t.Fatalf("non-transition activity includes status: %+v", event)
+		want := []string{
+			"DEPARTMENT_COMPLETED: Fixed",
+			"DEPARTMENT_COMPLETION_REVERTED: Inspect again",
+			"DEPARTMENT_COMPLETED: Fixed again",
+		}
+		if !slices.Equal(order, want) {
+			t.Fatalf("%s timeline order = %q, want %q", detail.name, order, want)
 		}
 	}
 	race := makeTicket("TKT-2026-00002", "WAITING_INFORMATION")

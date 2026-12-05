@@ -357,7 +357,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Preview or Split Confirmed Reports | No | No | Yes | No | No | Active Source, proper subset of Reports, Ticket-level Separation of Duties (BR-REV-017) |
 | Detach and Reject Confirmed Report | No | No | Yes | No | No | Active Ticket, Report and Ticket Separation of Duties, and explicit confirmation to void the last Report’s Ticket |
 | Start Work / Resume Work / Record Action / Confirm Dept Completion | No | No | No | Yes | No | Assigned Dept + **Not Reporter of Ticket** (`BR-ROLE-005`) |
-| Undo Department Completion | No | No | No | Yes | Completed assigned Department, `IN_PROGRESS` or `WAITING_INFORMATION`, and caller is not a Confirmed Reporter (`BR-DEP-010`) |
+| Undo Department Completion | No | No | No | Yes | No | Completed assigned Department, `IN_PROGRESS` or `WAITING_INFORMATION`, and caller is not a Confirmed Reporter (`BR-DEP-010`) |
 | Request Additional Info (`WAITING_INFORMATION`) | No | No | Yes | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept (if Staff) + **Not Reporter of Ticket** (each opening emails eligible Confirmed Reporters) |
 | Read / Post in Additional Information Thread | No | Own Ticket | Any active Reviewer | Assigned Dept | No | Active non-Admin participant (`BR-THR-002`..`005`); **post only in `WAITING_INFORMATION`**, read-only history in `IN_PROGRESS` when messages exist. Follow-up posts do not queue email or a status event |
 | Mark / Unmark Affected | No | Yes | Yes* | Yes* | No | Active Ticket only; Admin excluded (`BR-ROLE-007`) |

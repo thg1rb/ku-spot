@@ -3,11 +3,13 @@ package bootstrap
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,6 +61,14 @@ func TestOpenAPIContract(t *testing.T) {
 		openapi3.EnableExamplesValidation(), openapi3.EnableMultiError()); err != nil {
 		t.Fatal(err)
 	}
+	checkOpenAPIRequiredProperties(t, doc)
+
+	summary := doc.Components.Schemas["DepartmentTicketPage"].Value.Properties["summary"].Value
+	for _, name := range []string{"pendingCount", "waitingOthersCount"} {
+		if !slices.Contains(summary.Required, name) {
+			t.Errorf("components.schemas.DepartmentTicketPage.properties.summary must require %q", name)
+		}
+	}
 
 	routes := make(map[string]bool)
 	parameters := regexp.MustCompile(`:([A-Za-z_][A-Za-z0-9_]*)`)
@@ -91,6 +101,76 @@ func TestOpenAPIContract(t *testing.T) {
 	}
 	for key := range routes {
 		t.Errorf("registered route has no OpenAPI operation: %s", key)
+	}
+}
+
+func checkOpenAPIRequiredProperties(t *testing.T, doc *openapi3.T) {
+	t.Helper()
+	seen := make(map[*openapi3.Schema]bool)
+	var visit func(string, *openapi3.SchemaRef)
+	visit = func(path string, ref *openapi3.SchemaRef) {
+		if ref == nil || ref.Value == nil || seen[ref.Value] {
+			return
+		}
+		schema := ref.Value
+		seen[schema] = true
+
+		allowExtra := schema.AdditionalProperties.Has
+		if schema.Properties != nil || (allowExtra != nil && !*allowExtra) {
+			for _, name := range schema.Required {
+				if _, ok := schema.Properties[name]; !ok {
+					t.Errorf("%s: required property %q is missing from properties", path, name)
+				}
+			}
+		}
+		for name, property := range schema.Properties {
+			visit(path+".properties."+name, property)
+		}
+		for keyword, alternatives := range map[string]openapi3.SchemaRefs{
+			"allOf": schema.AllOf, "anyOf": schema.AnyOf, "oneOf": schema.OneOf,
+		} {
+			for i, child := range alternatives {
+				visit(fmt.Sprintf("%s.%s[%d]", path, keyword, i), child)
+			}
+		}
+		visit(path+".not", schema.Not)
+		visit(path+".items", schema.Items)
+		visit(path+".additionalProperties", schema.AdditionalProperties.Schema)
+	}
+	for name, schema := range doc.Components.Schemas {
+		visit("components.schemas."+name, schema)
+	}
+	visitContent := func(path string, content openapi3.Content) {
+		for mediaType, media := range content {
+			visit(path+".content."+mediaType+".schema", media.Schema)
+		}
+	}
+	visitParameters := func(path string, parameters openapi3.Parameters) {
+		for _, parameter := range parameters {
+			param := parameter.Value
+			paramPath := path + ".parameters." + param.Name
+			visit(paramPath+".schema", param.Schema)
+			visitContent(paramPath, param.Content)
+		}
+	}
+	for path, item := range doc.Paths.Map() {
+		visitParameters("paths."+path, item.Parameters)
+		for method, op := range item.Operations() {
+			opPath := "paths." + path + "." + strings.ToLower(method)
+			visitParameters(opPath, op.Parameters)
+			if op.RequestBody != nil {
+				visitContent(opPath+".requestBody", op.RequestBody.Value.Content)
+			}
+			for status, response := range op.Responses.Map() {
+				responsePath := opPath + ".responses." + status
+				visitContent(responsePath, response.Value.Content)
+				for name, header := range response.Value.Headers {
+					headerPath := responsePath + ".headers." + name
+					visit(headerPath+".schema", header.Value.Schema)
+					visitContent(headerPath, header.Value.Content)
+				}
+			}
+		}
 	}
 }
 

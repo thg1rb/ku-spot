@@ -367,15 +367,21 @@ it.each([
   fireEvent.change(input, { target: { value: "🔧".repeat(2001) } });
   expect(dialog.getByRole("alert").textContent).toContain("2,000");
   expect(submit.disabled).toBe(true);
-  fireEvent.change(input, { target: { value: "🔧".repeat(2000) } });
+  fireEvent.change(input, { target: { value: "Inspect\0again" } });
+  expect(dialog.getByRole("alert").textContent).toBe("เหตุผลมีอักขระที่ไม่สามารถบันทึกได้");
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(submit.disabled).toBe(true);
+
+  const reason = "🔧".repeat(2000);
+  fireEvent.change(input, { target: { value: `  ${reason} \n ` } });
   expect(dialog.getByText("2000 / 2000")).toBeTruthy();
+  expect(dialog.queryByRole("alert")).toBeNull();
   expect(submit.disabled).toBe(false);
-  fireEvent.change(input, { target: { value: "  Inspect again  " } });
   fireEvent.click(submit);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(fetch).toHaveBeenCalledWith(
     command + "/departments/undo-complete",
-    expect.objectContaining({ body: '{"reason":"Inspect again"}' }),
+    expect.objectContaining({ body: JSON.stringify({ reason }) }),
   );
   expect(screen.queryByRole("button", { name: label })).toBeNull();
   if (status === "IN_PROGRESS") {
@@ -383,6 +389,43 @@ it.each([
     expect(screen.getByRole("button", { name: "ยืนยันเสร็จสิ้นในส่วนของหน่วยงาน" })).toBeTruthy();
   }
 });
+
+it("shows reason-specific validation when the server rejects undo", async () => {
+  fetchWith((path) =>
+    path === detail
+      ? Response.json({
+          ...ticket,
+          status: "IN_PROGRESS",
+          myAssignment: { ...department, isCompleted: true },
+        })
+      : Response.json({ error: { code: "VALIDATION_ERROR", requestId: "test" } }, { status: 422 }),
+  );
+  open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: "ย้อนสถานะเป็นกำลังดำเนินการ" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(dialog.getByLabelText("เหตุผลในการยกเลิกการยืนยันเสร็จสิ้น"), {
+    target: { value: "Inspect again" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "ยืนยันการยกเลิก" }));
+  expect(
+    await dialog.findByText("กรุณาระบุเหตุผลไม่เกิน 2,000 ตัวอักษร และไม่มีอักขระที่ไม่สามารถบันทึกได้"),
+  ).toBeTruthy();
+  expect(dialog.queryByText(/รูปแนบ|หมดอายุ/)).toBeNull();
+});
+
+it.each(["CONFIRMED", "RESOLVED"])(
+  "hides undo on a %s ticket with a completed assignment",
+  async (status) => {
+    fetchWith(() =>
+      Response.json({ ...ticket, status, myAssignment: { ...department, isCompleted: true } }),
+    );
+    open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
+    await screen.findByText(ticket.title);
+    expect(
+      screen.queryByRole("button", { name: /ย้อนสถานะเป็นกำลังดำเนินการ|ยกเลิกการยืนยันเสร็จสิ้น/ }),
+    ).toBeNull();
+  },
+);
 
 it.each(["TICKET_IS_FINAL", "NOT_COMPLETED"])(
   "reloads the workspace after undo returns %s",

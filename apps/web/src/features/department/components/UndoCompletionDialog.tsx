@@ -36,8 +36,10 @@ export function UndoCompletionDialog({
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const reasonHint = useId();
-  const length = [...reason].length;
+  const trimmed = reason.trim();
+  const length = [...trimmed].length;
   const tooLong = length > 2000;
+  const hasNull = trimmed.includes("\0");
   const waiting = ticket.status === "WAITING_INFORMATION";
 
   function close() {
@@ -49,12 +51,15 @@ export function UndoCompletionDialog({
   async function submit() {
     setError("");
     try {
-      const updated = await undoDepartmentCompletion(ticket.id, { reason: reason.trim() });
+      const updated = await undoDepartmentCompletion(ticket.id, { reason: trimmed });
       toast.success("ยกเลิกการยืนยันเสร็จสิ้นของหน่วยงานแล้ว");
       onUpdated(updated);
       close();
     } catch (failure) {
-      const message = departmentError(failure);
+      const message =
+        failure instanceof ApiError && failure.status === 422 && failure.code === "VALIDATION_ERROR"
+          ? "กรุณาระบุเหตุผลไม่เกิน 2,000 ตัวอักษร และไม่มีอักขระที่ไม่สามารถบันทึกได้"
+          : departmentError(failure);
       setError(message);
       if (
         failure instanceof ApiError &&
@@ -101,7 +106,7 @@ export function UndoCompletionDialog({
           value={reason}
           onChange={setReason}
           required
-          invalid={tooLong}
+          invalid={tooLong || hasNull}
           describedBy={reasonHint}
           multiline
           disabled={action.pending}
@@ -115,11 +120,16 @@ export function UndoCompletionDialog({
               กรอกได้ไม่เกิน 2,000 ตัวอักษร
             </p>
           )}
+          {hasNull && (
+            <p role="alert" className="text-destructive">
+              เหตุผลมีอักขระที่ไม่สามารถบันทึกได้
+            </p>
+          )}
         </div>
         {error && <ErrorNotice message={error} />}
         <DialogFooter>
           <Button
-            disabled={action.pending || !reason.trim() || tooLong}
+            disabled={action.pending || !trimmed || tooLong || hasNull}
             onClick={() => void action.run(submit, () => undefined)}
           >
             <ActionLabel pending={action.pending}>ยืนยันการยกเลิก</ActionLabel>

@@ -750,6 +750,18 @@ it("renders historical category, mapped location text and enriched activities fo
           evidenceImages: [],
         },
         {
+          id: "completion-undo",
+          type: "DEPARTMENT_COMPLETION_REVERTED",
+          actorRole: "DEPARTMENT_STAFF",
+          departmentId: "old-department",
+          departmentName: "หน่วยงานเดิม",
+          oldStatus: null,
+          newStatus: null,
+          summary: "ตรวจสอบจุดเดิมอีกครั้ง",
+          createdAt: stamp,
+          evidenceImages: [],
+        },
+        {
           id: "system",
           type: "STATUS_CHANGED",
           actorRole: "SYSTEM",
@@ -779,6 +791,10 @@ it("renders historical category, mapped location text and enriched activities fo
   expect(screen.getByText(/ผู้ตรวจสอบ · หน่วยงานเดิม/)).toBeTruthy();
   expect(screen.getByText(/ยืนยันแล้ว → กำลังดำเนินการ/)).toBeTruthy();
   expect(screen.getByText(/^ระบบ ·/)).toBeTruthy();
+  const undo = within(screen.getByText("ตรวจสอบจุดเดิมอีกครั้ง").closest("li")!);
+  const badge = undo.getByText("ยกเลิกการยืนยันเสร็จสิ้น");
+  expect(badge.getAttribute("data-variant")).toBe("outline");
+  expect(badge.getAttribute("data-tone")).toBe("warning");
   expect(screen.getByAltText("ภาพประกอบ").getAttribute("src")).toBe(
     "/api/v1/media/activity-images/evidence",
   );
