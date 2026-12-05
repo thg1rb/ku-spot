@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { LiveSessionProvider, useLiveSession } from "@/features/auth/LiveSession";
 import LoginScreen from "@/features/auth/screens/LoginScreen";
@@ -158,7 +158,16 @@ it("loads live admin users and submits access changes with server validation", a
       <AdminUsersScreen />
     </LiveSessionProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "แก้ไขสิทธิ์ @campus_user" }));
+  const users = within(await screen.findByRole("table", { name: "ผู้ใช้และสิทธิ์" }));
+  expect(users.getAllByRole("cell").map((cell) => cell.dataset.label)).toEqual([
+    "บัญชีผู้ใช้",
+    "บทบาท",
+    "หน่วยงาน",
+    "สถานะ",
+    "จัดการ",
+  ]);
+  expect(users.getAllByRole("button", { name: "แก้ไขสิทธิ์ @campus_user" })).toHaveLength(1);
+  fireEvent.click(users.getByRole("button", { name: "แก้ไขสิทธิ์ @campus_user" }));
   fireEvent.click(screen.getByRole("switch"));
   fireEvent.click(screen.getByRole("button", { name: "บันทึกสิทธิ์" }));
   expect((await screen.findByRole("alert")).textContent).toContain("ต้องมีบทบาทเดียว");
@@ -180,7 +189,7 @@ it("loads audit history for a live administrator", async () => {
           actorType: "USER",
           actorUserId: admin.id,
           actorRoles: admin.roles,
-          details: {},
+          details: { changed: ["roles"] },
           createdAt: user.createdAt,
         },
       ]);
@@ -193,7 +202,9 @@ it("loads audit history for a live administrator", async () => {
   );
   const auditTab = await screen.findByRole("tab", { name: "ประวัติการเปลี่ยนแปลง" });
   fireEvent.mouseDown(auditTab, { button: 0, ctrlKey: false });
-  expect(await screen.findByText("MANAGE_USER")).toBeTruthy();
+  const audit = within(await screen.findByRole("table", { name: "ประวัติการเปลี่ยนแปลง" }));
+  expect(audit.getByText("MANAGE_USER").closest("td")?.dataset.label).toBe("การดำเนินการ");
+  expect(audit.getAllByText("ดูรายละเอียด")).toHaveLength(1);
 });
 
 it("debounces user search and keeps the old rows visible while the new results load", async () => {

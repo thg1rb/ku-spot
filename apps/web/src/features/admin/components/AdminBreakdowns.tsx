@@ -21,11 +21,11 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { TableCell, TableRow } from "@/components/ui/table";
+import { TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ticketStatusLabels } from "@/components/shared/Badges";
-import { AdminTable } from "./AdminTable";
+import { AdminCell, AdminTable } from "./AdminTable";
 
 type BreakdownRow = { id: string; label: string; count: number; reports?: number };
 
@@ -123,13 +123,18 @@ function StatusChart({ rows }: { rows: BreakdownRow[] }) {
 }
 
 function CategoryChart({ rows }: { rows: BreakdownRow[] }) {
+  const [narrow, setNarrow] = useState(true);
   return (
-    <ChartContainer config={comparisonConfig} className={chartClass}>
+    <ChartContainer
+      config={comparisonConfig}
+      className={chartClass}
+      onChartResize={(width) => setNarrow(width < 360)}
+    >
       <BarChart
         accessibilityLayer
         aria-label="เปรียบเทียบจำนวนเรื่องและจำนวนรายงานตามประเภท"
         data={rows}
-        margin={{ top: 12, right: 8, bottom: 2, left: 0 }}
+        margin={{ top: 12, right: 14, bottom: 10, left: 0 }}
       >
         <CartesianGrid vertical={false} stroke="#E2E8F0" strokeDasharray="3 3" />
         <XAxis
@@ -137,10 +142,10 @@ function CategoryChart({ rows }: { rows: BreakdownRow[] }) {
           tickLine={false}
           axisLine={false}
           tickMargin={9}
-          minTickGap={5}
-          tickFormatter={(label) => shorten(label, 6)}
+          minTickGap={10}
+          tickFormatter={(label) => shorten(label, narrow ? 4 : 8)}
         />
-        <YAxis width={32} allowDecimals={false} tickLine={false} axisLine={false} />
+        <YAxis width={44} allowDecimals={false} tickLine={false} axisLine={false} />
         <ChartTooltip cursor={cursor} content={<ChartTooltipContent className={tooltipClass} />} />
         <ChartLegend
           content={
@@ -167,19 +172,29 @@ function CategoryChart({ rows }: { rows: BreakdownRow[] }) {
 }
 
 function RankingChart({ rows, location = false }: { rows: BreakdownRow[]; location?: boolean }) {
+  const [narrow, setNarrow] = useState(true);
   const data = rows.map((row) => ({
     ...row,
     fill: location ? "var(--chart-location)" : severityColors[row.id],
   }));
   const max = Math.max(0, ...rows.map((row) => row.count));
   return (
-    <ChartContainer config={location ? locationConfig : countConfig} className={chartClass}>
+    <ChartContainer
+      config={location ? locationConfig : countConfig}
+      className={chartClass}
+      onChartResize={(width) => setNarrow(width < 360)}
+    >
       <BarChart
         accessibilityLayer
         aria-label={location ? "จำนวนรายงานแยกตามสถานที่" : "จำนวนเรื่องแยกตามความรุนแรง"}
         data={data}
         layout="vertical"
-        margin={{ top: 6, right: 15, bottom: 2, left: 0 }}
+        margin={{
+          top: 6,
+          right: Math.max(24, number.format(max).length * 8 + 8),
+          bottom: 6,
+          left: 0,
+        }}
       >
         <CartesianGrid horizontal={false} stroke="#E2E8F0" strokeDasharray="3 3" />
         <XAxis
@@ -194,15 +209,16 @@ function RankingChart({ rows, location = false }: { rows: BreakdownRow[]; locati
           dataKey="label"
           tickLine={false}
           axisLine={false}
-          width={location ? 119 : 62}
+          width={location ? 104 : 58}
           interval={0}
-          tickFormatter={(label) => (location ? shorten(label, 16) : label)}
+          tickFormatter={(label) => (location ? shorten(label, narrow ? 9 : 13) : label)}
         />
         <ChartTooltip cursor={cursor} content={<ChartTooltipContent className={tooltipClass} />} />
         <Bar dataKey="count" radius={[0, 5, 5, 0]} maxBarSize={26} isAnimationActive={false}>
           <LabelList
             dataKey="count"
             position="right"
+            formatter={(value) => (typeof value === "number" ? number.format(value) : value)}
             className="fill-foreground text-xs tabular-nums"
           />
         </Bar>
@@ -219,6 +235,7 @@ function Breakdown({
   children,
   comparison = false,
   countLabel = "จำนวนเรื่อง",
+  subtitle,
 }: {
   title: string;
   rows: BreakdownRow[];
@@ -227,25 +244,37 @@ function Breakdown({
   children: ReactNode;
   comparison?: boolean;
   countLabel?: string;
+  subtitle?: string;
 }) {
   const headings = ["กลุ่ม", countLabel, ...(comparison ? ["จำนวนรายงาน"] : [])];
   return (
-    <section className="campus-panel grid min-w-0 content-start gap-3 p-4 sm:p-5">
-      <h3 className="text-lg leading-relaxed font-semibold">{title}</h3>
+    <section className="campus-panel grid min-w-0 content-start overflow-hidden">
+      <header className="border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
+        <h3 className="text-base leading-relaxed font-semibold">{title}</h3>
+        {subtitle && <p className="text-xs leading-relaxed text-muted-foreground">{subtitle}</p>}
+      </header>
       {empty ? (
-        <EmptyState title="ไม่มีข้อมูลในช่วงเวลานี้" />
+        <div className="p-4 sm:p-5">
+          <EmptyState title="ไม่มีข้อมูลในช่วงเวลานี้" />
+        </div>
       ) : table ? (
-        <AdminTable label={title} headings={headings}>
+        <AdminTable bare label={title} headings={headings} numeric={headings.slice(1)}>
           {rows.map((row) => (
-            <TableRow key={row.id}>
-              <TableCell className="whitespace-normal">{row.label}</TableCell>
-              <TableCell className="tabular-nums">{row.count}</TableCell>
-              {comparison && <TableCell className="tabular-nums">{row.reports ?? 0}</TableCell>}
+            <TableRow key={row.id} role="row">
+              <AdminCell label="กลุ่ม">{row.label}</AdminCell>
+              <AdminCell label={countLabel} numeric>
+                {row.count}
+              </AdminCell>
+              {comparison && (
+                <AdminCell label="จำนวนรายงาน" numeric>
+                  {row.reports ?? 0}
+                </AdminCell>
+              )}
             </TableRow>
           ))}
         </AdminTable>
       ) : (
-        children
+        <div className="min-w-0 p-3 sm:p-4">{children}</div>
       )}
     </section>
   );
@@ -274,7 +303,7 @@ export function AdminBreakdowns({
       aria-label="รายละเอียดสถิติ"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2>รายละเอียดสถิติ</h2>
+        <h2 className="text-base leading-relaxed font-semibold">รายละเอียดสถิติ</h2>
         <TabsList aria-label="รูปแบบการแสดงสถิติ">
           <TabsTrigger value="chart">
             <ChartNoAxesColumnIncreasing size={18} aria-hidden="true" /> กราฟ
@@ -306,10 +335,12 @@ export function AdminBreakdowns({
           empty={!rankedLocations.length}
           table={table}
           countLabel="จำนวนรายงาน"
+          subtitle={
+            !table && locations.length > rankedLocations.length && rankedLocations.length === 7
+              ? "7 อันดับสูงสุด"
+              : undefined
+          }
         >
-          {locations.filter((row) => row.count > 0).length > rankedLocations.length && (
-            <p className="text-sm text-muted-foreground">แสดง 7 สถานที่ที่มีรายงานมากที่สุด</p>
-          )}
           <RankingChart rows={rankedLocations} location />
         </Breakdown>
       </TabsContent>

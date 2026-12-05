@@ -4,16 +4,16 @@ import { useCallback, useState } from "react";
 import { Choice } from "@/components/shared/Controls";
 import { PaginationBar } from "@/components/shared/PaginationBar";
 import { allResults, ResultFilters } from "@/components/shared/ResultFilters";
-import { TableCell, TableRow } from "@/components/ui/table";
+import { TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { usePagination } from "@/hooks/usePagination";
 import { listAdminAuditLogs, type AuditEntry } from "@/lib/api/identity";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { formatThaiDateTime } from "@/lib/format";
 import { AdminRequestStatus } from "./AdminRequestStatus";
-import { AdminTable } from "./AdminTable";
+import { AdminCell, AdminTable } from "./AdminTable";
 
 const entityOptions = [
   allResults,
@@ -67,16 +67,20 @@ export function LiveAuditLogTable() {
           setActor("");
         }}
       >
-        <Choice label="ประเภทข้อมูล" value={entity} options={entityOptions} onChange={setEntity} />
-        <div className="grid gap-2">
-          <Label htmlFor="audit-actor">รหัสผู้ดำเนินการ</Label>
-          <Input
-            id="audit-actor"
-            value={actor}
-            onChange={(event) => setActor(event.target.value)}
-            aria-invalid={invalidActor}
-            placeholder="UUID"
-          />
+        <div className="w-full lg:w-48">
+          <Choice label="ประเภทข้อมูล" value={entity} options={entityOptions} onChange={setEntity} />
+        </div>
+        <div className="w-full min-w-0 lg:w-64">
+          <Field>
+            <FieldLabel htmlFor="audit-actor">รหัสผู้ดำเนินการ</FieldLabel>
+            <Input
+              id="audit-actor"
+              value={actor}
+              onChange={(event) => setActor(event.target.value)}
+              aria-invalid={invalidActor}
+              placeholder="UUID"
+            />
+          </Field>
         </div>
       </ResultFilters>
       {invalidActor ? (
@@ -87,37 +91,60 @@ export function LiveAuditLogTable() {
         <>
           {result.status !== "ready" && <AdminRequestStatus request={result} retry={reload} />}
           {page && (
-            <div className="grid gap-4" aria-busy={isRefreshing}>
+            <div className="grid min-w-0 gap-4" aria-busy={isRefreshing}>
               <AdminTable
                 label="ประวัติการเปลี่ยนแปลง"
                 headings={["เวลา", "การดำเนินการ", "รายการ", "ผู้ดำเนินการ", "รายละเอียด"]}
                 empty={!page.items.length ? "ไม่พบประวัติที่ตรงกับตัวกรอง" : undefined}
               >
                 {page.items.map((entry) => (
-                  <TableRow key={entry.id}>
-                    <TableCell>{formatThaiDateTime(entry.createdAt)}</TableCell>
-                    <TableCell>{entry.action}</TableCell>
-                    <TableCell>
-                      {entry.entityType}
-                      <p className="text-xs text-muted-foreground">{entry.entityId}</p>
-                    </TableCell>
-                    <TableCell>
-                      {entry.actorUserId ?? entry.actorType}
-                      <p className="text-xs text-muted-foreground">{entry.actorRoles.join(", ")}</p>
-                      {entry.departmentId && (
-                        <p className="text-xs text-muted-foreground">{entry.departmentId}</p>
+                  <TableRow key={entry.id} role="row">
+                    <AdminCell label="เวลา">
+                      <time
+                        dateTime={entry.createdAt}
+                        className="font-mono text-xs text-muted-foreground tabular-nums xl:whitespace-nowrap"
+                      >
+                        {formatThaiDateTime(entry.createdAt)}
+                      </time>
+                    </AdminCell>
+                    <AdminCell label="การดำเนินการ">
+                      <code className="w-fit max-w-full rounded-sm border border-border bg-muted px-2 py-0.5 font-mono text-xs font-medium [overflow-wrap:anywhere]">
+                        {entry.action}
+                      </code>
+                    </AdminCell>
+                    <AdminCell label="รายการ">
+                      <div>{entry.entityType}</div>
+                      <p className="font-mono text-xs break-all text-muted-foreground tabular-nums">
+                        {entry.entityId}
+                      </p>
+                    </AdminCell>
+                    <AdminCell label="ผู้ดำเนินการ">
+                      <p className="font-mono text-xs break-all text-muted-foreground tabular-nums">
+                        {entry.actorUserId ?? entry.actorType}
+                      </p>
+                      {entry.actorRoles.length > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {entry.actorRoles.join(", ")}
+                        </p>
                       )}
-                    </TableCell>
-                    <TableCell>
+                      {entry.departmentId && (
+                        <p className="font-mono text-xs break-all text-muted-foreground tabular-nums">
+                          {entry.departmentId}
+                        </p>
+                      )}
+                    </AdminCell>
+                    <AdminCell label="รายละเอียด">
                       {Object.keys(entry.details).length > 0 && (
-                        <details>
-                          <summary className="cursor-pointer">ดูรายละเอียด</summary>
-                          <pre className="max-w-96 whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        <details className="min-w-0">
+                          <summary className="inline-flex min-h-11 min-w-11 cursor-pointer items-center rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring">
+                            ดูรายละเอียด
+                          </summary>
+                          <pre className="mt-2 max-h-60 w-full max-w-full overflow-auto rounded-md border border-border bg-muted/40 p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
                             {JSON.stringify(entry.details, null, 2)}
                           </pre>
                         </details>
                       )}
-                    </TableCell>
+                    </AdminCell>
                   </TableRow>
                 ))}
               </AdminTable>

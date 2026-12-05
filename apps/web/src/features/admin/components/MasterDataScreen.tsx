@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { Ban, Building2, CheckCircle2, MapPin, Pencil, PlusCircle, Tags } from "lucide-react";
+import { Ban, CheckCircle2, MapPin, Pencil, PlusCircle } from "lucide-react";
 import { toast } from "sonner";
 import { ActionLabel, useActionFeedback } from "@/components/shared/ActionFeedback";
 import { Button } from "@/components/ui/button";
@@ -25,9 +25,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { TableCell, TableRow } from "@/components/ui/table";
+import { TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { CampusHeading } from "@/components/shared/CampusHeading";
+import { AdminPageHeader } from "./AdminPageHeader";
 import { PaginationBar } from "@/components/shared/PaginationBar";
 import { allResults, ResultFilters } from "@/components/shared/ResultFilters";
 import { usePagination } from "@/hooks/usePagination";
@@ -48,7 +48,7 @@ import {
   updateAdminLocation,
 } from "@/lib/api/masterdata";
 import { AdminRequestStatus } from "./AdminRequestStatus";
-import { AccountStatus, adminContext, AdminTable, statusOptions } from "./AdminTable";
+import { AccountStatus, AdminCell, AdminTable, statusOptions } from "./AdminTable";
 import { Choice, ErrorNotice, labelOptions } from "@/components/shared/Controls";
 import { TextField } from "@/components/shared/FormControls";
 import { CampusMap } from "@/features/map";
@@ -246,6 +246,7 @@ function ItemEditor({
       <DialogTrigger asChild>
         <Button
           variant={item ? "outline" : "default"}
+          className={item ? "min-w-0" : "w-full sm:w-auto"}
           disabled={disabled}
           aria-label={item ? `แก้ไข ${item.name}` : heading}
         >
@@ -389,7 +390,11 @@ function ToggleItem({
   );
 }
 
-const collectionIcons = { categories: Tags, departments: Building2, locations: MapPin };
+const collectionDescriptions = {
+  categories: "กำหนดประเภทปัญหาที่ใช้ในแบบฟอร์มแจ้งปัญหาและการตรวจสอบ",
+  departments: "จัดการหน่วยงาน ขอบเขตงาน และดูรายชื่อเจ้าหน้าที่",
+  locations: "จัดการชื่อ ประเภท และพิกัดสถานที่ภายในวิทยาเขต",
+};
 
 export function MasterDataScreen({ collection }: { collection: Collection }) {
   const { session } = useLiveSession();
@@ -454,13 +459,13 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
 
   return (
     <>
-      <CampusHeading
+      <AdminPageHeader
         title={`จัดการ${noun}`}
-        context={adminContext}
-        icon={collectionIcons[collection]}
+        description={collectionDescriptions[collection]}
+        total={page?.controls.total}
       >
         <ItemEditor collection={collection} saveItem={saveItem} disabled={stale} />
-      </CampusHeading>
+      </AdminPageHeader>
       <ResultFilters
         label={`ค้นหา${noun}`}
         placeholder={`ค้นหาชื่อ${noun}…`}
@@ -474,7 +479,7 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
           setType("all");
         }}
       >
-        <div className="w-full sm:w-48">
+        <div className="w-full lg:w-48">
           <Choice
             label="สถานะการใช้งาน"
             value={status}
@@ -485,7 +490,7 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
           />
         </div>
         {collection === "locations" && (
-          <div className="w-full sm:w-48">
+          <div className="w-full lg:w-48">
             <Choice
               label="ประเภทสถานที่"
               value={type}
@@ -499,7 +504,7 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
       </ResultFilters>
       {stale && <AdminRequestStatus request={remote} retry={request.reload} />}
       {page && (
-        <div className="grid gap-4" aria-busy={request.isRefreshing}>
+        <div className="grid min-w-0 gap-4" aria-busy={request.isRefreshing}>
           <AdminTable
             label={noun}
             headings={[noun, "รายละเอียด", "สถานะ", "จัดการ"]}
@@ -508,20 +513,27 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
             {page.items.map((item: Item) => {
               const staffNames = "responsibilityScope" in item ? (item.staffUsernames ?? []) : [];
               return (
-                <TableRow key={item.id}>
-                  <TableCell className="min-w-36 whitespace-normal font-medium">
+                <TableRow key={item.id} role="row">
+                  <AdminCell label={noun} className="font-medium">
                     {item.name}
-                  </TableCell>
-                  <TableCell className="min-w-44 whitespace-normal">
+                  </AdminCell>
+                  <AdminCell label="รายละเอียด">
                     {"description" in item ? (
-                      item.description
+                      <p className="text-sm leading-relaxed text-foreground/90">
+                        {item.description || <span className="text-muted-foreground">—</span>}
+                      </p>
                     ) : "responsibilityScope" in item ? (
                       <div className="grid gap-1.5">
-                        <p>{item.responsibilityScope}</p>
-                        <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
-                          <span>เจ้าหน้าที่</span>
+                        <p className="text-sm leading-relaxed">{item.responsibilityScope}</p>
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <span>เจ้าหน้าที่:</span>
                           {staffNames.map((name) => (
-                            <Badge key={name} variant="outline" data-tone="teal">
+                            <Badge
+                              key={name}
+                              variant="outline"
+                              data-tone="teal"
+                              className="max-w-full whitespace-normal"
+                            >
                               @{name}
                             </Badge>
                           ))}
@@ -530,21 +542,25 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
                       </div>
                     ) : (
                       <div className="grid gap-1.5">
-                        <Badge variant="outline" data-tone="info">
+                        <Badge
+                          variant="outline"
+                          data-tone="info"
+                          className="w-fit justify-self-start"
+                        >
                           {locationTypes[item.type]}
                         </Badge>
                         <span className="inline-flex items-center gap-1.5 font-mono text-xs tabular-nums text-muted-foreground">
-                          <MapPin size={16} aria-hidden="true" />
+                          <MapPin size={14} className="shrink-0" aria-hidden="true" />
                           {item.lat.toFixed(6)}, {item.lng.toFixed(6)}
                         </span>
                       </div>
                     )}
-                  </TableCell>
-                  <TableCell>
+                  </AdminCell>
+                  <AdminCell label="สถานะ">
                     <AccountStatus active={item.isActive} />
-                  </TableCell>
-                  <TableCell>
-                    <div className="flex gap-2">
+                  </AdminCell>
+                  <AdminCell label="จัดการ">
+                    <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center">
                       <ItemEditor
                         collection={collection}
                         item={item}
@@ -558,7 +574,7 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
                         disabled={stale}
                       />
                     </div>
-                  </TableCell>
+                  </AdminCell>
                 </TableRow>
               );
             })}

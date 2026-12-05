@@ -745,7 +745,7 @@ it("renders historical category, mapped location text and enriched activities fo
           departmentName: "หน่วยงานเดิม",
           oldStatus: "CONFIRMED",
           newStatus: "IN_PROGRESS",
-          summary: "เพิ่มหน่วยงาน",
+          summary: "เพิ่มหน่วยงานเดิมกลับเข้ามา",
           createdAt: stamp,
           evidenceImages: [],
         },
@@ -776,10 +776,21 @@ it("renders historical category, mapped location text and enriched activities fo
   open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
   expect(await screen.findByText("ประเภทเดิม")).toBeTruthy();
   expect(screen.getByText("North gate · ทางเข้าด้านซ้าย")).toBeTruthy();
-  expect(screen.getByText(/ผู้ตรวจสอบ · หน่วยงานเดิม/)).toBeTruthy();
-  expect(screen.getByText(/ยืนยันแล้ว → กำลังดำเนินการ/)).toBeTruthy();
-  expect(screen.getByText(/^ระบบ ·/)).toBeTruthy();
-  expect(screen.getByAltText("ภาพประกอบ").getAttribute("src")).toBe(
+  const history = within(screen.getByRole("region", { name: "ประวัติการดำเนินงาน" }));
+  expect(history.getByText("2 รายการ")).toBeTruthy();
+  const [assignment, system] = history.getAllByRole("listitem");
+  expect(within(assignment).getByText("เพิ่มหน่วยงาน").dataset.tone).toBe("violet");
+  expect(within(assignment).getByText("ผู้ตรวจสอบ")).toBeTruthy();
+  expect(within(assignment).getByText("หน่วยงานเดิม")).toBeTruthy();
+  const transition = within(assignment).getByRole("group", { name: "การเปลี่ยนสถานะ" });
+  expect(transition.textContent).toBe("ยืนยันแล้ว→กำลังดำเนินการ");
+  expect(transition.querySelector('[data-tone="info"]')?.textContent).toBe("ยืนยันแล้ว");
+  expect(transition.querySelector('[data-tone="warning"]')?.textContent).toBe("กำลังดำเนินการ");
+  expect(within(system).getByText("เปลี่ยนสถานะ")).toBeTruthy();
+  expect(within(system).getByText("ระบบ")).toBeTruthy();
+  expect(system.querySelector("time")?.dateTime).toBe(stamp);
+  expect(within(system).getByText("หลักฐานประกอบ (1 ภาพ)")).toBeTruthy();
+  expect(within(system).getByAltText("ภาพประกอบ").getAttribute("src")).toBe(
     "/api/v1/media/activity-images/evidence",
   );
 });
