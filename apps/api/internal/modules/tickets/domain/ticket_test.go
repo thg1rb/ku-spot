@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestDepartmentReplacement(t *testing.T) {
@@ -26,5 +27,41 @@ func TestDepartmentReplacement(t *testing.T) {
 	}
 	if _, err := (Ticket{Status: Resolved}).PlanReplacement(current, []string{"done"}); !errors.Is(err, ErrFinal) {
 		t.Fatalf("expected final ticket error, got %v", err)
+	}
+}
+
+func TestUndoCompletion(t *testing.T) {
+	now := time.Now()
+	by, note := "staff", "Fixed"
+	for _, test := range []struct {
+		status    TicketStatus
+		completed bool
+		want      error
+	}{
+		{InProgress, true, nil},
+		{WaitingInformation, true, nil},
+		{Resolved, true, ErrFinal},
+		{Resolved, false, ErrFinal},
+		{InProgress, false, ErrNotCompleted},
+		{Confirmed, false, ErrNotCompleted},
+	} {
+		ticket := Ticket{Status: test.status}
+		assignment := DepartmentAssignment{IsCompleted: test.completed}
+		if test.completed {
+			assignment.CompletedAt, assignment.CompletedBy, assignment.CompletionNote = &now, &by, &note
+		}
+		before := assignment
+		if err := ticket.UndoCompletion(&assignment); err != test.want {
+			t.Fatalf("%s (completed=%t): undo returned %v, want %v", test.status, test.completed, err, test.want)
+		}
+		if ticket.Status != test.status {
+			t.Fatalf("undo changed ticket status: %s", ticket.Status)
+		}
+		if test.want != nil && assignment != before {
+			t.Fatalf("failed undo modified assignment: %+v", assignment)
+		}
+		if test.want == nil && assignment != (DepartmentAssignment{}) {
+			t.Fatalf("undo did not clear completion: %+v", assignment)
+		}
 	}
 }

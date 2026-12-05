@@ -62,7 +62,8 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 	notify := notifications.New(repo, sender, origin)
 	notify.SetBaseContext(ctx)
 	hook := emailHooks{notify}
-	tickets, media := registerTicketOperations(app, db, auth, objects, audit, hook, time.Now)
+	operationTime := time.Now().UTC()
+	tickets, media := registerTicketOperations(app, db, auth, objects, audit, hook, func() time.Time { return operationTime })
 	notify.SetEvidenceReader(activityEvidenceReader{media})
 	if _, _, _, err := registerReports(app, db, auth, objects, master, audit, nil, nil, nil, time.Now, hook); err != nil {
 		t.Fatal(err)
@@ -131,12 +132,16 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 		}
 	}
 	down(false)
-	up := exec.CommandContext(ctx, "make", "migrate")
-	up.Dir = "../../../.."
-	up.Env = append(os.Environ(), "MIGRATION_DATABASE_URL="+dsn)
-	if msg, err := up.CombinedOutput(); err != nil {
-		t.Fatalf("Goose up: %v %s", err, strings.ReplaceAll(string(msg), dsn, "[database URL]"))
+	migrateUp := func() {
+		t.Helper()
+		up := exec.CommandContext(ctx, "make", "migrate")
+		up.Dir = "../../../.."
+		up.Env = append(os.Environ(), "MIGRATION_DATABASE_URL="+dsn)
+		if msg, err := up.CombinedOutput(); err != nil {
+			t.Fatalf("Goose up: %v %s", err, strings.ReplaceAll(string(msg), dsn, "[database URL]"))
+		}
 	}
+	migrateUp()
 
 	const imagePath = "/api/v1/media/activity-images"
 	var raw bytes.Buffer
@@ -233,6 +238,7 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 	operate(single, "/departments/complete", "a", "note", "Done", []string{singleImage}, 200, "RESOLVED")
 	expect(single, notification.Resolved, singleImage)
 	down(true)
+	migrateUp()
 
 	together := makeTicket(102, 2)
 	stale := upload("b")
@@ -254,6 +260,37 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 	send(t, app, "PUT", "/api/v1/reviewer/tickets/"+replace+"/departments",
 		fmt.Sprintf(`{"departmentIds":[%q]}`, depts[0]), cookies["reviewer"]).want(t, 200, "RESOLVED")
 	expect(replace, notification.Resolved, keep)
+
+	for _, fixture := range []struct {
+		number           int
+		replacementImage bool
+	}{{104, false}, {105, true}} {
+		id := makeTicket(fixture.number, 2)
+		oldImage := upload("a")
+		operate(id, "/departments/complete", "a", "note", "Old evidence", []string{oldImage}, 200, "IN_PROGRESS")
+		send(t, app, "POST", ticketPath(id)+"/departments/undo-complete",
+			`{"reason":"Inspect again"}`, cookies["a"]).want(t, 200, "DEPARTMENT_COMPLETION_REVERTED")
+		if count("SELECT count(*) FROM email_notification_logs WHERE ticket_id=?", id) != 0 {
+			t.Fatal("undo enqueued email")
+		}
+		newImages := []string{}
+		if fixture.replacementImage {
+			newImages = append(newImages, upload("a"))
+		}
+		operate(id, "/departments/complete", "a", "note", "Current evidence", newImages, 200, "IN_PROGRESS")
+		operate(id, "/departments/complete", "b", "note", "Done B", []string{}, 200, "RESOLVED")
+		expect(id, notification.Resolved, newImages...)
+		if count(`SELECT count(*) FROM email_notification_logs WHERE ticket_id=? AND event_type='RESOLVED'
+   AND payload::text LIKE ?`, id, "%"+oldImage+"%") != 0 {
+			t.Fatal("resolution snapshot included reverted evidence")
+		}
+	}
+	downgrade := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "down")
+	downgrade.Dir = "../.."
+	downgrade.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
+	if output, err := downgrade.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("while department completion undo events exist")) {
+		t.Fatalf("undo history migration guard: %v %s", err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
+	}
 	// An address change makes a previously queued progress or resolution row terminal.
 	for _, event := range []notification.EventType{notification.DepartmentAction, notification.Resolved} {
 		execute(`INSERT INTO email_notification_logs(event_type,ticket_id,recipient_user_id,recipient_email,subject,body_preview)

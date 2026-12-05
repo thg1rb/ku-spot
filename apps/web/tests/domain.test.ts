@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { publicActivityTypes } from "@/types/domain";
 import { feedbackDimensions, feedbackKeys, normalizeFeedback } from "@/lib/domain/analytics";
 import { isActiveTicket, isExclusiveAdmin } from "@/lib/domain/permissions";
 import {
@@ -97,4 +98,8 @@ it("validates and normalizes verdict reasons and counts Unicode code points", ()
   expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "🙂".repeat(2000))).not.toBeNull();
   expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "🙂".repeat(2001))).toBeNull();
   expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "comment\0")).toBeNull();
+});
+
+it("recognizes Department completion undo as a public activity type", () => {
+  expect(publicActivityTypes).toContain("DEPARTMENT_COMPLETION_REVERTED");
 });

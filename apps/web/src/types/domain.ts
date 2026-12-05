@@ -240,6 +240,7 @@ export const publicActivityTypes = [
   "DEPARTMENT_REMOVED",
   "DEPARTMENT_ACTION",
   "DEPARTMENT_COMPLETED",
+  "DEPARTMENT_COMPLETION_REVERTED",
   "AUTO_RESOLVED",
 ] as const;
 

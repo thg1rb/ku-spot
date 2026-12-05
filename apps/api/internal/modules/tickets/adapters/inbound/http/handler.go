@@ -3,6 +3,7 @@ package http
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -27,6 +28,7 @@ var (
 	final        = apperror.New(409, "TICKET_IS_FINAL", "The ticket is resolved.")
 	transition   = apperror.New(409, "TRANSITION_FORBIDDEN", "This operation is unavailable in the current ticket status.")
 	completed    = apperror.New(409, "ALREADY_COMPLETED", "The department has already completed work.")
+	notCompleted = apperror.New(409, "NOT_COMPLETED", "The department has not completed work.")
 	separation   = apperror.New(403, "SEPARATION_OF_DUTIES_VIOLATION", "You cannot operate on a ticket you reported.")
 )
 
@@ -111,6 +113,7 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		op   app.Operation
 	}{
 		{"/start", app.Start}, {"/resume", app.Resume}, {"/actions", app.RecordAction}, {"/departments/complete", app.Complete},
+		{"/departments/undo-complete", app.UndoComplete},
 	} {
 		router.Post("/tickets/:ticketId"+route.path, h.CheckWriteOrigin, h.OptionalAuth, auth.RequireDepartmentStaff, operate(s, route.op))
 	}
@@ -158,6 +161,14 @@ func parseList(c fiber.Ctx, zone *time.Location) (app.Filter, pagination.Query, 
 		}
 	}
 	if zone == nil {
+		if completion := c.Query("myCompletion"); completion != "" {
+			if (completion != "pending" && completion != "completed") ||
+				slices.Contains(filter.Statuses, domain.Resolved) {
+				return filter, page, apperror.Invalid
+			}
+			completed := completion == "completed"
+			filter.MyCompletion = &completed
+		}
 		return filter, page, nil
 	}
 	if raw := c.Query("dateFrom"); raw != "" {
@@ -223,6 +234,17 @@ func operate(s *app.Service, op app.Operation) fiber.Handler {
 				return apperror.Invalid
 			}
 			text, ids = input.Note, input.EvidenceImageIDs
+		case app.UndoComplete:
+			var input *struct {
+				Reason string `json:"reason"`
+			}
+			if err := platform.DecodeJSON(c, &input); err != nil {
+				return err
+			}
+			if input == nil {
+				return apperror.Invalid
+			}
+			text = input.Reason
 		}
 		actor, _ := auth.Actor(c)
 		result, err := s.Operate(c.Context(), actor, id, op, text, ids)
@@ -267,6 +289,8 @@ func respond(c fiber.Ctx, status int, value any, err error) error {
 		return transition
 	case errors.Is(err, domain.ErrAlreadyCompleted):
 		return completed
+	case errors.Is(err, domain.ErrNotCompleted):
+		return notCompleted
 	case errors.Is(err, domain.ErrSeparationOfDuties):
 		return separation
 	case errors.Is(err, media.ErrInvalidBinding):

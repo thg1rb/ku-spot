@@ -26,26 +26,33 @@ import { ResultFilters } from "@/components/shared/ResultFilters";
 import { SeverityBadge, severityLabels, StatusBadge } from "@/components/shared/Badges";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { getPublicMasterData } from "@/lib/api/masterdata";
-import { listDepartmentTickets, type DepartmentTicketCard } from "@/lib/api/department";
+import {
+  listDepartmentTickets,
+  type DepartmentTicketCard,
+  type DepartmentTickets,
+} from "@/lib/api/department";
+import { completedWorkLabel, DepartmentWorkBadge } from "../components/DepartmentWorkBadge";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { PaginationBar, type PageSize } from "@/components/shared/PaginationBar";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { formatThaiDateTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { Severity } from "@/types/domain";
 import { DepartmentAccess } from "../liveDepartment";
 
 const all = { value: "any", label: "ทั้งหมด" };
+const completionFilters = [
+  { value: "all", label: all.label, count: "activeCount" },
+  { value: "pending", label: "รอหน่วยงานเราทำ", count: "pendingCount" },
+  { value: "completed", label: completedWorkLabel, count: "waitingOthersCount" },
+] as const;
 
 function DepartmentDashboardHeader({
   summary,
   filteredTotal,
   tabs,
 }: {
-  summary?: {
-    departmentName: string;
-    activeCount: number;
-    resolvedCount: number;
-  };
+  summary?: DepartmentTickets["summary"];
   filteredTotal?: number;
   tabs: ReactNode;
 }) {
@@ -160,11 +167,7 @@ function DepartmentTicketRow({ ticket }: { ticket: DepartmentTicketCard }) {
           </span>
           <StatusBadge status={ticket.status} />
           <SeverityBadge level={ticket.severity} />
-          {ticket.myDepartmentCompleted && (
-            <Badge variant="outline" data-tone="success">
-              <CheckCircle2 aria-hidden="true" /> หน่วยงานของคุณดำเนินการเสร็จแล้ว
-            </Badge>
-          )}
+          <DepartmentWorkBadge status={ticket.status} completed={ticket.myDepartmentCompleted} />
         </div>
 
         <h2 className="line-clamp-2 text-[15px] font-semibold leading-snug text-foreground">
@@ -238,6 +241,9 @@ function Dashboard() {
   const [category, setCategory] = useState("any");
   const [location, setLocation] = useState("any");
   const [group, setGroup] = useState<"active" | "resolved">("active");
+  const [myCompletion, setMyCompletion] =
+    useState<(typeof completionFilters)[number]["value"]>("all");
+  const completion = group === "active" ? myCompletion : "all";
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(25);
   const q = useDebouncedValue(query.trim());
@@ -246,9 +252,11 @@ function Dashboard() {
   const load = useCallback(
     async (signal: AbortSignal) => ({
       group,
+      completion,
       value: await listDepartmentTickets(
         {
           group,
+          myCompletion: completion === "all" ? undefined : completion,
           q,
           page,
           pageSize,
@@ -259,12 +267,14 @@ function Dashboard() {
         signal,
       ),
     }),
-    [group, q, page, pageSize, severity, category, location],
+    [group, completion, q, page, pageSize, severity, category, location],
   );
   const resource = useApiResource(load);
   const data = resource.result.status === "ready" ? resource.result.value.value : undefined;
   const previous =
-    resource.isRefreshing && resource.previousValue?.group === group
+    resource.isRefreshing &&
+    resource.previousValue?.group === group &&
+    resource.previousValue.completion === completion
       ? resource.previousValue.value
       : undefined;
   const visible = data ?? previous;
@@ -275,6 +285,7 @@ function Dashboard() {
     setSeverity("any");
     setCategory("any");
     setLocation("any");
+    setMyCompletion("all");
     setPage(1);
   }
 
@@ -357,6 +368,46 @@ function Dashboard() {
         )}
 
         <TabsContent value={group} className="grid gap-4">
+          {group === "active" && (
+            <div
+              role="group"
+              aria-label="สถานะงานของหน่วยงาน"
+              className="grid w-full max-w-full grid-cols-1 gap-1 rounded-lg border border-border bg-muted/70 p-1 md:inline-flex md:w-fit md:flex-nowrap md:items-center"
+            >
+              {completionFilters.map(({ value, label, count }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={completion === value}
+                  aria-label={summary ? `${label} ${summary[count]}` : label}
+                  className={cn(
+                    "flex min-h-11 w-full cursor-pointer items-center justify-between gap-1.5 rounded-md border px-3.5 py-2 text-left text-sm",
+                    "outline-none transition-[color,background-color,border-color] duration-150 ease-out focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 motion-reduce:transition-none",
+                    "md:w-auto md:justify-center md:whitespace-nowrap",
+                    completion === value
+                      ? "border-[var(--color-brand-border)] bg-card font-semibold text-primary shadow-none"
+                      : "border-transparent bg-transparent font-medium text-muted-foreground hover:bg-card/70 hover:text-foreground",
+                  )}
+                  onClick={() => {
+                    setMyCompletion(value);
+                    setPage(1);
+                  }}
+                >
+                  <span className="min-w-0 leading-snug">{label}</span>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums",
+                      completion === value
+                        ? "bg-[var(--color-brand-soft)] text-primary"
+                        : "bg-muted text-muted-foreground",
+                    )}
+                  >
+                    {summary ? summary[count] : "—"}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
           {resource.result.status === "error" ? (
             <div className="grid justify-items-start gap-2">
               <LoadErrorState

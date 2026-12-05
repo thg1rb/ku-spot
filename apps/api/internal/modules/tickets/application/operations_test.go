@@ -5,6 +5,7 @@ import (
 
 	"errors"
 	notifications "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
+	"strings"
 	"testing"
 	"time"
 
@@ -83,5 +84,16 @@ func TestAffectedUsesShareLock(t *testing.T) {
 	}
 	if store.shareCalls != 2 || store.lockCalls != 0 || store.setCalls != 1 {
 		t.Fatalf("expected resolved toggle to fail after FOR SHARE without SetAffected: share=%d lock=%d set=%d", store.shareCalls, store.lockCalls, store.setCalls)
+	}
+}
+
+func TestUndoCompletionRejectsInvalidReasonBeforeTransaction(t *testing.T) {
+	departmentID := "department"
+	actor := identity.User{ID: "staff", IsActive: true, Roles: []identity.Role{identity.Staff}, DepartmentID: &departmentID}
+	service := New(nil, nil, nil, nil, nil, time.Now)
+	for _, reason := range []string{"", "  \u2003 ", "reason\x00here", strings.Repeat("🔧", 2001)} {
+		if _, err := service.Operate(t.Context(), actor, "ticket", UndoComplete, reason, nil); !errors.Is(err, ErrValidation) {
+			t.Fatalf("invalid reason accepted: %v", err)
+		}
 	}
 }

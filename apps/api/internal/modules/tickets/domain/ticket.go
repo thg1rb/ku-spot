@@ -76,16 +76,17 @@ type DepartmentAssignment struct {
 type PublicActivityType string
 
 const (
-	TicketConfirmed     PublicActivityType = "TICKET_CONFIRMED"
-	TicketUpdated       PublicActivityType = "TICKET_UPDATED"
-	ReportAttached      PublicActivityType = "REPORT_ATTACHED"
-	ReportDetached      PublicActivityType = "REPORT_DETACHED"
-	StatusChanged       PublicActivityType = "STATUS_CHANGED"
-	DepartmentAdded     PublicActivityType = "DEPARTMENT_ADDED"
-	DepartmentRemoved   PublicActivityType = "DEPARTMENT_REMOVED"
-	DepartmentAction    PublicActivityType = "DEPARTMENT_ACTION"
-	DepartmentCompleted PublicActivityType = "DEPARTMENT_COMPLETED"
-	AutoResolved        PublicActivityType = "AUTO_RESOLVED"
+	TicketConfirmed              PublicActivityType = "TICKET_CONFIRMED"
+	TicketUpdated                PublicActivityType = "TICKET_UPDATED"
+	ReportAttached               PublicActivityType = "REPORT_ATTACHED"
+	ReportDetached               PublicActivityType = "REPORT_DETACHED"
+	StatusChanged                PublicActivityType = "STATUS_CHANGED"
+	DepartmentAdded              PublicActivityType = "DEPARTMENT_ADDED"
+	DepartmentRemoved            PublicActivityType = "DEPARTMENT_REMOVED"
+	DepartmentAction             PublicActivityType = "DEPARTMENT_ACTION"
+	DepartmentCompleted          PublicActivityType = "DEPARTMENT_COMPLETED"
+	DepartmentCompletionReverted PublicActivityType = "DEPARTMENT_COMPLETION_REVERTED"
+	AutoResolved                 PublicActivityType = "AUTO_RESOLVED"
 )
 
 type PublicActivityEvent struct {
@@ -154,6 +155,7 @@ var (
 	ErrSeparationOfDuties = errors.New("ticket was reported by actor")
 	ErrTransition         = errors.New("ticket transition forbidden")
 	ErrAlreadyCompleted   = errors.New("department already completed")
+	ErrNotCompleted       = errors.New("department has not completed work")
 )
 
 func (t Ticket) CheckDepartment(departmentID string, assignments []DepartmentAssignment, isReporter bool) (DepartmentAssignment, error) {
@@ -201,6 +203,20 @@ func (t Ticket) Complete(assignment *DepartmentAssignment, actor string, note *s
 	assignment.CompletedBy = &actor
 	assignment.CompletedAt = &now
 	assignment.CompletionNote = note
+	return nil
+}
+
+func (t Ticket) UndoCompletion(assignment *DepartmentAssignment) error {
+	if err := t.RequireActive(); err != nil {
+		return err
+	}
+	if !assignment.IsCompleted || t.Status == Confirmed {
+		return ErrNotCompleted
+	}
+	assignment.IsCompleted = false
+	assignment.CompletedBy = nil
+	assignment.CompletedAt = nil
+	assignment.CompletionNote = nil
 	return nil
 }
 

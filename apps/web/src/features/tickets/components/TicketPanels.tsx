@@ -25,9 +25,11 @@ import {
   MessageSquareWarning,
   Pencil,
   RefreshCw,
+  RotateCcw,
   ThumbsDown,
   ThumbsUp,
   Wrench,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ActionLabel, useActionFeedback } from "@/components/shared/ActionFeedback";
@@ -137,10 +139,19 @@ const eventStyles = {
   DEPARTMENT_REMOVED: { Icon: Building2, tone: "neutral" },
   DEPARTMENT_ACTION: { Icon: ClipboardCheck, tone: "teal" },
   DEPARTMENT_COMPLETED: { Icon: CheckCheck, tone: "success" },
+  DEPARTMENT_COMPLETION_REVERTED: {
+    Icon: RotateCcw,
+    tone: "warning",
+    label: "ยกเลิกการยืนยันเสร็จสิ้น",
+  },
   AUTO_RESOLVED: { Icon: BadgeCheck, tone: "success" },
 };
 
-function activityStyle(event: Pick<PublicActivityEvent, "type" | "newStatus">) {
+function activityStyle(event: Pick<PublicActivityEvent, "type" | "newStatus">): {
+  Icon: LucideIcon;
+  tone: string;
+  label?: string;
+} {
   if (event.type !== "STATUS_CHANGED") return eventStyles[event.type];
   if (event.newStatus === "WAITING_INFORMATION")
     return { Icon: MessageSquareWarning, tone: "waiting" };
@@ -158,7 +169,7 @@ export function PublicActivityTimeline({ events }: { events: PublicActivity[] })
       <h2 className="text-base font-semibold">ไทม์ไลน์การดำเนินงาน (สาธารณะ)</h2>
       <ol className="grid gap-3">
         {ordered.map((item) => {
-          const { Icon, tone } = activityStyle(item);
+          const { Icon, tone, label } = activityStyle(item);
           const actor =
             item.departmentName ??
             (item.actorRole === "SYSTEM"
@@ -194,6 +205,11 @@ export function PublicActivityTimeline({ events }: { events: PublicActivity[] })
                   {item.summary}
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
+                  {label && (
+                    <Badge variant="outline" data-tone={tone}>
+                      {label}
+                    </Badge>
+                  )}
                   <Badge
                     variant="secondary"
                     data-tone={tone}

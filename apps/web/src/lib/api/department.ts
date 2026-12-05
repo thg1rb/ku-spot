@@ -9,6 +9,7 @@ import type {
 
 export type DepartmentFilters = Omit<PublicFilters, "departmentId" | "dateFrom" | "dateTo"> & {
   group?: "active" | "resolved";
+  myCompletion?: "pending" | "completed";
 };
 
 export type DepartmentTicketCard = PublicTicketCard & {
@@ -22,6 +23,8 @@ export type DepartmentTickets = PageResult<DepartmentTicketCard> & {
     departmentId: string;
     departmentName: string;
     activeCount: number;
+    pendingCount: number;
+    waitingOthersCount: number;
     resolvedCount: number;
   };
 };
@@ -70,4 +73,8 @@ export function completeDepartmentWork(
   input: { note?: string; evidenceImageIds?: string[] } = {},
 ) {
   return command<DepartmentTicket & { autoResolved: boolean }>(id, "departments/complete", input);
+}
+
+export function undoDepartmentCompletion(id: string, input: { reason: string }) {
+  return command<DepartmentTicket>(id, "departments/undo-complete", input);
 }

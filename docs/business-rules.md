@@ -220,8 +220,9 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | `BR-DEP-006` | Adding a new Department before the Ticket is Final requires that new Department to complete before auto-resolution. |
 | `BR-DEP-007` | Removing an incomplete Department so that all remaining assigned Departments are complete immediately triggers Auto-`RESOLVED`. |
 | `BR-DEP-009` | Department Staff who are a Reporter of the Ticket must never perform operational actions on that Ticket. Direct operational workspace reads of such an assigned Ticket are denied. |
+| `BR-DEP-010` | Any eligible staff member of a completed Responsible Department may undo that Department’s completion on an `IN_PROGRESS` or `WAITING_INFORMATION` Ticket. Undo clears completion fields, preserves Ticket status and private thread access, and requires a trimmed public reason of 1–2,000 Unicode code points without NUL. Undo has no time or count limit while eligible. It creates public activity and audit records and queues no email. On `RESOLVED` return `409 TICKET_IS_FINAL`. An incomplete assignment returns `409 NOT_COMPLETED`. |
 
-> **Concurrency Serialization Note:** Under PostgreSQL `READ COMMITTED`, concurrent Department completions (`BR-DEP-003`) or concurrent Department completion + removal (`BR-DEP-007`) MUST serialize on the parent Ticket row (`SELECT ... FROM tickets WHERE id = $1 FOR UPDATE`) before evaluating Auto-`RESOLVED` so Tickets never stall in `IN_PROGRESS` and emit `AUTO_RESOLVED` at most once.
+> **Concurrency Serialization Note:** Under PostgreSQL `READ COMMITTED`, concurrent Department completions (`BR-DEP-003`), concurrent undo (`BR-DEP-010`), or concurrent Department completion + removal (`BR-DEP-007`) MUST serialize on the parent Ticket row (`SELECT ... FROM tickets WHERE id = $1 FOR UPDATE`) before evaluating Auto-`RESOLVED` so Tickets never stall in `IN_PROGRESS` and emit `AUTO_RESOLVED` at most once.
 
 ---
 
@@ -316,7 +317,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | `BR-AUD-004` | Audit every AI recommendation run (including version and outdated/failure status). |
 | `BR-AUD-005` | Audit every Reviewer final decision and override. |
 | `BR-AUD-006` | Audit every Ticket status transition and Responsible Department change. |
-| `BR-AUD-007` | Audit every Department completion confirmation. |
+| `BR-AUD-007` | Audit every Department completion confirmation and undo. |
 | `BR-AUD-008` | Every audit entry must record Actor, Role/Department, and Timestamp. |
 | `BR-AUD-009` | Audit records must be sufficient to prove Separation of Duties compliance. |
 
@@ -356,6 +357,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Preview or Split Confirmed Reports | No | No | Yes | No | No | Active Source, proper subset of Reports, Ticket-level Separation of Duties (BR-REV-017) |
 | Detach and Reject Confirmed Report | No | No | Yes | No | No | Active Ticket, Report and Ticket Separation of Duties, and explicit confirmation to void the last Report’s Ticket |
 | Start Work / Resume Work / Record Action / Confirm Dept Completion | No | No | No | Yes | No | Assigned Dept + **Not Reporter of Ticket** (`BR-ROLE-005`) |
+| Undo Department Completion | No | No | No | Yes | Completed assigned Department, `IN_PROGRESS` or `WAITING_INFORMATION`, and caller is not a Confirmed Reporter (`BR-DEP-010`) |
 | Request Additional Info (`WAITING_INFORMATION`) | No | No | Yes | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept (if Staff) + **Not Reporter of Ticket** (each opening emails eligible Confirmed Reporters) |
 | Read / Post in Additional Information Thread | No | Own Ticket | Any active Reviewer | Assigned Dept | No | Active non-Admin participant (`BR-THR-002`..`005`); **post only in `WAITING_INFORMATION`**, read-only history in `IN_PROGRESS` when messages exist. Follow-up posts do not queue email or a status event |
 | Mark / Unmark Affected | No | Yes | Yes* | Yes* | No | Active Ticket only; Admin excluded (`BR-ROLE-007`) |

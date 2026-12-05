@@ -16,6 +16,7 @@ type Filter struct {
 	Statuses                                     []domain.TicketStatus
 	Severity                                     domain.Severity
 	From, Until                                  *time.Time
+	MyCompletion                                 *bool
 }
 
 type Location struct {
@@ -144,10 +145,12 @@ type DepartmentCard struct {
 }
 
 type DepartmentSummary struct {
-	DepartmentID   string `json:"departmentId"`
-	DepartmentName string `json:"departmentName"`
-	ActiveCount    int64  `json:"activeCount"`
-	ResolvedCount  int64  `json:"resolvedCount"`
+	DepartmentID       string `json:"departmentId"`
+	DepartmentName     string `json:"departmentName"`
+	ActiveCount        int64  `json:"activeCount"`
+	PendingCount       int64  `json:"pendingCount"`
+	WaitingOthersCount int64  `json:"waitingOthersCount"`
+	ResolvedCount      int64  `json:"resolvedCount"`
 }
 
 type DepartmentList struct {

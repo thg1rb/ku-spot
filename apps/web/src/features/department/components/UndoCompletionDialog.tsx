@@ -1,0 +1,131 @@
+"use client";
+
+import { useId, useState } from "react";
+import { RotateCcw } from "lucide-react";
+import { toast } from "sonner";
+import { ActionLabel, useActionFeedback } from "@/components/shared/ActionFeedback";
+import { ErrorNotice } from "@/components/shared/Controls";
+import { TextField } from "@/components/shared/FormControls";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { useLiveSession } from "@/features/auth/LiveSession";
+import { ApiError } from "@/lib/api/client";
+import { undoDepartmentCompletion, type DepartmentTicket } from "@/lib/api/department";
+import { departmentError } from "../liveDepartment";
+
+export function UndoCompletionDialog({
+  ticket,
+  onUpdated,
+  onConflict,
+}: {
+  ticket: DepartmentTicket;
+  onUpdated: (ticket: DepartmentTicket) => void;
+  onConflict: () => void;
+}) {
+  const { refresh } = useLiveSession();
+  const action = useActionFeedback();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const reasonHint = useId();
+  const length = [...reason].length;
+  const tooLong = length > 2000;
+  const waiting = ticket.status === "WAITING_INFORMATION";
+
+  function close() {
+    setOpen(false);
+    setReason("");
+    setError("");
+  }
+
+  async function submit() {
+    setError("");
+    try {
+      const updated = await undoDepartmentCompletion(ticket.id, { reason: reason.trim() });
+      toast.success("ยกเลิกการยืนยันเสร็จสิ้นของหน่วยงานแล้ว");
+      onUpdated(updated);
+      close();
+    } catch (failure) {
+      const message = departmentError(failure);
+      setError(message);
+      if (
+        failure instanceof ApiError &&
+        failure.status === 401 &&
+        failure.code === "UNAUTHENTICATED"
+      ) {
+        await refresh();
+      } else if (
+        failure instanceof ApiError &&
+        failure.status === 409 &&
+        (failure.code === "TICKET_IS_FINAL" || failure.code === "NOT_COMPLETED")
+      ) {
+        toast.error(message);
+        onConflict();
+      }
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        if (value) setOpen(true);
+        else if (!action.pending) close();
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="outline">
+          <RotateCcw aria-hidden="true" />
+          {waiting ? "ยกเลิกการยืนยันเสร็จสิ้น" : "ย้อนสถานะเป็นกำลังดำเนินการ"}
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[85dvh] overflow-y-auto" showCloseButton={!action.pending}>
+        <DialogHeader>
+          <DialogTitle>ยกเลิกการยืนยันเสร็จสิ้นในส่วนของหน่วยงาน</DialogTitle>
+          <DialogDescription>
+            {waiting
+              ? "เมื่อยืนยัน สถานะงานของหน่วยงานคุณจะกลับเป็นรอดำเนินการต่อ โดยสถานะรวมของเรื่องยังคงเป็นรอข้อมูลเพิ่มเติม และเหตุผลที่ระบุจะแสดงในไทม์ไลน์สาธารณะ (กรุณาไม่ระบุข้อมูลส่วนบุคคล)"
+              : "เมื่อยืนยัน สถานะงานของหน่วยงานคุณจะกลับเป็นรอดำเนินการต่อ และเหตุผลที่ระบุจะแสดงในไทม์ไลน์สาธารณะ (กรุณาไม่ระบุข้อมูลส่วนบุคคล)"}
+          </DialogDescription>
+        </DialogHeader>
+        <TextField
+          label="เหตุผลในการยกเลิกการยืนยันเสร็จสิ้น"
+          value={reason}
+          onChange={setReason}
+          required
+          invalid={tooLong}
+          describedBy={reasonHint}
+          multiline
+          disabled={action.pending}
+        />
+        <div id={reasonHint} className="text-sm text-muted-foreground">
+          <p aria-live="polite" className="tabular-nums">
+            {length} / 2000
+          </p>
+          {tooLong && (
+            <p role="alert" className="text-destructive">
+              กรอกได้ไม่เกิน 2,000 ตัวอักษร
+            </p>
+          )}
+        </div>
+        {error && <ErrorNotice message={error} />}
+        <DialogFooter>
+          <Button
+            disabled={action.pending || !reason.trim() || tooLong}
+            onClick={() => void action.run(submit, () => undefined)}
+          >
+            <ActionLabel pending={action.pending}>ยืนยันการยกเลิก</ActionLabel>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
