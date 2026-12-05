@@ -223,7 +223,7 @@ export function PublicActivityTimeline({
                     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                       <Badge
                         variant="outline"
-                        data-tone={tone}
+                        data-tone={resolved ? "success" : tone}
                         className="max-w-full whitespace-normal"
                       >
                         {label}
@@ -245,7 +245,7 @@ export function PublicActivityTimeline({
                         {item.oldStatus && (
                           <>
                             <StatusBadge status={item.oldStatus} />
-                            <span>→</span>
+                            <span aria-hidden="true">→</span>
                           </>
                         )}
                         <StatusBadge status={item.newStatus} />

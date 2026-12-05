@@ -178,6 +178,14 @@
   @apply hover:not-disabled:not-aria-disabled:not-focus-visible:border-foreground/55;
 }
 
+@utility admin-table-cell-labels {
+  & td[data-label]::before {
+    @apply text-xs font-medium text-muted-foreground;
+    content: attr(data-label);
+    content: attr(data-label) / "";
+  }
+}
+
 [data-variant][data-size],
 [data-slot="input"]:not([hidden]),
 [data-slot="textarea"],

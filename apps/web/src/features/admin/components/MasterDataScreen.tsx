@@ -246,7 +246,9 @@ function ItemEditor({
       <DialogTrigger asChild>
         <Button
           variant={item ? "outline" : "default"}
-          className={item ? "min-w-0" : "w-full sm:w-auto"}
+          className={
+            item ? "min-w-0 w-full max-md:gap-1 max-md:px-2 md:w-auto" : "w-full sm:w-auto"
+          }
           disabled={disabled}
           aria-label={item ? `แก้ไข ${item.name}` : heading}
         >
@@ -343,6 +345,7 @@ function ToggleItem({
       <AlertDialogTrigger asChild>
         <Button
           variant={item.isActive ? "destructive" : "outline"}
+          className="min-w-0 w-full max-md:gap-1 max-md:px-2 md:w-auto"
           disabled={disabled}
           aria-label={`${label} ${item.name}`}
         >
@@ -502,9 +505,12 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
           </div>
         )}
       </ResultFilters>
-      {stale && <AdminRequestStatus request={remote} retry={request.reload} />}
+      <AdminRequestStatus request={remote} retry={request.reload} hasData={!!page} />
       {page && (
-        <div className="grid min-w-0 gap-4" aria-busy={request.isRefreshing}>
+        <div
+          className="grid min-w-0 gap-4 motion-safe:transition-opacity aria-busy:opacity-80"
+          aria-busy={request.isRefreshing}
+        >
           <AdminTable
             label={noun}
             headings={[noun, "รายละเอียด", "สถานะ", "จัดการ"]}
@@ -514,7 +520,7 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
               const staffNames = "responsibilityScope" in item ? (item.staffUsernames ?? []) : [];
               return (
                 <TableRow key={item.id} role="row">
-                  <AdminCell label={noun} className="font-medium">
+                  <AdminCell label={noun} className="font-medium md:w-1/4">
                     {item.name}
                   </AdminCell>
                   <AdminCell label="รายละเอียด">
@@ -556,11 +562,11 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
                       </div>
                     )}
                   </AdminCell>
-                  <AdminCell label="สถานะ">
+                  <AdminCell label="สถานะ" className="md:w-px">
                     <AccountStatus active={item.isActive} />
                   </AdminCell>
-                  <AdminCell label="จัดการ">
-                    <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center">
+                  <AdminCell label="จัดการ" className="md:w-px">
+                    <div className="grid grid-cols-2 gap-2 md:flex md:items-center">
                       <ItemEditor
                         collection={collection}
                         item={item}

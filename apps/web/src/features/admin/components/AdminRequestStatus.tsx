@@ -6,10 +6,29 @@ import { identityErrorMessage } from "@/features/auth/authErrors";
 export function AdminRequestStatus({
   request,
   retry,
+  hasData,
 }: {
-  request: { status: "error"; error: unknown } | { status: "loading" };
+  request: { status: "error"; error: unknown } | { status: "loading" | "ready" };
   retry: () => void;
+  hasData: boolean;
 }) {
+  if (request.status === "error") {
+    return (
+      <div className="grid justify-items-start gap-3">
+        <ErrorNotice message={identityErrorMessage(request.error)} />
+        <Button variant="outline" onClick={retry}>
+          ลองอีกครั้ง
+        </Button>
+      </div>
+    );
+  }
+  if (hasData) {
+    return (
+      <div role="status" className="sr-only">
+        {request.status === "loading" ? "กำลังโหลดข้อมูล…" : ""}
+      </div>
+    );
+  }
   if (request.status === "loading") {
     return (
       <div role="status" className="campus-panel grid min-w-0 gap-3 p-4">
@@ -20,12 +39,5 @@ export function AdminRequestStatus({
       </div>
     );
   }
-  return (
-    <div className="grid justify-items-start gap-3">
-      <ErrorNotice message={identityErrorMessage(request.error)} />
-      <Button variant="outline" onClick={retry}>
-        ลองอีกครั้ง
-      </Button>
-    </div>
-  );
+  return null;
 }

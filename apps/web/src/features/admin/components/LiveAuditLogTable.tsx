@@ -89,12 +89,16 @@ export function LiveAuditLogTable() {
         </p>
       ) : (
         <>
-          {result.status !== "ready" && <AdminRequestStatus request={result} retry={reload} />}
+          <AdminRequestStatus request={result} retry={reload} hasData={!!page} />
           {page && (
-            <div className="grid min-w-0 gap-4" aria-busy={isRefreshing}>
+            <div
+              className="grid min-w-0 gap-4 motion-safe:transition-opacity aria-busy:opacity-80"
+              aria-busy={isRefreshing}
+            >
               <AdminTable
                 label="ประวัติการเปลี่ยนแปลง"
                 headings={["เวลา", "การดำเนินการ", "รายการ", "ผู้ดำเนินการ", "รายละเอียด"]}
+                className="md:min-w-[54rem]"
                 empty={!page.items.length ? "ไม่พบประวัติที่ตรงกับตัวกรอง" : undefined}
               >
                 {page.items.map((entry) => (
@@ -112,13 +116,13 @@ export function LiveAuditLogTable() {
                         {entry.action}
                       </code>
                     </AdminCell>
-                    <AdminCell label="รายการ">
+                    <AdminCell label="รายการ" className="md:w-44">
                       <div>{entry.entityType}</div>
                       <p className="font-mono text-xs break-all text-muted-foreground tabular-nums">
                         {entry.entityId}
                       </p>
                     </AdminCell>
-                    <AdminCell label="ผู้ดำเนินการ">
+                    <AdminCell label="ผู้ดำเนินการ" className="md:w-44">
                       <p className="font-mono text-xs break-all text-muted-foreground tabular-nums">
                         {entry.actorUserId ?? entry.actorType}
                       </p>
@@ -133,7 +137,7 @@ export function LiveAuditLogTable() {
                         </p>
                       )}
                     </AdminCell>
-                    <AdminCell label="รายละเอียด">
+                    <AdminCell label="รายละเอียด" className="md:w-2/5">
                       {Object.keys(entry.details).length > 0 && (
                         <details className="min-w-0">
                           <summary className="inline-flex min-h-11 min-w-11 cursor-pointer items-center rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring">

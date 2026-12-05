@@ -294,7 +294,8 @@ export function AdminBreakdowns({
   const [view, setView] = useState("chart");
   const table = view === "table";
   const noTickets = !statuses.some((row) => row.count > 0);
-  const rankedLocations = locations.filter((row) => row.count > 0).slice(0, 7);
+  const activeLocations = locations.filter((row) => row.count > 0);
+  const rankedLocations = activeLocations.slice(0, 7);
   return (
     <Tabs
       value={view}
@@ -336,9 +337,7 @@ export function AdminBreakdowns({
           table={table}
           countLabel="จำนวนรายงาน"
           subtitle={
-            !table && locations.length > rankedLocations.length && rankedLocations.length === 7
-              ? "7 อันดับสูงสุด"
-              : undefined
+            !table && activeLocations.length > rankedLocations.length ? "7 อันดับสูงสุด" : undefined
           }
         >
           <RankingChart rows={rankedLocations} location />

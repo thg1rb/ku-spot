@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import AdminAnalyticsScreen from "@/features/admin/screens/AdminAnalyticsScreen";
 import DepartmentAnalyticsScreen from "@/features/department/screens/DepartmentAnalyticsScreen";
@@ -81,6 +81,7 @@ it("loads assigned ticket metrics for a department session", async () => {
 });
 
 it("filters live admin analytics and opens the live audit history tab", async () => {
+  const periodRefresh = Promise.withResolvers<void>();
   const fetch = vi.fn(async (path: string) => {
     if (path.endsWith("/me"))
       return Response.json({
@@ -97,6 +98,7 @@ it("filters live admin analytics and opens the live audit history tab", async ()
     const url = new URL(path, "http://localhost");
     expect(url.pathname).toBe("/api/v1/admin/analytics");
     const period = url.searchParams.get("period");
+    if (period === "7d") await periodRefresh.promise;
     const counts =
       period === "7d"
         ? { ticketCount: 0, activeCount: 0, resolvedCount: 0, reportCount: 0, affectedUserCount: 0 }
@@ -129,12 +131,25 @@ it("filters live admin analytics and opens the live audit history tab", async ()
     });
   });
   vi.stubGlobal("fetch", fetch);
-  render(
+  const { container } = render(
     <LiveSessionProvider>
       <AdminAnalyticsScreen />
     </LiveSessionProvider>,
   );
   expect(await screen.findByText("Breakdown charts")).toBeTruthy();
+  for (const list of container.querySelectorAll("dl")) {
+    const children = [...list.children];
+    const groups = children.every((child) => child.tagName === "DIV")
+      ? children.map((group) => [...group.children])
+      : [children];
+    expect(groups.length).toBeGreaterThan(0);
+    for (const group of groups) {
+      expect(group.map((element) => element.tagName)).toEqual(["DT", "DD"]);
+    }
+  }
+  const resolutionRate = screen.getByText("อัตราแก้ไขเสร็จสิ้น", { selector: "dt" });
+  const summaryPanel = resolutionRate.closest("[aria-busy]");
+  expect(summaryPanel?.getAttribute("aria-busy")).toBe("false");
   for (const [label, value] of [
     ["จำนวนเรื่องทั้งหมด", "4"],
     ["เรื่องที่เปิดอยู่", "3"],
@@ -177,8 +192,12 @@ it("filters live admin analytics and opens the live audit history tab", async ()
     await waitFor(() =>
       expect(fetch.mock.calls.at(-1)?.[0]).toBe("/api/v1/admin/analytics?period=7d"),
     );
+    expect(summaryPanel?.getAttribute("aria-busy")).toBe("true");
+    expect(resolutionRate.nextElementSibling?.textContent).toBe("25%");
+    await act(async () => periodRefresh.resolve());
     expect(await screen.findByText("0 จาก 0 เรื่อง")).toBeTruthy();
-    expect(screen.getByText("อัตราแก้ไขเสร็จสิ้น").nextElementSibling?.textContent).toBe("0%");
+    expect(resolutionRate.nextElementSibling?.textContent).toBe("0%");
+    expect(summaryPanel?.getAttribute("aria-busy")).toBe("false");
   } finally {
     HTMLElement.prototype.scrollIntoView = scrollIntoView;
   }

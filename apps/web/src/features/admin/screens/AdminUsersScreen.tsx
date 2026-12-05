@@ -88,57 +88,61 @@ function UserDialog({
           <UserCog aria-hidden="true" /> แก้ไขสิทธิ์
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85dvh] min-w-0 overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="max-h-[85dvh] min-w-0 grid-rows-[auto_minmax(0,1fr)] overflow-hidden p-0">
+        <DialogHeader className="min-w-0 px-4 pt-4 pr-16 [overflow-wrap:anywhere]">
           <DialogTitle>แก้ไขสิทธิ์ @{person.username}</DialogTitle>
           <DialogDescription>กำหนดบทบาท สถานะบัญชี และหน่วยงานที่สังกัด</DialogDescription>
         </DialogHeader>
-        <MultiChoice
-          legend="บทบาท"
-          options={labelOptions(roleLabels)}
-          selected={roles}
-          onChange={setRoles}
-        />
-        <Choice
-          label="หน่วยงานที่สังกัด"
-          searchable
-          searchPlaceholder="ค้นหาหน่วยงาน…"
-          options={[
-            noDepartment,
-            ...namedOptions(
-              departments.filter((item) => item.isActive || item.id === person.departmentId),
-            ),
-          ]}
-          value={departmentId}
-          onChange={setDepartmentId}
-        />
-        <Label className="min-h-11">
-          <Switch checked={isActive} onCheckedChange={setActive} /> เปิดใช้งานบัญชี
-        </Label>
-        {error && <ErrorNotice message={error} />}
-        <DialogFooter>
-          <Button
-            disabled={disabled || action.pending}
-            onClick={() => {
-              void action.run(
-                () =>
-                  save(person, {
-                    roles: roles as Role[],
-                    departmentId: departmentId === "none" ? null : departmentId,
-                    isActive,
-                  }),
-                (result) => {
-                  if (result.ok) {
-                    setOpen(false);
-                    toast.success("บันทึกสิทธิ์ผู้ใช้แล้ว");
-                  } else setError(result.message);
-                },
-              );
-            }}
-          >
-            <ActionLabel pending={action.pending}>บันทึกสิทธิ์</ActionLabel>
-          </Button>
-        </DialogFooter>
+        <div className="min-h-0 min-w-0 overflow-y-auto">
+          <div className="grid min-w-0 gap-4 p-4 pt-0">
+            <MultiChoice
+              legend="บทบาท"
+              options={labelOptions(roleLabels)}
+              selected={roles}
+              onChange={setRoles}
+            />
+            <Choice
+              label="หน่วยงานที่สังกัด"
+              searchable
+              searchPlaceholder="ค้นหาหน่วยงาน…"
+              options={[
+                noDepartment,
+                ...namedOptions(
+                  departments.filter((item) => item.isActive || item.id === person.departmentId),
+                ),
+              ]}
+              value={departmentId}
+              onChange={setDepartmentId}
+            />
+            <Label className="min-h-11">
+              <Switch checked={isActive} onCheckedChange={setActive} /> เปิดใช้งานบัญชี
+            </Label>
+            {error && <ErrorNotice message={error} />}
+          </div>
+          <DialogFooter className="mx-0 mb-0">
+            <Button
+              disabled={disabled || action.pending}
+              onClick={() => {
+                void action.run(
+                  () =>
+                    save(person, {
+                      roles: roles as Role[],
+                      departmentId: departmentId === "none" ? null : departmentId,
+                      isActive,
+                    }),
+                  (result) => {
+                    if (result.ok) {
+                      setOpen(false);
+                      toast.success("บันทึกสิทธิ์ผู้ใช้แล้ว");
+                    } else setError(result.message);
+                  },
+                );
+              }}
+            >
+              <ActionLabel pending={action.pending}>บันทึกสิทธิ์</ActionLabel>
+            </Button>
+          </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -247,25 +251,28 @@ export default function AdminUsersScreen() {
           />
         </div>
       </ResultFilters>
-      {remote.status !== "ready" && (
-        <AdminRequestStatus request={remote} retry={usersRequest.reload} />
+      <AdminRequestStatus request={remote} retry={usersRequest.reload} hasData={!!page} />
+      {page && departmentRequest.result.status === "error" && (
+        <AdminRequestStatus
+          request={departmentRequest.result}
+          retry={departmentRequest.reload}
+          hasData
+        />
       )}
       {page && (
-        <div className="grid min-w-0 gap-4" aria-busy={usersRequest.isRefreshing}>
-          {departmentRequest.result.status !== "ready" && (
-            <AdminRequestStatus
-              request={departmentRequest.result}
-              retry={departmentRequest.reload}
-            />
-          )}
+        <div
+          className="grid min-w-0 gap-4 motion-safe:transition-opacity aria-busy:opacity-80"
+          aria-busy={usersRequest.isRefreshing}
+        >
           <AdminTable
             label="ผู้ใช้และสิทธิ์"
             headings={["บัญชีผู้ใช้", "บทบาท", "หน่วยงาน", "สถานะ", "จัดการ"]}
+            className="md:min-w-[48rem]"
             empty={!page.items.length ? "ไม่พบผู้ใช้ที่ตรงกับตัวกรอง" : undefined}
           >
             {page.items.map((person) => (
               <TableRow key={person.id} role="row">
-                <AdminCell label="บัญชีผู้ใช้">
+                <AdminCell label="บัญชีผู้ใช้" className="md:w-1/3">
                   <div className="flex min-w-0 items-start gap-2 font-medium">
                     <Avatar aria-hidden="true">
                       <AvatarFallback className="bg-accent text-primary">
@@ -291,10 +298,10 @@ export default function AdminUsersScreen() {
                 <AdminCell label="หน่วยงาน">
                   {departments.get(person.departmentId ?? "") ?? "—"}
                 </AdminCell>
-                <AdminCell label="สถานะ">
+                <AdminCell label="สถานะ" className="md:w-px">
                   <AccountStatus active={person.isActive} />
                 </AdminCell>
-                <AdminCell label="จัดการ">
+                <AdminCell label="จัดการ" className="md:w-px">
                   {departmentRequest.result.status === "ready" && (
                     <UserDialog
                       person={person}

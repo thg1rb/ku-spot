@@ -215,7 +215,7 @@ it("debounces user search and keeps the old rows visible while the new results l
     return path.includes("q=") ? response.promise : page([user]);
   });
   vi.stubGlobal("fetch", fetch);
-  render(
+  const { container } = render(
     <LiveSessionProvider>
       <AdminUsersScreen />
     </LiveSessionProvider>,
@@ -231,11 +231,19 @@ it("debounces user search and keeps the old rows visible while the new results l
     ]),
   );
   expect(screen.getByText(user.email)).toBeTruthy();
+  const status = screen.getByText("กำลังโหลดข้อมูล…");
+  expect(status.getAttribute("role")).toBe("status");
+  expect(status.classList.contains("sr-only")).toBe(true);
+  expect(container.querySelector('[data-slot="skeleton"]')).toBeNull();
+  const table = screen.getByRole("table", { name: "ผู้ใช้และสิทธิ์" });
+  expect(table.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe("true");
   expect(
     screen.getByRole<HTMLButtonElement>("button", { name: "แก้ไขสิทธิ์ @campus_user" }).disabled,
   ).toBe(true);
   await act(async () => response.resolve(page([])));
   expect(await screen.findByText("ไม่พบผู้ใช้ที่ตรงกับตัวกรอง")).toBeTruthy();
+  expect(screen.queryByText("กำลังโหลดข้อมูล…")).toBeNull();
+  expect(table.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe("false");
 });
 
 it("guards private admin account details at the layout boundary", async () => {

@@ -144,12 +144,15 @@ function AnalyticsSummary({ data, loading }: { data?: AdminAnalytics; loading: b
   const rate = ticketCount > 0 ? Math.round((resolvedCount / ticketCount) * 100) : 0;
   const placeholder = loading ? <Skeleton className="h-5 w-16 rounded-md" /> : "—";
   return (
-    <dl className="grid min-w-0 grid-rows-[auto_1fr] border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
+    <div
+      aria-busy={loading}
+      className="grid min-w-0 grid-rows-[auto_1fr] border-t border-border bg-muted/45 lg:border-t-0 lg:border-l"
+    >
       <div className="grid gap-1.5 px-4 py-3.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <dl className="flex flex-wrap items-baseline justify-between gap-2">
           <dt className="text-xs leading-relaxed text-muted-foreground">อัตราแก้ไขเสร็จสิ้น</dt>
           <dd className="text-2xl font-semibold tabular-nums">{data ? `${rate}%` : placeholder}</dd>
-        </div>
+        </dl>
         {data && (
           <>
             <div aria-hidden="true" className="h-1.5 w-full overflow-hidden rounded-md bg-border">
@@ -164,7 +167,7 @@ function AnalyticsSummary({ data, loading }: { data?: AdminAnalytics; loading: b
           </>
         )}
       </div>
-      <div className="grid min-w-0 grid-cols-2 divide-x divide-border border-t border-border">
+      <dl className="grid min-w-0 grid-cols-2 divide-x divide-border border-t border-border">
         {[
           {
             label: "เวลาแก้ไขเฉลี่ย",
@@ -185,8 +188,8 @@ function AnalyticsSummary({ data, loading }: { data?: AdminAnalytics; loading: b
             <dd className="text-base leading-relaxed font-semibold tabular-nums">{value}</dd>
           </div>
         ))}
-      </div>
-    </dl>
+      </dl>
+    </div>
   );
 }
 
@@ -336,6 +339,7 @@ function DepartmentPerformance({
       label={title}
       headings={["หน่วยงาน", ...numeric]}
       numeric={numeric}
+      className="md:min-w-[52rem]"
       empty={rows.length === 0 ? "ไม่พบหน่วยงานที่ตรงกับตัวกรอง" : undefined}
       header={
         <header

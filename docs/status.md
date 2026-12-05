@@ -22,7 +22,7 @@
 | --- | --- | --- | --- | --- | --- |
 | Health & Readiness (`/healthz`, `/readyz`, `/api/health`) | Proxies API readiness | Checks connectivity and Goose history | Done | Explicit `make migrate` | PostgreSQL rollback and reapply test covers readiness recovery |
 | Auth & Username Profile (`UC-AUTH-001`, `UC-USR-001`) | Live API | Implemented | N/A | Applied in verification | Mock-provider and Web tests pass |
-| Admin Users & Audit Logs | Live API | Implemented | N/A | Applied in verification | Mock-provider and Web tests pass |
+| Admin Users & Audit Logs | Live API with responsive tables, keyboard scrolling, and retained rows during refresh | Implemented | N/A | Applied in verification | Mock-provider and Web tests pass |
 | Master Data CRUD (`UC-ADM-002`..`004`) | Live admin screens validate forms before writes | Unchanged PATCH requests preserve timestamps and audit history | N/A | Applied in verification | Go unit, PostgreSQL integration, and Web tests cover validation and no-op edits |
 | Public Master Data | Typed API client available | Implemented | N/A | Applied in verification | Live HTTP and PostgreSQL tests pass |
 | Media Upload & EXIF Stripping (`BR-RPT-003`..`005`) | Reporter and Department evidence uploads use staged media endpoints. | Staged uploads, EXIF stripping, 24-hour expiry, and Report-aligned attachment visibility | N/A | `report_images.report_id` foreign key applied | PostgreSQL visibility, live MinIO, and Web uploader tests pass. See [ADR 0004](decisions/0004-media-storage-and-exif-stripping.md). |

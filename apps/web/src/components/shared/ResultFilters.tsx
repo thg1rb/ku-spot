@@ -60,7 +60,7 @@ export function ResultFilters({
       <Button
         type="button"
         variant="outline"
-        className="w-full sm:col-span-2 sm:w-auto sm:justify-self-end lg:ms-auto lg:shrink-0"
+        className="w-full sm:col-start-2 sm:w-auto sm:justify-self-end lg:ms-auto lg:shrink-0"
         onClick={onClear}
       >
         <RotateCcw aria-hidden="true" /> ล้างตัวกรอง
