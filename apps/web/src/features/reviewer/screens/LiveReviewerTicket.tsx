@@ -11,27 +11,27 @@ import {
   FileText,
   GitMerge,
   GitBranch,
-  History,
   ImageIcon,
   MapPin,
 } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
-import { SeverityBadge, StatusBadge, ticketStatusLabels } from "@/components/shared/Badges";
+import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
 import { ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { roleLabels } from "@/features/auth/roleLabels";
 import { CampusMap } from "@/features/map";
 import { CategoryBadge } from "@/features/public-feed";
 import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
 import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
 import { TicketLifecycle } from "@/features/tickets/components/TicketLifecycle";
-import { DepartmentAssignmentProgress } from "@/features/tickets/components/TicketPanels";
+import {
+  DepartmentAssignmentProgress,
+  PublicActivityTimeline,
+} from "@/features/tickets/components/TicketPanels";
 import { LiveRequestInfo } from "@/features/tickets/components/TicketStatusActions";
 import { getPublicMasterData } from "@/lib/api/masterdata";
-import { asReportImage } from "@/lib/api/publicTickets";
 import { getReviewerTicket, updateTicketDepartments } from "@/lib/api/reviewer";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
@@ -383,55 +383,11 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
 
           <LivePrivateThread ticketId={ticket.id} status={ticket.status} />
 
-          <section className="campus-panel grid min-w-0 overflow-hidden">
-            <div className="border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
-              <h2 className="flex items-center gap-2 text-base font-semibold text-foreground">
-                <History size={16} className="shrink-0 text-primary" aria-hidden="true" />
-                ประวัติการดำเนินงาน
-              </h2>
-            </div>
-            <div className="p-4 sm:p-5">
-              {ticket.publicActivities.length === 0 ? (
-                <p className="text-sm text-muted-foreground">ยังไม่มีประวัติการดำเนินงาน</p>
-              ) : (
-                <ol className="grid divide-y divide-border">
-                  {ticket.publicActivities.map((event) => (
-                    <li
-                      key={event.id}
-                      className="grid min-w-0 gap-1.5 py-3 text-sm first:pt-0 last:pb-0"
-                    >
-                      <p className="font-medium text-foreground [overflow-wrap:anywhere]">
-                        {event.summary}
-                      </p>
-                      {event.type === "DEPARTMENT_COMPLETION_REVERTED" && (
-                        <Badge variant="outline" data-tone="warning">
-                          ยกเลิกการยืนยันเสร็จสิ้น
-                        </Badge>
-                      )}
-                      {event.newStatus && (
-                        <p className="justify-self-start rounded-sm border border-border bg-muted/50 px-2 py-0.5 text-xs font-medium text-foreground">
-                          {event.oldStatus && `${ticketStatusLabels[event.oldStatus]} → `}
-                          {ticketStatusLabels[event.newStatus]}
-                        </p>
-                      )}
-                      <p className="text-xs text-muted-foreground">
-                        {[
-                          event.actorRole === "SYSTEM" ? "ระบบ" : roleLabels[event.actorRole],
-                          event.departmentName,
-                          formatThaiDateTime(event.createdAt),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                      {!!event.evidenceImages?.length && (
-                        <EvidenceGallery images={event.evidenceImages.map(asReportImage)} />
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </div>
-          </section>
+          <PublicActivityTimeline
+            events={ticket.publicActivities}
+            title="ประวัติการดำเนินงาน"
+            showRoleWithDepartment
+          />
         </div>
       </div>
     </PageFrame>

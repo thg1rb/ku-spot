@@ -31,12 +31,12 @@ export function PaginationBar({
   return (
     <nav
       aria-label="หน้ารายการ"
-      className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-sm"
+      className="flex min-w-0 flex-col items-stretch gap-3 border-t border-border pt-4 text-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
     >
       <span aria-live="polite" className="text-muted-foreground tabular-nums">
         แสดง {total ? (page - 1) * size + 1 : 0}–{Math.min(page * size, total)} จาก {total} รายการ
       </span>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
         <Select
           disabled={disabled}
           value={String(size)}
