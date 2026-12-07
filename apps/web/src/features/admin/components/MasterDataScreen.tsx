@@ -198,12 +198,13 @@ function ItemEditor({
       );
     }
     const base = { id: item?.id ?? "", name: trimmedName, isActive: item?.isActive ?? true };
-    const next =
-      collection === "locations"
-        ? { ...base, type, ...coordinates }
-        : collection === "categories"
-          ? { ...base, description: trimmedDetails }
-          : { ...base, responsibilityScope: trimmedDetails };
+    function buildPayload() {
+      if (collection === "locations") return { ...base, type, ...coordinates };
+      if (collection === "categories") return { ...base, description: trimmedDetails };
+      return { ...base, responsibilityScope: trimmedDetails };
+    }
+
+    const next = buildPayload();
     void action.run(
       () => saveItem(masterAction(collection, next), item),
       (result) => {
@@ -225,13 +226,13 @@ function ItemEditor({
         if (action.pending) return;
         if (value) {
           setName(item?.name ?? "");
-          setDetails(
-            item && "description" in item
-              ? item.description
-              : item && "responsibilityScope" in item
-                ? item.responsibilityScope
-                : "",
-          );
+          function editDetails() {
+            if (item && "description" in item) return item.description;
+            if (item && "responsibilityScope" in item) return item.responsibilityScope;
+            return "";
+          }
+
+          setDetails(editDetails());
           setType(item && "type" in item ? item.type : "BUILDING");
           setLat(item && "lat" in item ? String(item.lat) : "");
           setLng(item && "lng" in item ? String(item.lng) : "");
@@ -515,50 +516,52 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
           >
             {page.items.map((item: Item) => {
               const staffNames = "responsibilityScope" in item ? (item.staffUsernames ?? []) : [];
+              function renderItemDetails() {
+                if ("description" in item)
+                  return (
+                    <p className="text-sm leading-relaxed text-foreground/90">
+                      {item.description || <span className="text-muted-foreground">—</span>}
+                    </p>
+                  );
+                if ("responsibilityScope" in item)
+                  return (
+                    <div className="grid gap-1.5">
+                      <p className="text-sm leading-relaxed">{item.responsibilityScope}</p>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                        <span>เจ้าหน้าที่:</span>
+                        {staffNames.map((name) => (
+                          <Badge
+                            key={name}
+                            variant="outline"
+                            data-tone="teal"
+                            className="max-w-full whitespace-normal"
+                          >
+                            @{name}
+                          </Badge>
+                        ))}
+                        {!staffNames.length && <span>—</span>}
+                      </div>
+                    </div>
+                  );
+                return (
+                  <div className="grid gap-1.5">
+                    <Badge variant="outline" data-tone="info" className="w-fit justify-self-start">
+                      {locationTypes[item.type]}
+                    </Badge>
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs tabular-nums text-muted-foreground">
+                      <MapPin size={14} className="shrink-0" aria-hidden="true" />
+                      {item.lat.toFixed(6)}, {item.lng.toFixed(6)}
+                    </span>
+                  </div>
+                );
+              }
+
               return (
                 <TableRow key={item.id} role="row">
                   <AdminCell label={noun} className="font-medium md:w-1/4">
                     {item.name}
                   </AdminCell>
-                  <AdminCell label="รายละเอียด">
-                    {"description" in item ? (
-                      <p className="text-sm leading-relaxed text-foreground/90">
-                        {item.description || <span className="text-muted-foreground">—</span>}
-                      </p>
-                    ) : "responsibilityScope" in item ? (
-                      <div className="grid gap-1.5">
-                        <p className="text-sm leading-relaxed">{item.responsibilityScope}</p>
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                          <span>เจ้าหน้าที่:</span>
-                          {staffNames.map((name) => (
-                            <Badge
-                              key={name}
-                              variant="outline"
-                              data-tone="teal"
-                              className="max-w-full whitespace-normal"
-                            >
-                              @{name}
-                            </Badge>
-                          ))}
-                          {!staffNames.length && <span>—</span>}
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="grid gap-1.5">
-                        <Badge
-                          variant="outline"
-                          data-tone="info"
-                          className="w-fit justify-self-start"
-                        >
-                          {locationTypes[item.type]}
-                        </Badge>
-                        <span className="inline-flex items-center gap-1.5 font-mono text-xs tabular-nums text-muted-foreground">
-                          <MapPin size={14} className="shrink-0" aria-hidden="true" />
-                          {item.lat.toFixed(6)}, {item.lng.toFixed(6)}
-                        </span>
-                      </div>
-                    )}
-                  </AdminCell>
+                  <AdminCell label="รายละเอียด">{renderItemDetails()}</AdminCell>
                   <AdminCell label="สถานะ" className="md:w-px">
                     <AccountStatus active={item.isActive} />
                   </AdminCell>

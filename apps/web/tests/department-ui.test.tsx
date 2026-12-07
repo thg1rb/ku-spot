@@ -50,14 +50,16 @@ function fetchWith(
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
-      return (typeof auth === "function" ? auth() : auth)
-        ? Response.json({
+      return (function signedInResponse() {
+        if (typeof auth === "function" ? auth() : auth)
+          return Response.json({
             id: "staff",
             roles: ["DEPARTMENT_STAFF"],
             isActive: true,
             departmentId: department.departmentId,
-          })
-        : new Response(null, { status: 401 });
+          });
+        return new Response(null, { status: 401 });
+      })();
     if (path === "/api/v1/public/master-data")
       return Response.json({ categories: [], departments: [], locations: [] });
     if (path === command + "/thread")

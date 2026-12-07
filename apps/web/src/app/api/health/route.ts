@@ -9,19 +9,8 @@ export async function GET() {
       signal: AbortSignal.timeout(3000),
       redirect: "error",
     });
-    if (upstream.status === 200 || upstream.status === 503) {
-      const body = await upstream.json();
-      const db = body?.checks?.db;
-      const ai = body?.checks?.ai;
-      const values = ["ok", "unavailable"];
-      const ready = db === "ok" && ai === "ok";
-      if (values.includes(db) && values.includes(ai) && upstream.status === (ready ? 200 : 503)) {
-        return Response.json(
-          { status: ready ? "ok" : "unavailable", checks: { db, ai } },
-          { status: upstream.status, headers },
-        );
-      }
-    }
+    const readiness = await parseReadiness(upstream);
+    if (readiness) return readiness;
   } catch {
     // Connectivity and response failures use the same public status.
   }
@@ -29,4 +18,19 @@ export async function GET() {
     { status: "unavailable", checks: { api: "unavailable" } },
     { status: 503, headers },
   );
+}
+
+async function parseReadiness(upstream: Response) {
+  if (upstream.status === 200 || upstream.status === 503) {
+    const body = await upstream.json();
+    const { db, ai } = body?.checks ?? {};
+    const values = ["ok", "unavailable"];
+    const ready = db === "ok" && ai === "ok";
+    if (values.includes(db) && values.includes(ai) && upstream.status === (ready ? 200 : 503)) {
+      return Response.json(
+        { status: ready ? "ok" : "unavailable", checks: { db, ai } },
+        { status: upstream.status, headers },
+      );
+    }
+  }
 }

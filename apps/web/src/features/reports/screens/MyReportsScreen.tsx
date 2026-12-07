@@ -311,63 +311,17 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
             typeof report.ticketNumber === "string"
               ? report.ticketNumber
               : null;
-          const aside =
-            report.status === "DRAFT" && canWrite ? (
-              <Button asChild variant="outline">
-                <Link href={`/reports/new?draftId=${report.id}`}>
-                  แก้ไขต่อ
-                  <ArrowRight aria-hidden="true" />
-                </Link>
-              </Button>
-            ) : report.status === "PENDING_REVIEW" && canWrite ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button asChild variant="outline">
-                  <Link href={`/my-reports/${report.reportNumber}/edit`}>แก้ไขรายงาน</Link>
-                </Button>
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button variant="destructive" disabled={actionsDisabled}>
-                      ยกเลิกรายงาน
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>ยกเลิกรายงาน {report.reportNumber}</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        รายงานจะออกจากคิวตรวจสอบ และเก็บประวัติการยกเลิกไว้ 30 วัน
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>กลับ</AlertDialogCancel>
-                      <AlertDialogAction
-                        disabled={actionsDisabled}
-                        onClick={() => void cancel(report.id)}
-                      >
-                        ยืนยันยกเลิกรายงาน
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </div>
-            ) : canWrite && (report.status === "REJECTED" || report.status === "CANCELLED") ? (
-              <Button
-                variant="outline"
-                className="min-h-11"
-                disabled={actionsDisabled}
-                aria-busy={duplicating === report.id}
-                onClick={() => void duplicate(report.id)}
-              >
-                <CopyPlus aria-hidden="true" />
-                {duplicating === report.id ? "กำลังคัดลอก…" : "คัดลอกเป็นฉบับร่างใหม่"}
-              </Button>
-            ) : linkedTicketNumber ? (
-              <Button asChild variant="outline">
-                <Link href={`/tickets/${linkedTicketNumber}`}>
-                  ดูเรื่อง {linkedTicketNumber}
-                  <ArrowRight aria-hidden="true" />
-                </Link>
-              </Button>
-            ) : undefined;
+          const aside = (
+            <ReportActions
+              report={report}
+              canWrite={canWrite}
+              actionsDisabled={actionsDisabled}
+              cancel={cancel}
+              duplicate={duplicate}
+              duplicating={duplicating}
+              linkedTicketNumber={linkedTicketNumber}
+            />
+          );
 
           return (
             <ReportListCard key={report.id} report={report} statusAccent aside={aside}>
@@ -399,4 +353,84 @@ export default function MyReportsScreen() {
       {(access) => <ReportList key={access.userId} canWrite={access.canWrite} />}
     </ReporterAccess>
   );
+}
+
+function ReportActions({
+  report,
+  canWrite,
+  actionsDisabled,
+  cancel,
+  duplicate,
+  duplicating,
+  linkedTicketNumber,
+}: {
+  report: { status: ReportStatus; id: string; reportNumber: string | null };
+  canWrite: boolean;
+  actionsDisabled: boolean;
+  cancel: (id: string) => Promise<void>;
+  duplicate: (id: string) => Promise<void>;
+  duplicating: string | undefined;
+  linkedTicketNumber: string | null;
+}) {
+  if (report.status === "DRAFT" && canWrite)
+    return (
+      <Button asChild variant="outline">
+        <Link href={`/reports/new?draftId=${report.id}`}>
+          แก้ไขต่อ
+          <ArrowRight aria-hidden="true" />
+        </Link>
+      </Button>
+    );
+  if (report.status === "PENDING_REVIEW" && canWrite)
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <Button asChild variant="outline">
+          <Link href={`/my-reports/${report.reportNumber}/edit`}>แก้ไขรายงาน</Link>
+        </Button>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="destructive" disabled={actionsDisabled}>
+              ยกเลิกรายงาน
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>ยกเลิกรายงาน {report.reportNumber}</AlertDialogTitle>
+              <AlertDialogDescription>
+                รายงานจะออกจากคิวตรวจสอบ และเก็บประวัติการยกเลิกไว้ 30 วัน
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>กลับ</AlertDialogCancel>
+              <AlertDialogAction disabled={actionsDisabled} onClick={() => void cancel(report.id)}>
+                ยืนยันยกเลิกรายงาน
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+    );
+  if (canWrite && (report.status === "REJECTED" || report.status === "CANCELLED"))
+    return (
+      <Button
+        variant="outline"
+        className="min-h-11"
+        disabled={actionsDisabled}
+        aria-busy={duplicating === report.id}
+        onClick={() => void duplicate(report.id)}
+      >
+        <CopyPlus aria-hidden="true" />
+        {duplicating === report.id ? "กำลังคัดลอก…" : "คัดลอกเป็นฉบับร่างใหม่"}
+      </Button>
+    );
+  if (linkedTicketNumber)
+    return (
+      <Button asChild variant="outline">
+        <Link href={`/tickets/${linkedTicketNumber}`}>
+          ดูเรื่อง {linkedTicketNumber}
+          <ArrowRight aria-hidden="true" />
+        </Link>
+      </Button>
+    );
+  return null;
 }

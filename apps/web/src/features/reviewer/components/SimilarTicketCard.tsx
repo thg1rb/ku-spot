@@ -30,7 +30,13 @@ export function SimilarTicketCard({
   onSelect: () => void;
 }) {
   const score = Math.round(ranking?.similarity ?? 0);
-  const tone = score >= 65 ? "success" : score >= 40 ? "warning" : "neutral";
+  function matchTone() {
+    if (score >= 65) return "success";
+    if (score >= 40) return "warning";
+    return "neutral";
+  }
+
+  const tone = matchTone();
 
   return (
     <li

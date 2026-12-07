@@ -2,9 +2,16 @@ import { BadgeCheck, Check, CheckCircle2, MessageSquareWarning, Wrench } from "l
 import { cn } from "@/lib/utils";
 import type { TicketStatus } from "@/types/domain";
 
+const stepByStatus: Record<TicketStatus, number> = {
+  CONFIRMED: 0,
+  IN_PROGRESS: 1,
+  WAITING_INFORMATION: 1,
+  RESOLVED: 2,
+};
+
 export function TicketLifecycle({ status }: { status: TicketStatus }) {
   const waiting = status === "WAITING_INFORMATION";
-  const current = status === "RESOLVED" ? 2 : status === "CONFIRMED" ? 0 : 1;
+  const current = stepByStatus[status];
   const steps = [
     { title: "ยืนยันแล้ว", detail: "ผู้ตรวจสอบยืนยันเรื่อง", Icon: CheckCircle2, tone: "info" },
     {
@@ -22,6 +29,18 @@ export function TicketLifecycle({ status }: { status: TicketStatus }) {
         {steps.map(({ title, detail, Icon, tone }, index) => {
           const done = index < current;
           const selected = index === current;
+          function stepDescription() {
+            if (done) return "ผ่านขั้นตอนนี้แล้ว";
+            if (selected) return detail;
+            return "ขั้นตอนถัดไป";
+          }
+
+          function stepTone() {
+            if (done) return undefined;
+            if (selected) return tone;
+            return "neutral";
+          }
+
           return (
             <li
               key={title}
@@ -40,7 +59,7 @@ export function TicketLifecycle({ status }: { status: TicketStatus }) {
                 />
               )}
               <span
-                data-tone={done ? undefined : selected ? tone : "neutral"}
+                data-tone={stepTone()}
                 className={cn(
                   "relative z-10 grid size-10 place-items-center rounded-full border",
                   done || (selected && status === "RESOLVED")
@@ -57,9 +76,7 @@ export function TicketLifecycle({ status }: { status: TicketStatus }) {
               </span>
               <div className="grid min-w-0 gap-0.5 pt-1 md:justify-items-center md:px-2 md:pt-0">
                 <p className="text-sm font-semibold">{title}</p>
-                <p className="text-xs text-muted-foreground">
-                  {done ? "ผ่านขั้นตอนนี้แล้ว" : selected ? detail : "ขั้นตอนถัดไป"}
-                </p>
+                <p className="text-xs text-muted-foreground">{stepDescription()}</p>
                 {selected && waiting && (
                   <span
                     data-tone="waiting"

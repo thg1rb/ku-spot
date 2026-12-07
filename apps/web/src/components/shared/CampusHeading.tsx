@@ -24,6 +24,12 @@ export function CampusHeading({
   announceStats?: boolean;
   icon?: LucideIcon;
 }) {
+  function statsGridClass() {
+    if (stats.length === 4) return "grid grid-cols-2 gap-2 md:grid-cols-4";
+    if (stats.length === 2) return "grid gap-2 sm:grid-cols-2";
+    return "grid gap-2 min-[450px]:grid-cols-2 md:grid-cols-3";
+  }
+
   return (
     <header className="campus-band grid min-w-0 gap-4 overflow-hidden rounded-2xl p-4 text-white shadow-md shadow-emerald-950/10 sm:gap-5 sm:p-6 lg:p-7">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-4">
@@ -50,16 +56,7 @@ export function CampusHeading({
         {children && <div className="flex min-w-0 flex-wrap gap-2">{children}</div>}
       </div>
       {stats.length > 0 && (
-        <dl
-          aria-live={announceStats ? "polite" : undefined}
-          className={
-            stats.length === 4
-              ? "grid grid-cols-2 gap-2 md:grid-cols-4"
-              : stats.length === 2
-                ? "grid gap-2 sm:grid-cols-2"
-                : "grid gap-2 min-[450px]:grid-cols-2 md:grid-cols-3"
-          }
-        >
+        <dl aria-live={announceStats ? "polite" : undefined} className={statsGridClass()}>
           {stats.map(({ label, value, icon }, index) => {
             const StatIcon = icon ?? statIcons[index % statIcons.length];
             return (

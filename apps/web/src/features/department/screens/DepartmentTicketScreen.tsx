@@ -38,10 +38,8 @@ import { ImageUploader } from "@/features/reports";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
 import { TicketLifecycle } from "@/features/tickets/components/TicketLifecycle";
-import {
-  DepartmentAssignmentProgress,
-  PublicActivityTimeline,
-} from "@/features/tickets/components/TicketPanels";
+import { DepartmentAssignmentProgress } from "@/features/tickets/components/DepartmentAssignmentProgress";
+import { PublicActivityTimeline } from "@/features/tickets/components/PublicActivityTimeline";
 import { LiveRequestInfo } from "@/features/tickets/components/TicketStatusActions";
 import { ApiError } from "@/lib/api/client";
 import {
@@ -290,6 +288,16 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
     }
   }
 
+  function transitionHint() {
+    if (canTransition) {
+      if (ticket.status === "CONFIRMED") return "กดเริ่มดำเนินการเพื่อรับเรื่องเข้าสู่ขั้นตอนปฏิบัติงาน";
+      return "กดกลับมาดำเนินการเมื่อได้รับข้อมูลเพิ่มเติมจากผู้แจ้งแล้ว";
+    }
+    if (ticket.myAssignment.isCompleted)
+      return "หน่วยงานของคุณยืนยันเสร็จสิ้นแล้ว รอหน่วยงานอื่นที่เกี่ยวข้องดำเนินการต่อ";
+    return "บันทึกความคืบหน้าพร้อมแนบภาพหลักฐาน หรือยืนยันเสร็จสิ้นในส่วนของหน่วยงาน";
+  }
+
   return (
     <PageFrame wide>
       <BackButton
@@ -393,15 +401,7 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
         >
           <div className="grid gap-0.5">
             <h2 className="text-sm font-semibold text-foreground">ขั้นตอนถัดไปของหน่วยงาน</h2>
-            <p className="text-xs text-muted-foreground">
-              {canTransition
-                ? ticket.status === "CONFIRMED"
-                  ? "กดเริ่มดำเนินการเพื่อรับเรื่องเข้าสู่ขั้นตอนปฏิบัติงาน"
-                  : "กดกลับมาดำเนินการเมื่อได้รับข้อมูลเพิ่มเติมจากผู้แจ้งแล้ว"
-                : ticket.myAssignment.isCompleted
-                  ? "หน่วยงานของคุณยืนยันเสร็จสิ้นแล้ว รอหน่วยงานอื่นที่เกี่ยวข้องดำเนินการต่อ"
-                  : "บันทึกความคืบหน้าพร้อมแนบภาพหลักฐาน หรือยืนยันเสร็จสิ้นในส่วนของหน่วยงาน"}
-            </p>
+            <p className="text-xs text-muted-foreground">{transitionHint()}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <LiveRequestInfo ticket={ticket} disabled={disabled} reload={reload} />

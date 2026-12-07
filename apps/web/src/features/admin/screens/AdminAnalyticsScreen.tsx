@@ -31,7 +31,7 @@ import { formatDuration } from "@/lib/format";
 import { getAdminAnalytics, type AdminAnalytics, type AnalyticsPeriod } from "@/lib/api/analytics";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { FeedbackScores } from "@/features/tickets/components/TicketPanels";
+import { FeedbackScores } from "@/features/tickets/components/TicketFeedbackPanel";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { isExclusiveAdmin } from "@/lib/domain/permissions";
 import { cn } from "@/lib/utils";

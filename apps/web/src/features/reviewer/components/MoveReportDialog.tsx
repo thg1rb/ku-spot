@@ -71,6 +71,62 @@ export function MoveReportDialog({
     if (handoff) onMoved();
   }
 
+  function renderMoveDialog() {
+    if (useMerge)
+      return (
+        <>
+          <DialogHeader className={headerClass}>
+            <p className="flex items-center gap-2 text-xs font-semibold text-primary">
+              <GitMerge aria-hidden="true" className="size-4" /> รวมเคส
+            </p>
+            <DialogTitle className="text-lg font-semibold leading-snug">
+              รวมเคสเพื่อย้ายรายงานสุดท้าย
+            </DialogTitle>
+            <DialogDescription className="leading-relaxed">
+              รายงานนี้เป็นรายงานเดียวของเรื่องนี้ หากต้องการย้ายไปรวมกับเรื่องอื่น กรุณาใช้ฟีเจอร์รวมเคส (Merge)
+              เพื่อโอนย้ายผู้ได้รับผลกระทบและข้อมูลหน่วยงานอย่างครบถ้วน
+            </DialogDescription>
+          </DialogHeader>
+          <div className={bodyClass}>
+            <p className="rounded-lg border border-border bg-muted/25 p-3 leading-relaxed">
+              เรื่องต้นทาง <strong className="font-mono tabular-nums">{ticket.ticketNumber}</strong>
+              {" · "}รายงาน{" "}
+              <strong className="font-mono tabular-nums">{report.reportNumber}</strong>
+            </p>
+          </div>
+          <DialogFooter className={footerClass}>
+            <Button type="button" variant="outline" className="min-h-11" onClick={close}>
+              ยกเลิก
+            </Button>
+            <Button asChild className="min-h-11">
+              <Link
+                onClick={close}
+                href={`/reviewer/tickets/merge?source=${encodeURIComponent(ticket.ticketNumber)}`}
+              >
+                ไปหน้ารวมเคส (Merge)
+              </Link>
+            </Button>
+          </DialogFooter>
+        </>
+      );
+    if (open)
+      return (
+        <MoveReportPicker
+          ticket={ticket}
+          report={report}
+          busy={busy}
+          setBusy={setBusy}
+          onCancel={close}
+          onLast={() => setHandoff(true)}
+          onMoved={() => {
+            setOpen(false);
+            onMoved();
+          }}
+        />
+      );
+    return null;
+  }
+
   return (
     <Dialog
       open={open}
@@ -95,55 +151,7 @@ export function MoveReportDialog({
         className="flex max-h-[90dvh] flex-col gap-0 p-0 sm:max-w-2xl"
         showCloseButton={!busy}
       >
-        {useMerge ? (
-          <>
-            <DialogHeader className={headerClass}>
-              <p className="flex items-center gap-2 text-xs font-semibold text-primary">
-                <GitMerge aria-hidden="true" className="size-4" /> รวมเคส
-              </p>
-              <DialogTitle className="text-lg font-semibold leading-snug">
-                รวมเคสเพื่อย้ายรายงานสุดท้าย
-              </DialogTitle>
-              <DialogDescription className="leading-relaxed">
-                รายงานนี้เป็นรายงานเดียวของเรื่องนี้ หากต้องการย้ายไปรวมกับเรื่องอื่น กรุณาใช้ฟีเจอร์รวมเคส (Merge)
-                เพื่อโอนย้ายผู้ได้รับผลกระทบและข้อมูลหน่วยงานอย่างครบถ้วน
-              </DialogDescription>
-            </DialogHeader>
-            <div className={bodyClass}>
-              <p className="rounded-lg border border-border bg-muted/25 p-3 leading-relaxed">
-                เรื่องต้นทาง <strong className="font-mono tabular-nums">{ticket.ticketNumber}</strong>
-                {" · "}รายงาน{" "}
-                <strong className="font-mono tabular-nums">{report.reportNumber}</strong>
-              </p>
-            </div>
-            <DialogFooter className={footerClass}>
-              <Button type="button" variant="outline" className="min-h-11" onClick={close}>
-                ยกเลิก
-              </Button>
-              <Button asChild className="min-h-11">
-                <Link
-                  onClick={close}
-                  href={`/reviewer/tickets/merge?source=${encodeURIComponent(ticket.ticketNumber)}`}
-                >
-                  ไปหน้ารวมเคส (Merge)
-                </Link>
-              </Button>
-            </DialogFooter>
-          </>
-        ) : open ? (
-          <MoveReportPicker
-            ticket={ticket}
-            report={report}
-            busy={busy}
-            setBusy={setBusy}
-            onCancel={close}
-            onLast={() => setHandoff(true)}
-            onMoved={() => {
-              setOpen(false);
-              onMoved();
-            }}
-          />
-        ) : null}
+        {renderMoveDialog()}
       </DialogContent>
     </Dialog>
   );
@@ -388,8 +396,13 @@ function MoveReportPicker({
               {candidates.map(({ ticket: candidate, similarity }, index) => {
                 const selected = targetID === candidate.id;
                 const confidence = Math.round(similarity);
-                const tone =
-                  confidence >= 65 ? "success" : confidence >= 40 ? "warning" : "neutral";
+                function matchTone() {
+                  if (confidence >= 65) return "success";
+                  if (confidence >= 40) return "warning";
+                  return "neutral";
+                }
+
+                const tone = matchTone();
                 return (
                   <li
                     key={candidate.id}

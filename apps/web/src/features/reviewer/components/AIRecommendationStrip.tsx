@@ -150,6 +150,26 @@ export function AIRecommendationStrip({
     draftTitle,
   );
 
+  const matchRun = run;
+  function renderMatchSummary() {
+    if (isMatched)
+      return (
+        <span>
+          คล้าย{" "}
+          <span className="font-mono tabular-nums" translate="no">
+            {candidateTicketNumber}
+          </span>
+          {matchRun.candidateSimilarity != null && (
+            <span className="ml-1 font-mono text-muted-foreground tabular-nums">
+              ({matchRun.candidateSimilarity}%)
+            </span>
+          )}
+        </span>
+      );
+    if (matchRun.matchDecision === "NO_MATCH") return "แนะนำเปิดเรื่องใหม่";
+    return <span className="text-muted-foreground">รอผู้ตรวจสอบพิจารณาจัดกลุ่ม</span>;
+  }
+
   return (
     <section aria-labelledby={headingId} className="campus-panel min-w-0 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/45 px-4 py-3">
@@ -212,25 +232,7 @@ export function AIRecommendationStrip({
       <dl className="grid divide-y divide-border bg-card text-sm sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4">
         <div className="grid min-w-0 content-start gap-1 px-4 py-3">
           <dt className="text-xs font-medium text-muted-foreground">การจัดกลุ่มที่แนะนำ</dt>
-          <dd className="min-w-0 font-medium wrap-anywhere">
-            {isMatched ? (
-              <span>
-                คล้าย{" "}
-                <span className="font-mono tabular-nums" translate="no">
-                  {candidateTicketNumber}
-                </span>
-                {run.candidateSimilarity != null && (
-                  <span className="ml-1 font-mono text-muted-foreground tabular-nums">
-                    ({run.candidateSimilarity}%)
-                  </span>
-                )}
-              </span>
-            ) : run.matchDecision === "NO_MATCH" ? (
-              "แนะนำเปิดเรื่องใหม่"
-            ) : (
-              <span className="text-muted-foreground">รอผู้ตรวจสอบพิจารณาจัดกลุ่ม</span>
-            )}
-          </dd>
+          <dd className="min-w-0 font-medium wrap-anywhere">{renderMatchSummary()}</dd>
         </div>
 
         <div className="grid min-w-0 content-start gap-1 px-4 py-3">

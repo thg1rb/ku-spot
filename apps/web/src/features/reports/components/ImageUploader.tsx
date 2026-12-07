@@ -99,6 +99,12 @@ export function ImageUploader({
     return event.dataTransfer?.types.includes("Files");
   }
 
+  function dropHint() {
+    if (full) return "แนบรูปภาพครบสูงสุด 5 ภาพแล้ว";
+    if (isDragging && canAcceptDrop) return `ปล่อยเพื่อวางรูปภาพ (เพิ่มได้อีก ${remaining} ภาพ)`;
+    return "ลากและวางรูปภาพที่นี่ หรือกดปุ่มเพื่อเลือกไฟล์";
+  }
+
   return (
     <Field data-invalid={!!message}>
       <FieldLabel htmlFor={id}>รูปภาพประกอบ{optional ? " (ถ้ามี)" : ""}</FieldLabel>
@@ -155,11 +161,7 @@ export function ImageUploader({
         <FieldDescription id={id + "-hint"} className="grid gap-2 leading-relaxed">
           <span className="flex items-center gap-2">
             <Upload aria-hidden="true" className="size-4 shrink-0" />
-            {full
-              ? "แนบรูปภาพครบสูงสุด 5 ภาพแล้ว"
-              : isDragging && canAcceptDrop
-                ? `ปล่อยเพื่อวางรูปภาพ (เพิ่มได้อีก ${remaining} ภาพ)`
-                : "ลากและวางรูปภาพที่นี่ หรือกดปุ่มเพื่อเลือกไฟล์"}
+            {dropHint()}
           </span>
           <span className="flex flex-wrap gap-2">
             <Badge variant="outline" data-tone="neutral">

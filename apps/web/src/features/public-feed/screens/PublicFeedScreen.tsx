@@ -329,6 +329,89 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
     update(blank);
   }
 
+  function renderFeed() {
+    if (!validRange)
+      return (
+        <EmptyState title="วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด">
+          <Button variant="outline" onClick={clear}>
+            ล้างตัวกรอง
+          </Button>
+        </EmptyState>
+      );
+    const previousResult = map ? markers.previousValue : feed.previousValue;
+    if (enabled && result.status === "loading" && !previousResult) return <FeedLoading map={map} />;
+    if (enabled && result.status === "error")
+      return (
+        <div className="grid justify-items-start gap-2">
+          <LoadErrorState resource="feed" error={result.error} reload={reload} />
+          <Button variant="outline" onClick={clear}>
+            ล้างตัวกรอง
+          </Button>
+        </div>
+      );
+    if (map && pins.length)
+      return (
+        <section className="campus-panel grid gap-3 p-3">
+          <CampusMap pins={mapPins} onSelect={setSelectedKey} />
+          <ul
+            aria-label="คำอธิบายสีหมุดบนแผนที่"
+            className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground"
+          >
+            {mapLegendItems.map((item) => (
+              <li key={item.label} className="inline-flex items-center gap-1.5">
+                <span
+                  className="size-2.5 shrink-0 rounded-full border"
+                  style={{
+                    backgroundColor: item.palette.color,
+                    borderColor: item.palette.stroke,
+                  }}
+                  aria-hidden="true"
+                />
+                <span>{item.label}</span>
+              </li>
+            ))}
+          </ul>
+          <div aria-live="polite">
+            {selectedGroup &&
+              (selectedGroup.tickets.length === 1 ? (
+                <MapTicketPreviewCard ticket={selectedGroup.tickets[0]} />
+              ) : (
+                <section className="grid gap-3" aria-labelledby="map-location-title">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-border pt-3">
+                    <h3 id="map-location-title" className="text-sm font-semibold text-foreground">
+                      {selectedGroup.locationName}{" "}
+                      <span className="font-normal text-muted-foreground tabular-nums">
+                        ({selectedGroup.tickets.length} เรื่อง)
+                      </span>
+                    </h3>
+                  </div>
+                  <div className="grid gap-3">
+                    {selectedGroup.tickets.map((item) => (
+                      <MapTicketPreviewCard key={item.id} ticket={item} />
+                    ))}
+                  </div>
+                </section>
+              ))}
+          </div>
+        </section>
+      );
+    if (feedPage?.items.length)
+      return (
+        <div className={ticketGrid}>
+          {feedPage.items.map((ticket, index) => (
+            <TicketCard key={ticket.id} ticket={ticket} eager={index < 5} />
+          ))}
+        </div>
+      );
+    return (
+      <EmptyState title="ไม่พบรายการที่ตรงกับเงื่อนไข">
+        <Button variant="outline" onClick={clear}>
+          ล้างตัวกรอง
+        </Button>
+      </EmptyState>
+    );
+  }
+
   return (
     <PageFrame wide>
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
@@ -433,80 +516,7 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
           </AlertDescription>
         </Alert>
       )}
-      {!validRange ? (
-        <EmptyState title="วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด">
-          <Button variant="outline" onClick={clear}>
-            ล้างตัวกรอง
-          </Button>
-        </EmptyState>
-      ) : enabled &&
-        result.status === "loading" &&
-        !(map ? markers.previousValue : feed.previousValue) ? (
-        <FeedLoading map={map} />
-      ) : enabled && result.status === "error" ? (
-        <div className="grid justify-items-start gap-2">
-          <LoadErrorState resource="feed" error={result.error} reload={reload} />
-          <Button variant="outline" onClick={clear}>
-            ล้างตัวกรอง
-          </Button>
-        </div>
-      ) : map && pins.length ? (
-        <section className="campus-panel grid gap-3 p-3">
-          <CampusMap pins={mapPins} onSelect={setSelectedKey} />
-          <ul
-            aria-label="คำอธิบายสีหมุดบนแผนที่"
-            className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground"
-          >
-            {mapLegendItems.map((item) => (
-              <li key={item.label} className="inline-flex items-center gap-1.5">
-                <span
-                  className="size-2.5 shrink-0 rounded-full border"
-                  style={{
-                    backgroundColor: item.palette.color,
-                    borderColor: item.palette.stroke,
-                  }}
-                  aria-hidden="true"
-                />
-                <span>{item.label}</span>
-              </li>
-            ))}
-          </ul>
-          <div aria-live="polite">
-            {selectedGroup &&
-              (selectedGroup.tickets.length === 1 ? (
-                <MapTicketPreviewCard ticket={selectedGroup.tickets[0]} />
-              ) : (
-                <section className="grid gap-3" aria-labelledby="map-location-title">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 border-t border-border pt-3">
-                    <h3 id="map-location-title" className="text-sm font-semibold text-foreground">
-                      {selectedGroup.locationName}{" "}
-                      <span className="font-normal text-muted-foreground tabular-nums">
-                        ({selectedGroup.tickets.length} เรื่อง)
-                      </span>
-                    </h3>
-                  </div>
-                  <div className="grid gap-3">
-                    {selectedGroup.tickets.map((item) => (
-                      <MapTicketPreviewCard key={item.id} ticket={item} />
-                    ))}
-                  </div>
-                </section>
-              ))}
-          </div>
-        </section>
-      ) : feedPage?.items.length ? (
-        <div className={ticketGrid}>
-          {feedPage.items.map((ticket, index) => (
-            <TicketCard key={ticket.id} ticket={ticket} eager={index < 5} />
-          ))}
-        </div>
-      ) : (
-        <EmptyState title="ไม่พบรายการที่ตรงกับเงื่อนไข">
-          <Button variant="outline" onClick={clear}>
-            ล้างตัวกรอง
-          </Button>
-        </EmptyState>
-      )}
+      {renderFeed()}
       {!map && enabled && feedPage && (
         <PaginationBar
           page={page}

@@ -28,11 +28,9 @@ import { ApiError } from "@/lib/api/client";
 import { getPublicTicket, type Affected, type PublicTicket } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
-import {
-  DepartmentAssignmentProgress,
-  LiveFeedbackPanel,
-  PublicActivityTimeline,
-} from "../components/TicketPanels";
+import { DepartmentAssignmentProgress } from "../components/DepartmentAssignmentProgress";
+import { LiveFeedbackPanel } from "../components/TicketFeedbackPanel";
+import { PublicActivityTimeline } from "../components/PublicActivityTimeline";
 
 import { LivePrivateThread } from "../components/PrivateThread";
 import { TicketLifecycle } from "../components/TicketLifecycle";
@@ -114,14 +112,7 @@ function TicketContent({
   user: Viewer;
   reload: () => void;
 }) {
-  const [now] = useState(Date.now);
-  const [affected, setAffected] = useState<Affected>();
-  const marked = affected?.marked ?? ticket.viewerHasMarkedAffected;
-  const count = affected?.affectedCount ?? ticket.affectedCount;
   const reports = ticket.reports;
-  const active = isActiveTicket(ticket.status);
-  const admin = isExclusiveAdmin(user);
-  const addReport = `/reports/new?targetTicketNumber=${encodeURIComponent(ticket.ticketNumber)}`;
   return (
     <PageFrame>
       <BackButton
@@ -129,99 +120,7 @@ function TicketContent({
         label="กลับรายการปัญหา"
         breadcrumb={{ parent: "รายการปัญหา", current: ticket.ticketNumber }}
       />
-      <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
-        <div className="grid lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <div className="grid content-between gap-5 p-5 sm:p-6">
-            <div className="grid min-w-0 gap-3 [overflow-wrap:anywhere]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span
-                  className="rounded-sm border border-border bg-muted px-2 py-0.5 text-xs font-semibold tracking-tight text-foreground tabular-nums"
-                  translate="no"
-                >
-                  {ticket.ticketNumber}
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <StatusBadge status={ticket.status} />
-                  <SeverityBadge level={ticket.severity} />
-                  <CategoryBadge categoryId={ticket.categoryId} name={ticket.categoryName} />
-                </div>
-              </div>
-              <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem] sm:leading-snug">
-                {ticket.title}
-              </h1>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border/70 pt-3.5 text-xs text-muted-foreground tabular-nums">
-              <span className="inline-flex items-center gap-1.5">
-                <Clock size={14} className="shrink-0" aria-hidden="true" />
-                ยืนยันเมื่อ {formatThaiDateTime(ticket.confirmedAt)}
-              </span>
-              {active && (
-                <span className="font-medium text-foreground">
-                  เปิดมาแล้ว {formatDuration(now - Date.parse(ticket.confirmedAt))}
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="flex flex-col border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
-            <dl
-              aria-live="polite"
-              className={cn(
-                "grid grid-cols-2 divide-x divide-border",
-                !admin ? "border-b border-border" : "flex-1",
-              )}
-            >
-              <div className="grid content-center gap-1 px-4 py-3.5">
-                <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <FileText size={14} className="shrink-0" aria-hidden="true" />
-                  รายงาน
-                </dt>
-                <dd className="text-2xl font-semibold text-foreground tabular-nums">
-                  {ticket.reportCount}
-                </dd>
-              </div>
-              <div className="grid content-center gap-1 px-4 py-3.5">
-                <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Users size={14} className="shrink-0" aria-hidden="true" />
-                  ผู้ได้รับผลกระทบ
-                </dt>
-                <dd className="text-2xl font-semibold text-foreground tabular-nums">{count}</dd>
-              </div>
-            </dl>
-            {!admin && (
-              <div className="grid gap-2 p-4">
-                <AffectedToggleButton
-                  active={active}
-                  marked={marked}
-                  count={count}
-                  ticketId={ticket.id}
-                  ticketNumber={ticket.ticketNumber}
-                  signedIn={!!user}
-                  onChange={setAffected}
-                  onConflict={reload}
-                  className="w-full justify-center"
-                />
-                {active && (
-                  <Button asChild variant="outline" className="w-full justify-center">
-                    <Link href={user ? addReport : loginLink(addReport)}>
-                      <Plus aria-hidden="true" /> รายงานปัญหานี้เพิ่มเติม
-                    </Link>
-                  </Button>
-                )}
-                {ticket.viewerCanManageAsReviewer && (
-                  <Button asChild variant="outline" className="w-full justify-center">
-                    <Link href={`/reviewer/tickets/${ticket.ticketNumber}`}>จัดการเรื่อง</Link>
-                  </Button>
-                )}
-                {ticket.viewerCanOperateAsDepartment && (
-                  <Button asChild variant="outline" className="w-full justify-center">
-                    <Link href={`/department/tickets/${ticket.ticketNumber}`}>ดำเนินการเรื่องนี้</Link>
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
+      <TicketOverview ticket={ticket} user={user} reload={reload} />
       <TicketLifecycle status={ticket.status} />
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <div className="grid min-w-0 content-start gap-4">
@@ -324,6 +223,133 @@ function EmailTarget({
         </div>
       )}
       {children}
+    </div>
+  );
+}
+
+function TicketOverview({
+  ticket,
+  user,
+  reload,
+}: {
+  ticket: PublicTicket;
+  user: Viewer;
+  reload: () => void;
+}) {
+  const [now] = useState(Date.now);
+  const [affected, setAffected] = useState<Affected>();
+  const marked = affected?.marked ?? ticket.viewerHasMarkedAffected;
+  const count = affected?.affectedCount ?? ticket.affectedCount;
+  const active = isActiveTicket(ticket.status);
+  const admin = isExclusiveAdmin(user);
+  const addReport = `/reports/new?targetTicketNumber=${encodeURIComponent(ticket.ticketNumber)}`;
+  return (
+    <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
+      <div className="grid lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <TicketHeading ticket={ticket} active={active} now={now} />
+        <div className="flex flex-col border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
+          <dl
+            aria-live="polite"
+            className={cn(
+              "grid grid-cols-2 divide-x divide-border",
+              !admin ? "border-b border-border" : "flex-1",
+            )}
+          >
+            <div className="grid content-center gap-1 px-4 py-3.5">
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <FileText size={14} className="shrink-0" aria-hidden="true" />
+                รายงาน
+              </dt>
+              <dd className="text-2xl font-semibold text-foreground tabular-nums">
+                {ticket.reportCount}
+              </dd>
+            </div>
+            <div className="grid content-center gap-1 px-4 py-3.5">
+              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Users size={14} className="shrink-0" aria-hidden="true" />
+                ผู้ได้รับผลกระทบ
+              </dt>
+              <dd className="text-2xl font-semibold text-foreground tabular-nums">{count}</dd>
+            </div>
+          </dl>
+          {!admin && (
+            <div className="grid gap-2 p-4">
+              <AffectedToggleButton
+                active={active}
+                marked={marked}
+                count={count}
+                ticketId={ticket.id}
+                ticketNumber={ticket.ticketNumber}
+                signedIn={!!user}
+                onChange={setAffected}
+                onConflict={reload}
+                className="w-full justify-center"
+              />
+              {active && (
+                <Button asChild variant="outline" className="w-full justify-center">
+                  <Link href={user ? addReport : loginLink(addReport)}>
+                    <Plus aria-hidden="true" /> รายงานปัญหานี้เพิ่มเติม
+                  </Link>
+                </Button>
+              )}
+              {ticket.viewerCanManageAsReviewer && (
+                <Button asChild variant="outline" className="w-full justify-center">
+                  <Link href={`/reviewer/tickets/${ticket.ticketNumber}`}>จัดการเรื่อง</Link>
+                </Button>
+              )}
+              {ticket.viewerCanOperateAsDepartment && (
+                <Button asChild variant="outline" className="w-full justify-center">
+                  <Link href={`/department/tickets/${ticket.ticketNumber}`}>ดำเนินการเรื่องนี้</Link>
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}
+
+function TicketHeading({
+  ticket,
+  active,
+  now,
+}: {
+  ticket: PublicTicket;
+  active: boolean;
+  now: number;
+}) {
+  return (
+    <div className="grid content-between gap-5 p-5 sm:p-6">
+      <div className="grid min-w-0 gap-3 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span
+            className="rounded-sm border border-border bg-muted px-2 py-0.5 text-xs font-semibold tracking-tight text-foreground tabular-nums"
+            translate="no"
+          >
+            {ticket.ticketNumber}
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatusBadge status={ticket.status} />
+            <SeverityBadge level={ticket.severity} />
+            <CategoryBadge categoryId={ticket.categoryId} name={ticket.categoryName} />
+          </div>
+        </div>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem] sm:leading-snug">
+          {ticket.title}
+        </h1>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border/70 pt-3.5 text-xs text-muted-foreground tabular-nums">
+        <span className="inline-flex items-center gap-1.5">
+          <Clock size={14} className="shrink-0" aria-hidden="true" />
+          ยืนยันเมื่อ {formatThaiDateTime(ticket.confirmedAt)}
+        </span>
+        {active && (
+          <span className="font-medium text-foreground">
+            เปิดมาแล้ว {formatDuration(now - Date.parse(ticket.confirmedAt))}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

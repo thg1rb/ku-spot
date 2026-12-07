@@ -41,7 +41,7 @@ function selectCard(deck: Deck, offset: number, manual: boolean): Deck {
   };
 }
 
-export function LoginTicketPreview() {
+function useLoginPreviewDeck() {
   const [deck, setDeck] = useState<Deck>({
     index: 0,
     outgoing: null,
@@ -52,7 +52,6 @@ export function LoginTicketPreview() {
   const [focused, setFocused] = useState(false);
   const [held, setHeld] = useState(false);
   const gesture = useRef<Gesture | null>(null);
-  const hintId = useId();
   const reducedMotion = useSyncExternalStore(
     subscribeToMotionPreference,
     readReducedMotion,
@@ -107,6 +106,13 @@ export function LoginTicketPreview() {
     event.currentTarget.style.removeProperty("--preview-drag");
   }
 
+  return { deck, setDeck, held, setHovered, setFocused, hold, drag, release };
+}
+
+export function LoginTicketPreview() {
+  const hintId = useId();
+  const { deck, setDeck, held, setHovered, setFocused, hold, drag, release } =
+    useLoginPreviewDeck();
   return (
     <section
       aria-label="ตัวอย่างรายงานปัญหาในวิทยาเขต · ข้อมูลจำลอง"
@@ -131,35 +137,10 @@ export function LoginTicketPreview() {
         setDeck((current) => selectCard(current, direction, true));
       }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <h2 className="text-xs font-semibold text-foreground">ตัวอย่างรายงานในวิทยาเขต</h2>
-          <span className="text-xs text-muted-foreground">· ข้อมูลจำลอง</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <span className="mr-1 font-mono text-xs text-muted-foreground tabular-nums">
-            {deck.index + 1} / {cardCount}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="ตัวอย่างก่อนหน้า"
-            onClick={() => setDeck((current) => selectCard(current, -1, true))}
-          >
-            <ChevronLeft aria-hidden="true" />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="ตัวอย่างถัดไป"
-            onClick={() => setDeck((current) => selectCard(current, 1, true))}
-          >
-            <ChevronRight aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
+      <PreviewControls
+        index={deck.index}
+        move={(direction) => setDeck((current) => selectCard(current, direction, true))}
+      />
 
       <div
         className="campus-preview-deck grid min-w-0 touch-pan-y cursor-grab overflow-hidden select-none active:cursor-grabbing"
@@ -174,56 +155,18 @@ export function LoginTicketPreview() {
         {loginPreviewMocks.map((example, index) => {
           const active = index === deck.index;
           return (
-            <article
+            <PreviewCard
               key={example.id}
-              data-active={active || undefined}
-              data-outgoing={deck.outgoing === index || undefined}
-              aria-hidden={!active || undefined}
-              onTransitionEnd={(event) => {
-                if (event.target === event.currentTarget && event.propertyName === "opacity") {
-                  setDeck((current) =>
-                    current.outgoing === index ? { ...current, outgoing: null } : current,
-                  );
-                }
-              }}
-              className="campus-preview-card grid min-w-0 bg-card text-foreground sm:grid-cols-[13rem_minmax(0,1fr)]"
-            >
-              <div className="relative aspect-[16/10] border-b border-border bg-muted sm:aspect-auto sm:min-h-40 sm:border-r sm:border-b-0">
-                <Image
-                  src={example.image}
-                  fill
-                  unoptimized
-                  draggable={false}
-                  alt={example.alt}
-                  sizes="(min-width: 640px) 208px, 100vw"
-                  loading={index === 0 ? "eager" : "lazy"}
-                  className="object-cover"
-                />
-              </div>
-              <div className="flex min-w-0 flex-col justify-between gap-2.5 p-4">
-                <div className="grid gap-1">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Badge
-                      variant="outline"
-                      data-tone={example.categoryTone}
-                      className="max-w-full whitespace-normal"
-                    >
-                      {example.category}
-                    </Badge>
-                  </div>
-                  <p className="text-sm leading-snug font-semibold text-foreground sm:text-base">
-                    {example.title}
-                  </p>
-                  <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground sm:text-sm">
-                    {example.description}
-                  </p>
-                </div>
-                <p className="flex items-start gap-1.5 border-t border-border/70 pt-2 text-xs font-medium text-muted-foreground">
-                  <MapPin size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />
-                  <span>{example.location}</span>
-                </p>
-              </div>
-            </article>
+              example={example}
+              index={index}
+              active={active}
+              outgoing={deck.outgoing === index}
+              onFadeComplete={() =>
+                setDeck((current) =>
+                  current.outgoing === index ? { ...current, outgoing: null } : current,
+                )
+              }
+            />
           );
         })}
       </div>
@@ -254,5 +197,102 @@ export function LoginTicketPreview() {
         {deck.announcement}
       </p>
     </section>
+  );
+}
+
+function PreviewCard({
+  example,
+  index,
+  active,
+  outgoing,
+  onFadeComplete,
+}: {
+  example: (typeof loginPreviewMocks)[number];
+  index: number;
+  active: boolean;
+  outgoing: boolean;
+  onFadeComplete: () => void;
+}) {
+  return (
+    <article
+      data-active={active || undefined}
+      data-outgoing={outgoing || undefined}
+      aria-hidden={!active || undefined}
+      onTransitionEnd={(event) => {
+        if (event.target === event.currentTarget && event.propertyName === "opacity")
+          onFadeComplete();
+      }}
+      className="campus-preview-card grid min-w-0 bg-card text-foreground sm:grid-cols-[13rem_minmax(0,1fr)]"
+    >
+      <div className="relative aspect-[16/10] border-b border-border bg-muted sm:aspect-auto sm:min-h-40 sm:border-r sm:border-b-0">
+        <Image
+          src={example.image}
+          fill
+          unoptimized
+          draggable={false}
+          alt={example.alt}
+          sizes="(min-width: 640px) 208px, 100vw"
+          loading={index === 0 ? "eager" : "lazy"}
+          className="object-cover"
+        />
+      </div>
+      <div className="flex min-w-0 flex-col justify-between gap-2.5 p-4">
+        <div className="grid gap-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Badge
+              variant="outline"
+              data-tone={example.categoryTone}
+              className="max-w-full whitespace-normal"
+            >
+              {example.category}
+            </Badge>
+          </div>
+          <p className="text-sm leading-snug font-semibold text-foreground sm:text-base">
+            {example.title}
+          </p>
+          <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground sm:text-sm">
+            {example.description}
+          </p>
+        </div>
+        <p className="flex items-start gap-1.5 border-t border-border/70 pt-2 text-xs font-medium text-muted-foreground">
+          <MapPin size={14} aria-hidden="true" className="mt-0.5 shrink-0 text-primary" />
+          <span>{example.location}</span>
+        </p>
+      </div>
+    </article>
+  );
+}
+
+function PreviewControls({ index, move }: { index: number; move: (direction: Direction) => void }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-2.5">
+      <div className="flex items-center gap-2">
+        <h2 className="text-xs font-semibold text-foreground">ตัวอย่างรายงานในวิทยาเขต</h2>
+        <span className="text-xs text-muted-foreground">· ข้อมูลจำลอง</span>
+      </div>
+      <div className="flex items-center gap-1">
+        <span className="mr-1 font-mono text-xs text-muted-foreground tabular-nums">
+          {index + 1} / {cardCount}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="ตัวอย่างก่อนหน้า"
+          onClick={() => move(-1)}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="ตัวอย่างถัดไป"
+          onClick={() => move(1)}
+        >
+          <ChevronRight aria-hidden="true" />
+        </Button>
+      </div>
+    </div>
   );
 }

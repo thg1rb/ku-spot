@@ -54,13 +54,14 @@ export function reportErrors(
   draft = false,
 ) {
   const trimmedTitle = title.trim();
+  function titleError() {
+    if ([...trimmedTitle].length > 200) return "หัวข้อรายงานต้องไม่เกิน 200 ตัวอักษร";
+    if (!draft && !trimmedTitle) return "กรุณากรอกหัวข้อรายงาน";
+    return undefined;
+  }
+
   return {
-    title:
-      [...trimmedTitle].length > 200
-        ? "หัวข้อรายงานต้องไม่เกิน 200 ตัวอักษร"
-        : !draft && !trimmedTitle
-          ? "กรุณากรอกหัวข้อรายงาน"
-          : undefined,
+    title: titleError(),
     description: !draft && !description.trim() ? "กรุณากรอกรายละเอียดปัญหา" : undefined,
     images:
       images.length > 5 || (!draft && images.length === 0)
@@ -99,7 +100,10 @@ export function normalizeThreadImageFile(file: File): File {
   const baseName = !name || name === "blob" ? "pasted-image" : name;
   const filename = fileExtension.test(name)
     ? name
-    : `${baseName}.${mime === "image/png" ? "png" : "jpg"}`;
+    : `${baseName}.${(function imageExtension() {
+        if (mime === "image/png") return "png";
+        return "jpg";
+      })()}`;
   if (filename === file.name) return file;
   return new File([file], filename, { type: mime, lastModified: file.lastModified });
 }

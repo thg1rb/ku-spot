@@ -2,7 +2,7 @@
 
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
-import { PublicActivityTimeline } from "@/features/tickets/components/TicketPanels";
+import { PublicActivityTimeline } from "@/features/tickets/components/PublicActivityTimeline";
 import type { PublicActivity } from "@/lib/api/publicTickets";
 
 afterEach(cleanup);

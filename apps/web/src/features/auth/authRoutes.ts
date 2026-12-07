@@ -16,12 +16,10 @@ export function safeReturnPath(next: string | undefined) {
   if (!candidate || candidate.origin !== origin) return;
   try {
     const path = decodeURIComponent(candidate.pathname);
-    let end = path.length;
-    while (end > 0 && path.charAt(end - 1) === "/") end--;
     if (
       path.startsWith("//") ||
       /[\\\u0000-\u001f\u007f]/.test(path) ||
-      isAuthPortal(path.slice(0, end) || "/")
+      isAuthPortal(stripTrailingSlashes(path))
     )
       return;
   } catch {
@@ -37,4 +35,10 @@ export function authLink(path: typeof signInPath, next?: string) {
 
 export function signedInDestination(user: Pick<User, "roles">, next?: string) {
   return safeReturnPath(next) ?? (isExclusiveAdmin(user) ? "/admin" : publicFeedPath);
+}
+
+function stripTrailingSlashes(path: string) {
+  let end = path.length;
+  while (end > 0 && path.charAt(end - 1) === "/") end--;
+  return path.slice(0, end) || "/";
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import { useCallback, useEffect, useId, useRef } from "react";
 import { LockKeyhole, MessageCircle } from "lucide-react";
 import { ErrorNotice } from "@/components/shared/Controls";
@@ -50,130 +52,154 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
         <p className="text-sm text-muted-foreground">ยังไม่มีข้อความในบทสนทนา</p>
       ) : (
         <ol className="grid gap-3">
-          {messages.map((message, index) => {
-            const previous = messages[index - 1];
-            const grouped =
-              previous?.messageType === "USER_MESSAGE" &&
-              previous.authorId === message.authorId &&
-              previous.authorRole === message.authorRole &&
-              previous.authorDepartmentId === message.authorDepartmentId;
-            const timestamp = (
-              <time dateTime={message.createdAt}>{formatThaiDateTime(message.createdAt)}</time>
-            );
-
-            if (
-              message.messageType === "SESSION_OPENED" ||
-              message.messageType === "SESSION_CLOSED"
-            ) {
-              const opener =
-                message.authorRole === "DEPARTMENT_STAFF"
-                  ? (message.authorDepartmentName ?? roleLabels.DEPARTMENT_STAFF)
-                  : roleLabels[message.authorRole];
-              return (
-                <li key={message.id} className="flex justify-center">
-                  <div className="flex max-w-full flex-wrap items-baseline justify-center gap-x-2 rounded-full bg-muted px-3 py-1 text-center text-xs leading-relaxed text-muted-foreground">
-                    <span>
-                      {opener}{" "}
-                      {message.messageType === "SESSION_OPENED" ? "เปิดการสนทนา" : "ปิดการสนทนา"}
-                    </span>
-                    {timestamp}
-                  </div>
-                </li>
-              );
-            }
-
-            const isOwnMessage = message.authorId === userId;
-            const gallery = !!message.images?.length && (
-              <div className="w-64 max-w-full">
-                <EvidenceGallery
-                  align={isOwnMessage ? "end" : "start"}
-                  images={message.images.map((image) => ({
-                    ...image,
-                    url: image.previewUrl,
-                    alt: image.fileName,
-                  }))}
-                />
-              </div>
-            );
-            if (isOwnMessage)
-              return (
-                <li
-                  key={message.id}
-                  className={cn(
-                    "campus-enter ms-auto grid max-w-[85%] min-w-0 grid-cols-[minmax(0,1fr)] justify-items-end gap-1",
-                    grouped && "-mt-1.5",
-                  )}
-                >
-                  {message.body && (
-                    <p className="min-w-0 rounded-lg rounded-br-xs bg-primary px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-primary-foreground [overflow-wrap:anywhere]">
-                      {message.body}
-                    </p>
-                  )}
-                  {gallery}
-                  <div className="flex flex-wrap items-baseline justify-end gap-x-2 px-1 text-xs leading-relaxed text-muted-foreground">
-                    <span className="font-semibold">คุณ</span>
-                    {timestamp}
-                  </div>
-                </li>
-              );
-
-            const tone = threadTones[message.authorRole];
-            const role = roleLabels[message.authorRole];
-            const sender =
-              message.authorRole === "DEPARTMENT_STAFF"
-                ? (message.authorDepartmentName ?? role)
-                : message.authorRole === "REPORTER"
-                  ? message.authorUsername
-                  : role;
-
-            return (
-              <li
-                key={message.id}
-                className={cn(
-                  "campus-enter me-auto grid max-w-[85%] min-w-0 grid-cols-[2rem_minmax(0,1fr)] items-start gap-2",
-                  grouped && "-mt-1.5",
-                )}
-              >
-                {!grouped && (
-                  <Avatar aria-hidden="true">
-                    <AvatarFallback data-tone={tone} className="border font-semibold">
-                      {Array.from(sender ?? role)[0]}
-                    </AvatarFallback>
-                  </Avatar>
-                )}
-                <div className="col-start-2 grid min-w-0 grid-cols-[minmax(0,1fr)] justify-items-start gap-1">
-                  {!grouped && (
-                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 px-1 text-xs leading-normal">
-                      <span className="font-semibold [overflow-wrap:anywhere]">
-                        {message.authorRole === "REPORTER" && sender
-                          ? `@${sender}`
-                          : (sender ?? role)}
-                      </span>
-                      <Badge
-                        variant="outline"
-                        data-tone={tone}
-                        className="h-auto max-w-full whitespace-normal"
-                      >
-                        {role}
-                      </Badge>
-                    </div>
-                  )}
-                  {message.body && (
-                    <p className="min-w-0 rounded-lg rounded-bl-xs border border-border bg-card px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
-                      {message.body}
-                    </p>
-                  )}
-                  {gallery}
-                  <div className="px-1 text-xs leading-relaxed text-muted-foreground">
-                    {timestamp}
-                  </div>
-                </div>
-              </li>
-            );
-          })}
+          {messages.map((message, index) => (
+            <ThreadEntry
+              key={message.id}
+              message={message}
+              previous={messages[index - 1]}
+              userId={userId}
+            />
+          ))}
         </ol>
       )}
     </div>
+  );
+}
+
+function ThreadEntry({
+  message,
+  previous,
+  userId,
+}: {
+  message: PrivateMessage;
+  previous: PrivateMessage | undefined;
+  userId: string;
+}) {
+  const grouped =
+    previous?.messageType === "USER_MESSAGE" &&
+    previous.authorId === message.authorId &&
+    previous.authorRole === message.authorRole &&
+    previous.authorDepartmentId === message.authorDepartmentId;
+  const timestamp = (
+    <time dateTime={message.createdAt}>{formatThaiDateTime(message.createdAt)}</time>
+  );
+
+  if (message.messageType === "SESSION_OPENED" || message.messageType === "SESSION_CLOSED")
+    return <SessionEntry message={message} timestamp={timestamp} />;
+
+  const isOwnMessage = message.authorId === userId;
+  const gallery = !!message.images?.length && (
+    <div className="w-64 max-w-full">
+      <EvidenceGallery
+        align={isOwnMessage ? "end" : "start"}
+        images={message.images.map((image) => ({
+          ...image,
+          url: image.previewUrl,
+          alt: image.fileName,
+        }))}
+      />
+    </div>
+  );
+  const content = { message, grouped, gallery, timestamp };
+  if (isOwnMessage) return <OwnThreadMessage {...content} />;
+  return <OtherThreadMessage {...content} />;
+}
+
+function SessionEntry({ message, timestamp }: { message: PrivateMessage; timestamp: ReactNode }) {
+  const opener =
+    message.authorRole === "DEPARTMENT_STAFF"
+      ? (message.authorDepartmentName ?? roleLabels.DEPARTMENT_STAFF)
+      : roleLabels[message.authorRole];
+  return (
+    <li className="flex justify-center">
+      <div className="flex max-w-full flex-wrap items-baseline justify-center gap-x-2 rounded-full bg-muted px-3 py-1 text-center text-xs leading-relaxed text-muted-foreground">
+        <span>
+          {opener} {message.messageType === "SESSION_OPENED" ? "เปิดการสนทนา" : "ปิดการสนทนา"}
+        </span>
+        {timestamp}
+      </div>
+    </li>
+  );
+}
+
+type ThreadMessageProps = {
+  message: PrivateMessage;
+  grouped: boolean;
+  gallery: ReactNode;
+  timestamp: ReactNode;
+};
+
+function OwnThreadMessage({ message, grouped, gallery, timestamp }: ThreadMessageProps) {
+  return (
+    <li
+      className={cn(
+        "campus-enter ms-auto grid max-w-[85%] min-w-0 grid-cols-[minmax(0,1fr)] justify-items-end gap-1",
+        grouped && "-mt-1.5",
+      )}
+    >
+      {message.body && (
+        <p className="min-w-0 rounded-lg rounded-br-xs bg-primary px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-primary-foreground [overflow-wrap:anywhere]">
+          {message.body}
+        </p>
+      )}
+      {gallery}
+      <div className="flex flex-wrap items-baseline justify-end gap-x-2 px-1 text-xs leading-relaxed text-muted-foreground">
+        <span className="font-semibold">คุณ</span>
+        {timestamp}
+      </div>
+    </li>
+  );
+}
+
+function OtherThreadMessage({ message, grouped, gallery, timestamp }: ThreadMessageProps) {
+  const tone = threadTones[message.authorRole];
+  const role = roleLabels[message.authorRole];
+  function authorDisplayName() {
+    if (message.authorRole === "DEPARTMENT_STAFF") return message.authorDepartmentName ?? role;
+    if (message.authorRole === "REPORTER") return message.authorUsername;
+    return role;
+  }
+
+  const sender = authorDisplayName();
+
+  return (
+    <li
+      className={cn(
+        "campus-enter me-auto grid max-w-[85%] min-w-0 grid-cols-[2rem_minmax(0,1fr)] items-start gap-2",
+        grouped && "-mt-1.5",
+      )}
+    >
+      {!grouped && (
+        <Avatar aria-hidden="true">
+          <AvatarFallback data-tone={tone} className="border font-semibold">
+            {Array.from(sender ?? role)[0]}
+          </AvatarFallback>
+        </Avatar>
+      )}
+      <div className="col-start-2 grid min-w-0 grid-cols-[minmax(0,1fr)] justify-items-start gap-1">
+        {!grouped && (
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 px-1 text-xs leading-normal">
+            <span className="font-semibold [overflow-wrap:anywhere]">
+              {message.authorRole === "REPORTER" && sender ? `@${sender}` : (sender ?? role)}
+            </span>
+            <Badge
+              variant="outline"
+              data-tone={tone}
+              className="h-auto max-w-full whitespace-normal"
+            >
+              {role}
+            </Badge>
+          </div>
+        )}
+        {message.body && (
+          <p className="min-w-0 rounded-lg rounded-bl-xs border border-border bg-card px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+            {message.body}
+          </p>
+        )}
+        {gallery}
+        <div className="px-1 text-xs leading-relaxed text-muted-foreground">{timestamp}</div>
+      </div>
+    </li>
   );
 }
 

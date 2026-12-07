@@ -19,4 +19,8 @@ export default defineConfig([
       "max-lines": ["warn", { max: 400, skipBlankLines: true, skipComments: true }],
     },
   },
+  {
+    files: ["tests/**", "src/components/ui/chart.tsx"],
+    rules: { "max-lines": "off", "max-lines-per-function": "off" },
+  },
 ]);

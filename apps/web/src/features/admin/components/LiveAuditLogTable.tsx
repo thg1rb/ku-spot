@@ -102,54 +102,7 @@ export function LiveAuditLogTable() {
                 empty={!page.items.length ? "ไม่พบประวัติที่ตรงกับตัวกรอง" : undefined}
               >
                 {page.items.map((entry) => (
-                  <TableRow key={entry.id} role="row">
-                    <AdminCell label="เวลา">
-                      <time
-                        dateTime={entry.createdAt}
-                        className="font-mono text-xs text-muted-foreground tabular-nums xl:whitespace-nowrap"
-                      >
-                        {formatThaiDateTime(entry.createdAt)}
-                      </time>
-                    </AdminCell>
-                    <AdminCell label="การดำเนินการ">
-                      <code className="w-fit max-w-full rounded-sm border border-border bg-muted px-2 py-0.5 font-mono text-xs font-medium [overflow-wrap:anywhere]">
-                        {entry.action}
-                      </code>
-                    </AdminCell>
-                    <AdminCell label="รายการ" className="md:w-44">
-                      <div>{entry.entityType}</div>
-                      <p className="font-mono text-xs break-all text-muted-foreground tabular-nums">
-                        {entry.entityId}
-                      </p>
-                    </AdminCell>
-                    <AdminCell label="ผู้ดำเนินการ" className="md:w-44">
-                      <p className="font-mono text-xs break-all text-muted-foreground tabular-nums">
-                        {entry.actorUserId ?? entry.actorType}
-                      </p>
-                      {entry.actorRoles.length > 0 && (
-                        <p className="text-xs text-muted-foreground">
-                          {entry.actorRoles.join(", ")}
-                        </p>
-                      )}
-                      {entry.departmentId && (
-                        <p className="font-mono text-xs break-all text-muted-foreground tabular-nums">
-                          {entry.departmentId}
-                        </p>
-                      )}
-                    </AdminCell>
-                    <AdminCell label="รายละเอียด" className="md:w-2/5">
-                      {Object.keys(entry.details).length > 0 && (
-                        <details className="min-w-0">
-                          <summary className="inline-flex min-h-11 min-w-11 cursor-pointer items-center rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring">
-                            ดูรายละเอียด
-                          </summary>
-                          <pre className="mt-2 max-h-60 w-full max-w-full overflow-auto rounded-md border border-border bg-muted/40 p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
-                            {JSON.stringify(entry.details, null, 2)}
-                          </pre>
-                        </details>
-                      )}
-                    </AdminCell>
-                  </TableRow>
+                  <AuditLogRow key={entry.id} entry={entry} />
                 ))}
               </AdminTable>
               <PaginationBar
@@ -161,5 +114,56 @@ export function LiveAuditLogTable() {
         </>
       )}
     </>
+  );
+}
+
+function AuditLogRow({ entry }: { entry: AuditEntry }) {
+  return (
+    <TableRow role="row">
+      <AdminCell label="เวลา">
+        <time
+          dateTime={entry.createdAt}
+          className="font-mono text-xs text-muted-foreground tabular-nums xl:whitespace-nowrap"
+        >
+          {formatThaiDateTime(entry.createdAt)}
+        </time>
+      </AdminCell>
+      <AdminCell label="การดำเนินการ">
+        <code className="w-fit max-w-full rounded-sm border border-border bg-muted px-2 py-0.5 font-mono text-xs font-medium [overflow-wrap:anywhere]">
+          {entry.action}
+        </code>
+      </AdminCell>
+      <AdminCell label="รายการ" className="md:w-44">
+        <div>{entry.entityType}</div>
+        <p className="font-mono text-xs break-all text-muted-foreground tabular-nums">
+          {entry.entityId}
+        </p>
+      </AdminCell>
+      <AdminCell label="ผู้ดำเนินการ" className="md:w-44">
+        <p className="font-mono text-xs break-all text-muted-foreground tabular-nums">
+          {entry.actorUserId ?? entry.actorType}
+        </p>
+        {entry.actorRoles.length > 0 && (
+          <p className="text-xs text-muted-foreground">{entry.actorRoles.join(", ")}</p>
+        )}
+        {entry.departmentId && (
+          <p className="font-mono text-xs break-all text-muted-foreground tabular-nums">
+            {entry.departmentId}
+          </p>
+        )}
+      </AdminCell>
+      <AdminCell label="รายละเอียด" className="md:w-2/5">
+        {Object.keys(entry.details).length > 0 && (
+          <details className="min-w-0">
+            <summary className="inline-flex min-h-11 min-w-11 cursor-pointer items-center rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring">
+              ดูรายละเอียด
+            </summary>
+            <pre className="mt-2 max-h-60 w-full max-w-full overflow-auto rounded-md border border-border bg-muted/40 p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
+              {JSON.stringify(entry.details, null, 2)}
+            </pre>
+          </details>
+        )}
+      </AdminCell>
+    </TableRow>
   );
 }

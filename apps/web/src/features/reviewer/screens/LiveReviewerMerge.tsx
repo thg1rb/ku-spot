@@ -325,6 +325,16 @@ function MergeTicketPicker({
             const selectedCurrent =
               (activeSlot === "source" && isSource) || (activeSlot === "target" && isTarget);
 
+            function slotActionLabel() {
+              if (selectedCurrent) return "เลือกอยู่";
+              if (sameAsOther) {
+                if (activeSlot === "source") return "ถูกใช้เป็นปลายทาง";
+                return "ถูกใช้เป็นต้นทาง";
+              }
+              if (activeSlot === "source") return "ตั้งเป็นต้นทาง";
+              return "ตั้งเป็นปลายทาง";
+            }
+
             return (
               <li
                 key={item.id}
@@ -361,15 +371,7 @@ function MergeTicketPicker({
                     disabled={sameAsOther || !isActiveTicket(item.status) || item.isSelfReported}
                     onClick={() => onPick(item)}
                   >
-                    {selectedCurrent
-                      ? "เลือกอยู่"
-                      : sameAsOther
-                        ? activeSlot === "source"
-                          ? "ถูกใช้เป็นปลายทาง"
-                          : "ถูกใช้เป็นต้นทาง"
-                        : activeSlot === "source"
-                          ? "ตั้งเป็นต้นทาง"
-                          : "ตั้งเป็นปลายทาง"}
+                    {slotActionLabel()}
                   </Button>
                 </div>
               </li>
@@ -574,12 +576,11 @@ export function LiveReviewerMerge({
     return () => controller.abort();
   }, [pairKey, sourceId, targetId, hasMasterData, previewNonce, handlePairConflict]);
 
-  const currentPreview =
-    previewState?.key === pairKey && previewState?.nonce === previewNonce
-      ? previewState
-      : readyPair
-        ? { key: pairKey, nonce: previewNonce, status: "loading" as const }
-        : { key: "", nonce: previewNonce, status: "idle" as const };
+  const currentPreview = (function currentPreview() {
+    if (previewState?.key === pairKey && previewState?.nonce === previewNonce) return previewState;
+    if (readyPair) return { key: pairKey, nonce: previewNonce, status: "loading" as const };
+    return { key: "", nonce: previewNonce, status: "idle" as const };
+  })();
   const blockingPreviewError = currentPreview.status === "error" && !currentPreview.aiUnavailable;
 
   function applyAISuggestion(suggestion: MergeTicketsPreview) {
