@@ -1,3 +1,4 @@
+import { trimUnicodeWhitespace } from "@/lib/domain/text";
 import type {
   FeedbackAggregate,
   FeedbackDimensionKey,
@@ -96,7 +97,7 @@ export function normalizeFeedback(
     return true;
   }
   if (!operationalFeedbackKeys.every(validateDimension)) return null;
-  const text = comment?.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "") || null;
+  const text = trimUnicodeWhitespace(comment ?? "") || null;
   if (text && (text.includes("\0") || Array.from(text).length > 2000)) return null;
   return {
     ratings: { speed, quality, communication, overall },

@@ -200,6 +200,7 @@ export function SearchableSelect({
                 id={optionId(index)}
                 key={option.value}
                 role="option"
+                tabIndex={-1}
                 aria-selected={option.value === value}
                 className={cn(
                   "flex min-h-11 cursor-default items-center justify-between gap-2 rounded-md px-2 py-1 leading-relaxed wrap-anywhere",

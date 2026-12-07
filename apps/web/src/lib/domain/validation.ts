@@ -72,7 +72,7 @@ export function reportErrors(
 }
 
 export function usernameError(username: string) {
-  if (!/^[a-zA-Z0-9_]{3,30}$/.test(username)) return "ใช้ตัวอักษรอังกฤษ ตัวเลข หรือขีดล่าง 3–30 ตัว";
+  if (!/^\w{3,30}$/.test(username)) return "ใช้ตัวอักษรอังกฤษ ตัวเลข หรือขีดล่าง 3–30 ตัว";
 }
 
 export const maxThreadImagesPerMessage = 5;

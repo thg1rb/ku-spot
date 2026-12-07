@@ -104,13 +104,13 @@ class GeminiTriageProvider:
         client = self._get_client()
 
         contents: list[Any] = [user_text]
-        for img in images or []:
-            contents.append(
-                types.Part.from_bytes(
-                    data=img.decode_bytes(),
-                    mime_type=img.mime_type,
-                )
+        contents.extend(
+            types.Part.from_bytes(
+                data=img.decode_bytes(),
+                mime_type=img.mime_type,
             )
+            for img in images or ()
+        )
 
         config = types.GenerateContentConfig(
             system_instruction=system_instruction,
@@ -185,13 +185,13 @@ class GeminiTriageProvider:
         img_list = images or []
         if img_list:
             parts: list[types.Part] = [types.Part.from_text(text=text)]
-            for img in img_list:
-                parts.append(
-                    types.Part.from_bytes(
-                        data=img.decode_bytes(),
-                        mime_type=img.mime_type,
-                    )
+            parts.extend(
+                types.Part.from_bytes(
+                    data=img.decode_bytes(),
+                    mime_type=img.mime_type,
                 )
+                for img in img_list
+            )
             contents: Any = [types.Content(parts=parts)]
         else:
             contents = text

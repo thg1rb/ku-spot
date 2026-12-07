@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from ku_spot_ai.api.schemas import (
     EmbedTicketRequest,
     ImageInput,
+    LocationInput,
     MergeTicketsRequest,
     ProviderAlternativeCategory,
     ProviderAnalyzeOutput,
@@ -430,7 +431,7 @@ def test_rephrase_prompt_preserves_nearby_landmark_wording() -> None:
         language="th",
         title="น้ำท่วมทางเดิน",
         description="น้ำขังบนทางเท้าเดินผ่านลำบาก",
-        location={"name": "บริเวณใกล้เคียงอาคารศูนย์เรียนรวม 3 (ศร.3)"},
+        location=LocationInput(name="บริเวณใกล้เคียงอาคารศูนย์เรียนรวม 3 (ศร.3)"),
     )
     prompt = build_rephrase_prompts(req)
     assert "บริเวณใกล้เคียง..." in prompt.system_instruction

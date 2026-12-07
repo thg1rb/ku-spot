@@ -668,7 +668,7 @@ it("filters self-reported Move destinations and offers the next page", async () 
     key: "Escape",
   });
   expect(screen.queryByRole("listbox")).toBeNull();
-  expect(screen.queryByRole("dialog")).toBeTruthy();
+  expect(screen.getByRole("dialog")).toBeTruthy();
 });
 
 it("keeps Move discoverable on a single-Report Ticket and opens the Merge handoff directly", async () => {

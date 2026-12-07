@@ -111,7 +111,6 @@ export function LoginTicketPreview() {
     <section
       aria-label="ตัวอย่างรายงานปัญหาในวิทยาเขต · ข้อมูลจำลอง"
       aria-describedby={hintId}
-      tabIndex={0}
       className="campus-panel grid min-w-0 overflow-hidden"
       onPointerEnter={(event) => {
         if (event.pointerType === "mouse") setHovered(true);

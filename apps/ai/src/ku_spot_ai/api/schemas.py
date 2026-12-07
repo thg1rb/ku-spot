@@ -87,7 +87,7 @@ def _validate_report_embeddings(
         for value in vec:
             if not math.isfinite(value):
                 raise ValueError("report_embeddings values must be finite")
-            if value != 0.0:
+            if value:
                 has_nonzero = True
         if not has_nonzero:
             raise ValueError("report_embeddings vectors cannot be zero vectors")

@@ -1,5 +1,6 @@
 "use client";
 
+import { trimUnicodeWhitespace } from "@/lib/domain/text";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Ban, TriangleAlert } from "lucide-react";
@@ -52,7 +53,7 @@ export function DetachRejectReportDialog({
   const voidMode = ticket.reports.length === 1 || escalated;
   const showWorkWarning =
     escalated || ticket.status === "IN_PROGRESS" || ticket.status === "WAITING_INFORMATION";
-  const trimmedReason = reason.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+  const trimmedReason = trimUnicodeWhitespace(reason);
   const count = Array.from(trimmedReason).length;
   const invalidReason = count > reasonLimit || trimmedReason.includes("\0");
   const canSubmit = count > 0 && !invalidReason && (!voidMode || acknowledged);

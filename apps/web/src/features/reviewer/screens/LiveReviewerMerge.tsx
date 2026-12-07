@@ -481,8 +481,7 @@ export function LiveReviewerMerge({
     rawPrefillTarget && rawPrefillTarget.id !== source?.id ? rawPrefillTarget : undefined;
   const target = manualTarget === null ? undefined : (manualTarget ?? eligiblePrefillTarget);
 
-  const activeSlot: MergeRole =
-    manualSlot ?? (source && !target ? "target" : !source && target ? "source" : "source");
+  const activeSlot: MergeRole = manualSlot ?? (source && !target ? "target" : "source");
 
   const pairKey = source && target && source.id !== target.id ? `${source.id}:${target.id}` : "";
   const readyPair = Boolean(pairKey && masterData);

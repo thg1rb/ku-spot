@@ -1,5 +1,6 @@
 "use client";
 
+import { trimUnicodeWhitespace } from "@/lib/domain/text";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { Pencil } from "lucide-react";
 import { toast } from "sonner";
@@ -38,10 +39,6 @@ const severityOptions: Severity[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 const titleLimit = 200;
 const summaryLimit = 5000;
 
-function trimText(value: string) {
-  return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
-}
-
 function initialFields(ticket: ReviewerTicketDetail): UpdateReviewerTicketMetadataInput {
   return {
     title: ticket.title,
@@ -70,8 +67,8 @@ export function EditTicketMetadataDialog({
   const saving = useRef(false);
   const activeCategories = categories?.filter(({ isActive }) => isActive) ?? [];
   const categoryIsActive = activeCategories.some(({ id }) => id === fields.categoryId);
-  const title = trimText(fields.title);
-  const summary = trimText(fields.summary);
+  const title = trimUnicodeWhitespace(fields.title);
+  const summary = trimUnicodeWhitespace(fields.summary);
   const titleLength = [...title].length;
   const summaryLength = [...summary].length;
   const dirty =

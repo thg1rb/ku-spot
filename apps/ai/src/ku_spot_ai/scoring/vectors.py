@@ -20,12 +20,12 @@ def l2_normalize(vector: Sequence[float]) -> list[float]:
     """Scale before squaring so very large or tiny finite vectors never overflow/underflow."""
     floats = _validated_floats(vector)
     max_abs = max(abs(v) for v in floats)
-    if max_abs == 0.0:
+    if max_abs <= 0.0:
         raise ValueError("cannot normalize a zero vector")
 
     scaled = [v / max_abs for v in floats]
     scaled_norm = math.sqrt(sum(x * x for x in scaled))
-    if not math.isfinite(scaled_norm) or scaled_norm == 0.0:
+    if not math.isfinite(scaled_norm) or scaled_norm <= 0.0:
         raise ValueError("cannot normalize vector")
     return [float(x / scaled_norm) for x in scaled]
 
@@ -63,7 +63,7 @@ def weighted_blend(
     if summary_weight < 0 or reports_weight < 0:
         raise ValueError("weights must be non-negative and not both zero")
     max_weight = max(summary_weight, reports_weight)
-    if max_weight == 0.0:
+    if max_weight <= 0.0:
         raise ValueError("weights must be non-negative and not both zero")
 
     sw = summary_weight / max_weight

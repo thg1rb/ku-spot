@@ -98,6 +98,13 @@ it("validates and normalizes verdict reasons and counts Unicode code points", ()
   expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "🙂".repeat(2000))).not.toBeNull();
   expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "🙂".repeat(2001))).toBeNull();
   expect(normalizeFeedback(ratings, { speed: ["OTHER"] }, "comment\0")).toBeNull();
+  const padding = "\u0085".repeat(10_000);
+  expect(
+    normalizeFeedback(ratings, { speed: ["OTHER"] }, `${padding}\uFEFFa${padding}b${padding}`),
+  ).toBeNull();
+  expect(
+    normalizeFeedback(ratings, { speed: ["OTHER"] }, `${padding}\uFEFFa${padding}`)?.comment,
+  ).toBe("\uFEFFa");
 });
 
 it("recognizes Department completion undo as a public activity type", () => {

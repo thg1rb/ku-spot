@@ -84,7 +84,7 @@ export function reviewerLocation(location: ReviewerLocation) {
 }
 
 export function validReviewerNumber(number: string, kind: "RPT" | "TKT") {
-  return (kind === "RPT" ? /^RPT-[0-9]{4}-[0-9]{5}$/ : /^TKT-[0-9]{4}-[0-9]{5}$/).test(number);
+  return (kind === "RPT" ? /^RPT-\d{4}-\d{5}$/ : /^TKT-\d{4}-\d{5}$/).test(number);
 }
 
 export function ReviewerNotFound({ record }: { record: "report" | "ticket" }) {
