@@ -1,5 +1,6 @@
 COMPOSE = docker compose
 DEV = $(COMPOSE) -f compose.yaml -f compose.dev.yaml
+QUALITY = $(COMPOSE) -p ku-spot-quality -f compose.quality.yaml
 GOOSE = go run github.com/pressly/goose/v3/cmd/goose@v3.30.1
 
 .PHONY: env up dev logs ps down check check-compose check-web check-api check-ai format smoke smoke-outage migration-create migrate migrate-down migrate-redo migrate-status
@@ -25,6 +26,7 @@ down:
 check-compose:
 	$(COMPOSE) config --quiet
 	$(DEV) config --quiet
+	$(QUALITY) --profile scanner config --quiet
 
 check-web:
 	cd apps/web && bun install --frozen-lockfile && bun run format:check && bun run lint && bun run typecheck && bun run test && API_BASE_URL=http://127.0.0.1:8080 bun run build
@@ -75,3 +77,23 @@ migrate-status:
 		override="$${MIGRATION_DATABASE_URL:-}"; \
 		set -a; if [ -f .env ]; then . ./.env; fi; \
 		GOOSE_DRIVER=postgres GOOSE_DBSTRING="$${override:-$${MIGRATION_DATABASE_URL:-$$DATABASE_URL}}" $(GOOSE) -dir migrations status
+
+.PHONY: quality-up quality-down quality-coverage quality-audit quality-scan quality-report
+
+quality-up:
+	$(QUALITY) up -d --wait --wait-timeout 300
+
+quality-down:
+	$(QUALITY) down
+
+quality-coverage:
+	@scripts/quality-coverage.sh
+
+quality-audit:
+	@scripts/quality-lint-audit.sh
+
+quality-scan:
+	@scripts/sonar-scan.sh
+
+quality-report:
+	@python3 scripts/sonar-export.py

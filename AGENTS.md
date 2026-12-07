@@ -110,3 +110,7 @@ Every AI agent and contributor MUST follow this Git flow without exception:
   1. Run `make check` and report exact results.
   2. Run `make smoke` (and `make smoke-outage` when changing Compose, readiness, or AI paths).
   3. Run all relevant service test suites (`cd apps/web && bun run test`, `cd apps/api && go test -race ./...`, and `cd apps/ai && uv run --locked pytest`) and report exact results.
+
+## Code Quality & Maintainability
+
+Keep components and services cohesive. Extract shared logic when it has the same contract across callers, remove unused code after edits, and verify domain invariants with focused tests. Run `make quality-audit` and consult the structured reports in `.quality/` before and after significant refactors.

@@ -10,3 +10,10 @@ __pycache__/
 .DS_Store
 
 .playwright-mcp/
+
+/.quality/
+/.scannerwork/
+/apps/web/coverage/
+/apps/api/coverage.out
+/apps/ai/coverage.xml
+/apps/ai/.coverage

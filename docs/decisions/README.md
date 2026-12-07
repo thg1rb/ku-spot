@@ -35,6 +35,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0023-reviewer-move-and-batch-split-reports.md](0023-reviewer-move-and-batch-split-reports.md) | Reviewer Move and Batch Split Reports | Accepted |
 | [0024-reviewer-detach-reject-and-void-active-ticket.md](0024-reviewer-detach-reject-and-void-active-ticket.md) | Reviewer Detach and Reject or Void Active Ticket | Accepted |
 | [0025-department-work-filter-and-undo-completion.md](0025-department-work-filter-and-undo-completion.md) | Department Work Filter and Undo Completion | Accepted |
+| [0026-code-quality-sonarqube-and-audit-pipeline.md](0026-code-quality-sonarqube-and-audit-pipeline.md) | Code Quality and SonarQube Audit Pipeline | Accepted |
 
 ## Template
 

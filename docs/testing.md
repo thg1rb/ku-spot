@@ -13,7 +13,7 @@ make check          # Validates Compose configs + Web format/lint/typecheck/test
 make check-web      # Runs apps/web checks only (Prettier, ESLint, TypeScript, Vitest, Next.js build)
 make check-api      # Runs apps/api checks only (gofmt, go mod verify, go vet, golangci-lint if installed, go test -race, go build)
 make check-ai       # Runs apps/ai checks only (uv lock, Ruff format/lint, pytest, app_factory import)
-make check-compose  # Validates compose.yaml and compose.dev.yaml syntax
+make check-compose  # Validates core, development, and quality Compose syntax
 make format         # Auto-formats apps/web (Prettier), apps/api (gofmt), and apps/ai (Ruff)
 make smoke          # Full running stack HTTP + dependency readiness verification
 make smoke-outage   # Stops AI container, verifies degraded 503 readiness and automatic 200 recovery
@@ -96,3 +96,37 @@ Private thread acceptance includes mixed and image-only messages, session orderi
 Exercise Move and Split cardinality, role and ownership guards, opposite-direction locking, rollback, location copying, public redaction, live thread access changes, revision-pinned AI and embeddings, event constraints, and owner-only reassignment outbox delivery. Verify optional Preview success, outage, and stale selections in the Reviewer UI.
 
 **Detach and Reject (UC-REV-011).** Verify reason validation and Separation of Duties, both branches and all Active states, last-Report concurrency, public Report and image revocation, Reporter thread revocation, generic public activity, AI and embedding refresh, paired audits, outbox preservation and retry suppression, and both MinIO object types. Exercise compatible and guarded Goose downgrade and the Reviewer dialog’s conflict recovery.
+
+## 5. Local code quality and coverage
+
+`make quality-coverage` runs Vitest V8, Go race/atomic coverage, and
+pytest-cov with branch measurement. Set `KU_SPOT_TEST_DATABASE_URL` to a
+disposable PostgreSQL database whose test user can create schemas to include
+the Go integration suite. The coverage report records whether it ran and
+uses null for unavailable metrics. Go native coverage measures statements.
+Coverage defaults to two Vitest workers. Set `VITEST_MAX_WORKERS` to tune
+local concurrency.
+
+`make quality-audit` collects ESLint/SonarJS, Knip, golangci-lint, Ruff, and
+Pyright diagnostics. Findings are advisory. A failed analyzer is reported
+separately and makes the command fail after the other analyzers finish.
+
+1. Run `make quality-up` to start the isolated SonarQube project on loopback
+   port 9010. Set `SONAR_PORT` consistently for all quality commands to use a
+   different port. Docker must meet SonarQube's Elasticsearch host limits.
+2. Run `make quality-scan` to generate fresh coverage, scan, wait for analysis,
+   and export. The scanner uses an AMD64 image, including on ARM64 Docker hosts.
+   First boot rotates the default administrator password and caches a local
+   user token and password in `.quality/.sonar-token` with mode 0600. For an
+   already configured instance, set `SONAR_TOKEN` to a user token with analysis
+   and Browse permissions. Local database credentials are configured with
+   `SONAR_DB_PASSWORD` before the database is first initialized.
+3. Run `make quality-report` to re-export the current analysis, or
+   `make quality-down` to stop the stack and retain its volumes.
+
+Agents should read `.quality/coverage-summary.json`,
+`.quality/lint-audit-summary.json`, and `.quality/sonar-report.json` for
+counts and file-level evidence. The Markdown summaries are review guides.
+Use analyzer-specific JSON for original diagnostics and inspect the source
+before classifying a finding. The exporter tests run with
+`python3 -m unittest discover -s scripts -p 'test_*.py' -v`.

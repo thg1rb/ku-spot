@@ -43,3 +43,7 @@ Every new feature in `apps/web` MUST include automated test file(s) under `apps/
 ```sh
 cd apps/web && bun run lint && bun run typecheck && bun run test && API_BASE_URL=http://127.0.0.1:8080 bun run build
 ```
+
+## Code Quality & Maintainability
+
+Split screens into cohesive components and hooks when orchestration, mutations, and rendering become difficult to review together. Reuse shared UI and interaction patterns. Review Knip findings against Next.js conventions before removing exports or files.

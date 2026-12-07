@@ -61,3 +61,7 @@ Before finishing changes in `apps/api`, run:
 ```sh
 cd apps/api && test -z "$(gofmt -l cmd docs internal)" && go mod verify && go vet ./... && go test -race ./... && go build ./...
 ```
+
+## Code Quality & Maintainability
+
+Keep domain packages independent of infrastructure and maintain application and PostgreSQL integration tests around state changes. Group orchestration by use case and preserve authorization, lock ordering, and transaction boundaries when extracting helpers.
