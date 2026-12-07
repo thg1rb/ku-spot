@@ -18,7 +18,9 @@ packages = ["src/ku_spot_ai"]
 [dependency-groups]
 dev = [
     "httpx>=0.28.1",
+    "pyright==1.1.414",
     "pytest>=9.2.0",
+    "pytest-cov==7.1.0",
     "ruff>=0.17.6",
 ]
 
@@ -36,3 +38,8 @@ ignore = ["E501"]
 quote-style = "double"
 indent-style = "space"
 line-ending = "lf"
+
+[tool.pyright]
+include = ["src/ku_spot_ai", "tests"]
+pythonVersion = "3.14"
+typeCheckingMode = "basic"

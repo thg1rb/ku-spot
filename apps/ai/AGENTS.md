@@ -31,3 +31,7 @@ Before finishing changes in `apps/ai`, run:
 ```sh
 cd apps/ai && uv lock --check && uv sync --locked && uv run --locked pytest && uv run --locked python -c 'from ku_spot_ai.main import app_factory; app_factory()'
 ```
+
+## Code Quality & Maintainability
+
+Keep gateway orchestration, provider I/O, validation, and deterministic scoring independently testable. Remove unused helpers after edits and review Ruff, Pyright, and branch coverage around provider fallback and invalid model outputs.

@@ -1,0 +1,28 @@
+version: "2"
+run:
+  timeout: 5m
+linters:
+  default: standard
+  enable:
+    - gocognit
+    - funlen
+    - dupl
+    - gosec
+    - errorlint
+    - bodyclose
+    - noctx
+    - contextcheck
+    - revive
+    - prealloc
+  settings:
+    gocognit:
+      min-complexity: 15
+    funlen:
+      lines: 100
+      statements: 60
+    dupl:
+      threshold: 100
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false

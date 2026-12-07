@@ -189,6 +189,9 @@ The API request context defaults to 15 seconds. Media upload uses 25 seconds wit
 | `vitest` | `^5.1.1` | Web unit and component tests |
 | `eslint` / `eslint-config-next` | `^9` / `16.4.6` | Static linting |
 | `prettier` / `eslint-config-prettier` | `^3.10.1` / `^10.1.8` | Automated code formatting (`apps/web`) and ESLint formatting conflict prevention |
+| `@vitest/coverage-v8` | `5.1.2` | V8 coverage for the matching Vitest release |
+| `eslint-plugin-sonarjs` | `4.2.3` | Advisory complexity and maintainability rules |
+| `knip` | `6.53.0` | Advisory detection of unused files, exports, and dependencies |
 
 ### 8.2 Go API (`apps/api` — `go.mod`)
 
@@ -237,3 +240,12 @@ The API request context defaults to 15 seconds. Media upload uses 25 seconds wit
 | `pytest` *(dev)* | `>=9.2.0` | Automated Python unit and API contract test runner (`apps/ai/tests/`) |
 | `httpx` *(dev)* | `>=0.28.1` | ASGI HTTP test client support for FastAPI tests |
 | `ruff` *(dev)* | `>=0.17.6` | Fast Python linter, import sorter, and formatter (`ruff check` / `ruff format`) |
+| `pytest-cov` | `7.1.0` | Python line and branch coverage with Cobertura export |
+| `pyright` | `1.1.414` | Advisory Python 3.14 type checking |
+
+### 8.4 Local quality infrastructure
+
+`compose.quality.yaml` pins SonarQube Community Build
+`26.12.0.136340-community`, PostgreSQL `18.7-bookworm`, and the SonarScanner
+CLI image `12.5.0.4351_8.5.0`. The advisory Go audit uses golangci-lint
+`2.15.0`. See [ADR 0026](decisions/0026-code-quality-sonarqube-and-audit-pipeline.md).
