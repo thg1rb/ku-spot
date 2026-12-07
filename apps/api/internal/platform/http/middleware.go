@@ -54,8 +54,10 @@ func requestContext(overrides []RouteTimeout) fiber.Handler {
 		if err != nil {
 			err = handleError(c, err)
 		}
-		slog.Info("http request", "request_id", id, "method", c.Method(), "route", c.Route().Path,
-			"status", c.Response().StatusCode(), "duration_ms", time.Since(start).Milliseconds())
+		if c.Path() != "/healthz" || c.Response().StatusCode() >= 400 {
+			slog.Info("http request", "request_id", id, "method", c.Method(), "route", c.Route().Path,
+				"status", c.Response().StatusCode(), "duration_ms", time.Since(start).Milliseconds())
+		}
 		return err
 	}
 }
