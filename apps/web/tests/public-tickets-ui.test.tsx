@@ -414,7 +414,10 @@ it("uses the server count when a signed-in viewer marks and unmarks the Ticket",
   open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
   fireEvent.click(await screen.findByRole("button", { name: /ฉันได้รับผลกระทบ/ }));
   fireEvent.click(await screen.findByRole("button", { name: /ยกเลิกการระบุว่าได้รับผลกระทบ.*2/ }));
-  await screen.findByRole("button", { name: /ฉันได้รับผลกระทบ.*1/ });
+  expect(await screen.findByRole("button", { name: /ฉันได้รับผลกระทบ.*1/ })).toHaveProperty(
+    "disabled",
+    false,
+  );
 });
 
 it("submits the resolved live Ticket UUID as an advisory target", async () => {

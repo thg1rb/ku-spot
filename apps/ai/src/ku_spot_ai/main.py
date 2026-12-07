@@ -17,8 +17,11 @@ class HealthzAccessFilter(logging.Filter):
         args = record.args
         if isinstance(args, tuple) and len(args) >= 5:
             path = str(args[2]).split("?", 1)[0]
+            status = args[4]
+            if not isinstance(status, (int, float, str, bytes, bytearray)):
+                return True
             try:
-                status_code = int(args[4])
+                status_code = int(status)
             except TypeError, ValueError:
                 return True
             if path == "/healthz" and status_code < 400:
@@ -46,7 +49,8 @@ def main() -> None:
     uvicorn.run(
         "ku_spot_ai.main:app_factory",
         factory=True,
-        host="0.0.0.0",
+        # Compose publishes the container listener on host loopback only.
+        host="0.0.0.0",  # noqa: S104
         port=Settings.load().port,
         reload=args.reload,
         reload_dirs=["src"] if args.reload else None,

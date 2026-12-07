@@ -60,7 +60,7 @@ class _StubMergeProvider:
         system_instruction: str,
         user_text: str,
         response_schema: type[SchemaT],
-        images: list[ImageInput] | None = None,
+        images: list[ImageInput] | None = None,  # noqa: ARG002 — provider keyword
     ) -> StructuredProviderResult[SchemaT]:
         self.generate_calls += 1
         self.last_system = system_instruction
@@ -74,8 +74,8 @@ class _StubMergeProvider:
     async def embed(
         self,
         *,
-        text: str,
-        images: list[ImageInput] | None = None,
+        text: str,  # noqa: ARG002 — provider keyword
+        images: list[ImageInput] | None = None,  # noqa: ARG002 — provider keyword
     ) -> EmbeddingProviderResult:
         self.embed_calls += 1
         return EmbeddingProviderResult(provider=self.name, model=self.embedding_model, values=[1.0])

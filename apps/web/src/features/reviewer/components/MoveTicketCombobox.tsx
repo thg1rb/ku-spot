@@ -297,6 +297,7 @@ export function MoveTicketCombobox({
                 id={optionId(index)}
                 key={option.id}
                 role="option"
+                tabIndex={-1}
                 aria-selected={option.id === value}
                 className={cn(
                   "flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-md border border-transparent px-2.5 py-2 hover:bg-(--color-brand-soft)/55 aria-selected:border-(--color-brand-border) leading-relaxed wrap-anywhere",

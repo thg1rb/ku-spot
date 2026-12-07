@@ -1,5 +1,6 @@
 "use client";
 
+import { trimUnicodeWhitespace } from "@/lib/domain/text";
 import { useCallback, useState } from "react";
 import { Ban, CheckCircle2, MapPin, Pencil, PlusCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -131,10 +132,6 @@ const nameLimits: Record<Collection, number> = {
   locations: 200,
 };
 
-function trimMasterDataText(value: string) {
-  return value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
-}
-
 const locationTypes: Record<CampusLocationType, string> = {
   BUILDING: "อาคาร",
   COMMON_AREA: "พื้นที่ส่วนกลาง",
@@ -182,8 +179,8 @@ function ItemEditor({
   const point = hasCoordinates && inCampus(coordinates) ? coordinates : undefined;
 
   function save() {
-    const trimmedName = trimMasterDataText(name);
-    const trimmedDetails = trimMasterDataText(details);
+    const trimmedName = trimUnicodeWhitespace(name);
+    const trimmedDetails = trimUnicodeWhitespace(details);
     if (/\p{Cc}/u.test(name)) return setError("ชื่อห้ามมีอักขระควบคุม");
     if (!trimmedName) return setError(`กรุณากรอกชื่อ${noun}`);
     if ([...trimmedName].length > nameLimits[collection]) {

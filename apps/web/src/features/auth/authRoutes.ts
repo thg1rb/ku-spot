@@ -16,10 +16,12 @@ export function safeReturnPath(next: string | undefined) {
   if (!candidate || candidate.origin !== origin) return;
   try {
     const path = decodeURIComponent(candidate.pathname);
+    let end = path.length;
+    while (end > 0 && path.charAt(end - 1) === "/") end--;
     if (
       path.startsWith("//") ||
       /[\\\u0000-\u001f\u007f]/.test(path) ||
-      isAuthPortal(path.replace(/\/+$/, "") || "/")
+      isAuthPortal(path.slice(0, end) || "/")
     )
       return;
   } catch {

@@ -6,7 +6,7 @@ from uvicorn.config import LOGGING_CONFIG
 from ku_spot_ai.main import HealthzAccessFilter, build_log_config
 
 
-def _access_record(method: str, path: str, status: int) -> logging.LogRecord:
+def _access_record(method: str, path: str, status: int | str | None) -> logging.LogRecord:
     return logging.LogRecord(
         name="uvicorn.access",
         level=logging.INFO,
@@ -23,6 +23,7 @@ def test_healthz_access_filter_suppresses_successful_probes() -> None:
 
     assert log_filter.filter(_access_record("GET", "/healthz", 200)) is False
     assert log_filter.filter(_access_record("GET", "/healthz?probe=1", 200)) is False
+    assert log_filter.filter(_access_record("GET", "/healthz", "200")) is False
 
 
 def test_healthz_access_filter_keeps_failures_and_other_routes() -> None:
@@ -31,6 +32,8 @@ def test_healthz_access_filter_keeps_failures_and_other_routes() -> None:
     assert log_filter.filter(_access_record("POST", "/healthz", 405)) is True
     assert log_filter.filter(_access_record("GET", "/healthz", 500)) is True
     assert log_filter.filter(_access_record("POST", "/v1/triage/analyze", 200)) is True
+    assert log_filter.filter(_access_record("GET", "/healthz", "unknown")) is True
+    assert log_filter.filter(_access_record("GET", "/healthz", None)) is True
 
     non_access_record = logging.LogRecord(
         name="uvicorn.access",

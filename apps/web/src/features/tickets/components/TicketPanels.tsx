@@ -1,5 +1,6 @@
 "use client";
 
+import { trimUnicodeWhitespace } from "@/lib/domain/text";
 import {
   submitTicketFeedback,
   type FeedbackAggregate,
@@ -371,7 +372,7 @@ function FeedbackForm({
   const [confirming, setConfirming] = useState(false);
   const input = normalizeFeedback(ratings, reasons, comment);
   const answeredCount = feedbackKeys.filter((key) => ratings[key]).length;
-  const charCount = Array.from(comment.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "")).length;
+  const charCount = Array.from(trimUnicodeWhitespace(comment)).length;
   const commentHint =
     operationalFeedbackKeys.some((key) => reasons[key].includes("OTHER")) ||
     (ratings.overall === "DISSATISFIED" &&
