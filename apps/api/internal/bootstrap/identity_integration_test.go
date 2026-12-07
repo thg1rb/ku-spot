@@ -198,7 +198,7 @@ type response struct {
 
 func send(t *testing.T, app *fiber.App, method, path, body string, cookies ...*http.Cookie) response {
 	t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req := httptest.NewRequestWithContext(context.Background(), method, path, strings.NewReader(body))
 	if method == http.MethodPatch || method == http.MethodPost || method == http.MethodPut || method == http.MethodDelete {
 		req.Header.Set("Origin", "http://localhost:3000")
 	}
@@ -351,7 +351,7 @@ func TestIdentityHTTPPostgres(t *testing.T) {
 		cookie *http.Cookie
 	}{{adminID, admin}, {otherID, otherAdmin}} {
 		wg.Go(func() {
-			req := httptest.NewRequest("PATCH", "/api/v1/admin/users/"+tc.id, strings.NewReader(`{"isActive":false}`))
+			req := httptest.NewRequestWithContext(t.Context(), "PATCH", "/api/v1/admin/users/"+tc.id, strings.NewReader(`{"isActive":false}`))
 			req.AddCookie(tc.cookie)
 			req.Header.Set("Origin", settings.AppBaseURL)
 			req.Header.Set("Content-Type", "application/json")

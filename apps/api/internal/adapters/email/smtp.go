@@ -36,7 +36,8 @@ func (s SMTPSender) Send(ctx context.Context, msg Message) error {
 	if err != nil {
 		return fmt.Errorf("connect to SMTP: %w", err)
 	}
-	defer conn.Close()
+	// This fallback close also covers failures before SMTP owns the connection.
+	defer func() { _ = conn.Close() }()
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 	tlsConfig := &tls.Config{ServerName: settings.Host, MinVersion: tls.VersionTLS12, RootCAs: s.rootCAs}
@@ -48,7 +49,8 @@ func (s SMTPSender) Send(ctx context.Context, msg Message) error {
 	if err != nil {
 		return fmt.Errorf("open SMTP session: %w", err)
 	}
-	defer client.Close()
+	// Quit reports protocol errors on the success path.
+	defer func() { _ = client.Close() }()
 	if settings.TLSMode == "starttls" {
 		if err := client.StartTLS(tlsConfig); err != nil {
 			return fmt.Errorf("secure SMTP session: %w", err)

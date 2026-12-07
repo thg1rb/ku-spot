@@ -219,7 +219,8 @@ func (n *Nominatim) fetch(ctx context.Context, lat, lng float64) (string, error)
 	if err != nil {
 		return "", err
 	}
-	defer res.Body.Close()
+	// Closing a response only releases resources here.
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("nominatim status %d", res.StatusCode)
 	}

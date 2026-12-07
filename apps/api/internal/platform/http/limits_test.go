@@ -43,7 +43,7 @@ func TestDecodeJSONSizeLimit(t *testing.T) {
 	// Sending and decoding a 4 MiB JSON body under -race and parallel CI load can exceed Fiber's 1s default test timeout.
 	testConfig := fiber.TestConfig{Timeout: 15 * time.Second}
 	atLimit := "\"" + strings.Repeat("x", maxJSONBytes-2) + "\""
-	valid := httptest.NewRequest(http.MethodPost, "/api/v1/example", strings.NewReader(atLimit))
+	valid := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/example", strings.NewReader(atLimit))
 	valid.Header.Set("Content-Type", "application/json")
 	res, err := app.Test(valid, testConfig)
 	if err != nil {
@@ -66,7 +66,7 @@ func TestDecodeJSONSizeLimit(t *testing.T) {
 			}
 			body = &buf
 		}
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/example", body)
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/example", body)
 		req.Header.Set("Content-Type", "application/json")
 		if compressed {
 			req.Header.Set("Content-Encoding", "gzip")
@@ -75,6 +75,7 @@ func TestDecodeJSONSizeLimit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer func() { _ = res.Body.Close() }()
 		assertPayloadTooLarge(t, res)
 	}
 }
@@ -82,7 +83,7 @@ func TestDecodeJSONSizeLimit(t *testing.T) {
 func TestTransportBodyLimitOnListener(t *testing.T) {
 	app := NewServer(nil, nil)
 	app.Post("/api/v1/media/report-images", func(c fiber.Ctx) error { return c.SendStatus(204) })
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestTransportBodyLimitOnListener(t *testing.T) {
 	})
 	for _, chunked := range []bool{false, true} {
 		t.Run(fmt.Sprintf("chunked=%t", chunked), func(t *testing.T) {
-			conn, err := net.DialTimeout("tcp", listener.Addr().String(), 5*time.Second)
+			conn, err := (&net.Dialer{Timeout: 5 * time.Second}).DialContext(t.Context(), "tcp", listener.Addr().String())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -122,6 +123,7 @@ func TestTransportBodyLimitOnListener(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer func() { _ = res.Body.Close() }()
 			assertPayloadTooLarge(t, res)
 		})
 	}

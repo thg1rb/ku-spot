@@ -271,7 +271,7 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	send(t, app, "POST", drafts, `{"unexpected":1}`, owner).want(t, 400, "INVALID_REQUEST")
 	send(t, app, "POST", drafts, `{"title":null}`, owner).want(t, 400, "INVALID_REQUEST")
 	send(t, app, "POST", drafts, `{"imageIds":["bad"]}`, owner).want(t, 400, "INVALID_REQUEST")
-	req := httptest.NewRequest("POST", drafts, strings.NewReader("{}"))
+	req := httptest.NewRequestWithContext(t.Context(), "POST", drafts, strings.NewReader("{}"))
 	req.AddCookie(owner)
 	req.Header.Set("Origin", "https://other.example")
 	res, err := app.Test(req)

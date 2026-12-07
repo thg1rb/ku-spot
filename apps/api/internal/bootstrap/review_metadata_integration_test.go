@@ -326,7 +326,7 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 		{name: "Unsupported media", origin: origin, media: "text/plain", status: 415},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest("PATCH", activePath, strings.NewReader(payload))
+			req := httptest.NewRequestWithContext(t.Context(), "PATCH", activePath, strings.NewReader(payload))
 			req.AddCookie(reviewerCookie)
 			req.Header.Set("Origin", tc.origin)
 			req.Header.Set("Content-Type", tc.media)
@@ -334,7 +334,7 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer res.Body.Close()
+			defer func() { _ = res.Body.Close() }()
 			if res.StatusCode != tc.status {
 				t.Fatalf("status = %d, want %d", res.StatusCode, tc.status)
 			}

@@ -22,6 +22,28 @@ linters:
       statements: 60
     dupl:
       threshold: 100
+  exclusions:
+    rules:
+      # In-process HTTP requests have their own lifetime, independent of database work in the caller.
+      - path: internal/bootstrap/.*_integration_test\.go$
+        linters: [contextcheck]
+        text: '^Function `(send|mediaUpload->mediaUploadAt)` should pass the context parameter$'
+      # Goose uses fixed arguments and disposable schemas in integration tests.
+      - path: internal/bootstrap/.*_integration_test\.go$
+        linters: [gosec]
+        text: '^G204:'
+      # Binary image fixture builders intentionally pack small constants into byte fields.
+      - path: internal/modules/media/domain/sanitize_test\.go$
+        linters: [gosec]
+        text: '^G115:'
+      # These adapters use in-process test HTTP servers.
+      - path: internal/adapters/(geocoder/nominatim|storage/s3)_test\.go$
+        linters: [gosec]
+        text: '^G70[45]:'
+      # These handler fixtures construct cookies for in-process requests.
+      - path: internal/modules/(masterdata|review)/adapters/inbound/http/handler_test\.go$
+        linters: [gosec]
+        text: '^G124:'
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

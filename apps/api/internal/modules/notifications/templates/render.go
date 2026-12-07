@@ -64,7 +64,7 @@ var evidenceCIDPattern = regexp.MustCompile(`^evidence-[0-9a-f]{8}-[0-9a-f]{4}-[
 var htmlLayout = template.Must(template.New("email.html.tmpl").Funcs(commonFunctions).Funcs(template.FuncMap{
 	"cidSrc": func(cid string) template.URL {
 		if evidenceCIDPattern.MatchString(cid) {
-			return template.URL("cid:" + cid)
+			return template.URL("cid:" + cid) //nolint:gosec // G203: the pattern allows only canonical evidence content IDs.
 		}
 		return ""
 	},
@@ -84,7 +84,7 @@ var htmlLayout = template.Must(template.New("email.html.tmpl").Funcs(commonFunct
 	"badgeStyle": func(key string) template.CSS {
 		color := badges[key]
 		// Only static palette values enter CSS contexts.
-		return template.CSS("color:" + color.ink + ";background-color:" + color.surface + ";border:1px solid " + color.border)
+		return template.CSS("color:" + color.ink + ";background-color:" + color.surface + ";border:1px solid " + color.border) //nolint:gosec // G203: all CSS values come from the static badge palette.
 	},
 }).ParseFS(files, "email.html.tmpl"))
 

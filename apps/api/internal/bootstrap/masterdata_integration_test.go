@@ -150,7 +150,7 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 				{"", "application/json", "FORBIDDEN", 403},
 				{"http://localhost:3000", "text/plain", "UNSUPPORTED_MEDIA_TYPE", 415},
 			} {
-				req := httptest.NewRequest("POST", path, strings.NewReader("{}"))
+				req := httptest.NewRequestWithContext(t.Context(), "POST", path, strings.NewReader("{}"))
 				req.AddCookie(admin)
 				req.Header.Set("Origin", tc.origin)
 				req.Header.Set("Content-Type", tc.media)
@@ -258,7 +258,7 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 				statuses := make(chan int, 2)
 				for _, body := range []string{`{"name":"Renamed Facility"}`, `{"description":"Concurrent description"}`} {
 					go func() {
-						req := httptest.NewRequest("PATCH", target, strings.NewReader(body))
+						req := httptest.NewRequestWithContext(t.Context(), "PATCH", target, strings.NewReader(body))
 						req.AddCookie(admin)
 						req.Header.Set("Origin", "http://localhost:3000")
 						req.Header.Set("Content-Type", "application/json")

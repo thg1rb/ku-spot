@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"slices"
 
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/domain"
 	app "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
@@ -118,12 +119,12 @@ func (r *Repository) MergeAffectedUsers(ctx context.Context, sourceID, targetID 
 
 func (r *Repository) DeleteSourceTicket(ctx context.Context, sourceID, targetID string) ([]string, error) {
 	db := r.db.DB(ctx)
-	var keys []string
+	var evidenceKeys []string
 	if err := db.Table("activity_evidence_images aei").
 		Joins("JOIN public_activity_events pae ON pae.id = aei.activity_event_id").
 		Where("pae.ticket_id = ?", sourceID).
 		Order("aei.created_at, aei.id").
-		Pluck("aei.storage_key", &keys).Error; err != nil {
+		Pluck("aei.storage_key", &evidenceKeys).Error; err != nil {
 		return nil, err
 	}
 	// Keep recent upload reservations reachable by retention after deleting
@@ -140,7 +141,6 @@ func (r *Repository) DeleteSourceTicket(ctx context.Context, sourceID, targetID 
 		Order("id").Pluck("storage_key", &threadKeys).Error; err != nil {
 		return nil, err
 	}
-	keys = append(keys, threadKeys...)
 	// Mark unsent outbox rows terminally failed before reparenting so DeliverNext will not send stale links to the deleted source ticket.
 	if err := db.Exec(`
 		UPDATE email_notification_logs
@@ -161,5 +161,5 @@ func (r *Repository) DeleteSourceTicket(ctx context.Context, sourceID, targetID 
 	if err := db.Exec(`DELETE FROM tickets WHERE id = ?`, sourceID).Error; err != nil {
 		return nil, err
 	}
-	return keys, nil
+	return slices.Concat(evidenceKeys, threadKeys), nil
 }

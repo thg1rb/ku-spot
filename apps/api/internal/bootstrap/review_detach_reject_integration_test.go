@@ -198,7 +198,7 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 			        VALUES (?,?,?,?,?,?,'Confirmation','Link',?)`, id, event, ticketID, reportID, recipientID, email, now.Add(-time.Hour))
 			return id
 		}
-		var pending []string
+		pending := make([]string, 0, 3)
 		for _, event := range []notification.EventType{
 			notification.ConfirmedNew, notification.ConfirmedExisting, notification.EventReportReassigned,
 		} {

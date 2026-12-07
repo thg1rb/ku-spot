@@ -58,7 +58,7 @@ func TestCheckWriteOrigin(t *testing.T) {
 		{"guest without metadata", "", "", "", false, 204},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest("POST", "/", nil)
+			req := httptest.NewRequestWithContext(t.Context(), "POST", "/", nil)
 			req.Header.Set("Origin", tc.origin)
 			req.Header.Set("Referer", tc.referer)
 			req.Header.Set("Sec-Fetch-Site", tc.site)
@@ -101,7 +101,7 @@ func TestRBACMiddleware(t *testing.T) {
 				}
 				return c.Next()
 			}, tc.handler, func(c fiber.Ctx) error { return c.SendStatus(204) })
-			assertStatus(t, app, httptest.NewRequest("GET", "/", nil), tc.status)
+			assertStatus(t, app, httptest.NewRequestWithContext(t.Context(), "GET", "/", nil), tc.status)
 		})
 	}
 }
@@ -125,7 +125,7 @@ func TestDecodeMediaType(t *testing.T) {
 		{"application/json; charset=UTF-8", `{"username":"name"}`, 204},
 		{"application/json", `{"username":`, 400},
 	} {
-		req := httptest.NewRequest("PATCH", "/", strings.NewReader(tc.body))
+		req := httptest.NewRequestWithContext(t.Context(), "PATCH", "/", strings.NewReader(tc.body))
 		if tc.mediaType != "" {
 			req.Header.Set("Content-Type", tc.mediaType)
 		}

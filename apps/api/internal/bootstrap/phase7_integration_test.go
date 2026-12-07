@@ -228,7 +228,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	if gotImage.Header.Get("Cache-Control") != "private, no-store" || gotImage.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatal("private image headers missing")
 	}
-	var more []string
+	more := make([]string, 0, 5)
 	for range 5 {
 		more = append(more, stage("staff"))
 	}

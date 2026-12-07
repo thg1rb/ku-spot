@@ -27,7 +27,8 @@ func (c *Connection) appliedMigrationVersions(ctx context.Context) (map[int64]bo
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	// Rows.Err below reports errors from exhausting the read-only result.
+	defer func() { _ = rows.Close() }()
 
 	applied := make(map[int64]bool)
 	for rows.Next() {

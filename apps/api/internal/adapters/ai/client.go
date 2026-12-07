@@ -257,7 +257,8 @@ func (c *Client) Check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer response.Body.Close()
+	// Closing a response only releases resources here.
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("unexpected AI health status %d", response.StatusCode)
 	}
@@ -270,11 +271,11 @@ func (c *Client) postJSON(ctx context.Context, path string, input any, out any) 
 	}
 	payload, err := json.Marshal(input)
 	if err != nil {
-		return fmt.Errorf("%w: marshal %s request: %v", ErrUnavailable, path, err)
+		return fmt.Errorf("%w: marshal %s request: %w", ErrUnavailable, path, err)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(payload))
 	if err != nil {
-		return fmt.Errorf("%w: build %s request: %v", ErrUnavailable, path, err)
+		return fmt.Errorf("%w: build %s request: %w", ErrUnavailable, path, err)
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
@@ -283,12 +284,13 @@ func (c *Client) postJSON(ctx context.Context, path string, input any, out any) 
 	}
 	response, err := c.triageHTTP.Do(request)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
 	}
-	defer response.Body.Close()
+	// Closing a response only releases resources here.
+	defer func() { _ = response.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseLen+1))
 	if err != nil {
-		return fmt.Errorf("%w: read response: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: read response: %w", ErrUnavailable, err)
 	}
 	if len(body) > maxResponseLen {
 		return fmt.Errorf("%w: response exceeds limit", ErrUnavailable)
@@ -297,7 +299,7 @@ func (c *Client) postJSON(ctx context.Context, path string, input any, out any) 
 		return fmt.Errorf("%w: upstream status %d", ErrUnavailable, response.StatusCode)
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("%w: decode response: %v", ErrUnavailable, err)
+		return fmt.Errorf("%w: decode response: %w", ErrUnavailable, err)
 	}
 	return nil
 }
