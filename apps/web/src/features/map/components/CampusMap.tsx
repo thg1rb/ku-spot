@@ -8,7 +8,7 @@ import { campusBounds, inCampus } from "@/lib/domain/validation";
 import "leaflet/dist/leaflet.css";
 
 type Point = { lat: number; lng: number };
-export type MapPinItem = Point & {
+type MapPinItem = Point & {
   id: string;
   label: string;
   color?: string;

@@ -2,7 +2,7 @@ import type { AuditLogEntry, Department, Role, User } from "@/types/domain";
 import { apiFetch, queryString, type PageQuery, type PageResult } from "./client";
 import { listAdminDepartmentsPage } from "./masterdata";
 
-export type { PageSize, PageQuery, PageResult } from "./client";
+export type { PageResult } from "./client";
 
 export type Profile = Omit<User, "providerSubjectId" | "authProvider" | "hostedDomain"> & {
   authProvider: string;

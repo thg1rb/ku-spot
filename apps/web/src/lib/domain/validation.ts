@@ -76,7 +76,7 @@ export function usernameError(username: string) {
 }
 
 export const maxThreadImagesPerMessage = 5;
-export const maxThreadImageBytes = 5 * 1024 * 1024;
+const maxThreadImageBytes = 5 * 1024 * 1024;
 
 const fileExtension = /\.[^./\\]+$/;
 

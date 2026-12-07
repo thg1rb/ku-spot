@@ -377,6 +377,9 @@ function FeedbackForm({
     operationalFeedbackKeys.some((key) => reasons[key].includes("OTHER")) ||
     (ratings.overall === "DISSATISFIED" &&
       operationalFeedbackKeys.every((key) => ratings[key] === "SATISFIED"));
+  const commentDescription = [formId + "-count", commentHint ? formId + "-comment-hint" : ""]
+    .filter(Boolean)
+    .join(" ");
   const hasDissatisfaction = feedbackKeys.some((key) => ratings[key] === "DISSATISFIED");
   let readiness = "";
   if (answeredCount < feedbackKeys.length) {
@@ -527,7 +530,7 @@ function FeedbackForm({
             disabled={action.pending}
             placeholder="แบ่งปันรายละเอียดเพิ่มเติมเพื่อช่วยให้หน่วยงานปรับปรุงการดำเนินงาน..."
             aria-invalid={charCount > 2000 || comment.includes("\0")}
-            aria-describedby={`${formId}-count${commentHint ? ` ${formId}-comment-hint` : ""}`}
+            aria-describedby={commentDescription}
             onChange={(event) => setComment(event.target.value)}
           />
           {commentHint && (

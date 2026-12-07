@@ -1,7 +1,6 @@
 import type { Severity, TicketStatus } from "@/types/domain";
 import { apiFetch, queryString } from "./client";
 import type { AnalyticsSatisfaction } from "@/types/domain";
-export type { AnalyticsSatisfaction } from "@/types/domain";
 
 type Summary = {
   ticketCount: number;

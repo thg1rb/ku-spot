@@ -3,8 +3,9 @@ import type { ReportDetail } from "@/lib/api/reports";
 import type { Report } from "@/types/domain";
 
 export function asReport(detail: ReportDetail): Report & Pick<ReportDetail, "ticketNumber"> {
-  const { location, images, latestAiRun: _latestAiRun, ...report } = detail;
-  void _latestAiRun;
+  // Exclude the detailed analysis payload when projecting a Report.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- destructuring omits this field
+  const { location, images, latestAiRun, ...report } = detail;
   return {
     ...report,
     images: images.map(({ previewUrl, fileName, ...image }) => ({

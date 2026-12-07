@@ -45,7 +45,7 @@ export type ReviewerQueueCounts = {
   activeTicketCount: number;
 };
 
-export type ReviewerDepartment = TicketDepartmentAssignment & { name: string };
+type ReviewerDepartment = TicketDepartmentAssignment & { name: string };
 export type ReviewerTicketSummary = {
   id: string;
   ticketNumber: string;
@@ -276,8 +276,8 @@ export type SplitTicketResult = {
   movedReportCount: number;
 };
 
-export type MoveCandidate = { similarity: number; ticket: ReviewerTicketSummary };
-export type MoveCandidatesResult = {
+type MoveCandidate = { similarity: number; ticket: ReviewerTicketSummary };
+type MoveCandidatesResult = {
   aiStatus: "COMPLETED" | "UNAVAILABLE";
   candidates: MoveCandidate[];
 };

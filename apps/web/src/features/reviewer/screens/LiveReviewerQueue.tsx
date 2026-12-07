@@ -45,7 +45,7 @@ const aiOptions = [
   { value: "FAILED", label: "วิเคราะห์ไม่สำเร็จ" },
 ];
 
-export function ReviewerQueueHeader({
+function ReviewerQueueHeader({
   counts,
   tabs,
   actions,
