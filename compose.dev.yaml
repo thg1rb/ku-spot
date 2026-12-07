@@ -2,6 +2,8 @@ services:
   web:
     # Keep Watch rebuilds from recreating dependencies.
     depends_on: !reset {}
+    healthcheck:
+      disable: true
     build:
       target: development
     develop:
@@ -18,12 +20,16 @@ services:
       - path: ./apps/api/.env
         required: false
     depends_on: !reset {}
+    healthcheck:
+      disable: true
     develop:
       watch:
         - action: rebuild
           path: ./apps/api
           ignore: [.env]
   ai:
+    healthcheck:
+      disable: true
     build:
       target: development
     develop:
@@ -41,6 +47,8 @@ services:
       - "127.0.0.1:${MAILPIT_UI_PORT:-8025}:8025"
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
-      interval: 5s
+      interval: 30s
       timeout: 3s
-      retries: 10
+      retries: 3
+      start_period: 30s
+      start_interval: 2s

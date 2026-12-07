@@ -1,9 +1,38 @@
 import argparse
+import copy
+import logging
+from typing import Any
 
 import uvicorn
+from uvicorn.config import LOGGING_CONFIG
 
 from ku_spot_ai.bootstrap import create_app
 from ku_spot_ai.config import Settings
+
+
+class HealthzAccessFilter(logging.Filter):
+    """Suppress successful /healthz probe lines from Uvicorn access logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 5:
+            path = str(args[2]).split("?", 1)[0]
+            try:
+                status_code = int(args[4])
+            except TypeError, ValueError:
+                return True
+            if path == "/healthz" and status_code < 400:
+                return False
+        return True
+
+
+def build_log_config() -> dict[str, Any]:
+    config = copy.deepcopy(LOGGING_CONFIG)
+    config.setdefault("filters", {})["exclude_healthz"] = {
+        "()": "ku_spot_ai.main.HealthzAccessFilter",
+    }
+    config["loggers"]["uvicorn.access"].setdefault("filters", []).append("exclude_healthz")
+    return config
 
 
 def app_factory():
@@ -22,6 +51,7 @@ def main() -> None:
         reload=args.reload,
         reload_dirs=["src"] if args.reload else None,
         timeout_graceful_shutdown=8,
+        log_config=build_log_config(),
     )
 
 

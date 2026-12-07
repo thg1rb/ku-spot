@@ -120,3 +120,56 @@ func TestSafeErrorAndPanicDiagnostics(t *testing.T) {
 		t.Fatalf("bad diagnostics: %s", logs.String())
 	}
 }
+
+func TestHealthzSuccessLogSuppressed(t *testing.T) {
+	var logs bytes.Buffer
+	original := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(original) })
+
+	ok := checkFunc(func(context.Context) error { return nil })
+	app := NewServer(ok, ok)
+
+	res, err := app.Test(httptest.NewRequest("GET", "/healthz", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := res.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != 200 {
+		t.Fatalf("expected 200 for GET /healthz, got %d", res.StatusCode)
+	}
+	if logs.Len() != 0 {
+		t.Fatalf("expected no log for successful GET /healthz, got: %s", logs.String())
+	}
+
+	res, err = app.Test(httptest.NewRequest("POST", "/healthz", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := res.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != 405 {
+		t.Fatalf("expected 405 for POST /healthz, got %d", res.StatusCode)
+	}
+	if !strings.Contains(logs.String(), `"status":405`) {
+		t.Fatalf("expected failed /healthz request to be logged, got: %s", logs.String())
+	}
+
+	logs.Reset()
+	res, err = app.Test(httptest.NewRequest("GET", "/readyz", nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := res.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != 200 {
+		t.Fatalf("expected 200 for GET /readyz, got %d", res.StatusCode)
+	}
+	if !strings.Contains(logs.String(), `"route":"/readyz"`) {
+		t.Fatalf("expected /readyz request to be logged, got: %s", logs.String())
+	}
+}
