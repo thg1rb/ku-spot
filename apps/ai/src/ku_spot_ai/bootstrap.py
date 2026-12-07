@@ -51,36 +51,14 @@ class MaxBodySizeMiddleware:
             await self.app(scope, receive, send)
             return
 
-        for header_name, header_value in scope.get("headers", ()):
-            if header_name.lower() == b"content-length":
-                try:
-                    declared_length = int(header_value.decode("ascii").strip())
-                except UnicodeDecodeError, ValueError:
-                    declared_length = -1
-                if declared_length > self.max_body_bytes:
-                    await self._send_413(scope, receive, send)
-                    return
+        if self._declared_body_too_large(scope):
+            await self._send_413(scope, receive, send)
+            return
 
-        chunks: list[bytes] = []
-        total_bytes = 0
-        more_body = True
-        while more_body:
-            message = await receive()
-            msg_type = message.get("type")
-            if msg_type == "http.disconnect":
-                return
-            if msg_type != "http.request":
-                continue
-            chunk = message.get("body", b"")
-            if chunk:
-                total_bytes += len(chunk)
-                if total_bytes > self.max_body_bytes:
-                    await self._send_413(scope, receive, send)
-                    return
-                chunks.append(chunk)
-            more_body = bool(message.get("more_body", False))
+        buffered = await self._buffer_body(scope, receive, send)
+        if buffered is None:
+            return
 
-        buffered = b"".join(chunks)
         sent_body = False
 
         async def replay_receive() -> Message:
@@ -95,6 +73,39 @@ class MaxBodySizeMiddleware:
             return await receive()
 
         await self.app(scope, replay_receive, send)
+
+    def _declared_body_too_large(self, scope: Scope) -> bool:
+        for header_name, header_value in scope.get("headers", ()):
+            if header_name.lower() == b"content-length":
+                try:
+                    declared_length = int(header_value.decode("ascii").strip())
+                except UnicodeDecodeError, ValueError:
+                    declared_length = -1
+                if declared_length > self.max_body_bytes:
+                    return True
+        return False
+
+    async def _buffer_body(self, scope: Scope, receive: Receive, send: Send) -> bytes | None:
+        chunks: list[bytes] = []
+        total_bytes = 0
+        more_body = True
+        while more_body:
+            message = await receive()
+            msg_type = message.get("type")
+            if msg_type == "http.disconnect":
+                return None
+            if msg_type != "http.request":
+                continue
+            chunk = message.get("body", b"")
+            if chunk:
+                total_bytes += len(chunk)
+                if total_bytes > self.max_body_bytes:
+                    await self._send_413(scope, receive, send)
+                    return None
+                chunks.append(chunk)
+            more_body = bool(message.get("more_body", False))
+
+        return b"".join(chunks)
 
 
 def _build_default_provider(settings: Settings) -> TriageProvider:
