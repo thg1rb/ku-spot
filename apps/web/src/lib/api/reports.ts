@@ -69,7 +69,7 @@ export type ReportDetail = Omit<Report, "images" | "location"> & {
   ticketNumber: string | null;
 };
 
-export type ReportCounts = {
+type ReportCounts = {
   total: number;
   draft: number;
   pendingReview: number;

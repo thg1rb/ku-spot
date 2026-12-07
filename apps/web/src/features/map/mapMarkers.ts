@@ -1,7 +1,7 @@
 import type { PublicMapMarker } from "@/lib/api/publicTickets";
 import type { TicketStatus } from "@/types/domain";
 
-export type PinPalette = {
+type PinPalette = {
   color: string;
   stroke: string;
   textColor: string;
@@ -22,7 +22,7 @@ export const ticketPinPalettes: Record<TicketStatus, PinPalette> = {
 
 export const multiIncompletePinPalette: PinPalette = yellowPinPalette;
 
-export type MapLocationGroup = {
+type MapLocationGroup = {
   key: string;
   lat: number;
   lng: number;
@@ -32,7 +32,7 @@ export type MapLocationGroup = {
   palette: PinPalette;
 };
 
-export function locationPinKey(lat: number, lng: number): string {
+function locationPinKey(lat: number, lng: number): string {
   return `${lat.toFixed(6)},${lng.toFixed(6)}`;
 }
 

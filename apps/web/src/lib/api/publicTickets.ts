@@ -27,7 +27,7 @@ export type PublicDepartment = {
   completionNote: string | null;
 };
 
-export type PublicLocation = Omit<ReportLocation, "detailNote"> & { detailNote: string | null };
+type PublicLocation = Omit<ReportLocation, "detailNote"> & { detailNote: string | null };
 export type PublicImage = Omit<ReportImage, "url" | "alt"> & {
   previewUrl: string;
   sortOrder: number;

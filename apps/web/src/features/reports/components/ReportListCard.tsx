@@ -2,37 +2,9 @@ import type { ReactNode } from "react";
 import Image from "next/image";
 import { Clock, ImageIcon, MapPin } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { ReportStatusBadge } from "@/components/shared/Badges";
 import { formatThaiDateTime } from "@/lib/format";
-import type { AIAnalysisRun, Report } from "@/types/domain";
-
-export function AnalysisBadge({
-  run,
-  candidateNumber,
-}: {
-  run?: AIAnalysisRun;
-  candidateNumber?: string;
-}) {
-  if (!run || run.status === "PENDING")
-    return (
-      <Badge variant="outline" data-tone="neutral">
-        รอผลวิเคราะห์
-      </Badge>
-    );
-  if (run.status === "FAILED")
-    return (
-      <Badge variant="outline" data-tone="warning">
-        AI จำลองวิเคราะห์ไม่สำเร็จ
-      </Badge>
-    );
-  return (
-    <Badge variant="outline" data-tone="info" className="max-w-full whitespace-normal">
-      AI {run.categoryConfidence !== null && `${run.categoryConfidence}% · `}
-      {candidateNumber ?? (run.matchDecision === "MATCHED" ? "พบเรื่องที่คล้ายกัน" : "เสนอเปิดเรื่องใหม่")}
-    </Badge>
-  );
-}
+import type { Report } from "@/types/domain";
 
 type ListReport = Pick<
   Report,
@@ -142,7 +114,7 @@ export function ReportListCard({
   );
 }
 
-export function reportListTitle(report: ListReport, reviewer = false) {
+function reportListTitle(report: ListReport, reviewer = false) {
   return (
     ((reviewer || report.status === "CONFIRMED") && report.aiGeneratedTitle) ||
     report.title ||

@@ -6,6 +6,11 @@ export default defineConfig([
   ...base,
   sonarjs.configs.recommended,
   {
+    files: ["tests/**/*.{ts,tsx}"],
+    // Test fixtures reach local HTTP servers on loopback.
+    rules: { "sonarjs/no-clear-text-protocols": "off" },
+  },
+  {
     files: ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"],
     rules: {
       "sonarjs/cognitive-complexity": ["warn", 15],

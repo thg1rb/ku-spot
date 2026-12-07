@@ -1,6 +1,7 @@
 {
-  "entry": ["tests/**/*.{ts,tsx}", "next.config.ts", "vitest.config.mts", "eslint*.config.mjs"],
+  "entry": ["tests/**/*.{ts,tsx}", "eslint*.config.mjs"],
   "project": ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"],
   "ignoreDependencies": ["shadcn", "tailwindcss", "tw-animate-css"],
+  "ignoreIssues": { "src/components/ui/**": ["exports", "types"] },
   "next": { "config": ["next.config.ts"] }
 }

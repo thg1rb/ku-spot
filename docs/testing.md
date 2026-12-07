@@ -110,6 +110,8 @@ local concurrency.
 `make quality-audit` collects ESLint/SonarJS, Knip, golangci-lint, Ruff, and
 Pyright diagnostics. Findings are advisory. A failed analyzer is reported
 separately and makes the command fail after the other analyzers finish.
+Knip allows unused shadcn/ui exports and types because the primitives form a
+reusable component library.
 
 1. Run `make quality-up` to start the isolated SonarQube project on loopback
    port 9010. Set `SONAR_PORT` consistently for all quality commands to use a

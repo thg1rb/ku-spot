@@ -15,10 +15,10 @@ export type AIMatchDecision = "MATCHED" | "NO_MATCH";
 export type FeedbackDimensionKey = "speed" | "quality" | "communication" | "overall";
 export type FeedbackVerdict = "SATISFIED" | "DISSATISFIED";
 export type FeedbackOperationalDimensionKey = Exclude<FeedbackDimensionKey, "overall">;
-export type FeedbackSpeedReason = "SLOW_REVIEW" | "SLOW_START" | "SLOW_RESOLUTION" | "OTHER";
-export type FeedbackQualityReason =
+type FeedbackSpeedReason = "SLOW_REVIEW" | "SLOW_START" | "SLOW_RESOLUTION" | "OTHER";
+type FeedbackQualityReason =
   "NOT_FIXED" | "UNTIDY_OR_UNSAFE" | "WRONG_LOCATION_OR_SCOPE" | "RECURRING_ISSUE" | "OTHER";
-export type FeedbackCommunicationReason =
+type FeedbackCommunicationReason =
   | "LACK_OF_UPDATES"
   | "UNCLEAR_SUMMARY"
   | "INSUFFICIENT_EVIDENCE"
@@ -31,7 +31,7 @@ export type FeedbackReasons = {
 };
 export type FeedbackReasonCode = FeedbackReasons[FeedbackOperationalDimensionKey][number];
 
-export type FeedbackDimensionAggregate = {
+type FeedbackDimensionAggregate = {
   satisfiedCount: number;
   dissatisfiedCount: number;
   satisfactionRate: number | null;
@@ -53,7 +53,7 @@ export type AnalyticsSatisfaction = FeedbackAggregate & {
   dissatisfactionReasons: DissatisfactionReasonCount[];
 };
 
-export type AuthProvider = "GOOGLE";
+type AuthProvider = "GOOGLE";
 
 export interface User {
   id: string;
@@ -114,7 +114,7 @@ export interface ReportLocation {
   lng: number; // Mandatory Map Point (BR-RPT-002)
 }
 
-export interface TicketCandidateDraft {
+interface TicketCandidateDraft {
   suggestedTitle: string;
   suggestedSummary: string;
   suggestedCategoryId: string;
@@ -211,9 +211,9 @@ export interface Ticket {
   updatedAt: string;
 }
 
-export type ThreadMessageType = "USER_MESSAGE" | "SESSION_OPENED" | "SESSION_CLOSED";
+type ThreadMessageType = "USER_MESSAGE" | "SESSION_OPENED" | "SESSION_CLOSED";
 
-export type ThreadImage = Pick<ReportImage, "id" | "fileName" | "mimeType" | "sizeBytes"> & {
+type ThreadImage = Pick<ReportImage, "id" | "fileName" | "mimeType" | "sizeBytes"> & {
   sortOrder: number;
   previewUrl: string;
 };

@@ -4,7 +4,6 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { reportErrors, type ReportFields } from "@/lib/domain/validation";
 
-export const reportCampus = "มหาวิทยาลัยเกษตรศาสตร์ · วิทยาเขตบางเขน";
 export const reportRoutingHint = "ทีมผู้ตรวจสอบส่วนกลางจะตรวจสอบรายงานและส่งเรื่องให้หน่วยงานที่รับผิดชอบ";
 
 export function ReportStep({

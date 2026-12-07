@@ -111,7 +111,7 @@ export function ReviewerReportHeader({
   );
 }
 
-export const commonRejectionReasons = [
+const commonRejectionReasons = [
   "อยู่นอกขอบเขตระบบ",
   "ข้อมูลไม่เพียงพอไม่สามารถดำเนินการได้",
   "มีข้อมูลส่วนบุคคลหรือข้อมูลอ่อนไหว",
