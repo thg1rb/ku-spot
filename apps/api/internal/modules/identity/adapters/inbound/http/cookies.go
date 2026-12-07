@@ -49,7 +49,7 @@ func (s cookies) read(c fiber.Ctx, name string) string {
 }
 
 func (s cookies) write(c fiber.Ctx, name, path, payload string, lifetime time.Duration) {
-	cookie := http.Cookie{
+	cookie := http.Cookie{ //nolint:gosec // G124: HTTPS requires Secure and Google OAuth permits HTTP only on loopback.
 		Name: name, Path: path, HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode,
 		MaxAge: -1, Expires: time.Unix(0, 0).UTC(),
 	}

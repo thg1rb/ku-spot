@@ -92,7 +92,7 @@ type errorBody struct {
 
 func request(t *testing.T, server *fiber.App, cookie *http.Cookie, method, path, body, requestOrigin string, status int, code string) errorBody {
 	t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}
@@ -106,7 +106,7 @@ func request(t *testing.T, server *fiber.App, cookie *http.Cookie, method, path,
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var got errorBody
 	if err := json.NewDecoder(res.Body).Decode(&got); err != nil {
 		t.Fatal(err)
@@ -160,13 +160,13 @@ func TestMoveCandidatesRequest(t *testing.T) {
 		request(t, server, cookie, http.MethodGet, invalidPath, "", "", 400, "INVALID_REQUEST")
 	}
 
-	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
 	req.AddCookie(cookie)
 	res, err := server.Test(req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	var body app.MoveCandidatesResult
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 		t.Fatal(err)

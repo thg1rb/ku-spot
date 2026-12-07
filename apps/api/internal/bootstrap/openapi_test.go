@@ -268,7 +268,7 @@ func TestSwaggerHTTP(t *testing.T) {
 				"/swagger/swagger-ui.css", "/openapi.yaml", "/swagger/missing", "/healthz", "/readyz", "/api/v1/me",
 			} {
 				t.Run(path, func(t *testing.T) {
-					res, err := app.Test(httptest.NewRequest(http.MethodGet, path, nil))
+					res, err := app.Test(httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
 					if err != nil {
 						t.Fatal(err)
 					}

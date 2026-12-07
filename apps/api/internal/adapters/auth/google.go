@@ -37,8 +37,9 @@ func NewGoogle(settings config.Auth) *Google {
 		oauth: oauth2.Config{
 			ClientID: settings.GoogleClientID, ClientSecret: settings.GoogleClientSecret, RedirectURL: settings.GoogleRedirectURL,
 			Scopes: []string{oidc.ScopeOpenID, "email", "profile"},
-			Endpoint: oauth2.Endpoint{
-				AuthURL: issuer + "/o/oauth2/v2/auth", TokenURL: "https://oauth2.googleapis.com/token",
+			Endpoint: oauth2.Endpoint{ //nolint:gosec // G101: Google publishes these OAuth endpoint URLs.
+				AuthURL:   issuer + "/o/oauth2/v2/auth",
+				TokenURL:  "https://oauth2.googleapis.com/token",
 				AuthStyle: oauth2.AuthStyleInParams,
 			},
 		},

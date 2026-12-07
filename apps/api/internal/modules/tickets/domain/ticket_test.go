@@ -51,7 +51,7 @@ func TestUndoCompletion(t *testing.T) {
 			assignment.CompletedAt, assignment.CompletedBy, assignment.CompletionNote = &now, &by, &note
 		}
 		before := assignment
-		if err := ticket.UndoCompletion(&assignment); err != test.want {
+		if err := ticket.UndoCompletion(&assignment); !errors.Is(err, test.want) {
 			t.Fatalf("%s (completed=%t): undo returned %v, want %v", test.status, test.completed, err, test.want)
 		}
 		if ticket.Status != test.status {

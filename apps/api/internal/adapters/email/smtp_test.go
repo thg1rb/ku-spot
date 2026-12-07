@@ -23,11 +23,11 @@ func TestSMTPDelivery(t *testing.T) {
 
 	for _, mode := range []string{"none", "starttls", "tls"} {
 		t.Run(mode, func(t *testing.T) {
-			listener, err := net.Listen("tcp4", "127.0.0.1:0")
+			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer listener.Close()
+			defer func() { _ = listener.Close() }()
 
 			done := make(chan error, 1)
 			go func() { done <- receiveSMTP(listener, mode, https.TLS) }()
@@ -61,7 +61,7 @@ func receiveSMTP(listener net.Listener, mode string, settings *tls.Config) error
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if err := conn.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
 		return err
 	}
@@ -137,11 +137,11 @@ func receiveSMTP(listener net.Listener, mode string, settings *tls.Config) error
 }
 
 func TestSMTPCancellationClosesStalledConnection(t *testing.T) {
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	host, port, err := net.SplitHostPort(listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestSMTPCancellationClosesStalledConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	cancel()
 	select {
 	case err := <-result:

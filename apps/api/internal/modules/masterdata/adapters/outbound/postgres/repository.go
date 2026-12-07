@@ -35,6 +35,22 @@ type locationRow struct {
 	IsActive bool
 }
 
+func (c categoryRow) toDomain() domain.Category {
+	return domain.Category{ID: c.ID, Name: c.Name, Description: c.Description, IsActive: c.IsActive}
+}
+
+func categoryRowFromDomain(c domain.Category) categoryRow {
+	return categoryRow{ID: c.ID, Name: c.Name, Description: c.Description, IsActive: c.IsActive}
+}
+
+func (d departmentRow) toDomain() domain.Department {
+	return domain.Department{ID: d.ID, Name: d.Name, ResponsibilityScope: d.ResponsibilityScope, IsActive: d.IsActive}
+}
+
+func departmentRowFromDomain(d domain.Department) departmentRow {
+	return departmentRow{ID: d.ID, Name: d.Name, ResponsibilityScope: d.ResponsibilityScope, IsActive: d.IsActive}
+}
+
 type repository[T, Row any] struct {
 	db       *database.Connection
 	table    string
@@ -45,17 +61,17 @@ type repository[T, Row any] struct {
 	id       func(T) string
 }
 
+// namedChanges keeps the shared editable fields and the record-specific text column.
+func namedChanges(name string, active bool, textColumn, text string) map[string]any {
+	return map[string]any{"name": name, "is_active": active, textColumn: text}
+}
+
 func Categories(db *database.Connection) application.Repository[domain.Category] {
 	return repository[domain.Category, categoryRow]{
 		db, "categories", " OR strpos(lower(description), lower(@needle)) > 0",
-		func(c categoryRow) domain.Category {
-			return domain.Category{ID: c.ID, Name: c.Name, Description: c.Description, IsActive: c.IsActive}
-		},
-		func(c domain.Category) categoryRow {
-			return categoryRow{ID: c.ID, Name: c.Name, Description: c.Description, IsActive: c.IsActive}
-		},
+		categoryRow.toDomain, categoryRowFromDomain,
 		func(c domain.Category) map[string]any {
-			return map[string]any{"name": c.Name, "description": c.Description, "is_active": c.IsActive}
+			return namedChanges(c.Name, c.IsActive, "description", c.Description)
 		},
 		func(c domain.Category) string { return c.ID },
 	}
@@ -84,14 +100,9 @@ type departments struct {
 func Departments(db *database.Connection) application.Repository[domain.Department] {
 	return departments{repository[domain.Department, departmentRow]{
 		db, "departments", " OR strpos(lower(responsibility_scope), lower(@needle)) > 0",
-		func(d departmentRow) domain.Department {
-			return domain.Department{ID: d.ID, Name: d.Name, ResponsibilityScope: d.ResponsibilityScope, IsActive: d.IsActive}
-		},
-		func(d domain.Department) departmentRow {
-			return departmentRow{ID: d.ID, Name: d.Name, ResponsibilityScope: d.ResponsibilityScope, IsActive: d.IsActive}
-		},
+		departmentRow.toDomain, departmentRowFromDomain,
 		func(d domain.Department) map[string]any {
-			return map[string]any{"name": d.Name, "responsibility_scope": d.ResponsibilityScope, "is_active": d.IsActive}
+			return namedChanges(d.Name, d.IsActive, "responsibility_scope", d.ResponsibilityScope)
 		},
 		func(d domain.Department) string { return d.ID },
 	}}

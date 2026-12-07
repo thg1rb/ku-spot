@@ -293,7 +293,7 @@ func TestRunReevaluationNormalizesInputsAndUsesDetachedSaveContext(t *testing.T)
 	longScope := strings.Repeat("ค", 700)
 	cat := strings.Repeat("ง", 150)
 	loc := strings.Repeat("จ", 250)
-	var assigned []string
+	assigned := make([]string, 0, 25)
 	for i := range 25 {
 		assigned = append(assigned, "dept-"+string(rune('a'+i)))
 	}

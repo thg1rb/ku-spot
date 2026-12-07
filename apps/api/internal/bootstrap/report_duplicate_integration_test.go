@@ -138,7 +138,7 @@ func TestDuplicateReportDraftPostgres(t *testing.T) {
 		send(t, app, "POST", path, body, owner).want(t, 400, "INVALID_REQUEST")
 	}
 	send(t, app, "POST", path, "", owner).want(t, 415, "UNSUPPORTED_MEDIA_TYPE")
-	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader("{}"))
 	req.Header.Set("Origin", "https://elsewhere.example")
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(owner)

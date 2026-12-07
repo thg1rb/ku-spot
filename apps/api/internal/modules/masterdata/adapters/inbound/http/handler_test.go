@@ -125,7 +125,7 @@ func TestMasterDataRejectsInvalidRequests(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			request := httptest.NewRequest(tc.method, "/api/v1"+tc.path, strings.NewReader(tc.body))
+			request := httptest.NewRequestWithContext(t.Context(), tc.method, "/api/v1"+tc.path, strings.NewReader(tc.body))
 			request.Header.Set("Origin", origin)
 			media := "application/json"
 			if tc.media != "" {
@@ -176,7 +176,7 @@ func TestMapMasterDataError(t *testing.T) {
 		})
 	}
 	failure := errors.New("database unavailable")
-	if got := mapError(failure); got != failure {
+	if got := mapError(failure); !errors.Is(got, failure) {
 		t.Fatalf("unexpected errors must reach platform handler, got %v", got)
 	}
 }

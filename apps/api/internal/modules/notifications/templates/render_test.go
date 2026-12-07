@@ -194,7 +194,7 @@ func TestResolutionGalleryMixesInlineImagesAndPreviewLinks(t *testing.T) {
 	link := base + "/tickets/" + ticket
 	images := []domain.EvidenceImage{
 		{ID: first, PreviewURL: route + first, DepartmentName: "Electrical"},
-		{ID: second, PreviewURL: route + second, DepartmentName: "Facilities"},
+		{ID: second, PreviewURL: route + second, DepartmentName: "Facilities <b>night</b>"},
 	}
 	fields := map[string]any{
 		"baseURL": base, "ctaURL": link + "#feedback", "ticketNumber": ticket,
@@ -212,7 +212,8 @@ func TestResolutionGalleryMixesInlineImagesAndPreviewLinks(t *testing.T) {
 	}
 	if !strings.Contains(rich, `src="cid:`+cid+`"`) || !strings.Contains(rich, "เปิดดูรูปภาพประกอบ #2") ||
 		strings.Contains(rich, "javascript:") || strings.Contains(rich, "ZgotmplZ") ||
-		!strings.Contains(plain, "Electrical · "+base+route+first) || !strings.Contains(plain, "Facilities · "+base+route+second) ||
+		!strings.Contains(plain, "Electrical · "+base+route+first) || !strings.Contains(plain, "Facilities <b>night</b> · "+base+route+second) ||
+		!strings.Contains(rich, "Facilities &lt;b&gt;night&lt;/b&gt;") || strings.Contains(rich, "Facilities <b>night</b>") ||
 		!strings.Contains(plain, "รูปภาพประกอบการแก้ไข (2 รูป)") {
 		t.Fatal("incorrect resolution gallery")
 	}

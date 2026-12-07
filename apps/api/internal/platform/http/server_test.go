@@ -33,7 +33,7 @@ func TestProbeAndAPIContracts(t *testing.T) {
 		{"/readyz", down, 503, `{"status":"unavailable","checks":{"db":"ok","ai":"unavailable"}}`},
 		{"/api/v1/unknown", ok, 404, `{"error":{"code":"NOT_FOUND","message":"The requested resource was not found.","details":{},"requestId":"test-id"}}`},
 	} {
-		req := httptest.NewRequest("GET", tc.path, nil)
+		req := httptest.NewRequestWithContext(t.Context(), "GET", tc.path, nil)
 		req.Header.Set("X-Request-Id", "test-id")
 		res, err := NewServer(ok, tc.check).Test(req)
 		if err != nil {
@@ -75,7 +75,7 @@ func TestAPITimeoutOverride(t *testing.T) {
 	app.Get("/api/v1/upload/:id", check)
 	app.Post("/api/v1/upload/:id", check)
 	for _, method := range []string{"GET", "POST"} {
-		res, err := app.Test(httptest.NewRequest(method, "/api/v1/upload/1", nil))
+		res, err := app.Test(httptest.NewRequestWithContext(t.Context(), method, "/api/v1/upload/1", nil))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -101,7 +101,7 @@ func TestSafeErrorAndPanicDiagnostics(t *testing.T) {
 		path   string
 		status int
 	}{{"/api/v1/error", 503}, {"/api/v1/panic", 500}} {
-		req := httptest.NewRequest("GET", tc.path, nil)
+		req := httptest.NewRequestWithContext(t.Context(), "GET", tc.path, nil)
 		req.Header.Set("X-Request-Id", "test-request")
 		res, err := app.Test(req)
 		if err != nil {
@@ -130,7 +130,7 @@ func TestHealthzSuccessLogSuppressed(t *testing.T) {
 	ok := checkFunc(func(context.Context) error { return nil })
 	app := NewServer(ok, ok)
 
-	res, err := app.Test(httptest.NewRequest("GET", "/healthz", nil))
+	res, err := app.Test(httptest.NewRequestWithContext(t.Context(), "GET", "/healthz", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestHealthzSuccessLogSuppressed(t *testing.T) {
 		t.Fatalf("expected no log for successful GET /healthz, got: %s", logs.String())
 	}
 
-	res, err = app.Test(httptest.NewRequest("POST", "/healthz", nil))
+	res, err = app.Test(httptest.NewRequestWithContext(t.Context(), "POST", "/healthz", nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +159,7 @@ func TestHealthzSuccessLogSuppressed(t *testing.T) {
 	}
 
 	logs.Reset()
-	res, err = app.Test(httptest.NewRequest("GET", "/readyz", nil))
+	res, err = app.Test(httptest.NewRequestWithContext(t.Context(), "GET", "/readyz", nil))
 	if err != nil {
 		t.Fatal(err)
 	}

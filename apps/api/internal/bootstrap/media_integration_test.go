@@ -62,7 +62,7 @@ func mediaUploadAt(t *testing.T, app *fiber.App, cookie *http.Cookie, origin, pa
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, path, &body)
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, path, &body)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	req.Header.Set("Origin", origin)
 	if cookie != nil {
