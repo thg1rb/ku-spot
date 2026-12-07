@@ -177,17 +177,24 @@ export function ReportForm({
         };
         if (edit && reportId) await editPendingReport(reportId, submission);
         else {
-          const targeted =
-            targetState === "detached"
-              ? { ...submission, requestedTargetTicketId: null }
-              : liveTarget
-                ? { ...submission, requestedTargetTicketId: liveTarget.id }
-                : submission;
+          function buildTargetedSubmission() {
+            if (targetState === "detached") return { ...submission, requestedTargetTicketId: null };
+            if (liveTarget) return { ...submission, requestedTargetTicketId: liveTarget.id };
+            return submission;
+          }
+
+          const targeted = buildTargetedSubmission();
           if (reportId) await submitDraftReport(reportId, targeted);
           else await createAndSubmitReport(targeted);
         }
       }
-      toast.success(draft ? "บันทึกฉบับร่างแล้ว" : edit ? "บันทึกการแก้ไขแล้ว" : "ส่งรายงานแล้ว");
+      function successMessage() {
+        if (draft) return "บันทึกฉบับร่างแล้ว";
+        if (edit) return "บันทึกการแก้ไขแล้ว";
+        return "ส่งรายงานแล้ว";
+      }
+
+      toast.success(successMessage());
       router.replace("/my-reports");
     } catch (error) {
       if (
@@ -232,7 +239,11 @@ export function ReportForm({
               <AlertDescription>
                 {blockedTarget
                   ? "เรื่องที่เลือกสิ้นสุดแล้วหรือไม่พบ กรุณาเริ่มรายงานใหม่"
-                  : `รายงานเพิ่มเติมสำหรับเรื่อง ${target?.ticketNumber ?? ""} ผู้ตรวจสอบจะพิจารณาการจัดกลุ่มขั้นสุดท้าย${!edit && liveTarget ? " (หากบันทึกฉบับร่าง ระบบจะไม่เก็บการอ้างอิงเรื่องปลายทาง)" : ""}`}
+                  : `รายงานเพิ่มเติมสำหรับเรื่อง ${target?.ticketNumber ?? ""} ผู้ตรวจสอบจะพิจารณาการจัดกลุ่มขั้นสุดท้าย${(function draftTargetHint() {
+                      if (!edit && liveTarget)
+                        return " (หากบันทึกฉบับร่าง ระบบจะไม่เก็บการอ้างอิงเรื่องปลายทาง)";
+                      return "";
+                    })()}`}
               </AlertDescription>
             </Alert>
           )

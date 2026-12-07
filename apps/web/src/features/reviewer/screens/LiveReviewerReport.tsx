@@ -630,6 +630,13 @@ function LiveReviewWorkspace({
       ? { ...report.latestAiRun, isOutdated: true }
       : report.latestAiRun;
 
+  function decisionLabel() {
+    if (busy) return "กำลังบันทึก…";
+    if (mode === "reject") return "ปฏิเสธรายงาน";
+    if (mode === "existing") return "ยืนยันเข้าเรื่องเดิม";
+    return "ยืนยันเปิดเรื่องใหม่";
+  }
+
   return (
     <>
       <AIRecommendationStrip
@@ -857,13 +864,7 @@ function LiveReviewWorkspace({
               disabled={disabled}
               onClick={() => void decide()}
             >
-              {busy
-                ? "กำลังบันทึก…"
-                : mode === "reject"
-                  ? "ปฏิเสธรายงาน"
-                  : mode === "existing"
-                    ? "ยืนยันเข้าเรื่องเดิม"
-                    : "ยืนยันเปิดเรื่องใหม่"}
+              {decisionLabel()}
             </Button>
           </div>
         </section>
@@ -902,12 +903,13 @@ function ReviewerReportResource({ reportNumber }: { reportNumber: string }) {
       [reportNumber],
     ),
   );
-  const report =
-    resource.result.status === "ready"
-      ? resource.result.value
-      : resource.isRefreshing
-        ? resource.previousValue
-        : undefined;
+  function currentReport() {
+    if (resource.result.status === "ready") return resource.result.value;
+    if (resource.isRefreshing) return resource.previousValue;
+    return undefined;
+  }
+
+  const report = currentReport();
   const master = useApiResource(getPublicMasterData, !!report);
   if (
     resource.result.status === "error" &&
@@ -917,6 +919,26 @@ function ReviewerReportResource({ reportNumber }: { reportNumber: string }) {
   }
   if (resource.result.status === "loading" && !resource.isRefreshing)
     return <ReviewerReportLoading />;
+  function renderReviewerReport() {
+    if (resource.result.status === "error")
+      return (
+        <ReviewerError
+          message={reviewerErrorMessage(resource.result.error)}
+          retry={resource.reload}
+        />
+      );
+    if (report)
+      return (
+        <ReportReview
+          report={report}
+          master={master}
+          reload={resource.reload}
+          refreshing={resource.isRefreshing}
+        />
+      );
+    return <EmptyState title="ไม่พบรายงานรอตรวจสอบ" />;
+  }
+
   return (
     <PageFrame wide>
       <BackButton
@@ -924,21 +946,7 @@ function ReviewerReportResource({ reportNumber }: { reportNumber: string }) {
         label="กลับคิวตรวจสอบ"
         breadcrumb={{ parent: "คิวตรวจสอบ", current: reportNumber }}
       />
-      {resource.result.status === "error" ? (
-        <ReviewerError
-          message={reviewerErrorMessage(resource.result.error)}
-          retry={resource.reload}
-        />
-      ) : report ? (
-        <ReportReview
-          report={report}
-          master={master}
-          reload={resource.reload}
-          refreshing={resource.isRefreshing}
-        />
-      ) : (
-        <EmptyState title="ไม่พบรายงานรอตรวจสอบ" />
-      )}
+      {renderReviewerReport()}
     </PageFrame>
   );
 }

@@ -33,7 +33,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
-import { FeedbackScores } from "@/features/tickets/components/TicketPanels";
+import { FeedbackScores } from "@/features/tickets/components/TicketFeedbackPanel";
 import { getDepartmentAnalytics, type DepartmentAnalytics } from "@/lib/api/analytics";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { DissatisfactionReasons } from "@/components/shared/DissatisfactionReasons";
@@ -112,12 +112,13 @@ function DepartmentOverview({ data }: { data: DepartmentAnalytics }) {
     stats.ticketCount > 0 ? Math.round((stats.resolvedCount / stats.ticketCount) * 100) : 0;
 
   const filteredTickets = tickets.filter((item) => {
-    const scopeMatch =
-      scope === "all"
-        ? true
-        : scope === "active"
-          ? isActiveTicket(item.status)
-          : item.status === "RESOLVED";
+    function matchesScope() {
+      if (scope === "all") return true;
+      if (scope === "active") return isActiveTicket(item.status);
+      return item.status === "RESOLVED";
+    }
+
+    const scopeMatch = matchesScope();
     return scopeMatch && matchesSearch(query, item.ticketNumber, item.title);
   });
 

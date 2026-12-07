@@ -211,7 +211,17 @@ function RankingChart({ rows, location = false }: { rows: BreakdownRow[]; locati
           axisLine={false}
           width={location ? 104 : 58}
           interval={0}
-          tickFormatter={(label) => (location ? shorten(label, narrow ? 9 : 13) : label)}
+          tickFormatter={(label) =>
+            location
+              ? shorten(
+                  label,
+                  (function locationLabelLength() {
+                    if (narrow) return 9;
+                    return 13;
+                  })(),
+                )
+              : label
+          }
         />
         <ChartTooltip cursor={cursor} content={<ChartTooltipContent className={tooltipClass} />} />
         <Bar dataKey="count" radius={[0, 5, 5, 0]} maxBarSize={26} isAnimationActive={false}>
@@ -247,17 +257,15 @@ function Breakdown({
   subtitle?: string;
 }) {
   const headings = ["กลุ่ม", countLabel, ...(comparison ? ["จำนวนรายงาน"] : [])];
-  return (
-    <section className="campus-panel grid min-w-0 content-start overflow-hidden">
-      <header className="border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
-        <h3 className="text-base leading-relaxed font-semibold">{title}</h3>
-        {subtitle && <p className="text-xs leading-relaxed text-muted-foreground">{subtitle}</p>}
-      </header>
-      {empty ? (
+  function renderBreakdown() {
+    if (empty)
+      return (
         <div className="p-4 sm:p-5">
           <EmptyState title="ไม่มีข้อมูลในช่วงเวลานี้" />
         </div>
-      ) : table ? (
+      );
+    if (table)
+      return (
         <AdminTable bare label={title} headings={headings} numeric={headings.slice(1)}>
           {rows.map((row) => (
             <TableRow key={row.id} role="row">
@@ -273,9 +281,17 @@ function Breakdown({
             </TableRow>
           ))}
         </AdminTable>
-      ) : (
-        <div className="min-w-0 p-3 sm:p-4">{children}</div>
-      )}
+      );
+    return <div className="min-w-0 p-3 sm:p-4">{children}</div>;
+  }
+
+  return (
+    <section className="campus-panel grid min-w-0 content-start overflow-hidden">
+      <header className="border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
+        <h3 className="text-base leading-relaxed font-semibold">{title}</h3>
+        {subtitle && <p className="text-xs leading-relaxed text-muted-foreground">{subtitle}</p>}
+      </header>
+      {renderBreakdown()}
     </section>
   );
 }

@@ -26,10 +26,8 @@ import { CategoryBadge } from "@/features/public-feed";
 import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
 import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
 import { TicketLifecycle } from "@/features/tickets/components/TicketLifecycle";
-import {
-  DepartmentAssignmentProgress,
-  PublicActivityTimeline,
-} from "@/features/tickets/components/TicketPanels";
+import { DepartmentAssignmentProgress } from "@/features/tickets/components/DepartmentAssignmentProgress";
+import { PublicActivityTimeline } from "@/features/tickets/components/PublicActivityTimeline";
 import { LiveRequestInfo } from "@/features/tickets/components/TicketStatusActions";
 import { getPublicMasterData } from "@/lib/api/masterdata";
 import { getReviewerTicket, updateTicketDepartments } from "@/lib/api/reviewer";

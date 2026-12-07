@@ -271,8 +271,13 @@ it("keeps the last row on a valid page and steps back only when the fresh respon
     if (options.method === "PATCH")
       return Response.json({ ...secondUser, isActive: ++edits % 2 === 0 });
     const index = new URL(path, "http://localhost").searchParams.get("page") ?? "";
-    const items =
-      index === "1" ? [user] : edits >= 2 ? [] : [{ ...secondUser, isActive: edits === 0 }];
+    function pageItems() {
+      if (index === "1") return [user];
+      if (edits >= 2) return [];
+      return [{ ...secondUser, isActive: edits === 0 }];
+    }
+
+    const items = pageItems();
     requested.push(index);
     return Response.json({
       items,

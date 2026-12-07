@@ -52,53 +52,7 @@ export default function LoginScreen({ next, error }: { next?: string; error?: st
   return (
     <div className="min-h-dvh bg-background">
       <div className="mx-auto grid min-h-dvh w-full max-w-[1200px] content-center items-center gap-8 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(22rem,27rem)] lg:gap-12 lg:py-12">
-        <section
-          aria-label={`เกี่ยวกับ ${platformName}`}
-          className="hidden min-w-0 gap-6 lg:order-1 lg:grid"
-        >
-          <div className="grid gap-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
-                <MapPinned size={20} aria-hidden="true" />
-              </span>
-              <div className="grid min-w-0">
-                <span className="text-base font-bold leading-tight text-foreground" translate="no">
-                  {platformName}
-                </span>
-                <span lang="en" className="text-xs text-muted-foreground">
-                  {platformTagline}
-                </span>
-              </div>
-              <Badge variant="outline" data-tone="neutral" className="sm:ml-auto">
-                มหาวิทยาลัยเกษตรศาสตร์ · วิทยาเขตบางเขน
-              </Badge>
-            </div>
-
-            <div className="grid gap-2">
-              <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-                แจ้งปัญหาในวิทยาเขต ติดตามการแก้ไขได้ในที่เดียว
-              </h2>
-              <p className="max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                แพลตฟอร์มรับแจ้ง คัดกรอง และติดตามผลการแก้ไขปัญหาทางกายภาพภายใน มก. บางเขน
-                พร้อมเปิดเผยสถานะการทำงานอย่างโปร่งใส
-              </p>
-            </div>
-          </div>
-
-          <ul className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">
-            {capabilities.map(({ icon: Icon, title, text }) => (
-              <li key={title} className="grid content-start gap-1.5 bg-card p-3.5 sm:p-4">
-                <div className="flex items-center gap-2 text-primary">
-                  <Icon size={16} className="shrink-0" aria-hidden="true" />
-                  <span className="text-sm font-semibold text-foreground">{title}</span>
-                </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">{text}</p>
-              </li>
-            ))}
-          </ul>
-
-          <LoginTicketPreview />
-        </section>
+        <LoginOverview />
 
         <section
           aria-label="เข้าสู่ระบบ"
@@ -172,5 +126,57 @@ export default function LoginScreen({ next, error }: { next?: string; error?: st
         </section>
       </div>
     </div>
+  );
+}
+
+function LoginOverview() {
+  return (
+    <section
+      aria-label={`เกี่ยวกับ ${platformName}`}
+      className="hidden min-w-0 gap-6 lg:order-1 lg:grid"
+    >
+      <div className="grid gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground">
+            <MapPinned size={20} aria-hidden="true" />
+          </span>
+          <div className="grid min-w-0">
+            <span className="text-base font-bold leading-tight text-foreground" translate="no">
+              {platformName}
+            </span>
+            <span lang="en" className="text-xs text-muted-foreground">
+              {platformTagline}
+            </span>
+          </div>
+          <Badge variant="outline" data-tone="neutral" className="sm:ml-auto">
+            มหาวิทยาลัยเกษตรศาสตร์ · วิทยาเขตบางเขน
+          </Badge>
+        </div>
+
+        <div className="grid gap-2">
+          <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+            แจ้งปัญหาในวิทยาเขต ติดตามการแก้ไขได้ในที่เดียว
+          </h2>
+          <p className="max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+            แพลตฟอร์มรับแจ้ง คัดกรอง และติดตามผลการแก้ไขปัญหาทางกายภาพภายใน มก. บางเขน
+            พร้อมเปิดเผยสถานะการทำงานอย่างโปร่งใส
+          </p>
+        </div>
+      </div>
+
+      <ul className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">
+        {capabilities.map(({ icon: Icon, title, text }) => (
+          <li key={title} className="grid content-start gap-1.5 bg-card p-3.5 sm:p-4">
+            <div className="flex items-center gap-2 text-primary">
+              <Icon size={16} className="shrink-0" aria-hidden="true" />
+              <span className="text-sm font-semibold text-foreground">{title}</span>
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">{text}</p>
+          </li>
+        ))}
+      </ul>
+
+      <LoginTicketPreview />
+    </section>
   );
 }

@@ -48,18 +48,20 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     cache: "no-store",
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    const error = body?.error;
-    throw new ApiError(response.status, {
-      code: typeof error?.code === "string" ? error.code : "HTTP_ERROR",
-      message: typeof error?.message === "string" ? error.message : "The request failed.",
-      details: error?.details && typeof error.details === "object" ? error.details : {},
-      requestId:
-        typeof error?.requestId === "string"
-          ? error.requestId
-          : response.headers.get("X-Request-Id"),
-    });
+    throw await readApiError(response);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+async function readApiError(response: Response) {
+  const body = await response.json().catch(() => null);
+  const error = body?.error;
+  return new ApiError(response.status, {
+    code: typeof error?.code === "string" ? error.code : "HTTP_ERROR",
+    message: typeof error?.message === "string" ? error.message : "The request failed.",
+    details: error?.details && typeof error.details === "object" ? error.details : {},
+    requestId:
+      typeof error?.requestId === "string" ? error.requestId : response.headers.get("X-Request-Id"),
+  });
 }

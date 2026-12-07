@@ -65,20 +65,7 @@ export async function proxyAPI(request: Request, path: string[]) {
       options.duplex = "half";
     }
     const upstream = await fetch(target, options);
-    const responseHeaders = new Headers();
-    const connectionHeaders = new Set(
-      (upstream.headers.get("connection") ?? "")
-        .split(",")
-        .map((name) => name.trim().toLowerCase()),
-    );
-    for (const [name, value] of upstream.headers) {
-      if (!strippedResponseHeaders.has(name) && !connectionHeaders.has(name)) {
-        responseHeaders.append(name, value);
-      }
-    }
-    for (const cookie of upstream.headers.getSetCookie())
-      responseHeaders.append("Set-Cookie", cookie);
-    if (!responseHeaders.has("Cache-Control")) responseHeaders.set("Cache-Control", "no-store");
+    const responseHeaders = proxyResponseHeaders(upstream);
     return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
   } catch (error) {
     const timedOut = error instanceof Error && error.name === "TimeoutError";
@@ -91,4 +78,20 @@ export async function proxyAPI(request: Request, path: string[]) {
       requestId,
     );
   }
+}
+
+function proxyResponseHeaders(upstream: Response) {
+  const responseHeaders = new Headers();
+  const connectionHeaders = new Set(
+    (upstream.headers.get("connection") ?? "").split(",").map((name) => name.trim().toLowerCase()),
+  );
+  for (const [name, value] of upstream.headers) {
+    if (!strippedResponseHeaders.has(name) && !connectionHeaders.has(name)) {
+      responseHeaders.append(name, value);
+    }
+  }
+  for (const cookie of upstream.headers.getSetCookie())
+    responseHeaders.append("Set-Cookie", cookie);
+  if (!responseHeaders.has("Cache-Control")) responseHeaders.set("Cache-Control", "no-store");
+  return responseHeaders;
 }

@@ -40,7 +40,15 @@ export function PaginationBar({
         <Select
           disabled={disabled}
           value={String(size)}
-          onValueChange={(value) => onSize(value === "100" ? 100 : value === "50" ? 50 : 25)}
+          onValueChange={(value) =>
+            onSize(
+              (function pageSize() {
+                if (value === "100") return 100;
+                if (value === "50") return 50;
+                return 25;
+              })(),
+            )
+          }
         >
           <SelectTrigger aria-label="จำนวนรายการต่อหน้า">
             <SelectValue />

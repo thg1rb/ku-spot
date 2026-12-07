@@ -222,38 +222,7 @@ function TopNav({ user }: { user: NavUser | null }) {
             {platformName}
           </span>
         </Link>
-        <nav aria-label="เมนูหลัก" className="hidden items-center gap-1 lg:flex">
-          {[...publicLinks, ...workspaceLinks(user)].map((link) => (
-            <NavAction key={link.href} link={link} path={path} />
-          ))}
-          {admin ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" className={cn(path.startsWith("/admin") && activeClass)}>
-                  <ShieldCheck size={18} className="size-[18px]" aria-hidden="true" /> ผู้ดูแลระบบ{" "}
-                  <ChevronDown size={18} className="size-[18px]" aria-hidden="true" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start" className="min-w-52">
-                <DropdownMenuGroup>
-                  {adminLinks.map(({ href, label, icon: Icon }) => {
-                    const current = isCurrent(path, href);
-                    return (
-                      <DropdownMenuItem asChild key={href} className={cn(current && activeClass)}>
-                        <Link href={href} aria-current={current ? "page" : undefined}>
-                          <Icon size={18} className="size-[18px]" aria-hidden="true" />
-                          {label}
-                        </Link>
-                      </DropdownMenuItem>
-                    );
-                  })}
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
-            user?.roles.includes("REPORTER") && <NavAction link={reportLink} path={path} />
-          )}
-        </nav>
+        <DesktopNav path={path} user={user} admin={admin} />
         <div className="flex min-w-0 items-center gap-1">
           {user ? (
             <DropdownMenu>
@@ -315,5 +284,42 @@ export function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
     </div>
+  );
+}
+
+function DesktopNav({ path, user, admin }: { path: string; user: NavUser | null; admin: boolean }) {
+  return (
+    <nav aria-label="เมนูหลัก" className="hidden items-center gap-1 lg:flex">
+      {[...publicLinks, ...workspaceLinks(user)].map((link) => (
+        <NavAction key={link.href} link={link} path={path} />
+      ))}
+      {admin ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" className={cn(path.startsWith("/admin") && activeClass)}>
+              <ShieldCheck size={18} className="size-[18px]" aria-hidden="true" /> ผู้ดูแลระบบ{" "}
+              <ChevronDown size={18} className="size-[18px]" aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="min-w-52">
+            <DropdownMenuGroup>
+              {adminLinks.map(({ href, label, icon: Icon }) => {
+                const current = isCurrent(path, href);
+                return (
+                  <DropdownMenuItem asChild key={href} className={cn(current && activeClass)}>
+                    <Link href={href} aria-current={current ? "page" : undefined}>
+                      <Icon size={18} className="size-[18px]" aria-hidden="true" />
+                      {label}
+                    </Link>
+                  </DropdownMenuItem>
+                );
+              })}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        user?.roles.includes("REPORTER") && <NavAction link={reportLink} path={path} />
+      )}
+    </nav>
   );
 }

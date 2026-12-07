@@ -333,19 +333,18 @@ export function LiveReviewerQueue() {
                         report.latestAiRun.reportVersion === report.version && (
                           <Badge
                             variant="outline"
-                            data-tone={
-                              report.latestAiRun.status === "COMPLETED"
-                                ? "success"
-                                : report.latestAiRun.status === "FAILED"
-                                  ? "warning"
-                                  : "info"
-                            }
+                            data-tone={(function analysisTone() {
+                              if (report.latestAiRun.status === "COMPLETED") return "success";
+                              if (report.latestAiRun.status === "FAILED") return "warning";
+                              return "info";
+                            })()}
                           >
-                            {report.latestAiRun.status === "COMPLETED"
-                              ? "AI วิเคราะห์แล้ว"
-                              : report.latestAiRun.status === "FAILED"
-                                ? "AI วิเคราะห์ไม่สำเร็จ"
-                                : "AI กำลังวิเคราะห์"}
+                            {(function analysisLabel() {
+                              if (report.latestAiRun.status === "COMPLETED") return "AI วิเคราะห์แล้ว";
+                              if (report.latestAiRun.status === "FAILED")
+                                return "AI วิเคราะห์ไม่สำเร็จ";
+                              return "AI กำลังวิเคราะห์";
+                            })()}
                           </Badge>
                         )}
                       {report.requestedTargetTicketNumber && (

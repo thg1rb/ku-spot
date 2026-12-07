@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, it, vi } from "vitest";
 import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
 import { LiveRequestInfo } from "@/features/tickets/components/TicketStatusActions";
-import { LiveFeedbackPanel } from "@/features/tickets/components/TicketPanels";
+import { LiveFeedbackPanel } from "@/features/tickets/components/TicketFeedbackPanel";
 import { roleLabels } from "@/features/auth/roleLabels";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import { feedbackSummary } from "@/lib/domain/analytics";

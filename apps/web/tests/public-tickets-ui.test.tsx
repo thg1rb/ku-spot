@@ -133,9 +133,16 @@ function fetchWith(
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
-      return (typeof auth === "function" ? auth() : auth)
-        ? Response.json({ id: "viewer", username: "viewer", roles: ["REPORTER"], isActive: true })
-        : new Response(null, { status: 401 });
+      return (function signedInResponse() {
+        if (typeof auth === "function" ? auth() : auth)
+          return Response.json({
+            id: "viewer",
+            username: "viewer",
+            roles: ["REPORTER"],
+            isActive: true,
+          });
+        return new Response(null, { status: 401 });
+      })();
     if (path === publicPath + "/master-data")
       return Response.json({ categories: [], departments: [], locations: [] });
     return handler(path, options);

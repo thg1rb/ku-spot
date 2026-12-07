@@ -110,15 +110,13 @@ function DepartmentDashboardHeader({
                 เรื่องตามตัวกรอง
               </dt>
               <dd className="text-xl font-semibold text-foreground tabular-nums">
-                {summary ? (
-                  filteredTotal !== undefined ? (
-                    filteredTotal
-                  ) : (
-                    "—"
-                  )
-                ) : (
-                  <Skeleton className="h-6 w-10" />
-                )}
+                {(function renderTicketCount() {
+                  if (summary) {
+                    if (filteredTotal !== undefined) return filteredTotal;
+                    return "—";
+                  }
+                  return <Skeleton className="h-6 w-10" />;
+                })()}
               </dd>
             </div>
           </div>
@@ -289,6 +287,47 @@ function Dashboard() {
     setPage(1);
   }
 
+  function renderDepartmentQueue() {
+    if (resource.result.status === "error")
+      return (
+        <div className="grid justify-items-start gap-2">
+          <LoadErrorState
+            resource="department"
+            error={resource.result.error}
+            reload={resource.reload}
+          />
+          <Button variant="outline" onClick={clear}>
+            ล้างตัวกรอง
+          </Button>
+        </div>
+      );
+    if (visible)
+      return (
+        <>
+          {visible.items.length ? (
+            <ul className="grid gap-3">
+              {visible.items.map((ticket) => (
+                <DepartmentTicketRow key={ticket.id} ticket={ticket} />
+              ))}
+            </ul>
+          ) : (
+            <EmptyState title="ไม่พบงานที่ตรงกับเงื่อนไข" />
+          )}
+          <PaginationBar
+            page={page}
+            size={pageSize}
+            total={visible.pagination.totalItems}
+            onPage={setPage}
+            onSize={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+          />
+        </>
+      );
+    return <DepartmentListSkeleton />;
+  }
+
   return (
     <PageFrame wide>
       <Tabs
@@ -408,42 +447,7 @@ function Dashboard() {
               ))}
             </div>
           )}
-          {resource.result.status === "error" ? (
-            <div className="grid justify-items-start gap-2">
-              <LoadErrorState
-                resource="department"
-                error={resource.result.error}
-                reload={resource.reload}
-              />
-              <Button variant="outline" onClick={clear}>
-                ล้างตัวกรอง
-              </Button>
-            </div>
-          ) : visible ? (
-            <>
-              {visible.items.length ? (
-                <ul className="grid gap-3">
-                  {visible.items.map((ticket) => (
-                    <DepartmentTicketRow key={ticket.id} ticket={ticket} />
-                  ))}
-                </ul>
-              ) : (
-                <EmptyState title="ไม่พบงานที่ตรงกับเงื่อนไข" />
-              )}
-              <PaginationBar
-                page={page}
-                size={pageSize}
-                total={visible.pagination.totalItems}
-                onPage={setPage}
-                onSize={(size) => {
-                  setPageSize(size);
-                  setPage(1);
-                }}
-              />
-            </>
-          ) : (
-            <DepartmentListSkeleton />
-          )}
+          {renderDepartmentQueue()}
         </TabsContent>
       </Tabs>
     </PageFrame>
