@@ -44,6 +44,75 @@ test assertions. Go reported 789 `revive` findings, 105 `gocognit`,
 25 `gosec`, and two `dupl` findings. Knip reported 62 unused export
 findings, 18 unused type findings, and one unused file finding.
 
+## Re-baseline (Before vs. After Waves 1–5)
+
+Collected on 2026-12-08 with the same pinned toolchain and SonarQube
+Community Build listed above. Both Wave 5 scans ran Go race coverage
+against a disposable PostgreSQL 18.7 database with Goose migrations and
+per-test schemas. The pre-promotion scan ran on synced `develop` at
+`fa0f0eb` (SonarQube task
+`0385a044-285b-42de-a9e3-116bee5327c1`). The post-promotion scan
+ran with the PR 12 changes applied to that base (task
+`d99360ce-6be8-4b35-a346-6213cb32839f`).
+
+Service SonarQube coverage uses indexed source files. Project issue
+totals can include test diagnostics. Go native coverage measures statements.
+SonarQube reports no branch denominator for Go in either scan.
+
+### SonarQube project
+
+| Metric | Initial baseline | Post-Wave 5 |
+| --- | ---: | ---: |
+| Open issues | 18 | 0 |
+| Bugs | 6 | 0 |
+| Vulnerabilities | 1 | 0 |
+| Code smells | 11 | 0 |
+| Security hotspots | 0 | 0 |
+| Cognitive complexity | 4,703 | 4,413 |
+| Technical debt (minutes) | 150 | 0 |
+| Source lines | 42,073 | 47,227 |
+| Duplicated lines | 426 | 164 |
+| Duplication | 0.9% | 0.3% |
+| Combined coverage | 85.2% | 87.9% |
+| Line coverage | 86.9% | 89.9% |
+| Condition coverage | 79.9% | 81.2% |
+| Advisory quality gate | OK | OK |
+
+### SonarQube by service
+
+| Service | Open issues | Bugs | Vulnerabilities | Code smells | Cognitive complexity | Source duplication | Line coverage | Branch coverage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| web | 13 → 0 | 2 → 0 | 0 → 0 | 10 → 0 | 1,743 → 1,735 | 0.65% → 0.41% | 88.37% (4,082/4,619) → 90.15% (4,520/5,014) | 79.92% (3,447/4,313) → 81.16% (3,506/4,320) |
+| api | 0 → 0 | 0 → 0 | 0 → 0 | 0 → 0 | 2,638 → 2,360 | 0.00% → 0.00% | 85.30% (7,622/8,936) → 88.95% (8,223/9,244) | — → — |
+| ai | 5 → 0 | 4 → 0 | 1 → 0 | 0 → 0 | 322 → 318 | 8.23% → 1.37% | 92.30% (1,307/1,416) → 95.11% (1,420/1,493) | 79.46% (267/336) → 81.55% (274/336) |
+
+### Native coverage
+
+| Service | Line coverage | Branch coverage | Statement coverage |
+| --- | ---: | ---: | ---: |
+| web | 86.96% (3,153/3,626) → 89.21% (3,647/4,088) | 79.92% (3,447/4,313) → 81.16% (3,506/4,320) | 84.99% (3,448/4,057) → 87.20% (3,999/4,586) |
+| api | — → — | — → — | 83.73% (6,054/7,230) → 86.78% (6,558/7,557) |
+| ai | 92.30% (1,307/1,416) → 95.11% (1,420/1,493) | 79.46% (267/336) → 81.55% (274/336) | — → — |
+
+### Local analyzers
+
+| Analyzer | Initial findings | Synced develop findings | Post-Wave 5 findings |
+| --- | ---: | ---: | ---: |
+| `web-eslint-audit` | 202 | 0 | 0 |
+| `web-knip` | 81 | 0 | 0 |
+| `api-golangci-audit` | 1,022 | 0 | 0 |
+| `ai-ruff-audit` | 361 | 0 | 0 |
+| `ai-pyright-audit` | 2 | 0 | 0 |
+
+The initial and synced-develop Ruff audits covered `src` and `tests`.
+The initial count includes 353 pytest assertions. The current configuration
+exempts `S101` in `tests/**`, and the post-promotion audit covers the full
+AI service, including `evaluation/`. The full-scope pre-promotion probe
+found four evaluation assertions. The demo now checks for missing results
+explicitly.
+
+The evidence in sections 1–4 describes the initial baseline.
+
 ## 1. Complexity and large files
 
 | File | Evidence | Responsibility to isolate |
@@ -163,20 +232,20 @@ findings provide no confirmed production P0 item in this baseline.
 
 ## 5. Prioritized backlog and ratchet
 
-| Priority and PR | Acceptance target | Regression risk |
-| --- | --- | --- |
-| P1 · Merge workflow | `LiveReviewerMerge.tsx:391`, complexity 29 → ≤15 per extracted unit and main component 602 → ≤100 effective lines | Stale preview, slot revalidation, and auto-resolution warnings |
-| P1 · Report decision | `LiveReviewerReport.tsx:389` and `:546`, complexity 22 and 49 → ≤15 per extracted unit | Optimistic locking, self-report exclusion, and reviewer field validation |
-| P1 · Split workflow | `LiveReviewerSplit.tsx:52`, complexity 36 → ≤15 per extracted unit | Preview cancellation, membership, and stale evidence |
-| P1 · Ticket panels | `TicketPanels.tsx:166` and `:360`, 129 and 211 → ≤100 effective lines per component | Immutable feedback and public timeline ordering |
-| P1 · Review confirmation | `review/application/service.go:273`, `gocognit` 79 → ≤15 per extracted unit | Lock order, transaction rollback, and SoD |
-| P1 · Report mutations | `reports/application/service.go:262`, `gocognit` 92 → ≤15 per extracted unit | Versioning, attachment ownership, and AI enqueue timing |
-| P1 · Gateway mapping | `bootstrap/bootstrap.go:342`, complexity 19 → ≤15, with fallback mapping tested independently | Initialization and request mapping |
-| P1 · AI validation | `api/schemas.py:66` and `application/triage_service.py`, complexity 12 → ≤10 for embedding validation, then isolate provider orchestration | Exact contract fixtures, error mapping, and severity invariants |
-| P2 · Masterdata duplication | PostgreSQL repository lines 49 and 85, `dupl` count 2 → 0 | Sorting, filters, and projection |
-| P2 · Failure-path coverage | Add PostgreSQL cancellation and lookup-failure assertions. Resolve both `bodyclose` diagnostics in the HTTP tests and verify the background cancellation path. | Preserve legitimate async service ownership |
-| P2 · Dead code and typing | Verify the unused ticket barrel and reduce the two `reportArgumentType` diagnostics to zero at `apps/ai/src/ku_spot_ai/main.py:21` and `apps/ai/tests/test_triage_api.py:433`. | Preserve convention-based imports, CSS tooling, and API validation |
-| P3 · New-code gate | After two reproducible baselines, trial ≥80% new-code coverage, ≤3% new-code duplication, and zero new confirmed security or architecture violations. Propose a required check after four weeks of stable advisory operation. | Use a separate reviewed CI change. Keep legacy debt advisory. |
+| Priority and PR | Acceptance target | Regression risk | Status |
+| --- | --- | --- | --- |
+| P1 · Merge workflow | `LiveReviewerMerge.tsx:391`, complexity 29 → ≤15 per extracted unit and main component 602 → ≤100 effective lines | Stale preview, slot revalidation, and auto-resolution warnings | Complete |
+| P1 · Report decision | `LiveReviewerReport.tsx:389` and `:546`, complexity 22 and 49 → ≤15 per extracted unit | Optimistic locking, self-report exclusion, and reviewer field validation | Complete |
+| P1 · Split workflow | `LiveReviewerSplit.tsx:52`, complexity 36 → ≤15 per extracted unit | Preview cancellation, membership, and stale evidence | Complete |
+| P1 · Ticket panels | `TicketPanels.tsx:166` and `:360`, 129 and 211 → ≤100 effective lines per component | Immutable feedback and public timeline ordering | Complete |
+| P1 · Review confirmation | `review/application/service.go:273`, `gocognit` 79 → ≤15 per extracted unit | Lock order, transaction rollback, and SoD | Complete |
+| P1 · Report mutations | `reports/application/service.go:262`, `gocognit` 92 → ≤15 per extracted unit | Versioning, attachment ownership, and AI enqueue timing | Complete |
+| P1 · Gateway mapping | `bootstrap/bootstrap.go:342`, complexity 19 → ≤15, with fallback mapping tested independently | Initialization and request mapping | Complete |
+| P1 · AI validation | `api/schemas.py:66` and `application/triage_service.py`, complexity 12 → ≤10 for embedding validation, then isolate provider orchestration | Exact contract fixtures, error mapping, and severity invariants | Complete |
+| P2 · Masterdata duplication | PostgreSQL repository lines 49 and 85, `dupl` count 2 → 0 | Sorting, filters, and projection | Complete |
+| P2 · Failure-path coverage | Add PostgreSQL cancellation and lookup-failure assertions. Resolve both `bodyclose` diagnostics in the HTTP tests and verify the background cancellation path. | Preserve legitimate async service ownership | Both `bodyclose` findings cleared. Continue targeted failure-path coverage. |
+| P2 · Dead code and typing | Verify the unused ticket barrel and reduce the two `reportArgumentType` diagnostics to zero at `apps/ai/src/ku_spot_ai/main.py:21` and `apps/ai/tests/test_triage_api.py:433`. | Preserve convention-based imports, CSS tooling, and API validation | Complete |
+| P3 · New-code gate | After two reproducible baselines, trial ≥80% new-code coverage, ≤3% new-code duplication, and zero new confirmed security or architecture violations. Propose a required check after four weeks of stable advisory operation. | Use a separate reviewed CI change. Keep legacy debt advisory. | Follow-up. SonarQube remains advisory. |
 
 P0 is reserved for confirmed production bugs, security defects, resource
 leaks, and architecture violations. Review analyzer evidence before promoting

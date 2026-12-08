@@ -27,7 +27,6 @@ go_status=0
   --output.text.path= --output.json.path="$root/.quality/api-golangci-audit.json") \
   > .quality/api-golangci-audit.stderr.log 2>&1 || go_status=$?
 statuses+=("api-golangci-audit:$go_status")
-run_audit ai-ruff-audit apps/ai uv run --locked ruff check \
-  --select E,F,I,UP,B,C90,SIM,S,PERF,RET,ARG --ignore E501 --output-format json src tests
+run_audit ai-ruff-audit apps/ai uv run --locked ruff check --output-format json .
 run_audit ai-pyright-audit apps/ai uv run --locked pyright --outputjson
 python3 "$root/scripts/quality_reports.py" lint "${statuses[@]}"

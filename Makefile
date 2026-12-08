@@ -1,6 +1,7 @@
 COMPOSE = docker compose
 DEV = $(COMPOSE) -f compose.yaml -f compose.dev.yaml
 QUALITY = $(COMPOSE) -p ku-spot-quality -f compose.quality.yaml
+GOLANGCI_LINT_VERSION = 2.15.0
 GOOSE = go run github.com/pressly/goose/v3/cmd/goose@v3.30.1
 
 .PHONY: env up dev logs ps down check check-compose check-web check-api check-ai format smoke smoke-outage migration-create migrate migrate-down migrate-redo migrate-status
@@ -29,13 +30,17 @@ check-compose:
 	$(QUALITY) --profile scanner config --quiet
 
 check-web:
-	cd apps/web && bun install --frozen-lockfile && bun run format:check && bun run lint && bun run typecheck && bun run test && API_BASE_URL=http://127.0.0.1:8080 bun run build
+	cd apps/web && bun install --frozen-lockfile && bun run format:check && bun run lint && bun run audit:deadcode && bun run typecheck && bun run test && API_BASE_URL=http://127.0.0.1:8080 bun run build
 
 check-api:
-	cd apps/api && test -z "$$(gofmt -l cmd docs internal)" && go mod verify && go vet ./... && (if command -v golangci-lint >/dev/null 2>&1; then golangci-lint run; fi) && go test -race ./... && go build ./...
+	cd apps/api && test -z "$$(gofmt -l cmd docs internal)" && go mod verify && go vet ./... && (if [ "$$(golangci-lint version --short 2>/dev/null)" = "$(GOLANGCI_LINT_VERSION)" ]; then \
+		golangci-lint run; \
+	else \
+		go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v$(GOLANGCI_LINT_VERSION) run; \
+	fi) && go test -race ./... && go build ./...
 
 check-ai:
-	cd apps/ai && uv lock --check && uv sync --locked && uv run --locked ruff format --check . && uv run --locked ruff check . && uv run --locked pytest && uv run --locked python -c 'from ku_spot_ai.main import app_factory; app_factory()'
+	cd apps/ai && uv lock --check && uv sync --locked && uv run --locked ruff format --check . && uv run --locked ruff check . && uv run --locked pyright && uv run --locked pytest && uv run --locked python -c 'from ku_spot_ai.main import app_factory; app_factory()'
 
 check: check-compose check-web check-api check-ai
 
