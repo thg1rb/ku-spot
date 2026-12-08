@@ -45,8 +45,6 @@ export function ReportListCard({
   aside?: ReactNode;
   children?: ReactNode;
 }) {
-  const photo = report.images[0];
-  const showVersion = report.status === "PENDING_REVIEW";
   const displayTitle = reportListTitle(report, submitted);
   const previewDescription =
     report.description && report.description !== displayTitle ? report.description : null;
@@ -58,20 +56,7 @@ export function ReportListCard({
         statusAccent && statusBorderAccent[report.status],
       )}
     >
-      <div className="relative grid aspect-[16/9] w-full place-items-center overflow-hidden rounded-md border border-border bg-muted text-muted-foreground sm:aspect-[4/3]">
-        {photo ? (
-          <Image
-            unoptimized
-            src={photo.url}
-            alt={photo.alt}
-            fill
-            sizes="(min-width: 1024px) 176px, (min-width: 640px) 144px, 100vw"
-            className="object-cover"
-          />
-        ) : (
-          <ImageIcon size={22} className="text-muted-foreground/40" aria-hidden="true" />
-        )}
-      </div>
+      <ReportListThumbnail photo={report.images[0]} />
       <div className="grid min-w-0 content-start gap-2 [overflow-wrap:anywhere]">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="rounded-sm border border-border bg-muted px-2 py-0.5 font-mono text-xs font-medium text-foreground tabular-nums">
@@ -90,22 +75,7 @@ export function ReportListCard({
         {previewDescription && (
           <p className="line-clamp-2 text-sm text-muted-foreground">{previewDescription}</p>
         )}
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          {report.location && (
-            <span className="inline-flex items-start gap-1.5">
-              <MapPin className="mt-0.5 shrink-0" size={14} aria-hidden="true" />
-              {report.location.locationName}
-            </span>
-          )}
-          <span className="inline-flex items-start gap-1.5">
-            <Clock className="mt-0.5 shrink-0" size={14} aria-hidden="true" />
-            <span>
-              {submitted ? "ส่งเมื่อ" : "อัปเดต"}{" "}
-              {formatThaiDateTime(submitted ? report.submittedAt : report.updatedAt)}
-              {showVersion && ` · เวอร์ชัน ${report.version}`}
-            </span>
-          </span>
-        </div>
+        <ReportListMetadata report={report} submitted={submitted} />
         {badges && <div className="flex min-w-0 flex-wrap gap-2">{badges}</div>}
         {children}
       </div>
@@ -120,5 +90,46 @@ function reportListTitle(report: ListReport, reviewer = false) {
     report.title ||
     report.description ||
     "รายงานยังไม่มีหัวข้อหรือรายละเอียด"
+  );
+}
+
+function ReportListThumbnail({ photo }: { photo?: ListReport["images"][number] }) {
+  return (
+    <div className="relative grid aspect-[16/9] w-full place-items-center overflow-hidden rounded-md border border-border bg-muted text-muted-foreground sm:aspect-[4/3]">
+      {photo ? (
+        <Image
+          unoptimized
+          src={photo.url}
+          alt={photo.alt}
+          fill
+          sizes="(min-width: 1024px) 176px, (min-width: 640px) 144px, 100vw"
+          className="object-cover"
+        />
+      ) : (
+        <ImageIcon size={22} className="text-muted-foreground/40" aria-hidden="true" />
+      )}
+    </div>
+  );
+}
+
+function ReportListMetadata({ report, submitted }: { report: ListReport; submitted: boolean }) {
+  const showVersion = report.status === "PENDING_REVIEW";
+  return (
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      {report.location && (
+        <span className="inline-flex items-start gap-1.5">
+          <MapPin className="mt-0.5 shrink-0" size={14} aria-hidden="true" />
+          {report.location.locationName}
+        </span>
+      )}
+      <span className="inline-flex items-start gap-1.5">
+        <Clock className="mt-0.5 shrink-0" size={14} aria-hidden="true" />
+        <span>
+          {submitted ? "ส่งเมื่อ" : "อัปเดต"}{" "}
+          {formatThaiDateTime(submitted ? report.submittedAt : report.updatedAt)}
+          {showVersion && ` · เวอร์ชัน ${report.version}`}
+        </span>
+      </span>
+    </div>
   );
 }

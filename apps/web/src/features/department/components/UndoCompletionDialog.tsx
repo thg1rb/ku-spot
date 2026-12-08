@@ -1,5 +1,7 @@
 "use client";
 
+import type { Dispatch, SetStateAction } from "react";
+
 import { useId, useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
@@ -92,50 +94,99 @@ export function UndoCompletionDialog({
           {waiting ? "ยกเลิกการยืนยันเสร็จสิ้น" : "ย้อนสถานะเป็นกำลังดำเนินการ"}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85dvh] overflow-y-auto" showCloseButton={!action.pending}>
-        <DialogHeader>
-          <DialogTitle>ยกเลิกการยืนยันเสร็จสิ้นในส่วนของหน่วยงาน</DialogTitle>
-          <DialogDescription>
-            {waiting
-              ? "เมื่อยืนยัน สถานะงานของหน่วยงานคุณจะกลับเป็นรอดำเนินการต่อ โดยสถานะรวมของเรื่องยังคงเป็นรอข้อมูลเพิ่มเติม และเหตุผลที่ระบุจะแสดงในไทม์ไลน์สาธารณะ (กรุณาไม่ระบุข้อมูลส่วนบุคคล)"
-              : "เมื่อยืนยัน สถานะงานของหน่วยงานคุณจะกลับเป็นรอดำเนินการต่อ และเหตุผลที่ระบุจะแสดงในไทม์ไลน์สาธารณะ (กรุณาไม่ระบุข้อมูลส่วนบุคคล)"}
-          </DialogDescription>
-        </DialogHeader>
-        <TextField
-          label="เหตุผลในการยกเลิกการยืนยันเสร็จสิ้น"
-          value={reason}
-          onChange={setReason}
-          required
-          invalid={tooLong || hasNull}
-          describedBy={reasonHint}
-          multiline
-          disabled={action.pending}
-        />
-        <div id={reasonHint} className="text-sm text-muted-foreground">
-          <p aria-live="polite" className="tabular-nums">
-            {length} / 2000
-          </p>
-          {tooLong && (
-            <p role="alert" className="text-destructive">
-              กรอกได้ไม่เกิน 2,000 ตัวอักษร
-            </p>
-          )}
-          {hasNull && (
-            <p role="alert" className="text-destructive">
-              เหตุผลมีอักขระที่ไม่สามารถบันทึกได้
-            </p>
-          )}
-        </div>
-        {error && <ErrorNotice message={error} />}
-        <DialogFooter>
-          <Button
-            disabled={action.pending || !trimmed || tooLong || hasNull}
-            onClick={() => void action.run(submit, () => undefined)}
-          >
-            <ActionLabel pending={action.pending}>ยืนยันการยกเลิก</ActionLabel>
-          </Button>
-        </DialogFooter>
-      </DialogContent>
+      <UndoCompletionContent
+        action={action}
+        waiting={waiting}
+        reason={reason}
+        setReason={setReason}
+        tooLong={tooLong}
+        hasNull={hasNull}
+        reasonHint={reasonHint}
+        length={length}
+        error={error}
+        trimmed={trimmed}
+        submit={submit}
+      />
     </Dialog>
+  );
+}
+
+function UndoCompletionContent({
+  action,
+  waiting,
+  reason,
+  setReason,
+  tooLong,
+  hasNull,
+  reasonHint,
+  length,
+  error,
+  trimmed,
+  submit,
+}: {
+  action: {
+    pending: boolean;
+    run: <T>(
+      action: () => T | Promise<T>,
+      finish: (result: T) => void,
+      announce?: boolean,
+    ) => Promise<void>;
+  };
+  waiting: boolean;
+  reason: string;
+  setReason: Dispatch<SetStateAction<string>>;
+  tooLong: boolean;
+  hasNull: boolean;
+  reasonHint: string;
+  length: number;
+  error: string;
+  trimmed: string;
+  submit: () => Promise<void>;
+}) {
+  return (
+    <DialogContent className="max-h-[85dvh] overflow-y-auto" showCloseButton={!action.pending}>
+      <DialogHeader>
+        <DialogTitle>ยกเลิกการยืนยันเสร็จสิ้นในส่วนของหน่วยงาน</DialogTitle>
+        <DialogDescription>
+          {waiting
+            ? "เมื่อยืนยัน สถานะงานของหน่วยงานคุณจะกลับเป็นรอดำเนินการต่อ โดยสถานะรวมของเรื่องยังคงเป็นรอข้อมูลเพิ่มเติม และเหตุผลที่ระบุจะแสดงในไทม์ไลน์สาธารณะ (กรุณาไม่ระบุข้อมูลส่วนบุคคล)"
+            : "เมื่อยืนยัน สถานะงานของหน่วยงานคุณจะกลับเป็นรอดำเนินการต่อ และเหตุผลที่ระบุจะแสดงในไทม์ไลน์สาธารณะ (กรุณาไม่ระบุข้อมูลส่วนบุคคล)"}
+        </DialogDescription>
+      </DialogHeader>
+      <TextField
+        label="เหตุผลในการยกเลิกการยืนยันเสร็จสิ้น"
+        value={reason}
+        onChange={setReason}
+        required
+        invalid={tooLong || hasNull}
+        describedBy={reasonHint}
+        multiline
+        disabled={action.pending}
+      />
+      <div id={reasonHint} className="text-sm text-muted-foreground">
+        <p aria-live="polite" className="tabular-nums">
+          {length} / 2000
+        </p>
+        {tooLong && (
+          <p role="alert" className="text-destructive">
+            กรอกได้ไม่เกิน 2,000 ตัวอักษร
+          </p>
+        )}
+        {hasNull && (
+          <p role="alert" className="text-destructive">
+            เหตุผลมีอักขระที่ไม่สามารถบันทึกได้
+          </p>
+        )}
+      </div>
+      {error && <ErrorNotice message={error} />}
+      <DialogFooter>
+        <Button
+          disabled={action.pending || !trimmed || tooLong || hasNull}
+          onClick={() => void action.run(submit, () => undefined)}
+        >
+          <ActionLabel pending={action.pending}>ยืนยันการยกเลิก</ActionLabel>
+        </Button>
+      </DialogFooter>
+    </DialogContent>
   );
 }

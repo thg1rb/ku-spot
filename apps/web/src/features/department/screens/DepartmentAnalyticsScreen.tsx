@@ -1,47 +1,26 @@
 "use client";
 
+import type { Severity, TicketStatus } from "@/types/domain";
+
+import type { AnalyticsSatisfaction } from "@/types/domain";
+
 import { useState } from "react";
-import Link from "next/link";
-import {
-  Building2,
-  CheckCircle2,
-  Clock,
-  FileText,
-  Layers,
-  Search,
-  ThumbsUp,
-  Users,
-} from "lucide-react";
+import { CheckCircle2, Clock, FileText, Layers, Users } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
-import {
-  SeverityBadge,
-  StatusBadge,
-  severityLabels,
-  ticketStatusLabels,
-} from "@/components/shared/Badges";
+import { severityLabels, ticketStatusLabels } from "@/components/shared/Badges";
 import { PageFrame } from "@/components/shared/Controls";
 import { matchesSearch } from "@/components/shared/ResultFilters";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { FeedbackScores } from "@/features/tickets/components/TicketFeedbackPanel";
 import { getDepartmentAnalytics, type DepartmentAnalytics } from "@/lib/api/analytics";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { DissatisfactionReasons } from "@/components/shared/DissatisfactionReasons";
-import { formatSatisfactionSample } from "@/lib/domain/analytics";
 import { isActiveTicket } from "@/lib/domain/permissions";
-import { formatDuration, formatThaiDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { DepartmentAccess } from "../liveDepartment";
+import { DepartmentOverviewHeader } from "./DepartmentOverviewHeader";
+import { DepartmentAnalyticsTable } from "./DepartmentAnalyticsTable";
 
 function DepartmentAnalyticsLoading() {
   return (
@@ -140,69 +119,12 @@ function DepartmentOverview({ data }: { data: DepartmentAnalytics }) {
         breadcrumb={{ parent: "งานหน่วยงาน", current: "สถิติผลการดำเนินงาน" }}
       />
 
-      <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
-        <div className="grid lg:grid-cols-[minmax(0,1fr)_22rem]">
-          <div className="grid content-between gap-3 p-5 sm:p-6">
-            <div className="grid gap-1.5">
-              {departmentName && (
-                <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
-                  <Building2 size={14} className="shrink-0" aria-hidden="true" />
-                  <span>{departmentName}</span>
-                </p>
-              )}
-              <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
-                สถิติผลการดำเนินงานหน่วยงาน
-              </h1>
-              <p className="text-sm text-muted-foreground">
-                ภาพรวมปริมาณเรื่อง ความคืบหน้าการแก้ไข และคะแนนประเมินจากผู้แจ้งปัญหา
-              </p>
-            </div>
-          </div>
-
-          <dl className="grid grid-rows-[auto_1fr] border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
-            <div className="grid gap-1.5 px-4 py-3.5">
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-xs text-muted-foreground">อัตราแก้ไขเสร็จสิ้น</dt>
-                <dd className="text-2xl font-semibold text-foreground tabular-nums">
-                  {resolvedRate}%
-                </dd>
-              </div>
-              <div
-                aria-hidden="true"
-                className="h-1.5 w-full overflow-hidden rounded-full bg-border"
-              >
-                <div
-                  className="campus-meter h-full rounded-full bg-[var(--color-success)]"
-                  style={{ width: `${resolvedRate}%` }}
-                />
-              </div>
-              <p className="text-xs text-muted-foreground tabular-nums">
-                {stats.resolvedCount} จาก {stats.ticketCount} เรื่อง
-              </p>
-            </div>
-            <div className="grid grid-cols-2 divide-x divide-border border-t border-border">
-              <div className="grid content-center gap-1 px-4 py-3">
-                <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Clock size={14} className="shrink-0" aria-hidden="true" />
-                  เวลาแก้ไขเฉลี่ย
-                </dt>
-                <dd className="text-base font-semibold text-foreground tabular-nums">
-                  {formatDuration(stats.avgResolutionTimeMs)}
-                </dd>
-              </div>
-              <div className="grid content-center gap-1 px-4 py-3">
-                <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <ThumbsUp size={14} className="shrink-0" aria-hidden="true" />
-                  ความพึงพอใจโดยรวม
-                </dt>
-                <dd className="text-base font-semibold text-foreground tabular-nums">
-                  {formatSatisfactionSample(satisfaction)}
-                </dd>
-              </div>
-            </div>
-          </dl>
-        </div>
-      </header>
+      <DepartmentOverviewHeader
+        departmentName={departmentName}
+        resolvedRate={resolvedRate}
+        stats={stats}
+        satisfaction={satisfaction}
+      />
 
       <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3 lg:grid-cols-5">
         {kpis.map(({ label, value, icon: Icon }) => (
@@ -216,177 +138,128 @@ function DepartmentOverview({ data }: { data: DepartmentAnalytics }) {
         ))}
       </dl>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <section className="campus-panel grid min-w-0 content-start overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
-            <h2 className="text-base font-semibold text-foreground">สัดส่วนสถานะและความรุนแรง</h2>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              ทั้งหมด {tickets.length} เรื่อง
-            </span>
-          </div>
-          <div className="grid gap-5 p-4 sm:p-5">
-            <div className="grid gap-2.5">
-              <h3 className="text-xs font-medium text-muted-foreground">แยกตามสถานะเรื่อง</h3>
-              {statusOrder.map(({ key, label, bar }) => {
-                const count = tickets.filter((item) => item.status === key).length;
-                const percent = tickets.length > 0 ? Math.round((count / ticketTotal) * 100) : 0;
-                return (
-                  <div key={key} className="grid gap-1 text-xs">
-                    <div className="flex items-center justify-between gap-2 tabular-nums">
-                      <span className="font-medium text-foreground">{label}</span>
-                      <span className="text-muted-foreground">
-                        {count} เรื่อง ({percent}%)
-                      </span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className={cn("campus-meter h-full rounded-full", bar)}
-                        style={{ width: `${percent}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="grid gap-2.5 border-t border-border pt-4">
-              <h3 className="text-xs font-medium text-muted-foreground">แยกตามระดับความรุนแรง</h3>
-              {severityOrder.map(({ key, label, bar }) => {
-                const count = tickets.filter((item) => item.severity === key).length;
-                const percent = tickets.length > 0 ? Math.round((count / ticketTotal) * 100) : 0;
-                return (
-                  <div key={key} className="grid gap-1 text-xs">
-                    <div className="flex items-center justify-between gap-2 tabular-nums">
-                      <span className="font-medium text-foreground">{label}</span>
-                      <span className="text-muted-foreground">
-                        {count} เรื่อง ({percent}%)
-                      </span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className={cn("campus-meter h-full rounded-full", bar)}
-                        style={{ width: `${percent}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
-        <section className="campus-panel grid min-w-0 content-start overflow-hidden">
-          <div className="border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
-            <h2 className="text-base font-semibold text-foreground">ผลการประเมินแยกตามด้าน</h2>
-          </div>
-          <div className="grid gap-3 p-4 sm:p-5">
-            <FeedbackScores summary={satisfaction} />
-          </div>
-        </section>
-      </div>
+      <DepartmentBreakdowns
+        tickets={tickets}
+        ticketTotal={ticketTotal}
+        satisfaction={satisfaction}
+      />
 
       <DissatisfactionReasons reasons={satisfaction.dissatisfactionReasons} />
 
-      <section className="campus-panel min-w-0 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
-          <div className="flex flex-wrap items-baseline gap-2">
-            <h2 className="text-base font-semibold text-foreground">รายการเรื่องที่รับผิดชอบ</h2>
-            <span className="text-xs text-muted-foreground tabular-nums">
-              {filteredTickets.length} / {tickets.length} เรื่อง
-            </span>
+      <DepartmentAnalyticsTable
+        filteredTickets={filteredTickets}
+        tickets={tickets}
+        scope={scope}
+        setScope={setScope}
+        query={query}
+        setQuery={setQuery}
+      />
+    </PageFrame>
+  );
+}
+
+function DepartmentBreakdowns({
+  tickets,
+  ticketTotal,
+  satisfaction,
+}: {
+  tickets: {
+    id: string;
+    ticketNumber: string;
+    title: string;
+    status: TicketStatus;
+    severity: Severity;
+    confirmedReportCount: number;
+    confirmedAt: string;
+    resolvedAt: string | null;
+  }[];
+  ticketTotal: number;
+  satisfaction: AnalyticsSatisfaction;
+}) {
+  function renderDistribution<Key extends string>(
+    order: ReadonlyArray<{ key: Key; label: string; bar: string }>,
+    countFor: (key: Key) => number,
+  ) {
+    return order.map(({ key, label, bar }) => (
+      <DepartmentDistributionBar
+        key={key}
+        label={label}
+        bar={bar}
+        count={countFor(key)}
+        ticketTotal={ticketTotal}
+        hasTickets={tickets.length > 0}
+      />
+    ));
+  }
+
+  return (
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <section className="campus-panel grid min-w-0 content-start overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
+          <h2 className="text-base font-semibold text-foreground">สัดส่วนสถานะและความรุนแรง</h2>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            ทั้งหมด {tickets.length} เรื่อง
+          </span>
+        </div>
+        <div className="grid gap-5 p-4 sm:p-5">
+          <div className="grid gap-2.5">
+            <h3 className="text-xs font-medium text-muted-foreground">แยกตามสถานะเรื่อง</h3>
+            {renderDistribution(
+              statusOrder,
+              (key) => tickets.filter((ticket) => ticket.status === key).length,
+            )}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <div
-              role="group"
-              aria-label="กรองรายการเรื่อง"
-              className="inline-flex items-center rounded-md border border-border bg-card p-0.5"
-            >
-              {(
-                [
-                  { id: "all", label: "ทั้งหมด" },
-                  { id: "active", label: "เปิดอยู่" },
-                  { id: "resolved", label: "เสร็จแล้ว" },
-                ] as const
-              ).map((item) => (
-                <Button
-                  key={item.id}
-                  type="button"
-                  size="xs"
-                  variant={scope === item.id ? "default" : "ghost"}
-                  aria-pressed={scope === item.id}
-                  onClick={() => setScope(item.id)}
-                >
-                  {item.label}
-                </Button>
-              ))}
-            </div>
-            <div className="relative w-full min-w-[14rem] sm:w-56">
-              <Search
-                size={15}
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                type="search"
-                aria-label="ค้นหาเรื่องในตาราง"
-                placeholder="ค้นหาเลขเรื่องหรือหัวข้อ…"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                className="h-9 bg-card pl-8 text-xs"
-              />
-            </div>
+
+          <div className="grid gap-2.5 border-t border-border pt-4">
+            <h3 className="text-xs font-medium text-muted-foreground">แยกตามระดับความรุนแรง</h3>
+            {renderDistribution(
+              severityOrder,
+              (key) => tickets.filter((ticket) => ticket.severity === key).length,
+            )}
           </div>
         </div>
-
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>เรื่อง</TableHead>
-              <TableHead>สถานะ</TableHead>
-              <TableHead>ความรุนแรง</TableHead>
-              <TableHead className="text-right">รายงานที่ยืนยัน</TableHead>
-              <TableHead>ยืนยันเมื่อ</TableHead>
-              <TableHead>แก้ไขเสร็จเมื่อ</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {filteredTickets.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
-                  {tickets.length === 0 ? "ยังไม่มีเรื่องที่รับผิดชอบ" : "ไม่พบเรื่องที่ตรงกับตัวกรอง"}
-                </TableCell>
-              </TableRow>
-            )}
-            {filteredTickets.map((item) => (
-              <TableRow key={item.id}>
-                <TableCell className="max-w-xs whitespace-normal">
-                  <Link
-                    className="inline-flex min-h-11 items-center font-medium text-foreground hover:text-primary hover:underline"
-                    href={`/department/tickets/${item.ticketNumber}`}
-                  >
-                    {item.ticketNumber} · {item.title}
-                  </Link>
-                </TableCell>
-                <TableCell>
-                  <StatusBadge status={item.status} />
-                </TableCell>
-                <TableCell>
-                  <SeverityBadge level={item.severity} />
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {item.confirmedReportCount}
-                </TableCell>
-                <TableCell className="text-muted-foreground tabular-nums">
-                  {formatThaiDateTime(item.confirmedAt)}
-                </TableCell>
-                <TableCell className="text-muted-foreground tabular-nums">
-                  {item.resolvedAt ? formatThaiDateTime(item.resolvedAt) : "—"}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
       </section>
-    </PageFrame>
+
+      <section className="campus-panel grid min-w-0 content-start overflow-hidden">
+        <div className="border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
+          <h2 className="text-base font-semibold text-foreground">ผลการประเมินแยกตามด้าน</h2>
+        </div>
+        <div className="grid gap-3 p-4 sm:p-5">
+          <FeedbackScores summary={satisfaction} />
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function DepartmentDistributionBar({
+  label,
+  bar,
+  count,
+  ticketTotal,
+  hasTickets,
+}: {
+  label: string;
+  bar: string;
+  count: number;
+  ticketTotal: number;
+  hasTickets: boolean;
+}) {
+  const percent = hasTickets ? Math.round((count / ticketTotal) * 100) : 0;
+  return (
+    <div className="grid gap-1 text-xs">
+      <div className="flex items-center justify-between gap-2 tabular-nums">
+        <span className="font-medium text-foreground">{label}</span>
+        <span className="text-muted-foreground">
+          {count} เรื่อง ({percent}%)
+        </span>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-muted">
+        <div
+          className={cn("campus-meter h-full rounded-full", bar)}
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+    </div>
   );
 }

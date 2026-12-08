@@ -652,3 +652,38 @@ it("shows the Ticket not-found state with a feed link", async () => {
   expect(screen.getByRole("link", { name: "กลับรายการปัญหา" }).getAttribute("href")).toBe("/feed");
   expect(screen.queryByRole("button", { name: "ลองอีกครั้ง" })).toBeNull();
 });
+
+it("hydrates URL filters and resets to the first page when the feed filters change", async () => {
+  navigation.query = "severity=HIGH&status=RESOLVED,unknown";
+  const fetch = fetchWith((path) => {
+    const query = new URL(path, "http://localhost").searchParams;
+    return Response.json({
+      items: [ticket],
+      pagination: { ...pagination, page: Number(query.get("page")), totalItems: 60, totalPages: 3 },
+    });
+  });
+  open(<PublicFeedScreen />);
+  await screen.findByRole("link", { name: ticket.title });
+  const lastQuery = () => {
+    const paths = fetch.mock.calls.map(([path]) => path);
+    const latest = paths.findLast((path) => path.startsWith(publicPath + "/tickets?"));
+    return new URL(latest ?? "/", "http://localhost").searchParams;
+  };
+  expect(lastQuery().get("status")).toBe("RESOLVED");
+  expect(lastQuery().get("severity")).toBe("HIGH");
+  expect(lastQuery().get("pageSize")).toBe("25");
+
+  fireEvent.click(screen.getByRole("button", { name: "หน้าถัดไป" }));
+  await waitFor(() => expect(lastQuery().get("page")).toBe("2"));
+  fireEvent.click(
+    screen
+      .getAllByRole("button", { name: /ตัวกรอง/ })
+      .find((control) => control.hasAttribute("aria-expanded"))!,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "ล้างตัวกรอง" }));
+  await waitFor(() => {
+    expect(lastQuery().get("page")).toBe("1");
+    expect(lastQuery().has("severity")).toBe(false);
+    expect(lastQuery().get("status")).toBe("CONFIRMED,IN_PROGRESS,WAITING_INFORMATION");
+  });
+});

@@ -144,11 +144,7 @@ function ChartTooltipContent({
       return null;
     }
 
-    const [item] = payload;
-    const key = `${labelKey ?? item?.dataKey ?? item?.name ?? "value"}`;
-    const itemConfig = getPayloadConfigFromPayload(config, item, key);
-    const value =
-      !labelKey && typeof label === "string" ? (config[label]?.label ?? label) : itemConfig?.label;
+    const value = getTooltipLabel(config, payload[0], labelKey, label);
 
     if (labelFormatter) {
       return (
@@ -181,10 +177,12 @@ function ChartTooltipContent({
         {payload
           .filter((item) => item.type !== "none")
           .map((item, index) => {
-            const key = `${nameKey ?? item.name ?? item.dataKey ?? "value"}`;
-            const itemConfig = getPayloadConfigFromPayload(config, item, key);
-            const indicatorColor = color ?? item.payload?.fill ?? item.color;
-
+            const { itemConfig, indicatorColor } = tooltipItemAppearance(
+              config,
+              item,
+              nameKey,
+              color,
+            );
             return (
               <div
                 key={index}
@@ -197,30 +195,13 @@ function ChartTooltipContent({
                   formatter(item.value, item.name, item, index, item.payload)
                 ) : (
                   <>
-                    {itemConfig?.icon ? (
-                      <itemConfig.icon />
-                    ) : (
-                      !hideIndicator && (
-                        <div
-                          className={cn(
-                            "shrink-0 rounded-[2px] border-(--color-border) bg-(--color-bg)",
-                            {
-                              "h-2.5 w-2.5": indicator === "dot",
-                              "w-1": indicator === "line",
-                              "w-0 border-[1.5px] border-dashed bg-transparent":
-                                indicator === "dashed",
-                              "my-0.5": nestLabel && indicator === "dashed",
-                            },
-                          )}
-                          style={
-                            {
-                              "--color-bg": indicatorColor,
-                              "--color-border": indicatorColor,
-                            } as React.CSSProperties
-                          }
-                        />
-                      )
-                    )}
+                    <TooltipIndicator
+                      config={itemConfig}
+                      hideIndicator={hideIndicator}
+                      indicator={indicator}
+                      nestLabel={nestLabel}
+                      color={indicatorColor}
+                    />
                     <div
                       className={cn(
                         "flex flex-1 justify-between leading-none",
@@ -341,3 +322,68 @@ export {
   ChartLegendContent,
   ChartStyle,
 };
+
+function getTooltipLabel(
+  config: ChartConfig,
+  item: TooltipPayloadItem,
+  labelKey: string | undefined,
+  label: unknown,
+) {
+  const key = `${labelKey ?? item?.dataKey ?? item?.name ?? "value"}`;
+  const itemConfig = getPayloadConfigFromPayload(config, item, key);
+  return !labelKey && typeof label === "string"
+    ? (config[label]?.label ?? label)
+    : itemConfig?.label;
+}
+
+function TooltipIndicator({
+  config: itemConfig,
+  hideIndicator,
+  indicator,
+  nestLabel,
+  color: indicatorColor,
+}: {
+  config: ChartConfig[string] | undefined;
+  hideIndicator?: boolean;
+  indicator: "line" | "dot" | "dashed";
+  nestLabel: boolean;
+  color?: string;
+}) {
+  return itemConfig?.icon ? (
+    <itemConfig.icon />
+  ) : (
+    !hideIndicator && (
+      <div
+        className={cn("shrink-0 rounded-[2px] border-(--color-border) bg-(--color-bg)", {
+          "h-2.5 w-2.5": indicator === "dot",
+          "w-1": indicator === "line",
+          "w-0 border-[1.5px] border-dashed bg-transparent": indicator === "dashed",
+          "my-0.5": nestLabel && indicator === "dashed",
+        })}
+        style={
+          {
+            "--color-bg": indicatorColor,
+            "--color-border": indicatorColor,
+          } as React.CSSProperties
+        }
+      />
+    )
+  );
+}
+
+type TooltipPayloadItem = NonNullable<
+  RechartsPrimitive.DefaultTooltipContentProps<TooltipValueType, TooltipNameType>["payload"]
+>[number];
+
+function tooltipItemAppearance(
+  config: ChartConfig,
+  item: TooltipPayloadItem,
+  nameKey?: string,
+  color?: string,
+) {
+  const key = `${nameKey ?? item.name ?? item.dataKey ?? "value"}`;
+  const itemConfig = getPayloadConfigFromPayload(config, item, key);
+  const indicatorColor = color ?? item.payload?.fill ?? item.color;
+
+  return { itemConfig, indicatorColor };
+}

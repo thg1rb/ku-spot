@@ -57,90 +57,7 @@ export function CampusMap({
     <div className="grid min-w-0 gap-2">
       <div className="relative isolate h-64 w-full overflow-hidden rounded-xl border bg-muted sm:h-80">
         {schematic ? (
-          <div className="relative h-full w-full">
-            <svg
-              viewBox="0 0 600 350"
-              preserveAspectRatio="none"
-              className="absolute inset-0 size-full"
-              aria-hidden="true"
-            >
-              <path fill="#e1f0e4" d="M0 0h600v350H0z" />
-              <path
-                stroke="#fff"
-                strokeWidth="20"
-                fill="none"
-                d="M0 106h600M0 268h600M136 0v350M384 0v350M570 0v350M220 0l80 350"
-              />
-              <path
-                fill="#86b8a1"
-                d="M151 125h73v47h-73zm146 29h67v46h-67zm106-32h119v62H403zm-241 86h44v43h-44zm237-9h85v50h-85zm-77-166h43v52h-43zM39 121h64v112H39z"
-              />
-            </svg>
-            {addPoint && (
-              <Button
-                type="button"
-                variant="ghost"
-                className="absolute inset-0 size-full rounded-none hover:bg-transparent"
-                aria-label="ปักหมุดในแผนผัง"
-                onClick={(event) => {
-                  if (event.detail === 0) {
-                    addPoint({ lat: 13.8476, lng: 100.5696 });
-                    return;
-                  }
-                  const box = event.currentTarget.getBoundingClientRect();
-                  addPoint({
-                    lat: north - ((event.clientY - box.top) / box.height) * (north - south),
-                    lng: west + ((event.clientX - box.left) / box.width) * (east - west),
-                  });
-                }}
-              />
-            )}
-            {pins.map((pin) =>
-              onSelect ? (
-                <Button
-                  key={pin.id}
-                  type="button"
-                  variant="outline"
-                  size="icon"
-                  style={{
-                    ...position(pin),
-                    ...(pin.color
-                      ? {
-                          backgroundColor: pin.color,
-                          borderColor: pin.stroke ?? pin.color,
-                          color: pin.textColor ?? "#ffffff",
-                        }
-                      : {}),
-                  }}
-                  className={
-                    pin.selected
-                      ? "absolute -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-foreground/60 ring-offset-1"
-                      : "absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
-                  }
-                  aria-label={pin.label}
-                  onClick={() => onSelect(pin.id)}
-                >
-                  {(pin.count ?? 1) > 1 ? (
-                    <span className="text-xs font-semibold tabular-nums" aria-hidden="true">
-                      {pin.count}
-                    </span>
-                  ) : (
-                    <MapPin aria-hidden="true" />
-                  )}
-                </Button>
-              ) : null,
-            )}
-            {point && (
-              <MapPin
-                style={position(point)}
-                className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-primary"
-                aria-hidden="true"
-              />
-            )}
-            <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-card px-2 py-1 text-xs">
-              แผนผังวิทยาเขตบางเขน
-            </span>
-          </div>
+          <SchematicLayer addPoint={addPoint} pins={pins} onSelect={onSelect} point={point} />
         ) : (
           <LeafletCanvas
             pins={pins}
@@ -164,6 +81,105 @@ export function CampusMap({
           </a>
         )}
       </div>
+    </div>
+  );
+}
+
+function SchematicLayer({
+  addPoint,
+  pins,
+  onSelect,
+  point,
+}: {
+  addPoint: ((value: Point) => void) | undefined;
+  pins: MapPinItem[];
+  onSelect: ((id: string) => void) | undefined;
+  point: Point | undefined;
+}) {
+  return (
+    <div className="relative h-full w-full">
+      <svg
+        viewBox="0 0 600 350"
+        preserveAspectRatio="none"
+        className="absolute inset-0 size-full"
+        aria-hidden="true"
+      >
+        <path fill="#e1f0e4" d="M0 0h600v350H0z" />
+        <path
+          stroke="#fff"
+          strokeWidth="20"
+          fill="none"
+          d="M0 106h600M0 268h600M136 0v350M384 0v350M570 0v350M220 0l80 350"
+        />
+        <path
+          fill="#86b8a1"
+          d="M151 125h73v47h-73zm146 29h67v46h-67zm106-32h119v62H403zm-241 86h44v43h-44zm237-9h85v50h-85zm-77-166h43v52h-43zM39 121h64v112H39z"
+        />
+      </svg>
+      {addPoint && (
+        <Button
+          type="button"
+          variant="ghost"
+          className="absolute inset-0 size-full rounded-none hover:bg-transparent"
+          aria-label="ปักหมุดในแผนผัง"
+          onClick={(event) => {
+            if (event.detail === 0) {
+              addPoint({ lat: 13.8476, lng: 100.5696 });
+              return;
+            }
+            const box = event.currentTarget.getBoundingClientRect();
+            addPoint({
+              lat: north - ((event.clientY - box.top) / box.height) * (north - south),
+              lng: west + ((event.clientX - box.left) / box.width) * (east - west),
+            });
+          }}
+        />
+      )}
+      {pins.map((pin) =>
+        onSelect ? (
+          <Button
+            key={pin.id}
+            type="button"
+            variant="outline"
+            size="icon"
+            style={{
+              ...position(pin),
+              ...(pin.color
+                ? {
+                    backgroundColor: pin.color,
+                    borderColor: pin.stroke ?? pin.color,
+                    color: pin.textColor ?? "#ffffff",
+                  }
+                : {}),
+            }}
+            className={
+              pin.selected
+                ? "absolute -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-foreground/60 ring-offset-1"
+                : "absolute -translate-x-1/2 -translate-y-1/2 rounded-full"
+            }
+            aria-label={pin.label}
+            onClick={() => onSelect(pin.id)}
+          >
+            {(pin.count ?? 1) > 1 ? (
+              <span className="text-xs font-semibold tabular-nums" aria-hidden="true">
+                {pin.count}
+              </span>
+            ) : (
+              <MapPin aria-hidden="true" />
+            )}
+          </Button>
+        ) : null,
+      )}
+      {point && (
+        <MapPin
+          style={position(point)}
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 text-primary"
+          aria-hidden="true"
+        />
+      )}
+      <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-card px-2 py-1 text-xs">
+        แผนผังวิทยาเขตบางเขน
+      </span>
     </div>
   );
 }
