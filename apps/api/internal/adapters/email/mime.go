@@ -97,22 +97,7 @@ func writeRelated(parts *multipart.Writer, msg Message) error {
 			return errors.New("invalid inline image content ID")
 		}
 		seen[img.ContentID] = true
-		if len(img.FileName) > 128 || !filenamePattern.MatchString(img.FileName) {
-			return errors.New("invalid inline image filename")
-		}
-		if img.MIMEType != "image/jpeg" && img.MIMEType != "image/png" {
-			return errors.New("unsupported inline image media type")
-		}
-		part, err := related.CreatePart(textproto.MIMEHeader{
-			"Content-Type":              {mime.FormatMediaType(img.MIMEType, map[string]string{"name": img.FileName})},
-			"Content-Transfer-Encoding": {"base64"},
-			"Content-Id":                {"<" + img.ContentID + ">"},
-			"Content-Disposition":       {mime.FormatMediaType("inline", map[string]string{"filename": img.FileName})},
-		})
-		if err != nil {
-			return err
-		}
-		if err := writeImageData(part, img.Data); err != nil {
+		if err := writeInlineImage(related, img); err != nil {
 			return err
 		}
 	}
@@ -127,6 +112,28 @@ func writeRelated(parts *multipart.Writer, msg Message) error {
 	}
 	_, err = body.WriteTo(part)
 	return err
+}
+
+func writeInlineImage(parts *multipart.Writer, img InlineImage) error {
+	if len(img.FileName) > 128 || !filenamePattern.MatchString(img.FileName) {
+		return errors.New("invalid inline image filename")
+	}
+	if img.MIMEType != "image/jpeg" && img.MIMEType != "image/png" {
+		return errors.New("unsupported inline image media type")
+	}
+	part, err := parts.CreatePart(textproto.MIMEHeader{
+		"Content-Type":              {mime.FormatMediaType(img.MIMEType, map[string]string{"name": img.FileName})},
+		"Content-Transfer-Encoding": {"base64"},
+		"Content-Id":                {"<" + img.ContentID + ">"},
+		"Content-Disposition":       {mime.FormatMediaType("inline", map[string]string{"filename": img.FileName})},
+	})
+	if err != nil {
+		return err
+	}
+	if err := writeImageData(part, img.Data); err != nil {
+		return err
+	}
+	return nil
 }
 
 func writeImageData(part io.Writer, data []byte) error {

@@ -160,43 +160,10 @@ func (r *Repository) Complete(ctx context.Context, run domain.AIAnalysisRun) (bo
 		}
 		updated = true
 
-		if err := db.Exec(`DELETE FROM ai_analysis_severity_details WHERE analysis_run_id = ?`, run.ID).Error; err != nil {
+		if err := replaceRunSeverity(db, run); err != nil {
 			return err
 		}
-		if run.SeverityDetails != nil {
-			if err := db.Table("ai_analysis_severity_details").Create(map[string]any{
-				"analysis_run_id":           run.ID,
-				"risk_score":                run.SeverityDetails.RiskScore,
-				"safety_risk":               run.SeverityDetails.Factors.SafetyRisk,
-				"operational_impact":        run.SeverityDetails.Factors.OperationalImpact,
-				"affected_scope":            run.SeverityDetails.Factors.AffectedScope,
-				"urgency":                   run.SeverityDetails.Factors.Urgency,
-				"safety_override_triggered": run.SeverityDetails.SafetyOverrideTriggered,
-				"confidence":                run.SeverityDetails.Confidence,
-			}).Error; err != nil {
-				return err
-			}
-		}
-
-		if err := db.Exec(`DELETE FROM ai_analysis_recommended_departments WHERE analysis_run_id = ?`, run.ID).Error; err != nil {
-			return err
-		}
-		if len(run.RecommendedDepartments) > 0 {
-			deptRows := make([]map[string]any, 0, len(run.RecommendedDepartments))
-			for idx, rec := range run.RecommendedDepartments {
-				deptRows = append(deptRows, map[string]any{
-					"analysis_run_id": run.ID,
-					"department_id":   rec.DepartmentID,
-					"rank":            idx + 1,
-					"confidence":      rec.Confidence,
-					"reason":          rec.Reason,
-				})
-			}
-			if err := db.Table("ai_analysis_recommended_departments").Create(deptRows).Error; err != nil {
-				return err
-			}
-		}
-		return nil
+		return replaceRunDepartments(db, run)
 	})
 	return updated, err
 }
@@ -326,4 +293,48 @@ func nonNilSlice[T any](items []T) []T {
 		return []T{}
 	}
 	return items
+}
+
+func replaceRunSeverity(db *gorm.DB, run domain.AIAnalysisRun) error {
+	if err := db.Exec(`DELETE FROM ai_analysis_severity_details WHERE analysis_run_id = ?`, run.ID).Error; err != nil {
+		return err
+	}
+	if run.SeverityDetails != nil {
+		if err := db.Table("ai_analysis_severity_details").Create(map[string]any{
+			"analysis_run_id":           run.ID,
+			"risk_score":                run.SeverityDetails.RiskScore,
+			"safety_risk":               run.SeverityDetails.Factors.SafetyRisk,
+			"operational_impact":        run.SeverityDetails.Factors.OperationalImpact,
+			"affected_scope":            run.SeverityDetails.Factors.AffectedScope,
+			"urgency":                   run.SeverityDetails.Factors.Urgency,
+			"safety_override_triggered": run.SeverityDetails.SafetyOverrideTriggered,
+			"confidence":                run.SeverityDetails.Confidence,
+		}).Error; err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func replaceRunDepartments(db *gorm.DB, run domain.AIAnalysisRun) error {
+	if err := db.Exec(`DELETE FROM ai_analysis_recommended_departments WHERE analysis_run_id = ?`, run.ID).Error; err != nil {
+		return err
+	}
+	if len(run.RecommendedDepartments) > 0 {
+		deptRows := make([]map[string]any, 0, len(run.RecommendedDepartments))
+		for idx, rec := range run.RecommendedDepartments {
+			deptRows = append(deptRows, map[string]any{
+				"analysis_run_id": run.ID,
+				"department_id":   rec.DepartmentID,
+				"rank":            idx + 1,
+				"confidence":      rec.Confidence,
+				"reason":          rec.Reason,
+			})
+		}
+		if err := db.Table("ai_analysis_recommended_departments").Create(deptRows).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }

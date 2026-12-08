@@ -71,6 +71,26 @@ func (h *Handler) me(c fiber.Ctx) error {
 	return c.JSON(profile(actor))
 }
 
+func parseDepartmentPatch(raw json.RawMessage) (**string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var department *string
+	if json.Unmarshal(raw, &department) != nil {
+		return nil, apperror.Invalid
+	}
+	if department == nil {
+		return &department, nil
+	}
+	id, err := uuid.Parse(*department)
+	if err != nil {
+		return nil, apperror.Invalid
+	}
+	normalized := id.String()
+	department = &normalized
+	return &department, nil
+}
+
 func (h *Handler) updateUsername(c fiber.Ctx) error {
 	var input struct {
 		Username string `json:"username"`
@@ -130,20 +150,10 @@ func parsePatch(c fiber.Ctx) (application.UserPatch, error) {
 	if input.IsActive != nil && (json.Unmarshal(input.IsActive, &patch.IsActive) != nil || patch.IsActive == nil) {
 		return patch, apperror.Invalid
 	}
-	if input.DepartmentID != nil {
-		var department *string
-		if json.Unmarshal(input.DepartmentID, &department) != nil {
-			return patch, apperror.Invalid
-		}
-		if department != nil {
-			id, err := uuid.Parse(*department)
-			if err != nil {
-				return patch, apperror.Invalid
-			}
-			normalized := id.String()
-			department = &normalized
-		}
-		patch.DepartmentID = &department
+	var err error
+	patch.DepartmentID, err = parseDepartmentPatch(input.DepartmentID)
+	if err != nil {
+		return patch, err
 	}
 	if patch.Roles == nil && patch.DepartmentID == nil && patch.IsActive == nil {
 		return patch, apperror.Invalid

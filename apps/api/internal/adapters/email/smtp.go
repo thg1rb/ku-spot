@@ -61,10 +61,14 @@ func (s SMTPSender) Send(ctx context.Context, msg Message) error {
 			return fmt.Errorf("authenticate SMTP: %w", err)
 		}
 	}
-	if err := client.Mail(settings.From); err != nil {
+	return writeSMTPMessage(client, settings.From, recipient.Address, message)
+}
+
+func writeSMTPMessage(client *smtp.Client, sender, recipient string, message []byte) error {
+	if err := client.Mail(sender); err != nil {
 		return fmt.Errorf("set SMTP sender: %w", err)
 	}
-	if err := client.Rcpt(recipient.Address); err != nil {
+	if err := client.Rcpt(recipient); err != nil {
 		return fmt.Errorf("set SMTP recipient: %w", err)
 	}
 	data, err := client.Data()

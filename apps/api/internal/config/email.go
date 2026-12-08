@@ -36,21 +36,9 @@ func loadEmail() (Email, error) {
 	default:
 		return Email{}, fmt.Errorf("EMAIL_PROVIDER must be log or smtp")
 	}
-	var portDefault string
-	switch settings.TLSMode {
-	case "starttls":
-		portDefault = "587"
-	case "tls":
-		portDefault = "465"
-	case "none":
-		ip := net.ParseIP(settings.Host)
-		local := strings.EqualFold(settings.Host, "localhost") || settings.Host == "mailpit" || ip.IsLoopback()
-		if !local || settings.Username != "" || settings.Password != "" {
-			return Email{}, fmt.Errorf("SMTP_TLS_MODE=none requires a local SMTP host without credentials")
-		}
-		portDefault = "1025"
-	default:
-		return Email{}, fmt.Errorf("SMTP_TLS_MODE must be none, starttls, or tls")
+	portDefault, err := smtpPortDefault(settings)
+	if err != nil {
+		return Email{}, err
 	}
 	if settings.Port == "" {
 		settings.Port = portDefault
@@ -71,4 +59,24 @@ func loadEmail() (Email, error) {
 		return Email{}, fmt.Errorf("SMTP_USERNAME and SMTP_PASSWORD must be configured together")
 	}
 	return settings, nil
+}
+
+func smtpPortDefault(settings Email) (string, error) {
+	var portDefault string
+	switch settings.TLSMode {
+	case "starttls":
+		portDefault = "587"
+	case "tls":
+		portDefault = "465"
+	case "none":
+		ip := net.ParseIP(settings.Host)
+		local := strings.EqualFold(settings.Host, "localhost") || settings.Host == "mailpit" || ip.IsLoopback()
+		if !local || settings.Username != "" || settings.Password != "" {
+			return "", fmt.Errorf("SMTP_TLS_MODE=none requires a local SMTP host without credentials")
+		}
+		portDefault = "1025"
+	default:
+		return "", fmt.Errorf("SMTP_TLS_MODE must be none, starttls, or tls")
+	}
+	return portDefault, nil
 }

@@ -56,22 +56,30 @@ func loadStorage() (Storage, error) {
 	if s.Endpoint == "" || s.Bucket == "" || strings.TrimSpace(s.AccessKeyID) == "" || strings.TrimSpace(s.SecretAccessKey) == "" {
 		return Storage{}, errors.New("S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are required together")
 	}
-	endpoint, err := url.Parse(s.Endpoint)
+	endpoint, err := normalizeStorageEndpoint(s.Endpoint)
+	if err != nil {
+		return Storage{}, err
+	}
+	s.Endpoint = endpoint
+	return s, nil
+}
+
+func normalizeStorageEndpoint(raw string) (string, error) {
+	endpoint, err := url.Parse(raw)
 	if err != nil || endpoint.Hostname() == "" || endpoint.User != nil || endpoint.ForceQuery ||
-		endpoint.RawQuery != "" || strings.Contains(s.Endpoint, "#") ||
+		endpoint.RawQuery != "" || strings.Contains(raw, "#") ||
 		(endpoint.Path != "" && endpoint.Path != "/") || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
-		return Storage{}, errors.New("S3_ENDPOINT must be an HTTP(S) origin")
+		return "", errors.New("S3_ENDPOINT must be an HTTP(S) origin")
 	}
 	if port := endpoint.Port(); port != "" {
 		n, err := strconv.Atoi(port)
 		if err != nil || n < 1 || n > 65535 {
-			return Storage{}, errors.New("S3_ENDPOINT port must be between 1 and 65535")
+			return "", errors.New("S3_ENDPOINT port must be between 1 and 65535")
 		}
 	}
 	host := strings.ToLower(endpoint.Hostname())
 	if endpoint.Scheme == "http" && host != "minio" && host != "localhost" && !net.ParseIP(host).IsLoopback() {
-		return Storage{}, errors.New("S3_ENDPOINT requires HTTPS outside localhost and the MinIO Compose service")
+		return "", errors.New("S3_ENDPOINT requires HTTPS outside localhost and the MinIO Compose service")
 	}
-	s.Endpoint = endpoint.Scheme + "://" + endpoint.Host
-	return s, nil
+	return endpoint.Scheme + "://" + endpoint.Host, nil
 }

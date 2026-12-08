@@ -177,25 +177,8 @@ func KeywordScore(normReportKW []string, reportText string, ticketKeywords []str
 		return 0
 	}
 
-	var forward, backward float64
-	if hasForward {
-		hits := 0
-		for _, kw := range normReportKW {
-			if strings.Contains(ticketText, kw) {
-				hits++
-			}
-		}
-		forward = float64(hits) / float64(len(normReportKW))
-	}
-	if hasBackward {
-		hits := 0
-		for _, kw := range normTicketKW {
-			if strings.Contains(reportText, kw) {
-				hits++
-			}
-		}
-		backward = float64(hits) / float64(len(normTicketKW))
-	}
+	forward := keywordCoverage(normReportKW, ticketText)
+	backward := keywordCoverage(normTicketKW, reportText)
 	if hasForward && hasBackward {
 		return (forward + backward) / 2
 	}
@@ -203,6 +186,19 @@ func KeywordScore(normReportKW []string, reportText string, ticketKeywords []str
 		return forward
 	}
 	return backward
+}
+
+func keywordCoverage(keywords []string, text string) float64 {
+	if len(keywords) == 0 {
+		return 0
+	}
+	hits := 0
+	for _, keyword := range keywords {
+		if strings.Contains(text, keyword) {
+			hits++
+		}
+	}
+	return float64(hits) / float64(len(keywords))
 }
 
 // LocationScore computes spatial proximity in [0, 1] using Haversine distance and location ID.

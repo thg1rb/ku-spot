@@ -48,14 +48,39 @@ func (r *Repository) loadEmbeddingInput(ctx context.Context, ticketID string) (a
 		return app.TicketEmbeddingInput{}, false, nil
 	}
 
-	var runRows []struct {
-		EmbeddingModel       *string
-		EmbeddingDimensions  *int
-		EmbeddingTextVersion *string
-		EmbeddingValues      []byte
-		Keywords             []byte
+	runRows, err := r.embeddingRunRows(ctx, ticketID)
+	if err != nil {
+		return app.TicketEmbeddingInput{}, false, err
 	}
-	err = r.db.DB(ctx).Raw(`
+
+	locName := ""
+	if tRow.LocationName != nil {
+		locName = *tRow.LocationName
+	}
+	out := app.TicketEmbeddingInput{
+		TicketID:       tRow.ID,
+		TicketRevision: tRow.ReevaluationRevision,
+		Title:          tRow.Title,
+		Summary:        tRow.Summary,
+		LocationName:   locName,
+		CategoryName:   tRow.CategoryName,
+		Keywords:       []string{},
+	}
+	appendReportEmbeddings(&out, runRows)
+	return out, true, nil
+}
+
+type embeddingRunRow struct {
+	EmbeddingModel       *string
+	EmbeddingDimensions  *int
+	EmbeddingTextVersion *string
+	EmbeddingValues      []byte
+	Keywords             []byte
+}
+
+func (r *Repository) embeddingRunRows(ctx context.Context, ticketID string) ([]embeddingRunRow, error) {
+	var runRows []embeddingRunRow
+	err := r.db.DB(ctx).Raw(`
 		SELECT sub.embedding_model, sub.embedding_dimensions, sub.embedding_text_version,
 		       sub.embedding_values, sub.keywords
 		FROM (
@@ -76,58 +101,20 @@ func (r *Repository) loadEmbeddingInput(ctx context.Context, ticketID string) (a
 		) sub
 		ORDER BY sub.created_at DESC
 	`, ticketID).Scan(&runRows).Error
-	if err != nil {
-		return app.TicketEmbeddingInput{}, false, err
-	}
+	return runRows, err
+}
 
-	locName := ""
-	if tRow.LocationName != nil {
-		locName = *tRow.LocationName
-	}
-	out := app.TicketEmbeddingInput{
-		TicketID:       tRow.ID,
-		TicketRevision: tRow.ReevaluationRevision,
-		Title:          tRow.Title,
-		Summary:        tRow.Summary,
-		LocationName:   locName,
-		CategoryName:   tRow.CategoryName,
-		Keywords:       []string{},
-	}
+func appendReportEmbeddings(out *app.TicketEmbeddingInput, runRows []embeddingRunRow) {
 	seenKW := make(map[string]struct{})
 	const maxReportVectors = 50
 	for _, row := range runRows {
-		if len(row.Keywords) > 0 && string(row.Keywords) != "null" {
-			var kws []string
-			if err := json.Unmarshal(row.Keywords, &kws); err == nil {
-				for _, kw := range kws {
-					kw = strings.TrimSpace(kw)
-					if kw == "" {
-						continue
-					}
-					lower := strings.ToLower(kw)
-					if _, dup := seenKW[lower]; dup {
-						continue
-					}
-					seenKW[lower] = struct{}{}
-					out.Keywords = append(out.Keywords, kw)
-				}
-			}
-		}
+		out.Keywords = appendEmbeddingKeywords(out.Keywords, row.Keywords, seenKW)
 		if len(out.ReportEmbeddings) >= maxReportVectors {
 			continue
 		}
-		if row.EmbeddingModel == nil || row.EmbeddingDimensions == nil || row.EmbeddingTextVersion == nil ||
-			len(row.EmbeddingValues) == 0 || string(row.EmbeddingValues) == "null" {
+		meta, vec, ok := row.vector()
+		if !ok {
 			continue
-		}
-		var vec []float64
-		if err := json.Unmarshal(row.EmbeddingValues, &vec); err != nil || len(vec) != *row.EmbeddingDimensions {
-			continue
-		}
-		meta := app.TicketEmbeddingIdentity{
-			Model:       *row.EmbeddingModel,
-			Dimensions:  *row.EmbeddingDimensions,
-			TextVersion: *row.EmbeddingTextVersion,
 		}
 		if out.ReportEmbeddingMeta == nil {
 			out.ReportEmbeddingMeta = &meta
@@ -136,7 +123,46 @@ func (r *Repository) loadEmbeddingInput(ctx context.Context, ticketID string) (a
 		}
 		out.ReportEmbeddings = append(out.ReportEmbeddings, vec)
 	}
-	return out, true, nil
+}
+
+func appendEmbeddingKeywords(keywords []string, raw []byte, seenKW map[string]struct{}) []string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return keywords
+	}
+	var kws []string
+	if err := json.Unmarshal(raw, &kws); err != nil {
+		return keywords
+	}
+	for _, kw := range kws {
+		kw = strings.TrimSpace(kw)
+		if kw == "" {
+			continue
+		}
+		lower := strings.ToLower(kw)
+		if _, dup := seenKW[lower]; dup {
+			continue
+		}
+		seenKW[lower] = struct{}{}
+		keywords = append(keywords, kw)
+	}
+	return keywords
+}
+
+func (row embeddingRunRow) vector() (app.TicketEmbeddingIdentity, []float64, bool) {
+	if row.EmbeddingModel == nil || row.EmbeddingDimensions == nil || row.EmbeddingTextVersion == nil ||
+		len(row.EmbeddingValues) == 0 || string(row.EmbeddingValues) == "null" {
+		return app.TicketEmbeddingIdentity{}, nil, false
+	}
+	var vec []float64
+	if err := json.Unmarshal(row.EmbeddingValues, &vec); err != nil || len(vec) != *row.EmbeddingDimensions {
+		return app.TicketEmbeddingIdentity{}, nil, false
+	}
+	meta := app.TicketEmbeddingIdentity{
+		Model:       *row.EmbeddingModel,
+		Dimensions:  *row.EmbeddingDimensions,
+		TextVersion: *row.EmbeddingTextVersion,
+	}
+	return meta, vec, true
 }
 
 func (r *Repository) UpsertEmbedding(ctx context.Context, emb app.TicketEmbedding) error {

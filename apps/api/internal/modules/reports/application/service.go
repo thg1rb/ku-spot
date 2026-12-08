@@ -268,116 +268,22 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 	var pendingRunID string
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
 		now := s.now().UTC()
-		if id == "" {
-			report = domain.Report{ID: uuid.NewString(), ReporterID: actor.ID, Status: domain.Draft, Version: 1, CreatedAt: now}
-		} else {
-			var err error
-			if action == "SUBMIT" {
-				// Read the saved hint before acquiring the ticket then report locks.
-				draft, err := s.repo.Find(tx, id, false)
-				if err != nil {
-					return err
-				}
-				if err := draft.Guard(actor.ID, domain.Draft); err != nil {
-					return err
-				}
-				hint := draft.RequestedTargetTicketID
-				if input.RequestedTargetTicketID != nil {
-					hint = *input.RequestedTargetTicketID
-				}
-				if hint != nil {
-					if err := s.requireActiveTicket(tx, *hint); err != nil {
-						return err
-					}
-				}
-			}
-			report, err = s.repo.Find(tx, id, true)
-			if err != nil {
-				return err
-			}
-			expected := domain.Draft
-			if action == "EDIT_PENDING" || action == "CANCEL" {
-				expected = domain.PendingReview
-			}
-			if err := report.Guard(actor.ID, expected); err != nil {
-				return err
-			}
-		}
-
-		report.UpdatedAt = now
-		details := map[string]any{}
-		if action == "CANCEL" {
-			report.Cancel(now)
-		} else {
-			if err := s.apply(tx, &report, input, action, id == ""); err != nil {
-				return err
-			}
-			switch action {
-			case "SUBMIT":
-				if input.RequestedTargetTicketID != nil {
-					report.RequestedTargetTicketID = *input.RequestedTargetTicketID
-				}
-				if id == "" && report.RequestedTargetTicketID != nil {
-					if err := s.requireActiveTicket(tx, *report.RequestedTargetTicketID); err != nil {
-						return err
-					}
-				}
-				details["requestedTargetTicketId"] = report.RequestedTargetTicketID
-				number, err := s.numbers.NextNumber(tx, "RPT")
-				if err != nil {
-					return err
-				}
-				report.Submit(number, now)
-			case "EDIT_PENDING":
-				details["previousVersion"] = report.Version
-				report.Edit(now)
-				details["newVersion"] = report.Version
-			}
-		}
-
 		var err error
-		if id == "" {
-			err = s.repo.Insert(tx, report)
-		} else {
-			err = s.repo.Update(tx, report)
-		}
+		report, err = s.reportForSave(tx, actor.ID, id, action, input, now)
 		if err != nil {
 			return err
 		}
-		if input.ImageIDs != nil {
-			detached, err = s.media.BindToReport(tx, actor.ID, report.ID, *input.ImageIDs)
-			if err != nil {
-				return err
-			}
-		}
-		if err := s.loadImages(tx, &report); err != nil {
+		details, err := s.applyReportAction(tx, &report, input, action, id == "", now)
+		if err != nil {
 			return err
 		}
-		switch action {
-		case "EDIT_PENDING":
-			if err := s.repo.MarkOutdated(tx, report.ID); err != nil {
-				return err
-			}
-			fallthrough
-		case "SUBMIT":
-			if s.triage != nil {
-				pending := domain.AIAnalysisRun{
-					ID:                     uuid.NewString(),
-					ReportID:               report.ID,
-					ReportVersion:          report.Version,
-					Status:                 domain.AIPending,
-					RecommendedDepartments: []domain.RecommendedDepartment{},
-					Keywords:               []string{},
-					SimilarCandidates:      []domain.SimilarCandidate{},
-					CreatedAt:              now,
-					UpdatedAt:              now,
-				}
-				if err := s.repo.CreatePending(tx, pending); err != nil {
-					return err
-				}
-				pendingRunID = pending.ID
-				report.LatestAIRun = &pending
-			}
+		detached, err = s.persistReport(tx, actor.ID, &report, input.ImageIDs, id == "")
+		if err != nil {
+			return err
+		}
+		pendingRunID, err = s.prepareReportTriage(tx, &report, action, now)
+		if err != nil {
+			return err
 		}
 		return s.recordReportAudit(tx, actor, report.ID, action, details)
 	})
@@ -389,6 +295,137 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 	}
 	s.media.DeleteObjects(ctx, detached)
 	return report, nil
+}
+
+func (s *Service) reportForSave(
+	ctx context.Context, actorID, id, action string, input Input, now time.Time,
+) (domain.Report, error) {
+	if id == "" {
+		return domain.Report{ID: uuid.NewString(), ReporterID: actorID, Status: domain.Draft, Version: 1, CreatedAt: now}, nil
+	}
+	if action == "SUBMIT" {
+		if err := s.lockDraftHint(ctx, actorID, id, input.RequestedTargetTicketID); err != nil {
+			return domain.Report{}, err
+		}
+	}
+	report, err := s.repo.Find(ctx, id, true)
+	if err != nil {
+		return domain.Report{}, err
+	}
+	expected := domain.Draft
+	if action == "EDIT_PENDING" || action == "CANCEL" {
+		expected = domain.PendingReview
+	}
+	return report, report.Guard(actorID, expected)
+}
+
+func (s *Service) lockDraftHint(ctx context.Context, actorID, id string, override **string) error {
+	// Read the saved hint before acquiring the ticket then report locks.
+	draft, err := s.repo.Find(ctx, id, false)
+	if err != nil {
+		return err
+	}
+	if err := draft.Guard(actorID, domain.Draft); err != nil {
+		return err
+	}
+	hint := draft.RequestedTargetTicketID
+	if override != nil {
+		hint = *override
+	}
+	if hint == nil {
+		return nil
+	}
+	return s.requireActiveTicket(ctx, *hint)
+}
+
+func (s *Service) applyReportAction(
+	ctx context.Context, report *domain.Report, input Input, action string, creating bool, now time.Time,
+) (map[string]any, error) {
+	report.UpdatedAt = now
+	details := map[string]any{}
+	if action == "CANCEL" {
+		report.Cancel(now)
+		return details, nil
+	}
+	if err := s.apply(ctx, report, input, action, creating); err != nil {
+		return nil, err
+	}
+	switch action {
+	case "SUBMIT":
+		if err := s.submitReport(ctx, report, input.RequestedTargetTicketID, creating, now); err != nil {
+			return nil, err
+		}
+		details["requestedTargetTicketId"] = report.RequestedTargetTicketID
+	case "EDIT_PENDING":
+		details["previousVersion"] = report.Version
+		report.Edit(now)
+		details["newVersion"] = report.Version
+	}
+	return details, nil
+}
+
+func (s *Service) submitReport(ctx context.Context, report *domain.Report, override **string, creating bool, now time.Time) error {
+	if override != nil {
+		report.RequestedTargetTicketID = *override
+	}
+	if creating && report.RequestedTargetTicketID != nil {
+		if err := s.requireActiveTicket(ctx, *report.RequestedTargetTicketID); err != nil {
+			return err
+		}
+	}
+	number, err := s.numbers.NextNumber(ctx, "RPT")
+	if err != nil {
+		return err
+	}
+	report.Submit(number, now)
+	return nil
+}
+
+func (s *Service) persistReport(ctx context.Context, actorID string, report *domain.Report, imageIDs *[]string, creating bool) ([]string, error) {
+	var err error
+	if creating {
+		err = s.repo.Insert(ctx, *report)
+	} else {
+		err = s.repo.Update(ctx, *report)
+	}
+	if err != nil {
+		return nil, err
+	}
+	var detached []string
+	if imageIDs != nil {
+		detached, err = s.media.BindToReport(ctx, actorID, report.ID, *imageIDs)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return detached, s.loadImages(ctx, report)
+}
+
+func (s *Service) prepareReportTriage(ctx context.Context, report *domain.Report, action string, now time.Time) (string, error) {
+	if action == "EDIT_PENDING" {
+		if err := s.repo.MarkOutdated(ctx, report.ID); err != nil {
+			return "", err
+		}
+	}
+	if s.triage == nil || (action != "EDIT_PENDING" && action != "SUBMIT") {
+		return "", nil
+	}
+	pending := domain.AIAnalysisRun{
+		ID:                     uuid.NewString(),
+		ReportID:               report.ID,
+		ReportVersion:          report.Version,
+		Status:                 domain.AIPending,
+		RecommendedDepartments: []domain.RecommendedDepartment{},
+		Keywords:               []string{},
+		SimilarCandidates:      []domain.SimilarCandidate{},
+		CreatedAt:              now,
+		UpdatedAt:              now,
+	}
+	if err := s.repo.CreatePending(ctx, pending); err != nil {
+		return "", err
+	}
+	report.LatestAIRun = &pending
+	return pending.ID, nil
 }
 
 func (s *Service) recordReportAudit(ctx context.Context, actor identity.User, id, action string, details map[string]any) error {
@@ -431,8 +468,12 @@ func (s *Service) apply(ctx context.Context, report *domain.Report, input Input,
 	if err := report.Validate(count, action == "CREATE_DRAFT" || action == "UPDATE_DRAFT"); err != nil {
 		return err
 	}
-	if report.Location.ID != nil {
-		active, err := s.locations.IsActiveLocation(ctx, *report.Location.ID)
+	return s.validateReportLocation(ctx, report.Location.ID)
+}
+
+func (s *Service) validateReportLocation(ctx context.Context, id *string) error {
+	if id != nil {
+		active, err := s.locations.IsActiveLocation(ctx, *id)
 		if err != nil {
 			return err
 		}
@@ -559,16 +600,8 @@ func (s *Service) PurgeExpiredReports(ctx context.Context) (domain.ReportCounts,
 			if err != nil || len(rows) == 0 {
 				return err
 			}
-			ids := make([]string, 0, len(rows))
-			for _, row := range rows {
-				ids = append(ids, row.ID)
-				if row.Status == domain.Draft {
-					batch.Draft++
-				} else {
-					batch.Cancelled++
-				}
-			}
-			batch.Total = int64(len(ids))
+			ids, counts := expiredReportCounts(rows)
+			batch = counts
 			keys, err = s.media.StorageKeysByReportIDs(tx, ids)
 			if err != nil {
 				return err
@@ -600,4 +633,19 @@ func isPlaceholderLocation(name string) bool {
 	default:
 		return false
 	}
+}
+
+func expiredReportCounts(rows []ExpiredReport) ([]string, domain.ReportCounts) {
+	var batch domain.ReportCounts
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+		if row.Status == domain.Draft {
+			batch.Draft++
+		} else {
+			batch.Cancelled++
+		}
+	}
+	batch.Total = int64(len(ids))
+	return ids, batch
 }

@@ -257,21 +257,7 @@ func (s *ThreadImageService) PurgeExpiredThreadImages(ctx context.Context) (int,
 			return count, errors.Join(sweepErr, err)
 		}
 		for _, id := range ids {
-			deleted := false
-			err := s.repo.WithTx(ctx, func(tx context.Context) error {
-				img, err := s.repo.LockExpiredThreadImage(tx, id, cutoff)
-				if errors.Is(err, domain.ErrNotFound) {
-					return nil
-				}
-				if err != nil {
-					return err
-				}
-				if err := s.DeleteThreadObject(tx, img.StorageKey); err != nil {
-					return err
-				}
-				deleted = true
-				return s.repo.DeleteThreadImage(tx, id)
-			})
+			deleted, err := s.purgeThreadImage(ctx, id, cutoff)
 			if err != nil {
 				// Record a bounded error even if many objects fail.
 				sweepErr = err
@@ -285,4 +271,23 @@ func (s *ThreadImageService) PurgeExpiredThreadImages(ctx context.Context) (int,
 		}
 	}
 	return count, errors.Join(sweepErr, ctx.Err())
+}
+
+func (s *ThreadImageService) purgeThreadImage(ctx context.Context, id string, cutoff time.Time) (bool, error) {
+	deleted := false
+	err := s.repo.WithTx(ctx, func(tx context.Context) error {
+		img, err := s.repo.LockExpiredThreadImage(tx, id, cutoff)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.DeleteThreadObject(tx, img.StorageKey); err != nil {
+			return err
+		}
+		deleted = true
+		return s.repo.DeleteThreadImage(tx, id)
+	})
+	return deleted, err
 }

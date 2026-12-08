@@ -30,15 +30,9 @@ func (s *Service) DuplicateDraft(ctx context.Context, actor identity.User, id st
 		if err := source.Guard(actor.ID, domain.Rejected, domain.Cancelled); err != nil {
 			return err
 		}
-		location := source.Location
-		if location.ID != nil && s.locations != nil {
-			active, err := s.locations.IsActiveLocation(tx, *location.ID)
-			if err != nil {
-				return err
-			}
-			if !active {
-				location.ID = nil
-			}
+		location, err := s.locationForDuplicate(tx, source.Location)
+		if err != nil {
+			return err
 		}
 		now := s.now().UTC()
 		draft = domain.Report{
@@ -53,16 +47,34 @@ func (s *Service) DuplicateDraft(ctx context.Context, actor identity.User, id st
 		if err != nil {
 			return err
 		}
-		if err := s.loadImages(tx, &draft); err != nil {
-			return err
-		}
-		return s.recordReportAudit(tx, actor, draft.ID, "DUPLICATE_DRAFT", map[string]any{
-			"sourceReportId": source.ID, "sourceStatus": source.Status, "clonedImageCount": len(draft.Images),
-		})
+		return s.finishDraftDuplicate(tx, actor, &draft, source)
 	})
 	if err != nil {
 		return domain.Report{}, err
 	}
 	committed = true
 	return draft, nil
+}
+
+func (s *Service) locationForDuplicate(ctx context.Context, original domain.Location) (domain.Location, error) {
+	location := original
+	if location.ID != nil && s.locations != nil {
+		active, err := s.locations.IsActiveLocation(ctx, *location.ID)
+		if err != nil {
+			return domain.Location{}, err
+		}
+		if !active {
+			location.ID = nil
+		}
+	}
+	return location, nil
+}
+
+func (s *Service) finishDraftDuplicate(ctx context.Context, actor identity.User, draft *domain.Report, source domain.Report) error {
+	if err := s.loadImages(ctx, draft); err != nil {
+		return err
+	}
+	return s.recordReportAudit(ctx, actor, draft.ID, "DUPLICATE_DRAFT", map[string]any{
+		"sourceReportId": source.ID, "sourceStatus": source.Status, "clonedImageCount": len(draft.Images),
+	})
 }

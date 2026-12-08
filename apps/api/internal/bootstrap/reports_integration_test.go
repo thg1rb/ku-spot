@@ -414,6 +414,17 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	exact := list + "?status=PENDING_REVIEW&q=sidewalk&reportNumber=" + url.QueryEscape(*submitted.ReportNumber)
 	send(t, app, "GET", exact, "", owner).want(t, 200, `"totalItems":1`)
 	send(t, app, "GET", exact, "", other).want(t, 200, `"totalItems":0`)
+	missing := reports + "/" + uuid.NewString()
+	send(t, app, "GET", missing, "", owner).want(t, 404, "NOT_FOUND")
+	send(t, app, "POST", missing+"/cancel", "{}", owner).want(t, 404, "NOT_FOUND")
+
+	audits.fail = true
+	send(t, app, "POST", path+"/cancel", "{}", owner).want(t, 500, "INTERNAL_ERROR")
+	audits.fail = false
+	rolledBack := readReport(t, send(t, app, "GET", path, "", owner), 200, "PENDING_REVIEW")
+	if rolledBack.CancelledAt != nil || rolledBack.Version != edited.Version || len(rolledBack.Images) != len(editedView.Images) {
+		t.Fatalf("failed cancellation changed the pending report: %+v", rolledBack)
+	}
 	cancelled := readReport(t, send(t, app, "POST", path+"/cancel", "{}", owner), 200, "CANCELLED")
 	if cancelled.CancelledAt == nil {
 		t.Fatal("missing cancellation time")

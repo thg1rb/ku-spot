@@ -60,10 +60,26 @@ func decodeInput(c fiber.Ctx, allowTargetHint bool) (application.Input, error) {
 		body.ImageIDs.set && body.ImageIDs.value == nil {
 		return application.Input{}, apperror.Invalid
 	}
+	if err := normalizeReportIDs(body); err != nil {
+		return application.Input{}, err
+	}
+	requested, err := decodeRequestedTarget(body, allowTargetHint)
+	if err != nil {
+		return application.Input{}, err
+	}
+	return application.Input{
+		RequestedTargetTicketID: requested,
+		Complete:                body.Title.set && body.Description.set && body.LocationName.set && body.Lat.set && body.Lng.set,
+		ImageIDs:                body.ImageIDs.value,
+		Apply:                   body.apply,
+	}, nil
+}
+
+func normalizeReportIDs(body *fields) error {
 	if body.LocationID.value != nil {
 		id, err := parseID(*body.LocationID.value)
 		if err != nil {
-			return application.Input{}, err
+			return err
 		}
 		body.LocationID.value = &id
 	}
@@ -71,43 +87,44 @@ func decodeInput(c fiber.Ctx, allowTargetHint bool) (application.Input, error) {
 		for i, raw := range *body.ImageIDs.value {
 			id, err := parseID(raw)
 			if err != nil {
-				return application.Input{}, err
+				return err
 			}
 			(*body.ImageIDs.value)[i] = id
 		}
 	}
+	return nil
+}
+
+func decodeRequestedTarget(body *fields, allowTargetHint bool) (**string, error) {
 	var requested **string
 	if body.RequestedTargetTicketID.set {
 		if !allowTargetHint {
-			return application.Input{}, apperror.Invalid
+			return nil, apperror.Invalid
 		}
 		requested = &body.RequestedTargetTicketID.value
 		if *requested != nil {
 			id, err := parseID(**requested)
 			if err != nil {
-				return application.Input{}, err
+				return nil, err
 			}
 			*requested = &id
 		}
 	}
-	return application.Input{
-		RequestedTargetTicketID: requested,
-		Complete:                body.Title.set && body.Description.set && body.LocationName.set && body.Lat.set && body.Lng.set,
-		ImageIDs:                body.ImageIDs.value,
-		Apply: func(r *domain.Report) {
-			if body.Title.set {
-				r.Title = *body.Title.value
-			}
-			if body.Description.set {
-				r.Description = *body.Description.value
-			}
-			applyField(&r.Location.ID, body.LocationID)
-			applyField(&r.Location.Name, body.LocationName)
-			applyField(&r.Location.DetailNote, body.LocationDetailNote)
-			applyField(&r.Location.Lat, body.Lat)
-			applyField(&r.Location.Lng, body.Lng)
-		},
-	}, nil
+	return requested, nil
+}
+
+func (body *fields) apply(r *domain.Report) {
+	if body.Title.set {
+		r.Title = *body.Title.value
+	}
+	if body.Description.set {
+		r.Description = *body.Description.value
+	}
+	applyField(&r.Location.ID, body.LocationID)
+	applyField(&r.Location.Name, body.LocationName)
+	applyField(&r.Location.DetailNote, body.LocationDetailNote)
+	applyField(&r.Location.Lat, body.Lat)
+	applyField(&r.Location.Lng, body.Lng)
 }
 
 func applyField[T any](target **T, input field[T]) {

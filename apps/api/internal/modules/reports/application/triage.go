@@ -185,24 +185,7 @@ func (r *TriageRunner) AnalyzeRun(ctx context.Context, report domain.Report, run
 	}
 	tasks = append(tasks, "keywords", "embed")
 
-	var encodedImages []AnalyzeImage
-	if r.images != nil {
-		rawImages, err := r.images.ReadByReportID(ctx, report.ID, maxInlineImageBytes)
-		if err != nil {
-			slog.Warn("load report images for AI triage", "report_id", report.ID, "error", apperror.Diagnostic(err))
-		} else {
-			encodedImages = make([]AnalyzeImage, 0, len(rawImages))
-			for _, img := range rawImages {
-				if len(img.Data) == 0 {
-					continue
-				}
-				encodedImages = append(encodedImages, AnalyzeImage{
-					MIMEType:   img.MIMEType,
-					DataBase64: base64.StdEncoding.EncodeToString(img.Data),
-				})
-			}
-		}
-	}
+	encodedImages := r.encodeReportImages(ctx, report.ID)
 
 	locationName := resolveLocationContext(ctx, report.Location.Name, report.Location.DetailNote, report.Location.Lat, report.Location.Lng, r.locations, r.geocoder)
 	description := truncateRunes(report.Description, maxAnalyzeDescRunes)
@@ -249,6 +232,28 @@ func (r *TriageRunner) AnalyzeRun(ctx context.Context, report domain.Report, run
 	})
 }
 
+func (r *TriageRunner) encodeReportImages(ctx context.Context, reportID string) []AnalyzeImage {
+	var encodedImages []AnalyzeImage
+	if r.images != nil {
+		rawImages, err := r.images.ReadByReportID(ctx, reportID, maxInlineImageBytes)
+		if err != nil {
+			slog.Warn("load report images for AI triage", "report_id", reportID, "error", apperror.Diagnostic(err))
+		} else {
+			encodedImages = make([]AnalyzeImage, 0, len(rawImages))
+			for _, img := range rawImages {
+				if len(img.Data) == 0 {
+					continue
+				}
+				encodedImages = append(encodedImages, AnalyzeImage{
+					MIMEType:   img.MIMEType,
+					DataBase64: base64.StdEncoding.EncodeToString(img.Data),
+				})
+			}
+		}
+	}
+	return encodedImages
+}
+
 func buildCompletedRun(
 	runID string,
 	report domain.Report,
@@ -273,6 +278,20 @@ func buildCompletedRun(
 		latency := output.LatencyMS
 		run.LatencyMS = &latency
 	}
+	applyTriageCategory(&run, output, validCategories)
+	applyTriageSeverity(&run, output)
+	applyTriageDepartments(&run, output, validDepartments)
+	applyTriageKeywords(&run, output.Keywords)
+	if output.Embedding != nil {
+		run.Embedding = sanitizeEmbedding(output.Embedding)
+		if run.Embedding == nil {
+			slog.Warn("drop invalid AI embedding", "report_id", report.ID, "run_id", runID, "dimensions", output.Embedding.Dimensions, "values_len", len(output.Embedding.Values))
+		}
+	}
+	return run
+}
+
+func applyTriageCategory(run *domain.AIAnalysisRun, output AnalyzeOutput, validCategories map[string]struct{}) {
 	if output.Classification != nil {
 		code := strings.TrimSpace(output.Classification.CategoryCode)
 		if _, ok := validCategories[code]; ok {
@@ -280,21 +299,14 @@ func buildCompletedRun(
 			conf := domain.PercentConfidence(output.Classification.Confidence)
 			run.CategoryConfidence = &conf
 			run.CategoryReason = domain.TrimOptional(output.Classification.Reason)
-			for _, alt := range output.Classification.AlternativeCodes {
-				alt = strings.TrimSpace(alt)
-				if alt == "" || alt == *run.SuggestedCategoryID {
-					continue
-				}
-				if _, ok := validCategories[alt]; ok {
-					run.AlternativeCategoryID = &alt
-					break
-				}
-				slog.Warn("drop unrecognized AI alternative category", "report_id", report.ID, "run_id", runID, "category_code", alt)
-			}
+			run.AlternativeCategoryID = triageAlternativeCategory(run, output.Classification.AlternativeCodes, validCategories)
 		} else if code != "" {
-			slog.Warn("drop unrecognized AI category", "report_id", report.ID, "run_id", runID, "category_code", code)
+			slog.Warn("drop unrecognized AI category", "report_id", run.ReportID, "run_id", run.ID, "category_code", code)
 		}
 	}
+}
+
+func applyTriageSeverity(run *domain.AIAnalysisRun, output AnalyzeOutput) {
 	if output.Severity != nil {
 		level := strings.ToUpper(strings.TrimSpace(output.Severity.Level))
 		if domain.ValidSeverity(level) {
@@ -312,15 +324,18 @@ func buildCompletedRun(
 				Confidence:              clampFloat(output.Severity.Confidence, 0, 1),
 			}
 		} else if level != "" {
-			slog.Warn("drop unrecognized AI severity", "report_id", report.ID, "run_id", runID, "severity", level)
+			slog.Warn("drop unrecognized AI severity", "report_id", run.ReportID, "run_id", run.ID, "severity", level)
 		}
 	}
+}
+
+func applyTriageDepartments(run *domain.AIAnalysisRun, output AnalyzeOutput, validDepartments map[string]struct{}) {
 	seenDepts := make(map[string]struct{}, len(output.RecommendedDepartments))
 	for _, rec := range output.RecommendedDepartments {
 		code := strings.TrimSpace(rec.DepartmentCode)
 		if _, ok := validDepartments[code]; !ok {
 			if code != "" {
-				slog.Warn("drop unrecognized AI department", "report_id", report.ID, "run_id", runID, "department_code", code)
+				slog.Warn("drop unrecognized AI department", "report_id", run.ReportID, "run_id", run.ID, "department_code", code)
 			}
 			continue
 		}
@@ -334,8 +349,11 @@ func buildCompletedRun(
 			Reason:       strings.TrimSpace(rec.Reason),
 		})
 	}
-	seenKW := make(map[string]struct{}, len(output.Keywords))
-	for _, kw := range output.Keywords {
+}
+
+func applyTriageKeywords(run *domain.AIAnalysisRun, keywords []string) {
+	seenKW := make(map[string]struct{}, len(keywords))
+	for _, kw := range keywords {
 		kw = strings.TrimSpace(kw)
 		if kw == "" {
 			continue
@@ -347,13 +365,6 @@ func buildCompletedRun(
 		seenKW[lower] = struct{}{}
 		run.Keywords = append(run.Keywords, kw)
 	}
-	if output.Embedding != nil {
-		run.Embedding = sanitizeEmbedding(output.Embedding)
-		if run.Embedding == nil {
-			slog.Warn("drop invalid AI embedding", "report_id", report.ID, "run_id", runID, "dimensions", output.Embedding.Dimensions, "values_len", len(output.Embedding.Values))
-		}
-	}
-	return run
 }
 
 func normalizeCategories(categories []TaxonomyCategory) ([]TaxonomyCategory, map[string]struct{}) {
@@ -498,16 +509,7 @@ func resolveLocationContext(
 	geocoder ReverseGeocoder,
 ) *string {
 	if lat == nil || lng == nil {
-		if origName == nil {
-			return nil
-		}
-		if fallback := strings.TrimSpace(*origName); fallback != "" && !isPlaceholderLocation(fallback) {
-			combined := domain.FormatPinLocation(nil, 0, origDetail, fallback)
-			if combined != "" {
-				return &combined
-			}
-		}
-		return nil
+		return originalPinLocation(origName, origDetail)
 	}
 	var points []domain.CampusPoint
 	if locations != nil {
@@ -522,24 +524,64 @@ func resolveLocationContext(
 	if found {
 		nearestPtr = &nearest
 	}
-	var reverseName string
-	if geocoder != nil && (!found || dist > domain.ExactLocationRadiusMeters) {
-		name, err := geocoder.ReverseLookup(ctx, *lat, *lng)
-		if err != nil {
-			slog.Warn("reverse geocode pin for AI context", "error", apperror.Diagnostic(err))
-		} else {
-			reverseName = name
-		}
-	}
+	reverseName := reverseLocationName(ctx, geocoder, *lat, *lng, found, dist)
 	resolved := domain.FormatPinLocation(nearestPtr, dist, origDetail, reverseName)
 	hasResolvedPlace := (found && dist <= domain.NearbyLocationRadiusMeters) || strings.TrimSpace(reverseName) != ""
-	if !hasResolvedPlace && origName != nil {
-		if fallback := strings.TrimSpace(*origName); fallback != "" && !isPlaceholderLocation(fallback) {
-			resolved = domain.FormatPinLocation(nil, 0, origDetail, fallback)
+	if !hasResolvedPlace {
+		if name := originalPinLocation(origName, origDetail); name != nil {
+			resolved = *name
+		} else if validOriginalLocation(origName) {
+			resolved = ""
 		}
 	}
 	if resolved == "" {
 		return nil
 	}
 	return &resolved
+}
+
+func originalPinLocation(name, detail *string) *string {
+	if !validOriginalLocation(name) {
+		return nil
+	}
+	combined := domain.FormatPinLocation(nil, 0, detail, strings.TrimSpace(*name))
+	if combined == "" {
+		return nil
+	}
+	return &combined
+}
+
+func validOriginalLocation(name *string) bool {
+	if name == nil {
+		return false
+	}
+	fallback := strings.TrimSpace(*name)
+	return fallback != "" && !isPlaceholderLocation(fallback)
+}
+
+func reverseLocationName(ctx context.Context, geocoder ReverseGeocoder, lat, lng float64, found bool, dist float64) string {
+	var reverseName string
+	if geocoder != nil && (!found || dist > domain.ExactLocationRadiusMeters) {
+		name, err := geocoder.ReverseLookup(ctx, lat, lng)
+		if err != nil {
+			slog.Warn("reverse geocode pin for AI context", "error", apperror.Diagnostic(err))
+		} else {
+			reverseName = name
+		}
+	}
+	return reverseName
+}
+
+func triageAlternativeCategory(run *domain.AIAnalysisRun, alternatives []string, validCategories map[string]struct{}) *string {
+	for _, alt := range alternatives {
+		alt = strings.TrimSpace(alt)
+		if alt == "" || alt == *run.SuggestedCategoryID {
+			continue
+		}
+		if _, ok := validCategories[alt]; ok {
+			return &alt
+		}
+		slog.Warn("drop unrecognized AI alternative category", "report_id", run.ReportID, "run_id", run.ID, "category_code", alt)
+	}
+	return nil
 }

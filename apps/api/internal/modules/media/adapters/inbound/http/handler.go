@@ -67,16 +67,8 @@ func RegisterThread(router fiber.Router, service *application.ThreadImageService
 
 func stage(save func(context.Context, identity.User, string, []byte) (domain.ReportImage, error), previewURL func(string) string, maxBytes int, sizeError error) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		contentType := c.Get("Content-Type")
-		if value, _, _ := strings.Cut(contentType, ";"); !strings.EqualFold(strings.TrimSpace(value), "multipart/form-data") {
-			return unsupported
-		}
-		_, params, err := mime.ParseMediaType(contentType)
-		if err != nil || params["boundary"] == "" {
-			return apperror.Invalid
-		}
-		if encoding := c.Get("Content-Encoding"); encoding != "" && !strings.EqualFold(encoding, "identity") {
-			return unsupported
+		if err := validateMultipartUpload(c); err != nil {
+			return err
 		}
 		form, err := c.MultipartForm()
 		if err != nil || len(form.File) != 1 || len(form.File["file"]) != 1 || len(form.Value) != 0 {
@@ -105,6 +97,21 @@ func stage(save func(context.Context, identity.User, string, []byte) (domain.Rep
 			"sizeBytes": img.SizeBytes, "previewUrl": previewURL(img.ID), "expiresAt": img.ExpiresAt,
 		})
 	}
+}
+
+func validateMultipartUpload(c fiber.Ctx) error {
+	contentType := c.Get("Content-Type")
+	if value, _, _ := strings.Cut(contentType, ";"); !strings.EqualFold(strings.TrimSpace(value), "multipart/form-data") {
+		return unsupported
+	}
+	_, params, err := mime.ParseMediaType(contentType)
+	if err != nil || params["boundary"] == "" {
+		return apperror.Invalid
+	}
+	if encoding := c.Get("Content-Encoding"); encoding != "" && !strings.EqualFold(encoding, "identity") {
+		return unsupported
+	}
+	return nil
 }
 
 func get(read func(context.Context, *identity.User, string) (application.ImageContent, error)) fiber.Handler {

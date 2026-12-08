@@ -130,128 +130,14 @@ func RenderWithImages(event domain.EventType, subject, preview string, payload [
 		return "", "", err
 	}
 	data.Heading = strings.TrimPrefix(subject, "[KU Spot] ")
-	if bytes.Equal(bytes.TrimSpace(payload), []byte("{}")) {
-		link, err := url.Parse(preview)
-		if err != nil || !safeURL(link) {
-			return "", "", errors.New("invalid legacy notification link")
-		}
-		data.BaseURL, data.CTAURL = link.Scheme+"://"+link.Host, preview
-		data.CTA = "ดูรายละเอียด"
-		if event == domain.WaitingInformation {
-			link.Fragment = "thread"
-			data.CTAURL = link.String()
-			data.CTA = "เปิดช่องทางสนทนาส่วนตัว"
-		}
-		data.Preheader = "มีอัปเดตเกี่ยวกับเรื่องที่คุณแจ้งใน KU Spot"
-	} else {
-		switch event {
-		case domain.ConfirmedNew, domain.ConfirmedExisting:
-			data.Confirmation = true
-			data.Reference = data.TicketNumber
-			data.Heading = "ยืนยันรายงานและเชื่อมเข้ากับเรื่องเดิม"
-			data.Lead = "เชื่อมเข้ากับเรื่องที่กำลังดำเนินการอยู่แล้ว"
-			data.Preheader = "เชื่อมรายงานของคุณเข้ากับเรื่องเดิมแล้ว"
-			if event == domain.ConfirmedNew {
-				data.Heading = "ยืนยันรายงานและสร้างเรื่องใหม่"
-				data.Lead = "ได้รับการยืนยันและเปิดเป็นเรื่องใหม่ให้หน่วยงานดำเนินการ"
-				data.Preheader = "เปิดเรื่องใหม่จากรายงานของคุณแล้ว"
-			}
-			data.CTA = "ดูรายละเอียดเรื่อง"
-			if data.ReportNumber == "" || data.TicketNumber == "" || data.Status == "" || data.Severity == "" {
-				return "", "", errors.New("missing confirmation details")
-			}
-		case domain.EventReportReassigned:
-			data.Reassignment = true
-			data.Reference = data.TicketNumber
-			data.Heading = "ย้ายรายงานไปยังเรื่องอื่นแล้ว"
-			data.Preheader = "รายงานของคุณเชื่อมกับเรื่องปลายทางแล้ว"
-			data.CTA = "ดูเรื่องปลายทาง"
-			if data.ReportNumber == "" || data.PreviousTicketNumber == "" || data.TicketNumber == "" || data.TicketTitle == "" {
-				return "", "", errors.New("missing report reassignment details")
-			}
-		case domain.ReportRejected:
-			data.Rejection, data.Status, data.CTA = true, "REJECTED", "ดูรายงานของฉัน"
-			data.Reference = data.ReportNumber
-			data.Heading = "รายงานของคุณไม่ได้รับการยืนยัน"
-			data.Lead = "ผู้ตรวจสอบพิจารณารายงานของคุณแล้ว คุณสามารถอ่านเหตุผลด้านล่าง"
-			data.Preheader = "แจ้งผลการตรวจสอบรายงานของคุณ"
-			if data.ReportNumber == "" || data.Reason == "" {
-				return "", "", errors.New("missing rejection details")
-			}
-		case domain.WaitingInformation:
-			data.Thread, data.Status, data.CTA = true, "WAITING_INFORMATION", "เปิดช่องทางสนทนาส่วนตัว"
-			data.Reference = data.TicketNumber
-			data.Heading = "ขอข้อมูลเพิ่มเติม"
-			data.ThreadOpener = threadRoleLabels[data.Role]
-			if data.Role == "DEPARTMENT_STAFF" && data.AuthorDepartment != "" {
-				data.ThreadOpener = data.AuthorDepartment
-			}
-			if data.ThreadOpener == "" {
-				data.ThreadOpener = "ผู้ดูแลเรื่อง"
-			}
-			if data.OpenedAt.IsZero() {
-				data.OpenedAt = data.MessageAt
-			}
-			data.Lead = data.ThreadOpener + " เปิดช่องทางสนทนาส่วนตัวเพื่อขอข้อมูลเพิ่มเติม"
-			data.Preheader = "มีคำขอข้อมูลเพิ่มเติมเกี่ยวกับเรื่องที่คุณแจ้ง"
-			if data.TicketNumber == "" {
-				return "", "", errors.New("missing thread reference")
-			}
-		case domain.DepartmentAction:
-			data.Progress, data.Status, data.CTA = true, "IN_PROGRESS", "ดูรายละเอียดเรื่อง"
-			data.Reference = data.TicketNumber
-			data.Heading = "อัปเดตความคืบหน้าการดำเนินงาน"
-			data.Lead = "หน่วยงานที่รับผิดชอบได้บันทึกความคืบหน้าสำหรับเรื่องที่คุณแจ้ง"
-			data.Preheader = "มีบันทึกความคืบหน้าการดำเนินงานใหม่"
-			data.ImageHeading = "รูปภาพประกอบการดำเนินงาน"
-			if data.TicketNumber == "" || data.DepartmentName == "" || data.ActivitySummary == "" || data.ActivityAt.IsZero() {
-				return "", "", errors.New("missing progress details")
-			}
-		case domain.Resolved:
-			data.ImageHeading = "รูปภาพประกอบการแก้ไข"
-			data.Resolution, data.Status, data.CTA = true, "RESOLVED", "ให้คะแนนการแก้ไข"
-			data.SecondaryURL = preview
-			data.Reference = data.TicketNumber
-			data.Heading = "เรื่องที่คุณแจ้งได้รับการแก้ไขแล้ว"
-			data.Lead = "หน่วยงานที่รับผิดชอบดำเนินการเสร็จแล้ว คุณสามารถอ่านสรุปและให้คะแนนได้"
-			data.Preheader = "อ่านสรุปผลและให้คะแนนการแก้ไข"
-			if data.TicketNumber == "" || data.ResolvedAt.IsZero() {
-				return "", "", errors.New("missing resolution details")
-			}
-		default:
-			return "", "", errors.New("unsupported notification event")
-		}
+	if err := prepareNotificationView(&data, event, preview, bytes.Equal(bytes.TrimSpace(payload), []byte("{}"))); err != nil {
+		return "", "", err
 	}
 	if data.Reference != "" {
 		data.Preheader = data.Reference + " · " + data.Preheader
 	}
-	for _, raw := range []string{data.CTAURL, data.BaseURL, preview} {
-		link, err := url.Parse(raw)
-		if err != nil || !safeURL(link) {
-			return "", "", errors.New("invalid notification link")
-		}
-	}
-	if data.Progress || data.Resolution {
-		for _, img := range data.EvidenceImages {
-			id, err := uuid.Parse(img.ID)
-			if err != nil || id == uuid.Nil || id.String() != img.ID || img.PreviewURL != "/api/v1/media/activity-images/"+img.ID {
-				return "", "", errors.New("invalid evidence image reference")
-			}
-			fullURL := strings.TrimRight(data.BaseURL, "/") + img.PreviewURL
-			link, err := url.Parse(fullURL)
-			if err != nil || !safeURL(link) || link.Path != img.PreviewURL || link.RawQuery != "" || link.Fragment != "" {
-				return "", "", errors.New("invalid evidence image link")
-			}
-			cid := inlineCIDs[img.ID]
-			if cid != "evidence-"+img.ID+"@ku-spot.local" {
-				cid = ""
-			}
-			image := evidenceView{FullURL: fullURL, CID: cid, Number: len(data.Images) + 1}
-			if data.Resolution {
-				image.DepartmentName = img.DepartmentName
-			}
-			data.Images = append(data.Images, image)
-		}
+	if err := prepareNotificationLinks(&data, preview, inlineCIDs); err != nil {
+		return "", "", err
 	}
 	var plain, rich bytes.Buffer
 	if err := textLayout.Execute(&plain, data); err != nil {
@@ -265,4 +151,170 @@ func RenderWithImages(event domain.EventType, subject, preview string, payload [
 
 func safeURL(link *url.URL) bool {
 	return (link.Scheme == "http" || link.Scheme == "https") && link.Hostname() != "" && link.User == nil
+}
+
+func prepareNotificationView(data *view, event domain.EventType, preview string, legacy bool) error {
+	if legacy {
+		link, err := url.Parse(preview)
+		if err != nil || !safeURL(link) {
+			return errors.New("invalid legacy notification link")
+		}
+		data.BaseURL, data.CTAURL = link.Scheme+"://"+link.Host, preview
+		data.CTA = "ดูรายละเอียด"
+		if event == domain.WaitingInformation {
+			link.Fragment = "thread"
+			data.CTAURL = link.String()
+			data.CTA = "เปิดช่องทางสนทนาส่วนตัว"
+		}
+		data.Preheader = "มีอัปเดตเกี่ยวกับเรื่องที่คุณแจ้งใน KU Spot"
+		return nil
+	}
+	switch event {
+	case domain.ConfirmedNew, domain.ConfirmedExisting:
+		return configureConfirmation(event, data)
+	case domain.EventReportReassigned:
+		return configureReassignment(data)
+	case domain.ReportRejected:
+		return configureRejection(data)
+	case domain.WaitingInformation:
+		return configureThread(data)
+	case domain.DepartmentAction:
+		return configureProgress(data)
+	case domain.Resolved:
+		return configureResolution(data, preview)
+	default:
+		return errors.New("unsupported notification event")
+	}
+}
+
+func configureConfirmation(event domain.EventType, data *view) error {
+	data.Confirmation = true
+	data.Reference = data.TicketNumber
+	data.Heading = "ยืนยันรายงานและเชื่อมเข้ากับเรื่องเดิม"
+	data.Lead = "เชื่อมเข้ากับเรื่องที่กำลังดำเนินการอยู่แล้ว"
+	data.Preheader = "เชื่อมรายงานของคุณเข้ากับเรื่องเดิมแล้ว"
+	if event == domain.ConfirmedNew {
+		data.Heading = "ยืนยันรายงานและสร้างเรื่องใหม่"
+		data.Lead = "ได้รับการยืนยันและเปิดเป็นเรื่องใหม่ให้หน่วยงานดำเนินการ"
+		data.Preheader = "เปิดเรื่องใหม่จากรายงานของคุณแล้ว"
+	}
+	data.CTA = "ดูรายละเอียดเรื่อง"
+	if data.ReportNumber == "" || data.TicketNumber == "" || data.Status == "" || data.Severity == "" {
+		return errors.New("missing confirmation details")
+	}
+	return nil
+}
+
+func configureReassignment(data *view) error {
+	data.Reassignment = true
+	data.Reference = data.TicketNumber
+	data.Heading = "ย้ายรายงานไปยังเรื่องอื่นแล้ว"
+	data.Preheader = "รายงานของคุณเชื่อมกับเรื่องปลายทางแล้ว"
+	data.CTA = "ดูเรื่องปลายทาง"
+	if data.ReportNumber == "" || data.PreviousTicketNumber == "" || data.TicketNumber == "" || data.TicketTitle == "" {
+		return errors.New("missing report reassignment details")
+	}
+	return nil
+}
+
+func configureRejection(data *view) error {
+	data.Rejection, data.Status, data.CTA = true, "REJECTED", "ดูรายงานของฉัน"
+	data.Reference = data.ReportNumber
+	data.Heading = "รายงานของคุณไม่ได้รับการยืนยัน"
+	data.Lead = "ผู้ตรวจสอบพิจารณารายงานของคุณแล้ว คุณสามารถอ่านเหตุผลด้านล่าง"
+	data.Preheader = "แจ้งผลการตรวจสอบรายงานของคุณ"
+	if data.ReportNumber == "" || data.Reason == "" {
+		return errors.New("missing rejection details")
+	}
+	return nil
+}
+
+func configureThread(data *view) error {
+	data.Thread, data.Status, data.CTA = true, "WAITING_INFORMATION", "เปิดช่องทางสนทนาส่วนตัว"
+	data.Reference = data.TicketNumber
+	data.Heading = "ขอข้อมูลเพิ่มเติม"
+	data.ThreadOpener = threadRoleLabels[data.Role]
+	if data.Role == "DEPARTMENT_STAFF" && data.AuthorDepartment != "" {
+		data.ThreadOpener = data.AuthorDepartment
+	}
+	if data.ThreadOpener == "" {
+		data.ThreadOpener = "ผู้ดูแลเรื่อง"
+	}
+	if data.OpenedAt.IsZero() {
+		data.OpenedAt = data.MessageAt
+	}
+	data.Lead = data.ThreadOpener + " เปิดช่องทางสนทนาส่วนตัวเพื่อขอข้อมูลเพิ่มเติม"
+	data.Preheader = "มีคำขอข้อมูลเพิ่มเติมเกี่ยวกับเรื่องที่คุณแจ้ง"
+	if data.TicketNumber == "" {
+		return errors.New("missing thread reference")
+	}
+	return nil
+}
+
+func configureProgress(data *view) error {
+	data.Progress, data.Status, data.CTA = true, "IN_PROGRESS", "ดูรายละเอียดเรื่อง"
+	data.Reference = data.TicketNumber
+	data.Heading = "อัปเดตความคืบหน้าการดำเนินงาน"
+	data.Lead = "หน่วยงานที่รับผิดชอบได้บันทึกความคืบหน้าสำหรับเรื่องที่คุณแจ้ง"
+	data.Preheader = "มีบันทึกความคืบหน้าการดำเนินงานใหม่"
+	data.ImageHeading = "รูปภาพประกอบการดำเนินงาน"
+	if data.TicketNumber == "" || data.DepartmentName == "" || data.ActivitySummary == "" || data.ActivityAt.IsZero() {
+		return errors.New("missing progress details")
+	}
+	return nil
+}
+
+func configureResolution(data *view, preview string) error {
+	data.ImageHeading = "รูปภาพประกอบการแก้ไข"
+	data.Resolution, data.Status, data.CTA = true, "RESOLVED", "ให้คะแนนการแก้ไข"
+	data.SecondaryURL = preview
+	data.Reference = data.TicketNumber
+	data.Heading = "เรื่องที่คุณแจ้งได้รับการแก้ไขแล้ว"
+	data.Lead = "หน่วยงานที่รับผิดชอบดำเนินการเสร็จแล้ว คุณสามารถอ่านสรุปและให้คะแนนได้"
+	data.Preheader = "อ่านสรุปผลและให้คะแนนการแก้ไข"
+	if data.TicketNumber == "" || data.ResolvedAt.IsZero() {
+		return errors.New("missing resolution details")
+	}
+	return nil
+}
+
+func prepareNotificationLinks(data *view, preview string, inlineCIDs map[string]string) error {
+	for _, raw := range []string{data.CTAURL, data.BaseURL, preview} {
+		link, err := url.Parse(raw)
+		if err != nil || !safeURL(link) {
+			return errors.New("invalid notification link")
+		}
+	}
+	if !data.Progress && !data.Resolution {
+		return nil
+	}
+	for _, img := range data.EvidenceImages {
+		image, err := notificationImage(img, data.BaseURL, inlineCIDs, len(data.Images)+1, data.Resolution)
+		if err != nil {
+			return err
+		}
+		data.Images = append(data.Images, image)
+	}
+	return nil
+}
+
+func notificationImage(img domain.EvidenceImage, baseURL string, inlineCIDs map[string]string, number int, isResolution bool) (evidenceView, error) {
+	id, err := uuid.Parse(img.ID)
+	if err != nil || id == uuid.Nil || id.String() != img.ID || img.PreviewURL != "/api/v1/media/activity-images/"+img.ID {
+		return evidenceView{}, errors.New("invalid evidence image reference")
+	}
+	fullURL := strings.TrimRight(baseURL, "/") + img.PreviewURL
+	link, err := url.Parse(fullURL)
+	if err != nil || !safeURL(link) || link.Path != img.PreviewURL || link.RawQuery != "" || link.Fragment != "" {
+		return evidenceView{}, errors.New("invalid evidence image link")
+	}
+	cid := inlineCIDs[img.ID]
+	if cid != "evidence-"+img.ID+"@ku-spot.local" {
+		cid = ""
+	}
+	image := evidenceView{FullURL: fullURL, CID: cid, Number: number}
+	if isResolution {
+		image.DepartmentName = img.DepartmentName
+	}
+	return image, nil
 }
