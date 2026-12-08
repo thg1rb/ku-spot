@@ -55,9 +55,9 @@ func CheckPending(actorID string, r report.Report, expected int) error {
 	return nil
 }
 
-func RequiredText(value string, max int) (string, error) {
+func RequiredText(value string, limit int) (string, error) {
 	value = strings.TrimSpace(value)
-	if value == "" || strings.ContainsRune(value, 0) || (max > 0 && utf8.RuneCountInString(value) > max) {
+	if value == "" || strings.ContainsRune(value, 0) || (limit > 0 && utf8.RuneCountInString(value) > limit) {
 		return "", ErrInvalid
 	}
 	return value, nil

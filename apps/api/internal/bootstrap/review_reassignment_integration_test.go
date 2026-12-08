@@ -92,9 +92,9 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 		run("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER')", id)
 	}
 	now := clock()
-	source := seedMetadataTicket(t, db, "TKT-2026-90001", "WAITING_INFORMATION", cat, reviewerID, now)
-	target := seedMetadataTicket(t, db, "TKT-2026-90002", "WAITING_INFORMATION", cat, reviewerID, now)
-	final := seedMetadataTicket(t, db, "TKT-2026-90003", "RESOLVED", cat, reviewerID, now)
+	source := seedMetadataTicket(ctx, t, db, "TKT-2026-90001", "WAITING_INFORMATION", cat, reviewerID, now)
+	target := seedMetadataTicket(ctx, t, db, "TKT-2026-90002", "WAITING_INFORMATION", cat, reviewerID, now)
+	final := seedMetadataTicket(ctx, t, db, "TKT-2026-90003", "RESOLVED", cat, reviewerID, now)
 
 	seedReport := func(number int, ticketID, reporterID, place string) string {
 		t.Helper()
@@ -172,13 +172,13 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 
 	t.Run("move candidates use report version and eligible active summaries", func(t *testing.T) {
 		path := "/api/v1/reviewer/tickets/" + source + "/reports/" + moved + "/move-candidates"
-		get := func(user *http.Cookie) response {
+		get := func(user *http.Cookie) response { //nolint:contextcheck // In-process HTTP requests use the server request context.
 			return send(t, app, http.MethodGet, path, "", user)
 		}
 		get(reviewer).want(t, 200, `"aiStatus":"UNAVAILABLE","candidates":[]`)
 		get(owner).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 
-		owned := seedMetadataTicket(t, db, "TKT-2026-99990", "CONFIRMED", cat, reviewerID, now)
+		owned := seedMetadataTicket(ctx, t, db, "TKT-2026-99990", "CONFIRMED", cat, reviewerID, now)
 		seedReport(99990, owned, reviewerID, "Gate 1")
 		run("UPDATE tickets SET title = 'Lamp' WHERE id IN ?", []string{source, target, final, owned})
 		run("UPDATE reports SET version = 2 WHERE id = ?", moved)
@@ -288,7 +288,7 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 	previewOutage.Store(true)
 	preview(source, []string{splitA}, reviewer).want(t, 503, "SERVICE_UNAVAILABLE")
 	<-previewInputs
-	largeSource := seedMetadataTicket(t, db, "TKT-2026-90004", "CONFIRMED", cat, reviewerID, now)
+	largeSource := seedMetadataTicket(ctx, t, db, "TKT-2026-90004", "CONFIRMED", cat, reviewerID, now)
 	largeSelection := make([]string, 0, 51)
 	for i := range 52 {
 		id := seedReport(100+i, largeSource, otherID, "Gate 7")

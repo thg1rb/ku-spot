@@ -391,12 +391,12 @@ func normalizeDepartments(departments []TaxonomyDepartment) ([]TaxonomyDepartmen
 	return out, valid
 }
 
-func truncateRunes(value string, max int) string {
+func truncateRunes(value string, limit int) string {
 	clean := strings.TrimSpace(value)
-	if max <= 0 || utf8.RuneCountInString(clean) <= max {
+	if limit <= 0 || utf8.RuneCountInString(clean) <= limit {
 		return clean
 	}
-	return strings.TrimSpace(string([]rune(clean)[:max]))
+	return strings.TrimSpace(string([]rune(clean)[:limit]))
 }
 
 func clampFloat(value, minVal, maxVal float64) float64 {

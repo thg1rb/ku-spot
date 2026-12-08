@@ -131,6 +131,6 @@ func (m maintenance) purgeReports(ctx context.Context) {
 
 func (a *Application) RetryFailedEmails(ctx context.Context) {
 	if ctx.Err() == nil && a.notifications != nil {
-		a.notifications.Wake()
+		a.notifications.Wake() //nolint:contextcheck // The wake signal leaves execution on the outbox worker context.
 	}
 }

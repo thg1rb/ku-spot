@@ -70,7 +70,7 @@ func TestClientRephraseFailures(t *testing.T) {
 		{"empty output", http.StatusOK, `{"rephrased_title":" ","rephrased_description":"ok"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(tc.status)
 				_, _ = w.Write([]byte(tc.body))
 			}))

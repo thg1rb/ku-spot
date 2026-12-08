@@ -1,3 +1,4 @@
+// Package main runs the KU Spot API server.
 package main
 
 import (

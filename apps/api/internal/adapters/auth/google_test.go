@@ -15,7 +15,7 @@ import (
 )
 
 func TestCampusClaims(t *testing.T) {
-	google := NewGoogle(config.Auth{GoogleAllowedDomain: "ku.th"})
+	google := NewGoogle(t.Context(), config.Auth{GoogleAllowedDomain: "ku.th"})
 	for _, tc := range []struct {
 		email, hd         string
 		verified, allowed bool
@@ -39,7 +39,7 @@ func TestCampusClaims(t *testing.T) {
 }
 
 func TestAuthorizationParameters(t *testing.T) {
-	google := NewGoogle(config.Auth{GoogleAllowedDomain: "ku.th"})
+	google := NewGoogle(t.Context(), config.Auth{GoogleAllowedDomain: "ku.th"})
 	if _, err := google.AuthorizationURL("state", "verifier", "nonce"); !errors.Is(err, application.ErrProviderUnavailable) {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestAuthorizationParameters(t *testing.T) {
 }
 
 func TestWildcardDomainClaimsAndAuthorization(t *testing.T) {
-	google := NewGoogle(config.Auth{
+	google := NewGoogle(t.Context(), config.Auth{
 		GoogleClientID: "test-client", GoogleClientSecret: "test-secret", GoogleAllowedDomain: "*",
 	})
 	target, err := google.AuthorizationURL("state", "verifier", "nonce")
@@ -98,7 +98,7 @@ func TestWildcardDomainClaimsAndAuthorization(t *testing.T) {
 		}
 	}
 
-	emptyDomain := NewGoogle(config.Auth{GoogleClientID: "test-client", GoogleClientSecret: "test-secret"})
+	emptyDomain := NewGoogle(t.Context(), config.Auth{GoogleClientID: "test-client", GoogleClientSecret: "test-secret"})
 	emptyTarget, err := emptyDomain.AuthorizationURL("state", "verifier", "nonce")
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func TestWildcardDomainClaimsAndAuthorization(t *testing.T) {
 }
 
 func TestNormalizedClaims(t *testing.T) {
-	google := NewGoogle(config.Auth{GoogleAllowedDomain: "ku.th"})
+	google := NewGoogle(t.Context(), config.Auth{GoogleAllowedDomain: "ku.th"})
 	for _, tc := range []struct{ name, want string }{{"  Campus User  ", "Campus User"}, {" \t ", "sample"}} {
 		identity, err := google.normalize("subject", googleClaims{
 			Email: "  Sample@KU.TH  ", HostedDomain: "KU.Th", Verified: true, Name: tc.name,
@@ -146,7 +146,7 @@ func TestJWKSFailureClassification(t *testing.T) {
 				_, _ = w.Write([]byte(`{"keys":[]}`))
 			}))
 			defer server.Close()
-			google := NewGoogle(config.Auth{GoogleClientID: "test", GoogleClientSecret: "secret"})
+			google := NewGoogle(t.Context(), config.Auth{GoogleClientID: "test", GoogleClientSecret: "secret"})
 			keys := oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), server.Client()), server.URL)
 			google.verifier = oidc.NewVerifier(issuer, trackedKeySet{keys}, &oidc.Config{ClientID: "test"})
 			ctx, cancel := context.WithCancel(t.Context())

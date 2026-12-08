@@ -1,0 +1,368 @@
+package bootstrap
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/ai"
+	reports "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
+	reportDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
+	review "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
+	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/application"
+	ticketDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
+)
+
+type reportAI struct {
+	client *ai.Client
+}
+
+func (a reportAI) Rephrase(ctx context.Context, input reportDomain.RephraseInput) (reportDomain.RephraseResult, error) {
+	var loc *ai.RephraseLocation
+	if input.LocationName != nil || input.LocationDetailNote != nil || input.Lat != nil {
+		var parts []string
+		if input.LocationName != nil && *input.LocationName != "" {
+			parts = append(parts, *input.LocationName)
+		}
+		if input.LocationDetailNote != nil && *input.LocationDetailNote != "" {
+			parts = append(parts, *input.LocationDetailNote)
+		}
+		name := strings.Join(parts, " - ")
+		if utf8.RuneCountInString(name) > 200 {
+			name = string([]rune(name)[:200])
+		}
+		if name != "" || input.Lat != nil {
+			loc = &ai.RephraseLocation{Name: name, Latitude: input.Lat, Longitude: input.Lng}
+		}
+	}
+	res, err := a.client.Rephrase(ctx, ai.RephraseRequest{
+		Domain:      "campus_facilities",
+		Language:    "th",
+		Title:       input.Title,
+		Description: input.Description,
+		Location:    loc,
+	})
+	if err != nil {
+		return reportDomain.RephraseResult{}, err
+	}
+	return reportDomain.RephraseResult{Title: res.RephrasedTitle, Description: res.RephrasedDescription}, nil
+}
+
+func (a reportAI) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
+	res, err := a.client.Analyze(ctx, analyzeRequest(input))
+	if err != nil {
+		return reports.AnalyzeOutput{}, err
+	}
+	return analyzeOutput(res), nil
+}
+
+func analyzeRequest(input reports.AnalyzeInput) ai.AnalyzeRequest {
+	var loc *ai.RephraseLocation
+	if input.LocationName != nil || input.Lat != nil {
+		var name string
+		if input.LocationName != nil {
+			name = *input.LocationName
+		}
+		if name != "" || input.Lat != nil {
+			loc = &ai.RephraseLocation{Name: name, Latitude: input.Lat, Longitude: input.Lng}
+		}
+	}
+	imgs := make([]ai.AnalyzeImageInput, 0, len(input.Images))
+	for _, img := range input.Images {
+		imgs = append(imgs, ai.AnalyzeImageInput{MIMEType: img.MIMEType, DataBase64: img.DataBase64})
+	}
+	cats := make([]ai.CategoryOption, 0, len(input.Categories))
+	for _, cat := range input.Categories {
+		cats = append(cats, ai.CategoryOption{Code: cat.ID, Name: cat.Name, Description: cat.Description})
+	}
+	depts := make([]ai.DepartmentOption, 0, len(input.Departments))
+	for _, dept := range input.Departments {
+		depts = append(depts, ai.DepartmentOption{Code: dept.ID, Name: dept.Name, ResponsibilityScope: dept.ResponsibilityScope})
+	}
+	return ai.AnalyzeRequest{
+		Domain:   "campus_facilities",
+		Language: "th",
+		Tasks:    input.Tasks,
+		Item: ai.AnalyzeItemInput{
+			Title:       input.Title,
+			Description: input.Description,
+			Location:    loc,
+			Images:      imgs,
+		},
+		Taxonomy: ai.AnalyzeTaxonomyInput{
+			Categories:  cats,
+			Departments: depts,
+		},
+	}
+}
+
+func analyzeOutput(res ai.AnalyzeResponse) reports.AnalyzeOutput {
+	out := reports.AnalyzeOutput{
+		RequestID: res.RequestID,
+		Provider:  res.Provider,
+		Model:     res.Model,
+		LatencyMS: res.LatencyMS,
+		Keywords:  res.Keywords,
+	}
+	if res.Classification != nil {
+		alts := make([]string, 0, len(res.Classification.Alternatives))
+		for _, alt := range res.Classification.Alternatives {
+			alts = append(alts, alt.CategoryCode)
+		}
+		out.Classification = &reports.AnalyzeClassification{
+			CategoryCode:     res.Classification.CategoryCode,
+			Confidence:       res.Classification.Confidence,
+			AlternativeCodes: alts,
+			Reason:           res.Classification.Reason,
+		}
+	}
+	if res.Severity != nil {
+		out.Severity = &reports.AnalyzeSeverity{
+			Level:                   res.Severity.Level,
+			RiskScore:               res.Severity.RiskScore,
+			SafetyRisk:              res.Severity.Factors.SafetyRisk,
+			OperationalImpact:       res.Severity.Factors.OperationalImpact,
+			AffectedScope:           res.Severity.Factors.AffectedScope,
+			Urgency:                 res.Severity.Factors.Urgency,
+			SafetyOverrideTriggered: res.Severity.SafetyOverrideTriggered,
+			Confidence:              res.Severity.Confidence,
+			Reason:                  res.Severity.Reason,
+		}
+	}
+	if len(res.RecommendedDepartments) > 0 {
+		out.RecommendedDepartments = make([]reports.AnalyzeDepartment, 0, len(res.RecommendedDepartments))
+		for _, rec := range res.RecommendedDepartments {
+			out.RecommendedDepartments = append(out.RecommendedDepartments, reports.AnalyzeDepartment{
+				DepartmentCode: rec.DepartmentCode,
+				Confidence:     rec.Confidence,
+				Reason:         rec.Reason,
+			})
+		}
+	}
+	if res.Embedding != nil {
+		out.Embedding = &reportDomain.Embedding{
+			Model:       res.Embedding.Model,
+			Dimensions:  res.Embedding.Dimensions,
+			TextVersion: res.Embedding.TextVersion,
+			Values:      res.Embedding.Values,
+		}
+	}
+	return out
+}
+
+func (a reportAI) EmbedTicket(ctx context.Context, input tickets.TicketEmbeddingInput, summaryWeight, reportsWeight float64) (reportDomain.Embedding, error) {
+	if a.client == nil {
+		return reportDomain.Embedding{}, errors.New("AI client is not configured")
+	}
+	req := ai.EmbedTicketRequest{
+		Domain:           "campus_facilities",
+		Title:            input.Title,
+		Description:      input.Summary,
+		ReportEmbeddings: input.ReportEmbeddings,
+		SummaryWeight:    summaryWeight,
+		ReportsWeight:    reportsWeight,
+	}
+	if name := strings.TrimSpace(input.LocationName); name != "" {
+		req.LocationName = &name
+	}
+	if cat := strings.TrimSpace(input.CategoryName); cat != "" {
+		req.CategoryName = &cat
+	}
+	if input.ReportEmbeddingMeta != nil && len(input.ReportEmbeddings) > 0 {
+		req.ReportEmbeddingMeta = &ai.EmbeddingIdentity{
+			Model:       input.ReportEmbeddingMeta.Model,
+			Dimensions:  input.ReportEmbeddingMeta.Dimensions,
+			TextVersion: input.ReportEmbeddingMeta.TextVersion,
+		}
+	}
+	res, err := a.client.EmbedTicket(ctx, req)
+	if err != nil {
+		return reportDomain.Embedding{}, err
+	}
+	return reportDomain.Embedding{
+		Model:       res.BlendedEmbedding.Model,
+		Dimensions:  res.BlendedEmbedding.Dimensions,
+		TextVersion: res.BlendedEmbedding.TextVersion,
+		Values:      res.BlendedEmbedding.Values,
+	}, nil
+}
+
+func toAIDepartmentOptions(depts []review.ReevaluationDepartment) []ai.DepartmentOption {
+	out := make([]ai.DepartmentOption, 0, len(depts))
+	for _, dept := range depts {
+		out = append(out, ai.DepartmentOption{
+			Code:                dept.ID,
+			Name:                dept.Name,
+			ResponsibilityScope: dept.ResponsibilityScope,
+		})
+	}
+	return out
+}
+
+func extractSynthesisMeta(res ai.SummarizeTicketResponse) (recDepts []string, rationale, model *string) {
+	recDepts = make([]string, 0, len(res.RecommendedDepartments))
+	for _, rec := range res.RecommendedDepartments {
+		recDepts = append(recDepts, rec.DepartmentCode)
+	}
+	if r := strings.TrimSpace(res.Severity.Reason); r != "" {
+		rationale = &r
+	}
+	if m := strings.TrimSpace(res.Model); m != "" {
+		model = &m
+	}
+	return recDepts, rationale, model
+}
+
+func (a reportAI) SummarizeTicket(ctx context.Context, input review.ReevaluationInput) (review.ReevaluationOutput, error) {
+	if a.client == nil {
+		return review.ReevaluationOutput{}, errors.New("AI client is not configured")
+	}
+	sev := string(input.TicketSeverity)
+	reportsIn := make([]ai.TicketReportSource, 0, len(input.Reports))
+	for _, rep := range input.Reports {
+		id := rep.ReportID
+		reportsIn = append(reportsIn, ai.TicketReportSource{
+			ReportID:     &id,
+			Title:        rep.Title,
+			Description:  rep.Description,
+			LocationName: rep.LocationName,
+		})
+	}
+	var currentTicket *ai.CurrentTicketInput
+	if input.TicketTitle != "" && input.TicketSummary != "" {
+		currentTicket = &ai.CurrentTicketInput{
+			Title:           input.TicketTitle,
+			Description:     input.TicketSummary,
+			Severity:        &sev,
+			DepartmentCodes: input.AssignedDepartmentIDs,
+		}
+	}
+	res, err := a.client.SummarizeTicket(ctx, ai.SummarizeTicketRequest{
+		Domain:           "campus_facilities",
+		Language:         "th",
+		LocationName:     input.LocationName,
+		CategoryName:     input.CategoryName,
+		CurrentTicket:    currentTicket,
+		Reports:          reportsIn,
+		Departments:      toAIDepartmentOptions(input.ActiveDepartments),
+		IncludeEmbedding: false,
+	})
+	if err != nil {
+		return review.ReevaluationOutput{}, err
+	}
+	recDepts, rationale, model := extractSynthesisMeta(res)
+	return review.ReevaluationOutput{
+		SuggestedTitle:           res.TicketTitle,
+		SuggestedSummary:         res.TicketDescription,
+		SuggestedSeverity:        ticketDomain.Severity(res.Severity.Level),
+		RecommendedDepartmentIDs: recDepts,
+		Rationale:                rationale,
+		ModelVersion:             model,
+	}, nil
+}
+
+func (a reportAI) MergeTickets(ctx context.Context, input review.MergePreviewInput) (review.MergeTicketsPreview, error) {
+	if a.client == nil {
+		return review.MergeTicketsPreview{}, errors.New("AI client is not configured")
+	}
+	toSource := func(src review.MergeTicketContext) ai.MergeTicketSource {
+		id := src.ID
+		sev := string(src.Severity)
+		var cat *string
+		if src.CategoryName != "" {
+			c := src.CategoryName
+			cat = &c
+		}
+		return ai.MergeTicketSource{
+			TicketID:        &id,
+			Title:           src.Title,
+			Description:     src.Summary,
+			LocationName:    src.LocationName,
+			CategoryName:    cat,
+			Severity:        &sev,
+			DepartmentCodes: src.DepartmentIDs,
+		}
+	}
+	cats := make([]ai.CategoryOption, 0, len(input.ActiveCategories))
+	for _, cat := range input.ActiveCategories {
+		cats = append(cats, ai.CategoryOption{Code: cat.ID, Name: cat.Name, Description: cat.Description})
+	}
+	res, err := a.client.MergeTickets(ctx, ai.MergeTicketsRequest{
+		Domain:       "campus_facilities",
+		Language:     "th",
+		TargetTicket: toSource(input.Target),
+		SourceTicket: toSource(input.Source),
+		Categories:   cats,
+		Departments:  toAIDepartmentOptions(input.ActiveDepts),
+	})
+	if err != nil {
+		return review.MergeTicketsPreview{}, err
+	}
+	var suggestedCat *string
+	if res.Classification != nil && strings.TrimSpace(res.Classification.CategoryCode) != "" {
+		c := strings.TrimSpace(res.Classification.CategoryCode)
+		suggestedCat = &c
+	}
+	recDepts, rationale, model := extractSynthesisMeta(res)
+	keywords := make([]string, 0, len(res.Keywords))
+	for _, kw := range res.Keywords {
+		if trimmed := strings.TrimSpace(kw); trimmed != "" {
+			keywords = append(keywords, trimmed)
+		}
+	}
+	return review.MergeTicketsPreview{
+		SuggestedTitle:           res.TicketTitle,
+		SuggestedSummary:         res.TicketDescription,
+		SuggestedCategoryID:      suggestedCat,
+		SuggestedSeverity:        ticketDomain.Severity(res.Severity.Level),
+		RecommendedDepartmentIDs: recDepts,
+		Keywords:                 keywords,
+		Rationale:                rationale,
+		ModelVersion:             model,
+	}, nil
+}
+
+func (a reportAI) PreviewSplitTickets(ctx context.Context, input review.SplitPreviewInput) (review.SplitPreview, error) {
+	if a.client == nil {
+		return review.SplitPreview{}, errors.New("AI client is not configured")
+	}
+	reports := make([]ai.TicketReportSource, 0, len(input.Reports))
+	for _, item := range input.Reports {
+		reports = append(reports, ai.TicketReportSource{
+			ReportID: &item.ReportID, Title: item.Title, Description: item.Description, LocationName: item.LocationName,
+		})
+	}
+	categories := make([]ai.CategoryOption, 0, len(input.ActiveCategories))
+	for _, category := range input.ActiveCategories {
+		categories = append(categories, ai.CategoryOption{Code: category.ID, Name: category.Name, Description: category.Description})
+	}
+	res, confidence, err := a.client.PreviewSplitTickets(ctx, ai.SummarizeTicketRequest{
+		Reports: reports, Categories: categories, Departments: toAIDepartmentOptions(input.ActiveDepts),
+	})
+	if err != nil {
+		return review.SplitPreview{}, err
+	}
+	var categoryID *string
+	if res.Classification != nil {
+		id := strings.TrimSpace(res.Classification.CategoryCode)
+		if id != "" {
+			categoryID = &id
+		}
+	}
+	depts, rationale, model := extractSynthesisMeta(res)
+	keywords := make([]string, 0, len(res.Keywords))
+	for _, word := range res.Keywords {
+		if word = strings.TrimSpace(word); word != "" {
+			keywords = append(keywords, word)
+		}
+	}
+	return review.SplitPreview{
+		MergeTicketsPreview: review.MergeTicketsPreview{
+			SuggestedTitle: res.TicketTitle, SuggestedSummary: res.TicketDescription, SuggestedCategoryID: categoryID,
+			SuggestedSeverity: ticketDomain.Severity(res.Severity.Level), RecommendedDepartmentIDs: depts,
+			Keywords: keywords, Rationale: rationale, ModelVersion: model,
+		},
+		SeverityConfidence: confidence,
+	}, nil
+}

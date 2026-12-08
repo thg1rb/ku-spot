@@ -170,7 +170,7 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 		if err := tickets.Wait(timeout); err != nil {
 			t.Fatal(err)
 		}
-		notify.Wake()
+		notify.Wake() //nolint:contextcheck // The outbox runs on its configured worker context.
 		if err := notify.Wait(timeout); err != nil {
 			t.Fatal(err)
 		}

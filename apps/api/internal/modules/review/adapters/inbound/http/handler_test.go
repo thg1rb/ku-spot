@@ -266,7 +266,7 @@ func TestReviewerErrorMapping(t *testing.T) {
 	} {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			server := platform.NewServer(nil, nil)
-			server.Get(prefix, func(c fiber.Ctx) error { return mapError(tc.err) })
+			server.Get(prefix, func(_ fiber.Ctx) error { return mapError(tc.err) })
 			got := request(t, server, nil, "GET", prefix, "", "", tc.status, tc.code)
 			if tc.code == "STALE_REPORT_VERSION" && (got.Error.Details["expectedVersion"] != 1 || got.Error.Details["currentVersion"] != 2) {
 				t.Fatalf("missing version details: %+v", got.Error)

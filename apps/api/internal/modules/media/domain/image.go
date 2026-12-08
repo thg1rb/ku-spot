@@ -119,11 +119,11 @@ func SanitizeFileName(name, mimeType string) string {
 	default:
 		ext = Extension(mimeType)
 	}
-	if max := 255 - len(ext); len(stem) > max {
-		for !utf8.RuneStart(stem[max]) {
-			max--
+	if limit := 255 - len(ext); len(stem) > limit {
+		for !utf8.RuneStart(stem[limit]) {
+			limit--
 		}
-		stem = stem[:max]
+		stem = stem[:limit]
 	}
 	return stem + ext
 }

@@ -385,7 +385,7 @@ func (s *Service) save(ctx context.Context, actor identity.User, id, action stri
 		return domain.Report{}, err
 	}
 	if s.triage != nil && pendingRunID != "" {
-		s.dispatchTriage(report, pendingRunID)
+		s.dispatchTriage(report, pendingRunID) //nolint:contextcheck // Triage must survive its request and stop with the service.
 	}
 	s.media.DeleteObjects(ctx, detached)
 	return report, nil
