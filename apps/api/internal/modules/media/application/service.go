@@ -182,69 +182,90 @@ func (s *Service) readImage(ctx context.Context, img domain.ReportImage, isPubli
 // BindToReport replaces the ordered image list. The caller must lock its parent Report
 // in the outer transaction and delete returned objects only after that transaction commits.
 func (s *Service) BindToReport(ctx context.Context, actorID, reportID string, imageIDs []string) ([]string, error) {
+	normalized, requested, err := normalizeReportImages(imageIDs)
+	if err != nil {
+		return nil, err
+	}
+	detached := []string{}
+	err = s.tx.WithTx(ctx, func(ctx context.Context) error {
+		images, err := s.repo.LockForBinding(ctx, reportID, normalized)
+		if err != nil {
+			return err
+		}
+		detachIDs, keys, err := attachmentsToReplace(images, actorID, reportID, requested, s.now())
+		if err != nil {
+			return err
+		}
+		detached = keys
+		return s.replaceReportAttachments(ctx, reportID, detachIDs, normalized)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return detached, nil
+}
+
+func (s *Service) replaceReportAttachments(ctx context.Context, reportID string, detachIDs, normalized []string) error {
+	if len(detachIDs) > 0 {
+		if err := s.repo.DeleteAttachments(ctx, reportID, detachIDs); err != nil {
+			return err
+		}
+	}
+	for i, id := range normalized {
+		if err := s.repo.Bind(ctx, reportID, id, i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func normalizeReportImages(imageIDs []string) ([]string, map[string]struct{}, error) {
 	if len(imageIDs) > domain.MaxImages {
-		return nil, domain.ErrInvalidBinding
+		return nil, nil, domain.ErrInvalidBinding
 	}
 	requested := make(map[string]struct{}, len(imageIDs))
 	normalized := make([]string, 0, len(imageIDs))
 	for _, id := range imageIDs {
 		u, err := uuid.Parse(id)
 		if err != nil || u == uuid.Nil {
-			return nil, domain.ErrInvalidBinding
+			return nil, nil, domain.ErrInvalidBinding
 		}
 		id = u.String()
 		if _, exists := requested[id]; exists {
-			return nil, domain.ErrInvalidBinding
+			return nil, nil, domain.ErrInvalidBinding
 		}
 		requested[id] = struct{}{}
 		normalized = append(normalized, id)
 	}
+	return normalized, requested, nil
+}
+
+func attachmentsToReplace(images []domain.ReportImage, actorID, reportID string, requested map[string]struct{}, now time.Time) ([]string, []string, error) {
 	detached := []string{}
-	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
-		images, err := s.repo.LockForBinding(ctx, reportID, normalized)
-		if err != nil {
-			return err
+	detachIDs := []string{}
+	matched := 0
+	for _, img := range images {
+		if img.UploadedBy != actorID {
+			return nil, nil, domain.ErrForbidden
 		}
-		now := s.now()
-		detachIDs := []string{}
-		matched := 0
-		for _, img := range images {
-			if img.UploadedBy != actorID {
-				return domain.ErrForbidden
-			}
-			if _, wanted := requested[img.ID]; !wanted {
-				detachIDs = append(detachIDs, img.ID)
-				detached = append(detached, img.StorageKey)
-				continue
-			}
-			matched++
-			if img.ReportID != nil {
-				if *img.ReportID != reportID {
-					return domain.ErrForbidden
-				}
-			} else if img.ExpiresAt == nil || !img.ExpiresAt.After(now) {
-				return domain.ErrNotFound
-			}
+		if _, wanted := requested[img.ID]; !wanted {
+			detachIDs = append(detachIDs, img.ID)
+			detached = append(detached, img.StorageKey)
+			continue
 		}
-		if matched != len(normalized) {
-			return domain.ErrNotFound
-		}
-		if len(detachIDs) > 0 {
-			if err := s.repo.DeleteAttachments(ctx, reportID, detachIDs); err != nil {
-				return err
+		matched++
+		if img.ReportID != nil {
+			if *img.ReportID != reportID {
+				return nil, nil, domain.ErrForbidden
 			}
+		} else if img.ExpiresAt == nil || !img.ExpiresAt.After(now) {
+			return nil, nil, domain.ErrNotFound
 		}
-		for i, id := range normalized {
-			if err := s.repo.Bind(ctx, reportID, id, i); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
-	return detached, nil
+	if matched != len(requested) {
+		return nil, nil, domain.ErrNotFound
+	}
+	return detachIDs, detached, nil
 }
 
 func (s *Service) PurgeExpiredStagedImages(ctx context.Context) (int, error) {
@@ -265,10 +286,8 @@ func (s *Service) purgeExpired(ctx context.Context, deleteExpired func(context.C
 			if err != nil {
 				return err
 			}
-			for _, key := range keys {
-				if err := s.store.Delete(ctx, key); err != nil {
-					return fmt.Errorf("delete expired staged object: %w", err)
-				}
+			if err := s.deleteExpiredObjects(ctx, keys); err != nil {
+				return err
 			}
 			count = len(keys)
 			return nil
@@ -407,4 +426,13 @@ func (s *Service) DeleteObjects(ctx context.Context, keys []string) {
 			slog.Error("delete detached report object", "storage_key", key, "error", apperror.Diagnostic(err))
 		}
 	}
+}
+
+func (s *Service) deleteExpiredObjects(ctx context.Context, keys []string) error {
+	for _, key := range keys {
+		if err := s.store.Delete(ctx, key); err != nil {
+			return fmt.Errorf("delete expired staged object: %w", err)
+		}
+	}
+	return nil
 }

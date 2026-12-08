@@ -48,37 +48,13 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	base, err := url.Parse(auth.AppBaseURL)
+	swaggerEnabled, err := loadSwaggerEnabled(auth.AppBaseURL)
 	if err != nil {
 		return Config{}, err
 	}
-	swaggerEnabled := isLoopbackHost(base.Hostname())
-	switch os.Getenv("SWAGGER_ENABLED") {
-	case "":
-	case "true":
-		swaggerEnabled = true
-	case "false":
-		swaggerEnabled = false
-	default:
-		return Config{}, fmt.Errorf("SWAGGER_ENABLED must be true or false")
-	}
-	geocoderEnabled := true
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("GEOCODER_ENABLED"))) {
-	case "":
-	case "true":
-		geocoderEnabled = true
-	case "false":
-		geocoderEnabled = false
-	default:
-		return Config{}, fmt.Errorf("GEOCODER_ENABLED must be true or false")
-	}
-	geocoderBaseURL := strings.TrimSpace(os.Getenv("GEOCODER_BASE_URL"))
-	if geocoderBaseURL != "" {
-		parsed, err := url.Parse(geocoderBaseURL)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-			return Config{}, fmt.Errorf("GEOCODER_BASE_URL must be an HTTP(S) base URL")
-		}
-		geocoderBaseURL = strings.TrimRight(parsed.String(), "/")
+	geocoderEnabled, geocoderBaseURL, err := loadGeocoder()
+	if err != nil {
+		return Config{}, err
 	}
 	return Config{
 		SwaggerEnabled:  swaggerEnabled,
@@ -93,4 +69,44 @@ func Load() (Config, error) {
 		Storage:         storage,
 		Email:           email,
 	}, nil
+}
+
+func loadSwaggerEnabled(origin string) (bool, error) {
+	base, err := url.Parse(origin)
+	if err != nil {
+		return false, err
+	}
+	swaggerEnabled := isLoopbackHost(base.Hostname())
+	switch os.Getenv("SWAGGER_ENABLED") {
+	case "":
+	case "true":
+		swaggerEnabled = true
+	case "false":
+		swaggerEnabled = false
+	default:
+		return false, fmt.Errorf("SWAGGER_ENABLED must be true or false")
+	}
+	return swaggerEnabled, nil
+}
+
+func loadGeocoder() (bool, string, error) {
+	geocoderEnabled := true
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("GEOCODER_ENABLED"))) {
+	case "":
+	case "true":
+		geocoderEnabled = true
+	case "false":
+		geocoderEnabled = false
+	default:
+		return false, "", fmt.Errorf("GEOCODER_ENABLED must be true or false")
+	}
+	geocoderBaseURL := strings.TrimSpace(os.Getenv("GEOCODER_BASE_URL"))
+	if geocoderBaseURL != "" {
+		parsed, err := url.Parse(geocoderBaseURL)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+			return false, "", fmt.Errorf("GEOCODER_BASE_URL must be an HTTP(S) base URL")
+		}
+		geocoderBaseURL = strings.TrimRight(parsed.String(), "/")
+	}
+	return geocoderEnabled, geocoderBaseURL, nil
 }

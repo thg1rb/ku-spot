@@ -16,7 +16,13 @@ import (
 
 func Register(r fiber.Router, s application.Service, h *auth.Handler) {
 	path := "/tickets/:ticketId/thread"
-	r.Get(path, h.OptionalThreadAuth, auth.RequireAuth, func(c fiber.Ctx) error {
+	r.Get(path, h.OptionalThreadAuth, auth.RequireAuth, readThread(s))
+	r.Post(path+"/request-info", h.CheckWriteOrigin, h.OptionalThreadAuth, auth.RequireAuth, requestInformation(s))
+	r.Post(path+"/messages", h.CheckWriteOrigin, h.OptionalThreadAuth, auth.RequireAuth, postMessage(s))
+}
+
+func readThread(s application.Service) fiber.Handler {
+	return func(c fiber.Ctx) error {
 		id, err := uuid.Parse(c.Params("ticketId"))
 		if err != nil {
 			return apperror.Invalid
@@ -27,47 +33,52 @@ func Register(r fiber.Router, s application.Service, h *auth.Handler) {
 			return mapError(err)
 		}
 		return c.JSON(result)
-	})
-	for _, route := range []struct {
-		path    string
-		request bool
-	}{{"/request-info", true}, {"/messages", false}} {
-		r.Post(path+route.path, h.CheckWriteOrigin, h.OptionalThreadAuth, auth.RequireAuth, func(c fiber.Ctx) error {
-			id, err := uuid.Parse(c.Params("ticketId"))
-			if err != nil {
-				return apperror.Invalid
-			}
-			var input struct {
-				Body     string   `json:"body"`
-				ImageIDs []string `json:"imageIds"`
-			}
-			if route.request {
-				if len(c.BodyRaw()) > 0 {
-					var empty *struct{}
-					if err := platform.DecodeJSON(c, &empty); err != nil {
-						return err
-					}
-					if empty == nil {
-						return apperror.Invalid
-					}
-				}
-			} else if err := platform.DecodeJSON(c, &input); err != nil {
+	}
+}
+
+func requestInformation(s application.Service) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		id, err := uuid.Parse(c.Params("ticketId"))
+		if err != nil {
+			return apperror.Invalid
+		}
+		if len(c.BodyRaw()) > 0 {
+			var empty *struct{}
+			if err := platform.DecodeJSON(c, &empty); err != nil {
 				return err
 			}
-			actor, _ := auth.Actor(c)
-			if route.request {
-				result, err := s.OpenThread(c.Context(), id.String(), actor)
-				if err != nil {
-					return mapError(err)
-				}
-				return c.Status(201).JSON(result)
+			if empty == nil {
+				return apperror.Invalid
 			}
-			result, err := s.PostMessage(c.Context(), id.String(), actor, input.Body, input.ImageIDs)
-			if err != nil {
-				return mapError(err)
-			}
-			return c.Status(201).JSON(result)
-		})
+		}
+		actor, _ := auth.Actor(c)
+		result, err := s.OpenThread(c.Context(), id.String(), actor)
+		if err != nil {
+			return mapError(err)
+		}
+		return c.Status(201).JSON(result)
+	}
+}
+
+func postMessage(s application.Service) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		id, err := uuid.Parse(c.Params("ticketId"))
+		if err != nil {
+			return apperror.Invalid
+		}
+		var input struct {
+			Body     string   `json:"body"`
+			ImageIDs []string `json:"imageIds"`
+		}
+		if err := platform.DecodeJSON(c, &input); err != nil {
+			return err
+		}
+		actor, _ := auth.Actor(c)
+		result, err := s.PostMessage(c.Context(), id.String(), actor, input.Body, input.ImageIDs)
+		if err != nil {
+			return mapError(err)
+		}
+		return c.Status(201).JSON(result)
 	}
 }
 

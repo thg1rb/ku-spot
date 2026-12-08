@@ -44,30 +44,13 @@ func (s Service) Write(ctx context.Context, id string, actor identity.User, in d
 	var result Result
 	in = in.Normalized()
 	err := s.Store.WithTx(ctx, func(tx context.Context) error {
-		t, err := s.Store.Lock(tx, id)
-		if err != nil {
+		if err := s.checkFeedbackEligibility(tx, id, actor.ID); err != nil {
 			return err
-		}
-		if t.Status != ticket.Resolved {
-			return ErrTransition
-		}
-		allowed, err := s.Store.IsConfirmedReporter(tx, id, actor.ID)
-		if err != nil {
-			return err
-		}
-		if !allowed {
-			return apperror.Forbidden
-		}
-		prior, err := s.Store.Own(tx, id, actor.ID)
-		if err != nil {
-			return err
-		}
-		if prior != nil {
-			return ErrAlreadySubmitted
 		}
 		if !in.Valid() {
 			return ErrValidation
 		}
+		var err error
 		result.Submission, err = s.Store.Create(tx, id, actor.ID, in)
 		if errors.Is(err, domain.ErrAlreadySubmitted) {
 			return ErrAlreadySubmitted
@@ -87,6 +70,31 @@ func (s Service) Write(ctx context.Context, id string, actor identity.User, in d
 		return err
 	})
 	return result, err
+}
+
+func (s Service) checkFeedbackEligibility(ctx context.Context, id, actorID string) error {
+	t, err := s.Store.Lock(ctx, id)
+	if err != nil {
+		return err
+	}
+	if t.Status != ticket.Resolved {
+		return ErrTransition
+	}
+	allowed, err := s.Store.IsConfirmedReporter(ctx, id, actorID)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return apperror.Forbidden
+	}
+	prior, err := s.Store.Own(ctx, id, actorID)
+	if err != nil {
+		return err
+	}
+	if prior != nil {
+		return ErrAlreadySubmitted
+	}
+	return nil
 }
 
 func (s Service) Public(ctx context.Context, id string, actor *identity.User) (domain.Aggregate, bool, *domain.Submission, error) {

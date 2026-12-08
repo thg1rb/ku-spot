@@ -53,27 +53,35 @@ func (s *Service) prepareImages(ctx context.Context, row domain.Delivery, budget
 				"notification_id", row.ID, "image_id", img.ID, "reason", "budget exhausted")
 			break
 		}
-		raw, mimeType, err := s.evidence.ReadBoundActivityImage(imageCtx, img.ID)
-		if err != nil {
-			slog.WarnContext(ctx, "email evidence uses preview link",
-				"notification_id", row.ID, "image_id", img.ID, "reason", "read failed")
+		image, encodedSize, ok := s.inlineEvidence(ctx, imageCtx, row.ID, img.ID, budget)
+		if !ok {
 			continue
 		}
-		data, extension, processedType, err := optimizeImage(imageCtx, raw, mimeType)
-		encodedSize := encodedInlineSize(len(data))
-		if err != nil || encodedSize > budget {
-			slog.WarnContext(ctx, "email evidence uses preview link",
-				"notification_id", row.ID, "image_id", img.ID, "reason", "image processing or size budget")
-			continue
-		}
-		cid := "evidence-" + img.ID + "@ku-spot.local"
-		images = append(images, email.InlineImage{
-			ContentID: cid, FileName: img.ID + extension, MIMEType: processedType, Data: data,
-		})
-		cids[img.ID] = cid
+		images = append(images, image)
+		cids[img.ID] = image.ContentID
 		budget -= encodedSize
 	}
 	return images, cids
+}
+
+func (s *Service) inlineEvidence(ctx, imageCtx context.Context, deliveryID, imageID string, budget int) (email.InlineImage, int, bool) {
+	raw, mimeType, err := s.evidence.ReadBoundActivityImage(imageCtx, imageID)
+	if err != nil {
+		slog.WarnContext(ctx, "email evidence uses preview link",
+			"notification_id", deliveryID, "image_id", imageID, "reason", "read failed")
+		return email.InlineImage{}, 0, false
+	}
+	data, extension, processedType, err := optimizeImage(imageCtx, raw, mimeType)
+	encodedSize := encodedInlineSize(len(data))
+	if err != nil || encodedSize > budget {
+		slog.WarnContext(ctx, "email evidence uses preview link",
+			"notification_id", deliveryID, "image_id", imageID, "reason", "image processing or size budget")
+		return email.InlineImage{}, 0, false
+	}
+	cid := "evidence-" + imageID + "@ku-spot.local"
+	return email.InlineImage{
+		ContentID: cid, FileName: imageID + extension, MIMEType: processedType, Data: data,
+	}, encodedSize, true
 }
 
 func encodedInlineSize(rawBytes int) int {
@@ -136,7 +144,11 @@ func optimizeImage(ctx context.Context, raw []byte, mimeType string) ([]byte, st
 		}
 		src = img
 	}
-	jpg, pngData := imageOutput{Context: ctx}, imageOutput{Context: ctx}
+	return encodeEvidenceImage(ctx, raw, src, format, resized)
+}
+
+func encodeEvidenceImage(ctx context.Context, raw []byte, src image.Image, format string, resized bool) ([]byte, string, string, error) {
+	jpg := imageOutput{Context: ctx}
 	opaque, hasOpacity := src.(interface{ Opaque() bool })
 	keepTransparency := format == "png" && (!hasOpacity || !opaque.Opaque())
 	if !keepTransparency {
@@ -145,14 +157,8 @@ func optimizeImage(ctx context.Context, raw []byte, mimeType string) ([]byte, st
 		}
 	}
 	if format == "png" {
-		encoded := raw
-		if resized {
-			if err := png.Encode(&pngData, src); err != nil {
-				return nil, "", "", err
-			}
-			encoded = pngData.Bytes()
-		}
-		if err := ctx.Err(); err != nil {
+		encoded, err := originalOrResizedPNG(ctx, src, raw, resized)
+		if err != nil {
 			return nil, "", "", err
 		}
 		if keepTransparency || len(encoded) < jpg.Len() {
@@ -163,6 +169,17 @@ func optimizeImage(ctx context.Context, raw []byte, mimeType string) ([]byte, st
 		return nil, "", "", err
 	}
 	return jpg.Bytes(), ".jpg", "image/jpeg", nil
+}
+
+func originalOrResizedPNG(ctx context.Context, img image.Image, raw []byte, resized bool) ([]byte, error) {
+	if !resized {
+		return raw, ctx.Err()
+	}
+	encoded := imageOutput{Context: ctx}
+	if err := png.Encode(&encoded, img); err != nil {
+		return nil, err
+	}
+	return encoded.Bytes(), ctx.Err()
 }
 
 func downscale(ctx context.Context, src image.Image, width, height int) (*image.NRGBA, error) {

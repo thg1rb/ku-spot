@@ -85,22 +85,26 @@ func (s *Service) run() {
 		}
 		s.wake = false
 		s.mu.Unlock()
-		for range 100 {
-			if base.Err() != nil {
+		s.deliverBatch(base)
+	}
+}
+
+func (s *Service) deliverBatch(base context.Context) {
+	for range 100 {
+		if base.Err() != nil {
+			break
+		}
+		ctx, cancel := context.WithTimeout(base, 20*time.Second)
+		delivered, err := s.store.DeliverNext(ctx, s.send)
+		cancel()
+		if err != nil {
+			if errors.Is(err, context.Canceled) && base.Err() != nil {
 				break
 			}
-			ctx, cancel := context.WithTimeout(base, 20*time.Second)
-			delivered, err := s.store.DeliverNext(ctx, s.send)
-			cancel()
-			if err != nil {
-				if errors.Is(err, context.Canceled) && base.Err() != nil {
-					break
-				}
-				slog.Error("process email outbox", "error_type", "outbox_database_error")
-			}
-			if err != nil || !delivered {
-				break
-			}
+			slog.Error("process email outbox", "error_type", "outbox_database_error")
+		}
+		if err != nil || !delivered {
+			break
 		}
 	}
 }

@@ -87,7 +87,7 @@ func jpegOrientation(raw []byte) int {
 			break
 		}
 		marker := data[0]
-		if marker == 0x01 || marker >= 0xd0 && marker <= 0xd7 {
+		if standaloneJPEGMarker(marker) {
 			data = data[1:]
 			continue
 		}
@@ -96,14 +96,23 @@ func jpegOrientation(raw []byte) int {
 			break
 		}
 		payload := data[3 : length+1]
-		if marker == 0xe1 && bytes.HasPrefix(payload, []byte("Exif\x00\x00")) {
-			if value := tiffOrientation(payload[6:]); value != 0 {
-				return value
-			}
+		if value := app1Orientation(marker, payload); value != 0 {
+			return value
 		}
 		data = data[length+1:]
 	}
 	return 1
+}
+
+func standaloneJPEGMarker(marker byte) bool {
+	return marker == 0x01 || (marker >= 0xd0 && marker <= 0xd7)
+}
+
+func app1Orientation(marker byte, payload []byte) int {
+	if marker != 0xe1 || !bytes.HasPrefix(payload, []byte("Exif\x00\x00")) {
+		return 0
+	}
+	return tiffOrientation(payload[6:])
 }
 
 func tiffOrientation(tiff []byte) int {

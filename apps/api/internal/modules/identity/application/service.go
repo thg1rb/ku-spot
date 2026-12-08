@@ -109,18 +109,7 @@ func (s *Service) login(ctx context.Context, external domain.ExternalIdentity) (
 			return err
 		}
 		var err error
-		user, err = s.repo.ByExternalIdentity(ctx, external)
-		if errors.Is(err, apperror.NotFound) {
-			user, err = s.provision(ctx, external)
-		} else if err == nil {
-			if !user.IsActive {
-				return domain.ErrInactive
-			}
-			err = s.repo.UpdateSnapshot(ctx, user.ID, external)
-			if err == nil {
-				user, err = s.repo.ByID(ctx, user.ID, false)
-			}
-		}
+		user, err = s.userForLogin(ctx, external)
 		if err != nil {
 			return err
 		}
@@ -133,6 +122,23 @@ func (s *Service) login(ctx context.Context, external domain.ExternalIdentity) (
 		return domain.User{}, "", err
 	}
 	return user, token, nil
+}
+
+func (s *Service) userForLogin(ctx context.Context, external domain.ExternalIdentity) (domain.User, error) {
+	user, err := s.repo.ByExternalIdentity(ctx, external)
+	if errors.Is(err, apperror.NotFound) {
+		return s.provision(ctx, external)
+	}
+	if err != nil {
+		return domain.User{}, err
+	}
+	if !user.IsActive {
+		return domain.User{}, domain.ErrInactive
+	}
+	if err := s.repo.UpdateSnapshot(ctx, user.ID, external); err != nil {
+		return domain.User{}, err
+	}
+	return s.repo.ByID(ctx, user.ID, false)
 }
 
 func (s *Service) provision(ctx context.Context, external domain.ExternalIdentity) (domain.User, error) {
@@ -241,33 +247,42 @@ func (s *Service) UpdateAdminUser(ctx context.Context, actor domain.User, id str
 		if err != nil {
 			return err
 		}
-		updated = target
-		if patch.Roles != nil {
-			updated.Roles = slices.Clone(*patch.Roles)
-			slices.Sort(updated.Roles)
-		}
-		if patch.DepartmentID != nil {
-			updated.DepartmentID = *patch.DepartmentID
-		}
-		if patch.IsActive != nil {
-			updated.IsActive = *patch.IsActive
-		}
+		updated = applyUserPatch(target, patch)
 		if err := s.validateAccessChange(ctx, target, updated, patch.DepartmentID != nil); err != nil {
 			return err
 		}
 		if err := s.repo.UpdateAccess(ctx, target, updated, currentActor.ID); err != nil {
 			return err
 		}
-		if !updated.IsActive {
-			if err := s.repo.RevokeUserSessions(ctx, id); err != nil {
-				return err
-			}
-		}
-		return s.record(ctx, currentActor, id, "MANAGE_USER", map[string]any{
-			"before": accessSnapshot(target), "after": accessSnapshot(updated),
-		})
+		return s.recordAccessChange(ctx, currentActor, id, target, updated)
 	})
 	return updated, err
+}
+
+func (s *Service) recordAccessChange(ctx context.Context, actor domain.User, id string, before, after domain.User) error {
+	if !after.IsActive {
+		if err := s.repo.RevokeUserSessions(ctx, id); err != nil {
+			return err
+		}
+	}
+	return s.record(ctx, actor, id, "MANAGE_USER", map[string]any{
+		"before": accessSnapshot(before), "after": accessSnapshot(after),
+	})
+}
+
+func applyUserPatch(target domain.User, patch UserPatch) domain.User {
+	updated := target
+	if patch.Roles != nil {
+		updated.Roles = slices.Clone(*patch.Roles)
+		slices.Sort(updated.Roles)
+	}
+	if patch.DepartmentID != nil {
+		updated.DepartmentID = *patch.DepartmentID
+	}
+	if patch.IsActive != nil {
+		updated.IsActive = *patch.IsActive
+	}
+	return updated
 }
 
 func (s *Service) validateAccessChange(ctx context.Context, before, after domain.User, departmentSpecified bool) error {

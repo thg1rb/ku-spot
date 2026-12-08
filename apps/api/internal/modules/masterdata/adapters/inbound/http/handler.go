@@ -201,7 +201,13 @@ func registerResource[T any, F fields[T], P patchFields[T], Row, DTO any](
 	router fiber.Router, path string, auth actorMiddleware, resource operations[T],
 	createInput func(fiber.Ctx) (F, error), patchInput func(fiber.Ctx) (P, error), active func(*T) *bool, listDTO func(T) Row, writeDTO func(T) DTO,
 ) {
-	router.Get(path, auth.OptionalAuth, identity.RequireExclusiveAdmin, func(c fiber.Ctx) error {
+	router.Get(path, auth.OptionalAuth, identity.RequireExclusiveAdmin, listResource(path, resource, listDTO))
+	router.Post(path, auth.CheckWriteOrigin, auth.OptionalAuth, identity.RequireExclusiveAdmin, createResource(resource, createInput, writeDTO))
+	router.Patch(path+"/:id", auth.CheckWriteOrigin, auth.OptionalAuth, identity.RequireExclusiveAdmin, patchResource(resource, patchInput, active, writeDTO))
+}
+
+func listResource[T, Row any](path string, resource operations[T], listDTO func(T) Row) fiber.Handler {
+	return func(c fiber.Ctx) error {
 		page, err := pagination.Parse(c.Query("page"), c.Query("pageSize"))
 		if err != nil {
 			return err
@@ -216,8 +222,11 @@ func registerResource[T any, F fields[T], P patchFields[T], Row, DTO any](
 			return err
 		}
 		return c.JSON(pagination.Result[Row]{Items: project(result.Items, listDTO), Pagination: result.Pagination})
-	})
-	router.Post(path, auth.CheckWriteOrigin, auth.OptionalAuth, identity.RequireExclusiveAdmin, func(c fiber.Ctx) error {
+	}
+}
+
+func createResource[T any, F fields[T], DTO any](resource operations[T], createInput func(fiber.Ctx) (F, error), writeDTO func(T) DTO) fiber.Handler {
+	return func(c fiber.Ctx) error {
 		input, err := createInput(c)
 		if err != nil {
 			return err
@@ -230,8 +239,11 @@ func registerResource[T any, F fields[T], P patchFields[T], Row, DTO any](
 			return mapError(err)
 		}
 		return c.Status(fiber.StatusCreated).JSON(writeDTO(result))
-	})
-	router.Patch(path+"/:id", auth.CheckWriteOrigin, auth.OptionalAuth, identity.RequireExclusiveAdmin, func(c fiber.Ctx) error {
+	}
+}
+
+func patchResource[T any, P patchFields[T], DTO any](resource operations[T], patchInput func(fiber.Ctx) (P, error), active func(*T) *bool, writeDTO func(T) DTO) fiber.Handler {
+	return func(c fiber.Ctx) error {
 		id, err := uuid.Parse(c.Params("id"))
 		if err != nil {
 			return apperror.Invalid
@@ -253,7 +265,7 @@ func registerResource[T any, F fields[T], P patchFields[T], Row, DTO any](
 			return mapError(err)
 		}
 		return c.JSON(writeDTO(result))
-	})
+	}
 }
 
 func parseFilter(c fiber.Ctx, locations bool) (application.Filter, error) {

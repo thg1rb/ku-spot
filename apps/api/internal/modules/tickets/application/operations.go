@@ -157,18 +157,25 @@ func (s *Service) PublicDetail(ctx context.Context, viewer *identity.User, numbe
 	if err != nil || !domain.IsActive(t.Status) {
 		return result, err
 	}
+	if err := s.setPublicViewerCapabilities(ctx, viewer, t, &result); err != nil {
+		return PublicDetail{}, err
+	}
+	return result, nil
+}
+
+func (s *Service) setPublicViewerCapabilities(ctx context.Context, viewer *identity.User, t TicketDetail, result *PublicDetail) error {
 	reviewer := slices.Contains(viewer.Roles, identity.Reviewer)
 	assigned := staff(*viewer) == nil && slices.ContainsFunc(t.Departments, func(d Department) bool { return d.DepartmentID == *viewer.DepartmentID })
 	if !reviewer && !assigned {
-		return result, nil
+		return nil
 	}
 	self, err := s.readers.IsConfirmedReporter(ctx, t.ID, viewer.ID)
 	if err != nil {
-		return PublicDetail{}, err
+		return err
 	}
 	result.ViewerCanManageAsReviewer = reviewer && !self
 	result.ViewerCanOperateAsDepartment = assigned && !self
-	return result, nil
+	return nil
 }
 
 type Affected struct {
@@ -235,133 +242,7 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 	var result OperationResult
 	var notification notifications.Event
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
-		t, err := s.store.Lock(tx, id)
-		if err != nil {
-			return err
-		}
-		assignments, err := s.store.Assignments(tx, id)
-		if err != nil {
-			return err
-		}
-		self, err := s.store.IsConfirmedReporter(tx, id, actor.ID)
-		if err != nil {
-			return err
-		}
-		my, err := t.CheckDepartment(*actor.DepartmentID, assignments, self)
-		if err != nil {
-			return err
-		}
-		now := s.now().UTC()
-		old := t.Status
-		event := domain.StatusChanged
-		var auditDetails map[string]any
-		switch op {
-		case Start:
-			err = t.Start(now)
-			text = "เริ่มดำเนินการ"
-		case Resume:
-			err = t.Resume(now)
-			text = "กลับมาดำเนินการ"
-		case RecordAction:
-			err = t.RequireStatus(domain.InProgress)
-			event = domain.DepartmentAction
-		case Complete:
-			var note *string
-			if text != "" {
-				note = &text
-			}
-			err = t.Complete(&my, actor.ID, note, now)
-			if err == nil {
-				err = s.store.SaveCompletion(tx, my)
-			}
-			event = domain.DepartmentCompleted
-			if text == "" {
-				text = "หน่วยงานยืนยันการดำเนินการเสร็จสิ้น"
-			}
-		case UndoComplete:
-			auditDetails = map[string]any{
-				"reason":              text,
-				"previousCompletedAt": my.CompletedAt,
-				"previousCompletedBy": my.CompletedBy,
-			}
-			err = t.UndoCompletion(&my)
-			if err == nil {
-				err = s.store.SaveCompletion(tx, my)
-			}
-			event = domain.DepartmentCompletionReverted
-		default:
-			return apperror.Invalid
-		}
-		if err != nil {
-			return err
-		}
-		if op == Resume && s.threadSessions != nil {
-			if err := s.threadSessions.RecordSessionClosed(tx, id, actor, now); err != nil {
-				return err
-			}
-		}
-		current := t.Status
-		activityID := uuid.NewString()
-		var eventOld, eventNew *domain.TicketStatus
-		if old != current {
-			eventOld, eventNew = &old, &current
-		}
-		if err := s.store.AppendActivity(tx, domain.PublicActivityEvent{ID: activityID, TicketID: id, Type: event,
-			ActorID: &actor.ID, ActorRole: string(identity.Staff), DepartmentID: actor.DepartmentID, OldStatus: eventOld, NewStatus: eventNew, Summary: text, CreatedAt: now}); err != nil {
-			return err
-		}
-		if len(ids) > 0 {
-			images, err := s.media.BindToActivity(tx, actor.ID, activityID, ids)
-			if err != nil {
-				return err
-			}
-			if err := s.store.SaveEvidence(tx, activityID, images); err != nil {
-				return err
-			}
-		}
-		if op == Complete {
-			updated, err := s.store.Assignments(tx, id)
-			if err != nil {
-				return err
-			}
-			result.AutoResolved = t.ResolveCompleted(updated, now)
-		}
-		if err := s.record(tx, id, string(op), actor, old, current, activityID, ids, result.AutoResolved, auditDetails); err != nil {
-			return err
-		}
-		if result.AutoResolved {
-			resolvedID := uuid.NewString()
-			if err := s.store.AppendActivity(tx, domain.PublicActivityEvent{ID: resolvedID, TicketID: id, Type: domain.AutoResolved,
-				ActorRole: "SYSTEM", OldStatus: &current, NewStatus: &t.Status, Summary: domain.DefaultResolutionSummary, CreatedAt: now}); err != nil {
-				return err
-			}
-			if err := s.record(tx, id, "AUTO_RESOLVED", identity.User{}, current, t.Status, resolvedID, nil, true, nil); err != nil {
-				return err
-			}
-		}
-		t.UpdatedAt = now
-		if err := s.store.SaveState(tx, t); err != nil {
-			return err
-		}
-		switch {
-		case result.AutoResolved:
-			notification = notifications.Event{Type: notifications.Resolved, TicketID: id}
-		case op == RecordAction:
-			notification = notifications.Event{Type: notifications.DepartmentAction, TicketID: id, ActivityID: activityID}
-		}
-		if notification.Type != "" && s.notify != nil {
-			if err := s.notify.Enqueue(tx, notification); err != nil {
-				return err
-			}
-		}
-		result.Ticket, err = s.DepartmentDetail(tx, actor, t.TicketNumber)
-		for _, activity := range result.Ticket.PublicActivities {
-			if activity.ID == activityID {
-				result.Activity = activity
-				break
-			}
-		}
-		return err
+		return s.operateLockedTicket(tx, actor, id, op, text, ids, &result, &notification)
 	})
 	if err == nil && result.AutoResolved && s.threadPurger != nil {
 		s.threadPurger.Wake()
@@ -370,6 +251,187 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 		s.dispatch(ctx, notification)
 	}
 	return result, err
+}
+
+func (s *Service) operateLockedTicket(
+	tx context.Context, actor identity.User, id string, op Operation, text string, ids []string,
+	result *OperationResult, notification *notifications.Event,
+) error {
+
+	t, my, err := s.loadDepartmentOperation(tx, actor, id)
+	if err != nil {
+		return err
+	}
+	now := s.now().UTC()
+	old := t.Status
+	event, summary, auditDetails, err := s.applyDepartmentOperation(tx, actor, &t, my, op, text, now)
+	if err != nil {
+		return err
+	}
+	current := t.Status
+	activityID := uuid.NewString()
+	if err := s.recordDepartmentActivity(tx, actor, id, activityID, old, current, event, summary, ids, now); err != nil {
+		return err
+	}
+	if op == Complete {
+		updated, err := s.store.Assignments(tx, id)
+		if err != nil {
+			return err
+		}
+		result.AutoResolved = t.ResolveCompleted(updated, now)
+	}
+	if err := s.record(tx, id, string(op), actor, old, current, activityID, ids, result.AutoResolved, auditDetails); err != nil {
+		return err
+	}
+	if result.AutoResolved {
+		if err := s.recordOperationResolution(tx, id, current, t.Status, now); err != nil {
+			return err
+		}
+	}
+	t.UpdatedAt = now
+	if err := s.store.SaveState(tx, t); err != nil {
+		return err
+	}
+	switch {
+	case result.AutoResolved:
+		*notification = notifications.Event{Type: notifications.Resolved, TicketID: id}
+	case op == RecordAction:
+		*notification = notifications.Event{Type: notifications.DepartmentAction, TicketID: id, ActivityID: activityID}
+	}
+	if err := s.enqueueOperationNotification(tx, *notification); err != nil {
+		return err
+	}
+	return s.loadOperationResult(tx, actor, t.TicketNumber, activityID, result)
+}
+
+func (s *Service) enqueueOperationNotification(ctx context.Context, event notifications.Event) error {
+	if event.Type == "" || s.notify == nil {
+		return nil
+	}
+	return s.notify.Enqueue(ctx, event)
+}
+
+func (s *Service) loadDepartmentOperation(ctx context.Context, actor identity.User, id string) (domain.Ticket, domain.DepartmentAssignment, error) {
+	t, err := s.store.Lock(ctx, id)
+	if err != nil {
+		return domain.Ticket{}, domain.DepartmentAssignment{}, err
+	}
+	assignments, err := s.store.Assignments(ctx, id)
+	if err != nil {
+		return domain.Ticket{}, domain.DepartmentAssignment{}, err
+	}
+	self, err := s.store.IsConfirmedReporter(ctx, id, actor.ID)
+	if err != nil {
+		return domain.Ticket{}, domain.DepartmentAssignment{}, err
+	}
+	my, err := t.CheckDepartment(*actor.DepartmentID, assignments, self)
+	if err != nil {
+		return domain.Ticket{}, domain.DepartmentAssignment{}, err
+	}
+	return t, my, nil
+}
+
+func (s *Service) applyDepartmentOperation(
+	ctx context.Context, actor identity.User, t *domain.Ticket, my domain.DepartmentAssignment,
+	op Operation, text string, now time.Time,
+) (domain.PublicActivityType, string, map[string]any, error) {
+	var err error
+	event := domain.StatusChanged
+	var auditDetails map[string]any
+	switch op {
+	case Start:
+		err = t.Start(now)
+		text = "เริ่มดำเนินการ"
+	case Resume:
+		err = t.Resume(now)
+		text = "กลับมาดำเนินการ"
+	case RecordAction:
+		err = t.RequireStatus(domain.InProgress)
+		event = domain.DepartmentAction
+	case Complete:
+		var note *string
+		if text != "" {
+			note = &text
+		}
+		err = t.Complete(&my, actor.ID, note, now)
+		if err == nil {
+			err = s.store.SaveCompletion(ctx, my)
+		}
+		event = domain.DepartmentCompleted
+		if text == "" {
+			text = "หน่วยงานยืนยันการดำเนินการเสร็จสิ้น"
+		}
+	case UndoComplete:
+		auditDetails = map[string]any{
+			"reason":              text,
+			"previousCompletedAt": my.CompletedAt,
+			"previousCompletedBy": my.CompletedBy,
+		}
+		err = t.UndoCompletion(&my)
+		if err == nil {
+			err = s.store.SaveCompletion(ctx, my)
+		}
+		event = domain.DepartmentCompletionReverted
+	default:
+		return event, text, nil, apperror.Invalid
+	}
+	if err != nil {
+		return event, text, nil, err
+	}
+	if op == Resume && s.threadSessions != nil {
+		if err := s.threadSessions.RecordSessionClosed(ctx, t.ID, actor, now); err != nil {
+			return event, text, nil, err
+		}
+	}
+	return event, text, auditDetails, nil
+}
+
+func (s *Service) recordDepartmentActivity(
+	ctx context.Context, actor identity.User, id, activityID string, old, current domain.TicketStatus,
+	event domain.PublicActivityType, summary string, ids []string, now time.Time,
+) error {
+	var eventOld, eventNew *domain.TicketStatus
+	if old != current {
+		eventOld, eventNew = &old, &current
+	}
+	if err := s.store.AppendActivity(ctx, domain.PublicActivityEvent{ID: activityID, TicketID: id, Type: event,
+		ActorID: &actor.ID, ActorRole: string(identity.Staff), DepartmentID: actor.DepartmentID, OldStatus: eventOld, NewStatus: eventNew, Summary: summary, CreatedAt: now}); err != nil {
+		return err
+	}
+	if len(ids) > 0 {
+		images, err := s.media.BindToActivity(ctx, actor.ID, activityID, ids)
+		if err != nil {
+			return err
+		}
+		if err := s.store.SaveEvidence(ctx, activityID, images); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) recordOperationResolution(ctx context.Context, id string, current, resolved domain.TicketStatus, now time.Time) error {
+	resolvedID := uuid.NewString()
+	if err := s.store.AppendActivity(ctx, domain.PublicActivityEvent{ID: resolvedID, TicketID: id, Type: domain.AutoResolved,
+		ActorRole: "SYSTEM", OldStatus: &current, NewStatus: &resolved, Summary: domain.DefaultResolutionSummary, CreatedAt: now}); err != nil {
+		return err
+	}
+	if err := s.record(ctx, id, "AUTO_RESOLVED", identity.User{}, current, resolved, resolvedID, nil, true, nil); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) loadOperationResult(ctx context.Context, actor identity.User, number, activityID string, result *OperationResult) error {
+	var err error
+	result.Ticket, err = s.DepartmentDetail(ctx, actor, number)
+	for _, activity := range result.Ticket.PublicActivities {
+		if activity.ID == activityID {
+			result.Activity = activity
+			break
+		}
+	}
+	return err
 }
 
 func (s *Service) record(ctx context.Context, id, action string, actor identity.User, old, current domain.TicketStatus, activityID string, evidenceIDs []string, autoResolved bool, extraDetails map[string]any) error {

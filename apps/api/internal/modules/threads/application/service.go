@@ -116,29 +116,36 @@ func (s Service) Get(ctx context.Context, id string, actor identity.User) (Threa
 				return err
 			}
 		}
-		if len(result.Messages) > 0 && s.Images != nil {
-			ids := make([]string, 0, len(result.Messages))
-			for _, m := range result.Messages {
-				ids = append(ids, m.ID)
-			}
-			images, err := s.Images.ListByMessageIDs(tx, ids)
-			if err != nil {
-				return err
-			}
-			for i := range result.Messages {
-				result.Messages[i].Images = images[result.Messages[i].ID]
-			}
-		}
-		for i := range result.Messages {
-			if result.Messages[i].Images == nil {
-				result.Messages[i].Images = []domain.Image{}
-			}
+		if err := s.hydrateThreadImages(tx, result.Messages); err != nil {
+			return err
 		}
 		result.CanPost = result.TicketStatus == ticket.WaitingInformation
 		result.CanView = result.CanPost || len(result.Messages) > 0
 		return nil
 	})
 	return result, err
+}
+
+func (s Service) hydrateThreadImages(ctx context.Context, messages []domain.Message) error {
+	if len(messages) > 0 && s.Images != nil {
+		ids := make([]string, 0, len(messages))
+		for _, m := range messages {
+			ids = append(ids, m.ID)
+		}
+		images, err := s.Images.ListByMessageIDs(ctx, ids)
+		if err != nil {
+			return err
+		}
+		for i := range messages {
+			messages[i].Images = images[messages[i].ID]
+		}
+	}
+	for i := range messages {
+		if messages[i].Images == nil {
+			messages[i].Images = []domain.Image{}
+		}
+	}
+	return nil
 }
 
 func (s Service) OpenThread(ctx context.Context, id string, actor identity.User) (RequestResult, error) {
@@ -165,84 +172,124 @@ func (s Service) RecordSessionClosed(ctx context.Context, id string, actor ident
 func (s Service) write(ctx context.Context, id string, actor identity.User, body string, imageIDs []string, request bool) (RequestResult, error) {
 	result := RequestResult{}
 	err := s.Store.WithTx(ctx, func(tx context.Context) error {
-		t, err := s.Store.Lock(tx, id)
-		if err != nil {
-			return err
-		}
-		role, dept, err := s.author(tx, id, actor, request)
-		if err != nil {
-			return err
-		}
-		if request {
-			if t.Status != ticket.Confirmed && t.Status != ticket.InProgress {
-				return ticket.ErrTransition
-			}
-		} else if t.Status != ticket.WaitingInformation {
-			return domain.ErrReadOnly
-		}
-		if len(imageIDs) > 0 && s.Images == nil {
-			return ErrImagesUnavailable
-		}
-		now := s.Now().UTC()
-		messageType := domain.MessageTypeUser
-		if request {
-			messageType = domain.MessageTypeSessionOpened
-		}
-		result.Message, err = s.Store.Insert(tx, domain.Message{ID: uuid.NewString(), TicketID: id, AuthorID: actor.ID,
-			AuthorRole: role, AuthorDepartmentID: dept, Body: body, CreatedAt: now, MessageType: messageType})
-		if err != nil {
-			return err
-		}
-		result.Message.Images = []domain.Image{}
-		if len(imageIDs) > 0 {
-			result.Message.Images, err = s.Images.BindToThreadMessage(tx, actor.ID, id, result.Message.ID, imageIDs)
-			if err != nil {
-				return err
-			}
-		}
-		action := "POST_THREAD_MESSAGE"
-		details := map[string]any{"messageId": result.Message.ID, "authorRole": role}
-		if !request {
-			ids := make([]string, 0, len(result.Message.Images))
-			for _, img := range result.Message.Images {
-				ids = append(ids, img.ID)
-			}
-			details["imageCount"], details["imageIds"] = len(ids), ids
-		}
-		if request {
-			old := t.Status
-			t.Status, t.UpdatedAt = ticket.WaitingInformation, now
-			if err := s.Store.SaveState(tx, t); err != nil {
-				return err
-			}
-			activityID := uuid.NewString()
-			if err := s.Store.AppendActivity(tx, ticket.PublicActivityEvent{ID: activityID, TicketID: id, Type: ticket.StatusChanged,
-				ActorID: &actor.ID, ActorRole: string(role), DepartmentID: dept, OldStatus: &old, NewStatus: &t.Status,
-				Summary: "ขอข้อมูลเพิ่มเติมจากผู้แจ้งปัญหา", CreatedAt: now}); err != nil {
-				return err
-			}
-			action = "REQUEST_ADDITIONAL_INFO"
-			details["activityId"], details["oldStatus"], details["newStatus"] = activityID, old, t.Status
-		}
-		result.TicketStatus = t.Status
-		entry := audit.Entry{EntityType: "TICKET", EntityID: id, Action: action, ActorType: "USER", ActorUserID: &actor.ID,
-			DepartmentID: actor.DepartmentID, Details: details}
-		for _, r := range actor.Roles {
-			entry.ActorRoles = append(entry.ActorRoles, string(r))
-		}
-		if err := s.Audit.Record(tx, entry); err != nil {
-			return err
-		}
-		if !request {
-			return nil
-		}
-		return s.Notifications.Enqueue(tx, notifications.Event{
-			Type: notifications.WaitingInformation, TicketID: id, AuthorID: actor.ID,
-			MessageID: result.Message.ID,
-		})
+		return s.writeLockedThread(tx, id, actor, body, imageIDs, request, &result)
 	})
 	if err == nil && request {
 		s.Notifications.Wake()
 	}
 	return result, err
+}
+
+func validateThreadWriteStatus(status ticket.TicketStatus, request bool) error {
+	if request {
+		if status != ticket.Confirmed && status != ticket.InProgress {
+			return ticket.ErrTransition
+		}
+	} else if status != ticket.WaitingInformation {
+		return domain.ErrReadOnly
+	}
+	return nil
+}
+
+func (s Service) insertThreadMessage(
+	ctx context.Context, id, actorID string, role identity.Role, dept *string, body string, imageIDs []string, request bool, now time.Time,
+) (domain.Message, error) {
+	messageType := domain.MessageTypeUser
+	if request {
+		messageType = domain.MessageTypeSessionOpened
+	}
+	message, err := s.Store.Insert(ctx, domain.Message{ID: uuid.NewString(), TicketID: id, AuthorID: actorID,
+		AuthorRole: role, AuthorDepartmentID: dept, Body: body, CreatedAt: now, MessageType: messageType})
+	if err != nil {
+		return message, err
+	}
+	message.Images = []domain.Image{}
+	if len(imageIDs) > 0 {
+		message.Images, err = s.Images.BindToThreadMessage(ctx, actorID, id, message.ID, imageIDs)
+		if err != nil {
+			return message, err
+		}
+	}
+	return message, nil
+}
+
+func (s Service) threadAuditDetails(
+	ctx context.Context, t *ticket.Ticket, actor identity.User, role identity.Role, dept *string,
+	message domain.Message, request bool, now time.Time,
+) (string, map[string]any, error) {
+	action := "POST_THREAD_MESSAGE"
+	details := map[string]any{"messageId": message.ID, "authorRole": role}
+	if !request {
+		ids := make([]string, 0, len(message.Images))
+		for _, img := range message.Images {
+			ids = append(ids, img.ID)
+		}
+		details["imageCount"], details["imageIds"] = len(ids), ids
+	}
+	if request {
+		old := t.Status
+		t.Status, t.UpdatedAt = ticket.WaitingInformation, now
+		if err := s.Store.SaveState(ctx, *t); err != nil {
+			return "", nil, err
+		}
+		activityID := uuid.NewString()
+		if err := s.Store.AppendActivity(ctx, ticket.PublicActivityEvent{ID: activityID, TicketID: message.TicketID, Type: ticket.StatusChanged,
+			ActorID: &actor.ID, ActorRole: string(role), DepartmentID: dept, OldStatus: &old, NewStatus: &t.Status,
+			Summary: "ขอข้อมูลเพิ่มเติมจากผู้แจ้งปัญหา", CreatedAt: now}); err != nil {
+			return "", nil, err
+		}
+		action = "REQUEST_ADDITIONAL_INFO"
+		details["activityId"], details["oldStatus"], details["newStatus"] = activityID, old, t.Status
+	}
+
+	return action, details, nil
+}
+
+func (s Service) recordThreadAudit(ctx context.Context, id string, actor identity.User, action string, details map[string]any) error {
+	entry := audit.Entry{EntityType: "TICKET", EntityID: id, Action: action, ActorType: "USER", ActorUserID: &actor.ID,
+		DepartmentID: actor.DepartmentID, Details: details}
+	for _, r := range actor.Roles {
+		entry.ActorRoles = append(entry.ActorRoles, string(r))
+	}
+	return s.Audit.Record(ctx, entry)
+}
+
+func (s Service) writeLockedThread(
+	tx context.Context, id string, actor identity.User, body string, imageIDs []string, request bool, result *RequestResult,
+) error {
+
+	t, err := s.Store.Lock(tx, id)
+	if err != nil {
+		return err
+	}
+	role, dept, err := s.author(tx, id, actor, request)
+	if err != nil {
+		return err
+	}
+	if err := validateThreadWriteStatus(t.Status, request); err != nil {
+		return err
+	}
+	if len(imageIDs) > 0 && s.Images == nil {
+		return ErrImagesUnavailable
+	}
+	now := s.Now().UTC()
+	result.Message, err = s.insertThreadMessage(tx, id, actor.ID, role, dept, body, imageIDs, request, now)
+	if err != nil {
+		return err
+	}
+	action, details, err := s.threadAuditDetails(tx, &t, actor, role, dept, result.Message, request, now)
+	if err != nil {
+		return err
+	}
+	result.TicketStatus = t.Status
+	if err := s.recordThreadAudit(tx, id, actor, action, details); err != nil {
+		return err
+	}
+	if !request {
+		return nil
+	}
+	return s.Notifications.Enqueue(tx, notifications.Event{
+		Type: notifications.WaitingInformation, TicketID: id, AuthorID: actor.ID,
+		MessageID: result.Message.ID,
+	})
 }

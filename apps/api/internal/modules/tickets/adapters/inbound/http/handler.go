@@ -58,6 +58,23 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		result, err := read.ListMap(c.Context(), filter, window)
 		return respond(c, 200, result, err)
 	})
+	registerPublicDetails(router, s, h)
+	registerDepartmentReads(router, s, h)
+	for _, route := range []struct {
+		path string
+		op   app.Operation
+	}{
+		{"/start", app.Start}, {"/resume", app.Resume}, {"/actions", app.RecordAction}, {"/departments/complete", app.Complete},
+		{"/departments/undo-complete", app.UndoComplete},
+	} {
+		router.Post("/tickets/:ticketId"+route.path, h.CheckWriteOrigin, h.OptionalAuth, auth.RequireDepartmentStaff, operate(s, route.op))
+	}
+	router.Put("/tickets/:ticketId/affected", h.CheckWriteOrigin, h.OptionalAuth, auth.RequireAuth, auth.RejectAdminOperational, affected(s, true))
+	router.Delete("/tickets/:ticketId/affected", h.CheckWriteOrigin, h.OptionalAuth, auth.RequireAuth, auth.RejectAdminOperational, affected(s, false))
+}
+
+func registerPublicDetails(router fiber.Router, s *app.Service, h *auth.Handler) {
+	read := s.Readers()
 	router.Get("/public/tickets/:ticketNumber", h.OptionalAuth, func(c fiber.Ctx) error {
 		number := c.Params("ticketNumber")
 		if !ticketNumber.MatchString(number) {
@@ -90,6 +107,9 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		result, err := read.PublicProfile(c.Context(), name, page)
 		return respond(c, 200, result, err)
 	})
+}
+
+func registerDepartmentReads(router fiber.Router, s *app.Service, h *auth.Handler) {
 	router.Get("/department/tickets", h.OptionalAuth, auth.RequireDepartmentStaff, func(c fiber.Ctx) error {
 		filter, page, err := parseList(c, nil)
 		if err != nil {
@@ -108,17 +128,6 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		result, err := s.DepartmentDetail(c.Context(), actor, number)
 		return respond(c, 200, result, err)
 	})
-	for _, route := range []struct {
-		path string
-		op   app.Operation
-	}{
-		{"/start", app.Start}, {"/resume", app.Resume}, {"/actions", app.RecordAction}, {"/departments/complete", app.Complete},
-		{"/departments/undo-complete", app.UndoComplete},
-	} {
-		router.Post("/tickets/:ticketId"+route.path, h.CheckWriteOrigin, h.OptionalAuth, auth.RequireDepartmentStaff, operate(s, route.op))
-	}
-	router.Put("/tickets/:ticketId/affected", h.CheckWriteOrigin, h.OptionalAuth, auth.RequireAuth, auth.RejectAdminOperational, affected(s, true))
-	router.Delete("/tickets/:ticketId/affected", h.CheckWriteOrigin, h.OptionalAuth, auth.RequireAuth, auth.RejectAdminOperational, affected(s, false))
 }
 
 func parseList(c fiber.Ctx, zone *time.Location) (app.Filter, pagination.Query, error) {
@@ -130,63 +139,89 @@ func parseList(c fiber.Ctx, zone *time.Location) (app.Filter, pagination.Query, 
 	if strings.ContainsRune(filter.Search, 0) || filter.Severity != "" && !filter.Severity.Valid() {
 		return filter, page, apperror.Invalid
 	}
-	status, group := c.Query("status"), c.Query("group")
-	if zone == nil && group != "" && (status != "" || group != "active" && group != "resolved") {
-		return filter, page, apperror.Invalid
+	filter.Statuses, err = parseListStatuses(c.Query("status"), c.Query("group"), zone == nil)
+	if err != nil {
+		return filter, page, err
+	}
+	if err := parseListIDs(c, &filter, zone != nil); err != nil {
+		return filter, page, err
+	}
+	if zone == nil {
+		err := parseListCompletion(c, &filter)
+		return filter, page, err
+	}
+	err = parseListDates(c, zone, &filter)
+	return filter, page, err
+}
+
+func parseListStatuses(status, group string, department bool) ([]domain.TicketStatus, error) {
+	var statuses []domain.TicketStatus
+	if department && group != "" && (status != "" || group != "active" && group != "resolved") {
+		return nil, apperror.Invalid
 	}
 	switch {
 	case status != "":
 		for _, raw := range strings.Split(status, ",") {
 			v := domain.TicketStatus(strings.TrimSpace(raw))
 			if !v.Valid() {
-				return filter, page, apperror.Invalid
+				return nil, apperror.Invalid
 			}
-			filter.Statuses = append(filter.Statuses, v)
+			statuses = append(statuses, v)
 		}
-	case zone == nil && group == "resolved":
-		filter.Statuses = []domain.TicketStatus{domain.Resolved}
+	case department && group == "resolved":
+		statuses = []domain.TicketStatus{domain.Resolved}
 	default:
-		filter.Statuses = []domain.TicketStatus{domain.Confirmed, domain.InProgress, domain.WaitingInformation}
+		statuses = []domain.TicketStatus{domain.Confirmed, domain.InProgress, domain.WaitingInformation}
 	}
+	return statuses, nil
+}
+
+func parseListIDs(c fiber.Ctx, filter *app.Filter, public bool) error {
 	ids := map[string]*string{"categoryId": &filter.CategoryID, "locationId": &filter.LocationID}
-	if zone != nil {
+	if public {
 		ids["departmentId"] = &filter.DepartmentID
 	}
 	for key, value := range ids {
 		if raw := c.Query(key); raw != "" {
-			*value, err = parseID(raw)
+			id, err := parseID(raw)
 			if err != nil {
-				return filter, page, err
+				return err
 			}
+			*value = id
 		}
 	}
-	if zone == nil {
-		if completion := c.Query("myCompletion"); completion != "" {
-			if (completion != "pending" && completion != "completed") ||
-				slices.Contains(filter.Statuses, domain.Resolved) {
-				return filter, page, apperror.Invalid
-			}
-			completed := completion == "completed"
-			filter.MyCompletion = &completed
+	return nil
+}
+
+func parseListCompletion(c fiber.Ctx, filter *app.Filter) error {
+	if completion := c.Query("myCompletion"); completion != "" {
+		if (completion != "pending" && completion != "completed") ||
+			slices.Contains(filter.Statuses, domain.Resolved) {
+			return apperror.Invalid
 		}
-		return filter, page, nil
+		completed := completion == "completed"
+		filter.MyCompletion = &completed
 	}
+	return nil
+}
+
+func parseListDates(c fiber.Ctx, zone *time.Location, filter *app.Filter) error {
 	if raw := c.Query("dateFrom"); raw != "" {
 		from, err := time.ParseInLocation(time.DateOnly, raw, zone)
 		if err != nil {
-			return filter, page, apperror.Invalid
+			return apperror.Invalid
 		}
 		filter.From = &from
 	}
 	if raw := c.Query("dateTo"); raw != "" {
 		to, err := time.ParseInLocation(time.DateOnly, raw, zone)
 		if err != nil || filter.From != nil && to.Before(*filter.From) {
-			return filter, page, apperror.Invalid
+			return apperror.Invalid
 		}
 		until := to.AddDate(0, 0, 1)
 		filter.Until = &until
 	}
-	return filter, page, nil
+	return nil
 }
 
 func parseID(raw string) (string, error) {
@@ -207,44 +242,9 @@ func operate(s *app.Service, op app.Operation) fiber.Handler {
 		if err != nil {
 			return err
 		}
-		var text string
-		var ids []string
-		switch op {
-		case app.RecordAction:
-			var input *struct {
-				evidenceInput
-				Summary string `json:"summary"`
-			}
-			if err := platform.DecodeJSON(c, &input); err != nil {
-				return err
-			}
-			if input == nil {
-				return apperror.Invalid
-			}
-			text, ids = input.Summary, input.EvidenceImageIDs
-		case app.Complete:
-			var input *struct {
-				evidenceInput
-				Note string `json:"note"`
-			}
-			if err := platform.DecodeJSON(c, &input); err != nil {
-				return err
-			}
-			if input == nil {
-				return apperror.Invalid
-			}
-			text, ids = input.Note, input.EvidenceImageIDs
-		case app.UndoComplete:
-			var input *struct {
-				Reason string `json:"reason"`
-			}
-			if err := platform.DecodeJSON(c, &input); err != nil {
-				return err
-			}
-			if input == nil {
-				return apperror.Invalid
-			}
-			text = input.Reason
+		text, ids, err := decodeOperation(c, op)
+		if err != nil {
+			return err
 		}
 		actor, _ := auth.Actor(c)
 		result, err := s.Operate(c.Context(), actor, id, op, text, ids)
@@ -260,6 +260,49 @@ func operate(s *app.Service, op app.Operation) fiber.Handler {
 			return respond(c, 200, result.Ticket, err)
 		}
 	}
+}
+
+func decodeOperation(c fiber.Ctx, op app.Operation) (string, []string, error) {
+	var text string
+	var ids []string
+	switch op {
+	case app.RecordAction:
+		var input *struct {
+			evidenceInput
+			Summary string `json:"summary"`
+		}
+		if err := platform.DecodeJSON(c, &input); err != nil {
+			return "", nil, err
+		}
+		if input == nil {
+			return "", nil, apperror.Invalid
+		}
+		text, ids = input.Summary, input.EvidenceImageIDs
+	case app.Complete:
+		var input *struct {
+			evidenceInput
+			Note string `json:"note"`
+		}
+		if err := platform.DecodeJSON(c, &input); err != nil {
+			return "", nil, err
+		}
+		if input == nil {
+			return "", nil, apperror.Invalid
+		}
+		text, ids = input.Note, input.EvidenceImageIDs
+	case app.UndoComplete:
+		var input *struct {
+			Reason string `json:"reason"`
+		}
+		if err := platform.DecodeJSON(c, &input); err != nil {
+			return "", nil, err
+		}
+		if input == nil {
+			return "", nil, apperror.Invalid
+		}
+		text = input.Reason
+	}
+	return text, ids, nil
 }
 
 func affected(s *app.Service, mark bool) fiber.Handler {
