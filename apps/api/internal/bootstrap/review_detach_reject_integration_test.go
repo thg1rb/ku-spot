@@ -95,7 +95,9 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			if err := objects.Delete(context.Background(), key); err != nil && !errors.Is(err, storage.ErrObjectNotFound) {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			if err := objects.Delete(cleanup, key); err != nil && !errors.Is(err, storage.ErrObjectNotFound) {
 				t.Error(err)
 			}
 		})
@@ -182,13 +184,13 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 	}
 
 	t.Run("detach surviving Ticket", func(t *testing.T) {
-		ticketID := seedMetadataTicket(t, db, "TKT-2026-90001", "WAITING_INFORMATION", category, reviewerID, now)
+		ticketID := seedMetadataTicket(ctx, t, db, "TKT-2026-90001", "WAITING_INFORMATION", category, reviewerID, now)
 		const reportNumber = "RPT-2026-90001"
 		reportID := seedReport(t, reportNumber, ticketID, ownerID)
 		remaining := seedReport(t, "RPT-2026-90002", ticketID, otherID)
-		ownTicket := seedMetadataTicket(t, db, "TKT-2026-90008", "CONFIRMED", category, reviewerID, now)
+		ownTicket := seedMetadataTicket(ctx, t, db, "TKT-2026-90008", "CONFIRMED", category, reviewerID, now)
 		ownReport := seedReport(t, "RPT-2026-90008", ownTicket, reviewerID)
-		finalTicket := seedMetadataTicket(t, db, "TKT-2026-90009", "RESOLVED", category, reviewerID, now)
+		finalTicket := seedMetadataTicket(ctx, t, db, "TKT-2026-90009", "RESOLVED", category, reviewerID, now)
 		finalReport := seedReport(t, "RPT-2026-90009", finalTicket, ownerID)
 		pendingEmail := func(event notification.EventType, reportID, recipientID, email string) string {
 			t.Helper()
@@ -310,7 +312,7 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 	for i, status := range []string{"CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION"} {
 		t.Run("void "+status, func(t *testing.T) {
 			number := fmt.Sprintf("TKT-2026-%05d", 90010+i)
-			ticketID := seedMetadataTicket(t, db, number, status, category, reviewerID, now)
+			ticketID := seedMetadataTicket(ctx, t, db, number, status, category, reviewerID, now)
 			reportID := seedReport(t, fmt.Sprintf("RPT-2026-%05d", 90010+i), ticketID, ownerID)
 			run(t, "INSERT INTO ticket_department_assignments (ticket_id, department_id, assigned_by) VALUES (?, ?, ?)", ticketID, department, reviewerID)
 			run(t, "INSERT INTO ticket_affected_users (ticket_id, user_id) VALUES (?, ?)", ticketID, otherID)
@@ -361,7 +363,7 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 	}
 
 	t.Run("concurrent detaches cannot remove the last Report", func(t *testing.T) {
-		ticketID := seedMetadataTicket(t, db, "TKT-2026-90020", "CONFIRMED", category, reviewerID, now)
+		ticketID := seedMetadataTicket(ctx, t, db, "TKT-2026-90020", "CONFIRMED", category, reviewerID, now)
 		a := seedReport(t, "RPT-2026-90020", ticketID, ownerID)
 		b := seedReport(t, "RPT-2026-90021", ticketID, otherID)
 		actor := identity.User{ID: reviewerID, IsActive: true, Roles: []identity.Role{identity.Reviewer}}

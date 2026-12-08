@@ -18,11 +18,11 @@ type mockEmbeddingStore struct {
 	upsertE error
 }
 
-func (m *mockEmbeddingStore) EmbeddingInput(ctx context.Context, ticketID string) (TicketEmbeddingInput, bool, error) {
+func (m *mockEmbeddingStore) EmbeddingInput(_ context.Context, _ string) (TicketEmbeddingInput, bool, error) {
 	return m.input, m.active, m.err
 }
 
-func (m *mockEmbeddingStore) UpsertEmbedding(ctx context.Context, emb TicketEmbedding) error {
+func (m *mockEmbeddingStore) UpsertEmbedding(_ context.Context, emb TicketEmbedding) error {
 	m.upsert = &emb
 	return m.upsertE
 }
@@ -33,7 +33,7 @@ type mockTicketEmbedder struct {
 	err   error
 }
 
-func (m *mockTicketEmbedder) EmbedTicket(ctx context.Context, input TicketEmbeddingInput, summaryWeight, reportsWeight float64) (report.Embedding, error) {
+func (m *mockTicketEmbedder) EmbedTicket(_ context.Context, input TicketEmbeddingInput, _, _ float64) (report.Embedding, error) {
 	m.calls = append(m.calls, input)
 	return m.emb, m.err
 }
@@ -164,7 +164,7 @@ func TestEmbeddingUpdater(t *testing.T) {
 			},
 		}
 		updater2 := NewEmbeddingUpdater(store, embedder, now)
-		embedderFunc := func(ctx context.Context, in TicketEmbeddingInput, sw, rw float64) (report.Embedding, error) {
+		embedderFunc := func(_ context.Context, in TicketEmbeddingInput, _, _ float64) (report.Embedding, error) {
 			callsCount++
 			if len(in.ReportEmbeddings) > 0 {
 				return report.Embedding{}, errors.New("422 embedding space mismatch")

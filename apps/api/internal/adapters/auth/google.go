@@ -26,12 +26,12 @@ type Google struct {
 	client   *http.Client
 }
 
-func NewGoogle(settings config.Auth) *Google {
+func NewGoogle(ctx context.Context, settings config.Auth) *Google {
 	client := &http.Client{
 		Timeout:       3 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}
-	ctx := oidc.ClientContext(context.Background(), client)
+	ctx = oidc.ClientContext(ctx, client)
 	keys := oidc.NewRemoteKeySet(ctx, "https://www.googleapis.com/oauth2/v3/certs")
 	return &Google{
 		oauth: oauth2.Config{

@@ -1,3 +1,4 @@
+// Package docs embeds the API OpenAPI contract.
 package docs
 
 import _ "embed"

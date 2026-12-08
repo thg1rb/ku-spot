@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
-	_ "time/tzdata"
+	_ "time/tzdata" // Supply Asia/Bangkok data when the runtime image has no zoneinfo.
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"

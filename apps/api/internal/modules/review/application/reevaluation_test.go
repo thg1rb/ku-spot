@@ -55,7 +55,7 @@ func (m *memoryReevalStore) CreatePendingReevaluation(ctx context.Context, run T
 	return nil
 }
 
-func (m *memoryReevalStore) LoadReevaluationInput(_ context.Context, ticketID string, revision int) (ReevaluationInput, bool, error) {
+func (m *memoryReevalStore) LoadReevaluationInput(_ context.Context, ticketID string, _ int) (ReevaluationInput, bool, error) {
 	in := ReevaluationInput{
 		TicketID:          ticketID,
 		TicketTitle:       "Light issue",

@@ -1,3 +1,4 @@
+// Package migrations exposes the embedded schema version information.
 package migrations
 
 import (

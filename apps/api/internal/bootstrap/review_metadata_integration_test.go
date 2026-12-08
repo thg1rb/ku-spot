@@ -34,14 +34,14 @@ type metadataFields struct {
 	Severity   string `json:"severity"`
 }
 
-func seedMetadataTicket(t *testing.T, db *database.Connection, number, status, categoryID, reviewerID string, at time.Time) string {
+func seedMetadataTicket(ctx context.Context, t *testing.T, db *database.Connection, number, status, categoryID, reviewerID string, at time.Time) string {
 	t.Helper()
 	id := uuid.NewString()
 	var resolvedAt *time.Time
 	if status == "RESOLVED" {
 		resolvedAt = &at
 	}
-	if err := db.DB(t.Context()).Exec(`
+	if err := db.DB(ctx).Exec(`
 		INSERT INTO tickets (id, ticket_number, title, summary, status, category_id, severity, location_name,
 		                    lat, lng, confirmed_by, confirmed_at, resolved_at, reevaluation_revision, updated_at)
 		VALUES (?, ?, 'Original title', 'Original summary', ?, ?, 'LOW', 'Gate', 13.85, 100.56, ?, ?, ?, 2, ?)
@@ -146,7 +146,7 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 	for index, status := range []string{"CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION"} {
 		t.Run(status, func(t *testing.T) {
 			number := fmt.Sprintf("TKT-2026-%05d", index+1)
-			ticketID := seedMetadataTicket(t, db, number, status, original.CategoryID, reviewerID, beforeUpdate)
+			ticketID := seedMetadataTicket(ctx, t, db, number, status, original.CategoryID, reviewerID, beforeUpdate)
 			reportID := uuid.NewString()
 			runSQL(t, `
 				INSERT INTO reports (id, report_number, reporter_id, status, title, description, location_name,
@@ -174,7 +174,7 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 			if gotNoop.metadataFields != original || gotNoop.ReevaluationRevision != 2 || !gotNoop.UpdatedAt.Equal(beforeUpdate) {
 				t.Fatalf("no-op changed existing metadata: %+v", gotNoop)
 			}
-			if err := reviewerService.Wait(t.Context()); err != nil {
+			if err := reviewerService.Wait(ctx); err != nil {
 				t.Fatal(err)
 			}
 			select {
@@ -203,7 +203,7 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 			if !reflect.DeepEqual(got, expected) {
 				t.Fatalf("metadata response = %+v, want %+v", got, expected)
 			}
-			if err := reviewerService.Wait(t.Context()); err != nil {
+			if err := reviewerService.Wait(ctx); err != nil {
 				t.Fatal(err)
 			}
 			select {
@@ -291,9 +291,9 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 		})
 	}
 
-	activePath := workspace + seedMetadataTicket(t, db, "TKT-2026-00004", "CONFIRMED", original.CategoryID, reviewerID, beforeUpdate)
-	finalPath := workspace + seedMetadataTicket(t, db, "TKT-2026-00005", "RESOLVED", original.CategoryID, reviewerID, beforeUpdate)
-	ownedTicketID := seedMetadataTicket(t, db, "TKT-2026-00006", "CONFIRMED", original.CategoryID, reviewerID, beforeUpdate)
+	activePath := workspace + seedMetadataTicket(ctx, t, db, "TKT-2026-00004", "CONFIRMED", original.CategoryID, reviewerID, beforeUpdate)
+	finalPath := workspace + seedMetadataTicket(ctx, t, db, "TKT-2026-00005", "RESOLVED", original.CategoryID, reviewerID, beforeUpdate)
+	ownedTicketID := seedMetadataTicket(ctx, t, db, "TKT-2026-00006", "CONFIRMED", original.CategoryID, reviewerID, beforeUpdate)
 	runSQL(t, `
 		INSERT INTO reports (report_number, reporter_id, status, title, description, location_name, lat, lng, submitted_at, ticket_id)
 		VALUES ('RPT-2026-00004', ?, 'CONFIRMED', 'Lamp', 'Broken lamp', 'Gate', 13.85, 100.56, ?, ?)
@@ -392,7 +392,7 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 	t.Run("Audit failure rolls back the edit", func(t *testing.T) {
 		runSQL(t, "ALTER TABLE audit_logs ADD CONSTRAINT test_reject_ticket_edit CHECK (action <> 'UPDATE_TICKET') NOT VALID")
 		t.Cleanup(func() {
-			if err := db.DB(context.Background()).Exec("ALTER TABLE audit_logs DROP CONSTRAINT test_reject_ticket_edit").Error; err != nil {
+			if err := db.DB(context.WithoutCancel(ctx)).Exec("ALTER TABLE audit_logs DROP CONSTRAINT test_reject_ticket_edit").Error; err != nil {
 				t.Error(err)
 			}
 		})
@@ -403,7 +403,7 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 		if ticket.ReevaluationRevision != 2 || len(ticket.PublicActivities) != 0 {
 			t.Fatalf("failed write left partial ticket changes: %+v", ticket)
 		}
-		if err := reviewerService.Wait(t.Context()); err != nil {
+		if err := reviewerService.Wait(ctx); err != nil {
 			t.Fatal(err)
 		}
 		select {
@@ -455,7 +455,7 @@ func TestTicketUpdatedActivityMigrationPostgres(t *testing.T) {
 	if err := db.DB(ctx).Table("categories").Limit(1).Pluck("id", &categoryID).Error; err != nil || categoryID == "" {
 		t.Fatalf("expected migration test category, got err=%v", err)
 	}
-	ticketID := seedMetadataTicket(t, db, "TKT-2026-00001", "CONFIRMED", categoryID, reviewerID, time.Now())
+	ticketID := seedMetadataTicket(ctx, t, db, "TKT-2026-00001", "CONFIRMED", categoryID, reviewerID, time.Now())
 	insertActivity := func(activityType string) error {
 		return db.DB(ctx).Exec(`
 			INSERT INTO public_activity_events (ticket_id, type, actor_id, actor_role, summary)

@@ -14,7 +14,7 @@ import (
 	"strings"
 	texttemplate "text/template"
 	"time"
-	_ "time/tzdata"
+	_ "time/tzdata" // Supply Asia/Bangkok data when the runtime image has no zoneinfo.
 
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 )

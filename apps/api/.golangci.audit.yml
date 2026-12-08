@@ -24,6 +24,12 @@ linters:
       threshold: 100
   exclusions:
     rules:
+      # Internal packages are implementation details, with no public library API.
+      - path: ^internal/
+        linters: [revive]
+        text: '^(exported|package-comments):'
+      - path: '_test\.go$'
+        linters: [gocognit, funlen]
       # In-process HTTP requests have their own lifetime, independent of database work in the caller.
       - path: internal/bootstrap/.*_integration_test\.go$
         linters: [contextcheck]
