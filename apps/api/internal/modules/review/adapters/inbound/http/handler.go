@@ -36,6 +36,27 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 	write := func(method, path string, fn fiber.Handler) {
 		router.Add([]string{method}, "/reviewer"+path, h.CheckWriteOrigin, append(RequireReviewer(h), fn)...)
 	}
+	registerReviewLists(s, read)
+	registerReviewDetails(s, read)
+	registerReportDecisions(s, write)
+	registerReportReassignment(s, write)
+	registerSplit(s, write)
+	registerMerge(s, write)
+	registerTicketChanges(s, write)
+	registerReevaluationTrigger(s, write)
+	registerReevaluationDecision(s, write)
+}
+
+type rejectRequest struct {
+	ExpectedVersion int    `json:"expectedVersion"`
+	Reason          string `json:"reason"`
+}
+
+type departmentsRequest struct {
+	DepartmentIDs []string `json:"departmentIds"`
+}
+
+func registerReviewLists(s *app.Service, read func(string, fiber.Handler)) {
 	read("/queue", func(c fiber.Ctx) error {
 		page, err := pagination.Parse(c.Query("page"), c.Query("pageSize"))
 		if err != nil {
@@ -55,24 +76,10 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		value, err := s.ListQueue(c.Context(), actor, filter, page)
 		return respond(c, 200, value, err)
 	})
-	read("/tickets", func(c fiber.Ctx) error {
-		page, err := pagination.Parse(c.Query("page"), c.Query("pageSize"))
-		if err != nil {
-			return err
-		}
-		ids, err := parseQueryUUIDs(c.Query("ids"), 10)
-		if err != nil {
-			return err
-		}
-		filter := app.TicketFilter{IDs: ids, Search: strings.TrimSpace(c.Query("q")), Status: ticket.TicketStatus(c.Query("status")),
-			Severity: ticket.Severity(c.Query("severity"))}
-		if strings.ContainsRune(filter.Search, 0) || filter.Status != "" && !filter.Status.Valid() || filter.Severity != "" && !filter.Severity.Valid() {
-			return apperror.Invalid
-		}
-		actor, _ := auth.Actor(c)
-		value, err := s.ListTickets(c.Context(), actor, filter, page)
-		return respond(c, 200, value, err)
-	})
+	registerTicketList(s, read)
+}
+
+func registerReviewDetails(s *app.Service, read func(string, fiber.Handler)) {
 	read("/tickets/:ticketId", func(c fiber.Ctx) error {
 		number := c.Params("ticketId")
 		if !ticketNumber.MatchString(number) {
@@ -95,6 +102,9 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		value, err := s.ListMoveCandidates(c.Context(), actor, ticketID, reportID)
 		return respond(c, 200, value, err)
 	})
+}
+
+func registerReportDecisions(s *app.Service, write func(string, string, fiber.Handler)) {
 	write(fiber.MethodPost, "/reports/:id/confirm-new", mutation("id", 201,
 		func(ctx context.Context, actor identity.User, id string, in app.ConfirmNewInput) (app.ConfirmResult, error) {
 			if err := normalizeConfirmation(&in.Confirmation); err != nil {
@@ -116,6 +126,9 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		func(ctx context.Context, actor identity.User, id string, in rejectRequest) (app.ReportResult, error) {
 			return s.Reject(ctx, actor, id, in.ExpectedVersion, in.Reason)
 		}))
+}
+
+func registerReportReassignment(s *app.Service, write func(string, string, fiber.Handler)) {
 	write(fiber.MethodPost, "/tickets/:ticketId/reports/:reportId/move", func(c fiber.Ctx) error {
 		reportID := c.Params("reportId")
 		if err := normalizeID(&reportID); err != nil {
@@ -137,6 +150,9 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 			return s.DetachAndReject(ctx, actor, ticketID, reportID, in)
 		})(c)
 	})
+}
+
+func registerSplit(s *app.Service, write func(string, string, fiber.Handler)) {
 	write(fiber.MethodPost, "/tickets/:ticketId/split/preview", mutation("ticketId", 200,
 		func(ctx context.Context, actor identity.User, id string, in app.SplitPreviewRequest) (app.SplitPreview, error) {
 			if err := normalizeIDs(in.ReportIDs); err != nil {
@@ -160,6 +176,9 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 			}
 			return s.SplitTicket(ctx, actor, id, in)
 		}))
+}
+
+func registerMerge(s *app.Service, write func(string, string, fiber.Handler)) {
 	write(fiber.MethodPost, "/tickets/merge/preview", writeBody(200,
 		func(ctx context.Context, actor identity.User, in app.PreviewMergeInput) (app.MergeTicketsPreview, error) {
 			if err := normalizeID(&in.SourceTicketID); err != nil {
@@ -186,6 +205,9 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 			}
 			return s.MergeTickets(ctx, actor, in)
 		}))
+}
+
+func registerTicketChanges(s *app.Service, write func(string, string, fiber.Handler)) {
 	write(fiber.MethodPatch, "/tickets/:ticketId", mutation("ticketId", 200, s.UpdateTicketMetadata))
 	write(fiber.MethodPut, "/tickets/:ticketId/departments", mutation("ticketId", 200,
 		func(ctx context.Context, actor identity.User, id string, in departmentsRequest) (app.DepartmentResult, error) {
@@ -194,6 +216,9 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 			}
 			return s.ReplaceDepartments(ctx, actor, id, in.DepartmentIDs)
 		}))
+}
+
+func registerReevaluationTrigger(s *app.Service, write func(string, string, fiber.Handler)) {
 	write(fiber.MethodPost, "/tickets/:ticketId/reevaluate", func(c fiber.Ctx) error {
 		id := c.Params("ticketId")
 		if err := normalizeID(&id); err != nil {
@@ -203,6 +228,9 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		value, err := s.TriggerReevaluation(c.Context(), actor, id)
 		return respond(c, 202, value, err)
 	})
+}
+
+func registerReevaluationDecision(s *app.Service, write func(string, string, fiber.Handler)) {
 	write(fiber.MethodPost, "/tickets/:ticketId/reevaluations/:reevalId/apply", func(c fiber.Ctx) error {
 		ticketID := c.Params("ticketId")
 		reevalID := c.Params("reevalId")
@@ -228,15 +256,6 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		value, err := s.ApplyReevaluation(c.Context(), actor, ticketID, reevalID, *input)
 		return respond(c, 200, value, err)
 	})
-}
-
-type rejectRequest struct {
-	ExpectedVersion int    `json:"expectedVersion"`
-	Reason          string `json:"reason"`
-}
-
-type departmentsRequest struct {
-	DepartmentIDs []string `json:"departmentIds"`
 }
 
 func mutation[I, O any](param string, status int, fn func(context.Context, identity.User, string, I) (O, error)) fiber.Handler {
@@ -374,4 +393,25 @@ func mapError(err error) error {
 	default:
 		return err
 	}
+}
+
+func registerTicketList(s *app.Service, read func(string, fiber.Handler)) {
+	read("/tickets", func(c fiber.Ctx) error {
+		page, err := pagination.Parse(c.Query("page"), c.Query("pageSize"))
+		if err != nil {
+			return err
+		}
+		ids, err := parseQueryUUIDs(c.Query("ids"), 10)
+		if err != nil {
+			return err
+		}
+		filter := app.TicketFilter{IDs: ids, Search: strings.TrimSpace(c.Query("q")), Status: ticket.TicketStatus(c.Query("status")),
+			Severity: ticket.Severity(c.Query("severity"))}
+		if strings.ContainsRune(filter.Search, 0) || filter.Status != "" && !filter.Status.Valid() || filter.Severity != "" && !filter.Severity.Valid() {
+			return apperror.Invalid
+		}
+		actor, _ := auth.Actor(c)
+		value, err := s.ListTickets(c.Context(), actor, filter, page)
+		return respond(c, 200, value, err)
+	})
 }

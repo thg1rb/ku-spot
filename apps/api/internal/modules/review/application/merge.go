@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
@@ -153,27 +153,12 @@ func (s *Service) PreviewMerge(ctx context.Context, actor identity.User, in Prev
 		return MergeTicketsPreview{}, err
 	}
 
-	normalizeContext := func(tc MergeTicketContext) MergeTicketContext {
-		tc.ID = truncateRunes(tc.ID, 128)
-		tc.Title = truncateRunes(tc.Title, maxReevalTitleRunes)
-		tc.Summary = truncateRunes(tc.Summary, maxReevalSummaryRune)
-		if tc.Title == "" {
-			tc.Title = truncateRunes(tc.TicketNumber, maxReevalTitleRunes)
-		}
-		if tc.Summary == "" {
-			tc.Summary = tc.Title
-		}
-		tc.CategoryName = truncateRunes(tc.CategoryName, maxReevalCategoryRunes)
-		tc.LocationName = truncateOptionalRunes(tc.LocationName, maxReevalTitleRunes)
-		tc.DepartmentIDs = normalizeMergeOrReevalDeptIDs(tc.DepartmentIDs)
-		return tc
-	}
 	normalizedCats := normalizeSynthesisCategories(activeCats)
 	normalizedDepts := normalizeActiveDepartmentsList(activeDepts)
 
 	out, err := s.merger.MergeTickets(ctx, MergePreviewInput{
-		Source:           normalizeContext(source),
-		Target:           normalizeContext(target),
+		Source:           normalizeMergeTicketContext(source),
+		Target:           normalizeMergeTicketContext(target),
 		ActiveCategories: normalizedCats,
 		ActiveDepts:      normalizedDepts,
 	})
@@ -182,35 +167,7 @@ func (s *Service) PreviewMerge(ctx context.Context, actor identity.User, in Prev
 		return MergeTicketsPreview{}, apperror.Unavailable
 	}
 
-	if out.SuggestedCategoryID != nil {
-		validCat := false
-		for _, cat := range normalizedCats {
-			if cat.ID == *out.SuggestedCategoryID {
-				validCat = true
-				break
-			}
-		}
-		if !validCat {
-			out.SuggestedCategoryID = nil
-		}
-	}
-	if !out.SuggestedSeverity.Valid() {
-		out.SuggestedSeverity = target.Severity
-	}
-	activeDeptSet := make(map[string]struct{}, len(normalizedDepts))
-	for _, dept := range normalizedDepts {
-		activeDeptSet[dept.ID] = struct{}{}
-	}
-	filteredDepts := make([]string, 0, len(out.RecommendedDepartmentIDs))
-	for _, id := range out.RecommendedDepartmentIDs {
-		if _, ok := activeDeptSet[id]; ok && !slices.Contains(filteredDepts, id) {
-			filteredDepts = append(filteredDepts, id)
-		}
-	}
-	out.RecommendedDepartmentIDs = filteredDepts
-	if out.Keywords == nil {
-		out.Keywords = []string{}
-	}
+	sanitizeMergePreview(&out, normalizedCats, normalizedDepts, target.Severity)
 	return out, nil
 }
 
@@ -244,117 +201,7 @@ func (s *Service) MergeTickets(ctx context.Context, actor identity.User, in Merg
 	var result MergeTicketsResult
 	var deletedObjectKeys []string
 	err = s.tx.WithTx(ctx, func(tx context.Context) error {
-		// Lock both tickets in canonical UUID order so concurrent merges or department edits cannot deadlock.
-		firstID, secondID := in.SourceTicketID, in.TargetTicketID
-		if firstID > secondID {
-			firstID, secondID = secondID, firstID
-		}
-		firstTicket, err := s.checkTicket(tx, firstID, actor.ID)
-		if err != nil {
-			return err
-		}
-		secondTicket, err := s.checkTicket(tx, secondID, actor.ID)
-		if err != nil {
-			return err
-		}
-		source, target := firstTicket, secondTicket
-		if source.ID != in.SourceTicketID {
-			source, target = secondTicket, firstTicket
-		}
-
-		activeCat, err := s.refs.IsActiveCategory(tx, in.CategoryID)
-		if err != nil {
-			return err
-		}
-		if !activeCat {
-			return domain.ErrCategoryUnavailable
-		}
-		if err := s.validateDepartments(tx, depts); err != nil {
-			return err
-		}
-
-		now := s.now().UTC()
-		movedReports, err := s.mergeStore.TransferConfirmedReports(tx, source.ID, target.ID)
-		if err != nil {
-			return err
-		}
-		movedAffected, err := s.mergeStore.MergeAffectedUsers(tx, source.ID, target.ID)
-		if err != nil {
-			return err
-		}
-		if err := s.mergeStore.OutdateTicketReevaluations(tx, target.ID); err != nil {
-			return err
-		}
-
-		targetBefore := map[string]any{
-			"title": target.Title, "summary": target.Summary,
-			"categoryId": target.CategoryID, "severity": target.Severity,
-		}
-		if _, err := s.applyDepartmentReplacement(tx, actor, &target, depts, now); err != nil {
-			return err
-		}
-		target.Title = title
-		target.Summary = summary
-		target.CategoryID = in.CategoryID
-		target.Severity = in.Severity
-		target.ReevaluationRevision++
-		target.UpdatedAt = now
-		if err := s.tickets.SaveState(tx, target); err != nil {
-			return err
-		}
-		if err := s.tickets.AppendActivity(tx, ticket.PublicActivityEvent{
-			TicketID:  target.ID,
-			Type:      ticket.ReportAttached,
-			ActorID:   &actor.ID,
-			ActorRole: "REVIEWER",
-			Summary:   fmt.Sprintf("รวมเรื่อง %s (%d รายงาน) เข้ากับเรื่องนี้", source.TicketNumber, movedReports),
-			CreatedAt: now,
-		}); err != nil {
-			return err
-		}
-
-		deletedObjectKeys, err = s.mergeStore.DeleteSourceTicket(tx, source.ID, target.ID)
-		if err != nil {
-			return err
-		}
-
-		if err := s.record(tx, actor, "TICKET", target.ID, "MERGE_TICKETS", map[string]any{
-			"mergedFromTicketId":     source.ID,
-			"mergedFromTicketNumber": source.TicketNumber,
-			"sourceDeleted":          true,
-			"movedReportCount":       movedReports,
-			"movedAffectedCount":     movedAffected,
-			"before":                 targetBefore,
-			"after": map[string]any{
-				"title": target.Title, "summary": target.Summary,
-				"categoryId": target.CategoryID, "severity": target.Severity, "departmentIds": depts,
-			},
-		}); err != nil {
-			return err
-		}
-		if err := s.record(tx, actor, "TICKET", source.ID, "MERGE_TICKETS", map[string]any{
-			"mergedIntoTicketId":     target.ID,
-			"mergedIntoTicketNumber": target.TicketNumber,
-			"sourceDeleted":          true,
-			"movedReportCount":       movedReports,
-			"movedAffectedCount":     movedAffected,
-		}); err != nil {
-			return err
-		}
-
-		result = MergeTicketsResult{
-			SourceTicketID:     source.ID,
-			SourceTicketNumber: source.TicketNumber,
-			TargetTicketID:     target.ID,
-			TargetTicketNumber: target.TicketNumber,
-			TargetStatus:       target.Status,
-			MovedReportCount:   movedReports,
-			MovedAffectedCount: movedAffected,
-		}
-		if target.Status == ticket.Resolved {
-			return s.enqueueNotification(tx, MajorEvent{Type: notifications.Resolved, TicketID: target.ID})
-		}
-		return nil
+		return s.mergeLockedTickets(tx, actor, in, title, summary, depts, &result, &deletedObjectKeys)
 	})
 	if err != nil {
 		return MergeTicketsResult{}, err
@@ -372,4 +219,191 @@ func (s *Service) MergeTickets(ctx context.Context, actor identity.User, in Merg
 		s.dispatchTicketEmbed(ctx, result.TargetTicketID, "")
 	}
 	return result, nil
+}
+
+func normalizeMergeTicketContext(tc MergeTicketContext) MergeTicketContext {
+	tc.ID = truncateRunes(tc.ID, 128)
+	tc.Title = truncateRunes(tc.Title, maxReevalTitleRunes)
+	tc.Summary = truncateRunes(tc.Summary, maxReevalSummaryRune)
+	if tc.Title == "" {
+		tc.Title = truncateRunes(tc.TicketNumber, maxReevalTitleRunes)
+	}
+	if tc.Summary == "" {
+		tc.Summary = tc.Title
+	}
+	tc.CategoryName = truncateRunes(tc.CategoryName, maxReevalCategoryRunes)
+	tc.LocationName = truncateOptionalRunes(tc.LocationName, maxReevalTitleRunes)
+	tc.DepartmentIDs = normalizeMergeOrReevalDeptIDs(tc.DepartmentIDs)
+	return tc
+}
+
+func sanitizeMergePreview(out *MergeTicketsPreview, normalizedCats []MergePreviewCategory, normalizedDepts []ReevaluationDepartment, fallback ticket.Severity) {
+	if out.SuggestedCategoryID != nil {
+		validCat := false
+		for _, cat := range normalizedCats {
+			if cat.ID == *out.SuggestedCategoryID {
+				validCat = true
+				break
+			}
+		}
+		if !validCat {
+			out.SuggestedCategoryID = nil
+		}
+	}
+	if !out.SuggestedSeverity.Valid() {
+		out.SuggestedSeverity = fallback
+	}
+	out.RecommendedDepartmentIDs = activeReevaluationDepartments(normalizedDepts, out.RecommendedDepartmentIDs)
+	if out.Keywords == nil {
+		out.Keywords = []string{}
+	}
+}
+
+func (s *Service) lockMergePair(ctx context.Context, actorID, sourceID, targetID string) (ticket.Ticket, ticket.Ticket, error) {
+	// Lock both tickets in canonical UUID order so concurrent merges or department edits cannot deadlock.
+	firstID, secondID := sourceID, targetID
+	if firstID > secondID {
+		firstID, secondID = secondID, firstID
+	}
+	firstTicket, err := s.checkTicket(ctx, firstID, actorID)
+	if err != nil {
+		return ticket.Ticket{}, ticket.Ticket{}, err
+	}
+	secondTicket, err := s.checkTicket(ctx, secondID, actorID)
+	if err != nil {
+		return ticket.Ticket{}, ticket.Ticket{}, err
+	}
+	source, target := firstTicket, secondTicket
+	if source.ID != sourceID {
+		source, target = secondTicket, firstTicket
+	}
+
+	return source, target, nil
+}
+
+func (s *Service) updateMergeTarget(
+	ctx context.Context, actor identity.User, target *ticket.Ticket, in MergeTicketsInput,
+	depts []string, title, summary string, now time.Time,
+) error {
+	if _, err := s.applyDepartmentReplacement(ctx, actor, target, depts, now); err != nil {
+		return err
+	}
+	target.Title = title
+	target.Summary = summary
+	target.CategoryID = in.CategoryID
+	target.Severity = in.Severity
+	target.ReevaluationRevision++
+	target.UpdatedAt = now
+	if err := s.tickets.SaveState(ctx, *target); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) recordMergeAudit(
+	ctx context.Context, actor identity.User, source, target ticket.Ticket,
+	movedReports, movedAffected int64, targetBefore map[string]any, depts []string,
+) error {
+	if err := s.record(ctx, actor, "TICKET", target.ID, "MERGE_TICKETS", map[string]any{
+		"mergedFromTicketId":     source.ID,
+		"mergedFromTicketNumber": source.TicketNumber,
+		"sourceDeleted":          true,
+		"movedReportCount":       movedReports,
+		"movedAffectedCount":     movedAffected,
+		"before":                 targetBefore,
+		"after": map[string]any{
+			"title": target.Title, "summary": target.Summary,
+			"categoryId": target.CategoryID, "severity": target.Severity, "departmentIds": depts,
+		},
+	}); err != nil {
+		return err
+	}
+	if err := s.record(ctx, actor, "TICKET", source.ID, "MERGE_TICKETS", map[string]any{
+		"mergedIntoTicketId":     target.ID,
+		"mergedIntoTicketNumber": target.TicketNumber,
+		"sourceDeleted":          true,
+		"movedReportCount":       movedReports,
+		"movedAffectedCount":     movedAffected,
+	}); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (s *Service) mergeLockedTickets(
+	tx context.Context, actor identity.User, in MergeTicketsInput, title, summary string, depts []string,
+	result *MergeTicketsResult, deletedObjectKeys *[]string,
+) error {
+
+	source, target, err := s.lockMergePair(tx, actor.ID, in.SourceTicketID, in.TargetTicketID)
+	if err != nil {
+		return err
+	}
+
+	activeCat, err := s.refs.IsActiveCategory(tx, in.CategoryID)
+	if err != nil {
+		return err
+	}
+	if !activeCat {
+		return domain.ErrCategoryUnavailable
+	}
+	if err := s.validateDepartments(tx, depts); err != nil {
+		return err
+	}
+
+	now := s.now().UTC()
+	movedReports, err := s.mergeStore.TransferConfirmedReports(tx, source.ID, target.ID)
+	if err != nil {
+		return err
+	}
+	movedAffected, err := s.mergeStore.MergeAffectedUsers(tx, source.ID, target.ID)
+	if err != nil {
+		return err
+	}
+	if err := s.mergeStore.OutdateTicketReevaluations(tx, target.ID); err != nil {
+		return err
+	}
+
+	targetBefore := map[string]any{
+		"title": target.Title, "summary": target.Summary,
+		"categoryId": target.CategoryID, "severity": target.Severity,
+	}
+	if err := s.updateMergeTarget(tx, actor, &target, in, depts, title, summary, now); err != nil {
+		return err
+	}
+
+	if err := s.tickets.AppendActivity(tx, ticket.PublicActivityEvent{
+		TicketID:  target.ID,
+		Type:      ticket.ReportAttached,
+		ActorID:   &actor.ID,
+		ActorRole: "REVIEWER",
+		Summary:   fmt.Sprintf("รวมเรื่อง %s (%d รายงาน) เข้ากับเรื่องนี้", source.TicketNumber, movedReports),
+		CreatedAt: now,
+	}); err != nil {
+		return err
+	}
+
+	*deletedObjectKeys, err = s.mergeStore.DeleteSourceTicket(tx, source.ID, target.ID)
+	if err != nil {
+		return err
+	}
+
+	if err := s.recordMergeAudit(tx, actor, source, target, movedReports, movedAffected, targetBefore, depts); err != nil {
+		return err
+	}
+
+	*result = MergeTicketsResult{
+		SourceTicketID:     source.ID,
+		SourceTicketNumber: source.TicketNumber,
+		TargetTicketID:     target.ID,
+		TargetTicketNumber: target.TicketNumber,
+		TargetStatus:       target.Status,
+		MovedReportCount:   movedReports,
+		MovedAffectedCount: movedAffected,
+	}
+	if target.Status == ticket.Resolved {
+		return s.enqueueNotification(tx, MajorEvent{Type: notifications.Resolved, TicketID: target.ID})
+	}
+	return nil
 }

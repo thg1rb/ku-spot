@@ -48,12 +48,9 @@ func (s *Service) UpdateTicketMetadata(
 		if err != nil {
 			return err
 		}
-		categoryName, active, err := s.refs.ActiveCategoryName(tx, after.CategoryID)
+		categoryName, err := s.activeMetadataCategory(tx, after.CategoryID)
 		if err != nil {
 			return err
-		}
-		if !active {
-			return domain.ErrCategoryUnavailable
 		}
 
 		before := TicketMetadata{
@@ -154,4 +151,15 @@ func (s *Service) saveTicketMetadata(
 	return s.record(ctx, actor, "TICKET", t.ID, "UPDATE_TICKET", map[string]any{
 		"changedFields": fields, "before": before, "after": after,
 	})
+}
+
+func (s *Service) activeMetadataCategory(ctx context.Context, id string) (string, error) {
+	name, active, err := s.refs.ActiveCategoryName(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if !active {
+		return "", domain.ErrCategoryUnavailable
+	}
+	return name, nil
 }
