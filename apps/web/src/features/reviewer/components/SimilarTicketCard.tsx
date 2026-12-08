@@ -93,30 +93,51 @@ export function SimilarTicketCard({
           </p>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
-        <Button
-          type="button"
-          size="sm"
-          variant={selected ? "default" : "outline"}
-          className="min-h-11 transition-[scale]"
-          aria-pressed={selected}
-          disabled={disabled}
-          onClick={onSelect}
-        >
-          <CheckCircle2 aria-hidden="true" />
-          {selected ? "เลือกแล้ว" : "เลือกเรื่องนี้"}
-          <span className="sr-only"> {ticket.ticketNumber}</span>
-        </Button>
-        <Link
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-[1.5px] focus-visible:outline-offset-1 focus-visible:outline-ring"
-        >
-          ดูรายละเอียดเรื่อง <ExternalLink size={14} className="shrink-0" aria-hidden="true" />
-          <span className="sr-only">เปิดในแท็บใหม่</span>
-        </Link>
-      </div>
+      <SimilarTicketActions
+        {...{ selected, disabled, onSelect, href }}
+        ticketNumber={ticket.ticketNumber}
+      />
     </li>
+  );
+}
+
+function SimilarTicketActions({
+  selected,
+  disabled,
+  onSelect,
+  href,
+  ticketNumber,
+}: {
+  selected: boolean;
+  disabled: boolean;
+  onSelect: () => void;
+  href: string;
+  ticketNumber: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2">
+      <Button
+        type="button"
+        size="sm"
+        variant={selected ? "default" : "outline"}
+        className="min-h-11 transition-[scale]"
+        aria-pressed={selected}
+        disabled={disabled}
+        onClick={onSelect}
+      >
+        <CheckCircle2 aria-hidden="true" />
+        {selected ? "เลือกแล้ว" : "เลือกเรื่องนี้"}
+        <span className="sr-only"> {ticketNumber}</span>
+      </Button>
+      <Link
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-primary hover:bg-muted focus-visible:outline-[1.5px] focus-visible:outline-offset-1 focus-visible:outline-ring"
+      >
+        ดูรายละเอียดเรื่อง <ExternalLink size={14} className="shrink-0" aria-hidden="true" />
+        <span className="sr-only">เปิดในแท็บใหม่</span>
+      </Link>
+    </div>
   );
 }

@@ -79,57 +79,90 @@ export function ReviewDepartmentPicker({
               placeholder="เช่น กองอาคารสถานที่…"
             />
           </Field>
-          <div className="grid min-w-0 gap-2">
-            {matches.map((item) => (
-              <Label
-                key={item.id}
-                className="min-h-11 cursor-pointer rounded-lg border bg-card px-3 py-2 wrap-anywhere"
-              >
-                <Checkbox
-                  checked={selected.includes(item.id)}
-                  onCheckedChange={(checked) =>
-                    checked ? onChange([...selected, item.id]) : remove(item.id)
-                  }
-                />
-                {item.name}
-              </Label>
-            ))}
-            {matches.length === 0 && (
-              <p role="status" className="text-muted-foreground">
-                ไม่พบหน่วยงาน ลองใช้คำค้นอื่น
-              </p>
-            )}
-          </div>
+          <DepartmentMatches
+            {...{ matches, selected }}
+            onToggle={(id, checked) => (checked ? onChange([...selected, id]) : remove(id))}
+          />
         </PopoverContent>
       </Popover>
       {chosen.length > 0 && (
-        <ul aria-label="หน่วยงานที่เลือก" className="flex min-w-0 flex-wrap gap-2">
-          {chosen.map((item) => (
-            <li className="min-w-0 max-w-full" key={item.id}>
-              <Badge
-                variant="outline"
-                data-tone="neutral"
-                className="max-w-full gap-1.5 py-1 pl-3 pr-1 whitespace-normal"
-              >
-                <span className="min-w-0 wrap-anywhere">{item.name}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  disabled={disabled}
-                  aria-label={`นำ ${item.name} ออก`}
-                  onClick={() => {
-                    remove(item.id);
-                    triggerRef.current?.focus();
-                  }}
-                >
-                  <X aria-hidden="true" />
-                </Button>
-              </Badge>
-            </li>
-          ))}
-        </ul>
+        <SelectedDepartments
+          chosen={chosen}
+          disabled={disabled}
+          onRemove={(id) => {
+            remove(id);
+            triggerRef.current?.focus();
+          }}
+        />
       )}
     </Field>
+  );
+}
+
+function SelectedDepartments({
+  chosen,
+  disabled,
+  onRemove,
+}: {
+  chosen: Department[];
+  disabled: boolean;
+  onRemove: (id: string) => void;
+}) {
+  return (
+    <ul aria-label="หน่วยงานที่เลือก" className="flex min-w-0 flex-wrap gap-2">
+      {chosen.map((item) => (
+        <li className="min-w-0 max-w-full" key={item.id}>
+          <Badge
+            variant="outline"
+            data-tone="neutral"
+            className="max-w-full gap-1.5 py-1 pl-3 pr-1 whitespace-normal"
+          >
+            <span className="min-w-0 wrap-anywhere">{item.name}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              disabled={disabled}
+              aria-label={`นำ ${item.name} ออก`}
+              onClick={() => onRemove(item.id)}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </Badge>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function DepartmentMatches({
+  matches,
+  selected,
+  onToggle,
+}: {
+  matches: Department[];
+  selected: string[];
+  onToggle: (id: string, checked: boolean) => void;
+}) {
+  return (
+    <div className="grid min-w-0 gap-2">
+      {matches.map((item) => (
+        <Label
+          key={item.id}
+          className="min-h-11 cursor-pointer rounded-lg border bg-card px-3 py-2 wrap-anywhere"
+        >
+          <Checkbox
+            checked={selected.includes(item.id)}
+            onCheckedChange={(checked) => onToggle(item.id, Boolean(checked))}
+          />
+          {item.name}
+        </Label>
+      ))}
+      {matches.length === 0 && (
+        <p role="status" className="text-muted-foreground">
+          ไม่พบหน่วยงาน ลองใช้คำค้นอื่น
+        </p>
+      )}
+    </div>
   );
 }

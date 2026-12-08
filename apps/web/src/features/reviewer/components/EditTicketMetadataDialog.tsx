@@ -67,23 +67,11 @@ export function EditTicketMetadataDialog({
   const saving = useRef(false);
   const activeCategories = categories?.filter(({ isActive }) => isActive) ?? [];
   const categoryIsActive = activeCategories.some(({ id }) => id === fields.categoryId);
-  const title = trimUnicodeWhitespace(fields.title);
-  const summary = trimUnicodeWhitespace(fields.summary);
-  const titleLength = [...title].length;
-  const summaryLength = [...summary].length;
-  const dirty =
-    title !== ticket.title ||
-    summary !== ticket.summary ||
-    fields.categoryId !== ticket.categoryId ||
-    fields.severity !== ticket.severity;
-  const valid =
-    titleLength > 0 &&
-    titleLength <= titleLimit &&
-    !title.includes("\0") &&
-    summaryLength > 0 &&
-    summaryLength <= summaryLimit &&
-    !summary.includes("\0") &&
-    categoryIsActive;
+  const { title, summary, titleLength, summaryLength, dirty, valid } = metadataChanges(
+    ticket,
+    fields,
+    categoryIsActive,
+  );
 
   function changeOpen(nextOpen: boolean) {
     if (saving.current) return;
@@ -137,102 +125,203 @@ export function EditTicketMetadataDialog({
           <DialogDescription>ข้อมูลที่บันทึกจะแสดงในหน้ารายละเอียดสาธารณะ</DialogDescription>
         </DialogHeader>
         <form className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto_auto]" onSubmit={submit}>
-          <div className="-mx-4 grid content-start gap-4 overflow-y-auto px-4 pb-4 pt-1">
-            <Field data-invalid={titleLength > titleLimit}>
-              <FieldLabel htmlFor={id + "-title"}>หัวข้อเรื่อง</FieldLabel>
-              <Input
-                id={id + "-title"}
-                value={fields.title}
-                disabled={pending}
-                aria-describedby={id + "-title-help"}
-                aria-invalid={titleLength > titleLimit}
-                required
-                onChange={(event) => setFields({ ...fields, title: event.target.value })}
-              />
-              <FieldDescription id={id + "-title-help"}>
-                ระบุหัวข้อ 1–200 ตัวอักษร{" "}
-                <span className="tabular-nums">
-                  ({titleLength}/{titleLimit})
-                </span>
-              </FieldDescription>
-            </Field>
-            <Field data-invalid={summaryLength > summaryLimit}>
-              <FieldLabel htmlFor={id + "-summary"}>สรุปรายละเอียดปัญหา</FieldLabel>
-              <Textarea
-                id={id + "-summary"}
-                className="max-h-48 min-h-24! leading-relaxed"
-                value={fields.summary}
-                disabled={pending}
-                aria-describedby={id + "-summary-help"}
-                aria-invalid={summaryLength > summaryLimit}
-                required
-                onChange={(event) => setFields({ ...fields, summary: event.target.value })}
-              />
-              <FieldDescription id={id + "-summary-help"}>
-                สรุปข้อมูลสำคัญของปัญหา 1–5,000 ตัวอักษร{" "}
-                <span className="tabular-nums">
-                  ({summaryLength}/{summaryLimit})
-                </span>
-              </FieldDescription>
-            </Field>
-            <div className="grid gap-1.5">
-              <Choice
-                label="หมวดหมู่ปัญหา"
-                value={fields.categoryId}
-                options={namedOptions(activeCategories)}
-                onChange={(categoryId) => setFields({ ...fields, categoryId })}
-                disabled={pending || !categories}
-                placeholder={ticket.categoryName}
-                searchable
-              />
-              {categories && !categoryIsActive && (
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  หมวดหมู่เดิม ({ticket.categoryName}) ปิดใช้งานแล้ว กรุณาเลือกหมวดหมู่ที่พร้อมใช้งาน
-                </p>
-              )}
-              {!categories && (
-                <p className="text-sm leading-relaxed text-muted-foreground">
-                  ต้องโหลดรายการหมวดหมู่ก่อนบันทึกการแก้ไข
-                </p>
-              )}
-            </div>
-            <fieldset disabled={pending} className="grid gap-2">
-              <legend className="mb-2 text-sm font-medium">ระดับความรุนแรง</legend>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {severityOptions.map((severity) => (
-                  <label
-                    key={severity}
-                    className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-2 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${severityStyles[severity]}`}
-                  >
-                    <input
-                      type="radio"
-                      name={id + "-severity"}
-                      value={severity}
-                      checked={fields.severity === severity}
-                      className="shrink-0 accent-primary"
-                      onChange={() => setFields({ ...fields, severity })}
-                    />
-                    {severityLabels[severity]}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          </div>
+          <MetadataFields
+            {...{
+              id,
+              fields,
+              setFields,
+              titleLength,
+              summaryLength,
+              pending,
+              categories,
+              activeCategories,
+              categoryIsActive,
+            }}
+            categoryName={ticket.categoryName}
+          />
           <div className={error ? "pb-4" : undefined}>
             {error && <ErrorNotice message={error} />}
           </div>
-          <DialogFooter className="flex-row justify-end">
-            <DialogClose asChild>
-              <Button type="button" variant="outline" disabled={pending}>
-                ยกเลิก
-              </Button>
-            </DialogClose>
-            <Button type="submit" disabled={pending || !dirty || !valid}>
-              {pending ? "กำลังบันทึก…" : "บันทึกการแก้ไข"}
-            </Button>
-          </DialogFooter>
+          <MetadataActions pending={pending} canSave={dirty && valid} />
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function validMetadataText(
+  title: string,
+  summary: string,
+  titleLength: number,
+  summaryLength: number,
+) {
+  return (
+    titleLength > 0 &&
+    titleLength <= titleLimit &&
+    !title.includes("\0") &&
+    summaryLength > 0 &&
+    summaryLength <= summaryLimit &&
+    !summary.includes("\0")
+  );
+}
+
+function MetadataFields({
+  id,
+  fields,
+  setFields,
+  titleLength,
+  summaryLength,
+  pending,
+  categories,
+  activeCategories,
+  categoryIsActive,
+  categoryName,
+}: {
+  id: string;
+  fields: UpdateReviewerTicketMetadataInput;
+  setFields: (value: UpdateReviewerTicketMetadataInput) => void;
+  titleLength: number;
+  summaryLength: number;
+  pending: boolean;
+  categories: Category[] | undefined;
+  activeCategories: Category[];
+  categoryIsActive: boolean;
+  categoryName: string;
+}) {
+  return (
+    <div className="-mx-4 grid content-start gap-4 overflow-y-auto px-4 pb-4 pt-1">
+      <Field data-invalid={titleLength > titleLimit}>
+        <FieldLabel htmlFor={id + "-title"}>หัวข้อเรื่อง</FieldLabel>
+        <Input
+          id={id + "-title"}
+          value={fields.title}
+          disabled={pending}
+          aria-describedby={id + "-title-help"}
+          aria-invalid={titleLength > titleLimit}
+          required
+          onChange={(event) => setFields({ ...fields, title: event.target.value })}
+        />
+        <FieldDescription id={id + "-title-help"}>
+          ระบุหัวข้อ 1–200 ตัวอักษร{" "}
+          <span className="tabular-nums">
+            ({titleLength}/{titleLimit})
+          </span>
+        </FieldDescription>
+      </Field>
+      <Field data-invalid={summaryLength > summaryLimit}>
+        <FieldLabel htmlFor={id + "-summary"}>สรุปรายละเอียดปัญหา</FieldLabel>
+        <Textarea
+          id={id + "-summary"}
+          className="max-h-48 min-h-24! leading-relaxed"
+          value={fields.summary}
+          disabled={pending}
+          aria-describedby={id + "-summary-help"}
+          aria-invalid={summaryLength > summaryLimit}
+          required
+          onChange={(event) => setFields({ ...fields, summary: event.target.value })}
+        />
+        <FieldDescription id={id + "-summary-help"}>
+          สรุปข้อมูลสำคัญของปัญหา 1–5,000 ตัวอักษร{" "}
+          <span className="tabular-nums">
+            ({summaryLength}/{summaryLimit})
+          </span>
+        </FieldDescription>
+      </Field>
+      <div className="grid gap-1.5">
+        <Choice
+          label="หมวดหมู่ปัญหา"
+          value={fields.categoryId}
+          options={namedOptions(activeCategories)}
+          onChange={(categoryId) => setFields({ ...fields, categoryId })}
+          disabled={pending || !categories}
+          placeholder={categoryName}
+          searchable
+        />
+        {categories && !categoryIsActive && (
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            หมวดหมู่เดิม ({categoryName}) ปิดใช้งานแล้ว กรุณาเลือกหมวดหมู่ที่พร้อมใช้งาน
+          </p>
+        )}
+        {!categories && (
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            ต้องโหลดรายการหมวดหมู่ก่อนบันทึกการแก้ไข
+          </p>
+        )}
+      </div>
+      <MetadataSeverity
+        {...{ pending, id }}
+        chosen={fields.severity}
+        onChange={(severity) => setFields({ ...fields, severity })}
+      />
+    </div>
+  );
+}
+
+function MetadataSeverity({
+  pending,
+  id,
+  chosen,
+  onChange,
+}: {
+  pending: boolean;
+  id: string;
+  chosen: UpdateReviewerTicketMetadataInput["severity"];
+  onChange: (severity: UpdateReviewerTicketMetadataInput["severity"]) => void;
+}) {
+  return (
+    <fieldset disabled={pending} className="grid gap-2">
+      <legend className="mb-2 text-sm font-medium">ระดับความรุนแรง</legend>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {severityOptions.map((severity) => (
+          <label
+            key={severity}
+            className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-2 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${severityStyles[severity]}`}
+          >
+            <input
+              type="radio"
+              name={id + "-severity"}
+              value={severity}
+              checked={chosen === severity}
+              className="shrink-0 accent-primary"
+              onChange={() => onChange(severity)}
+            />
+            {severityLabels[severity]}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function metadataChanges(
+  ticket: ReviewerTicketDetail,
+  fields: UpdateReviewerTicketMetadataInput,
+  categoryIsActive: boolean,
+) {
+  const title = trimUnicodeWhitespace(fields.title);
+  const summary = trimUnicodeWhitespace(fields.summary);
+  const titleLength = [...title].length;
+  const summaryLength = [...summary].length;
+  const dirty =
+    title !== ticket.title ||
+    summary !== ticket.summary ||
+    fields.categoryId !== ticket.categoryId ||
+    fields.severity !== ticket.severity;
+  const valid = validMetadataText(title, summary, titleLength, summaryLength) && categoryIsActive;
+  return { title, summary, titleLength, summaryLength, dirty, valid };
+}
+
+function MetadataActions({ pending, canSave }: { pending: boolean; canSave: boolean }) {
+  return (
+    <DialogFooter className="flex-row justify-end">
+      <DialogClose asChild>
+        <Button type="button" variant="outline" disabled={pending}>
+          ยกเลิก
+        </Button>
+      </DialogClose>
+      <Button type="submit" disabled={pending || !canSave}>
+        {pending ? "กำลังบันทึก…" : "บันทึกการแก้ไข"}
+      </Button>
+    </DialogFooter>
   );
 }
