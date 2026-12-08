@@ -85,16 +85,12 @@ export function ReportClassificationFields({
   const completed = run && !run.isOutdated && run.status === "COMPLETED" ? run : undefined;
   const activeCategories = categories.filter((item) => item.isActive);
   const activeDepartments = departments.filter((item) => item.isActive);
-  const originalCategory = categories.find((item) => item.id === completed?.suggestedCategoryId);
-  const alternative = activeCategories.find((item) => item.id === completed?.alternativeCategoryId);
   const recommendedNames = completed?.recommendedDepartmentIds
     .map((id) => departments.find((item) => item.id === id)?.name)
     .filter(Boolean)
     .join(" · ");
 
   const changed = {
-    category:
-      !!completed && fields.categoryId !== (originalCategory?.isActive ? originalCategory.id : ""),
     severity: !!completed && fields.severity !== (completed.suggestedSeverity ?? ""),
     departments:
       !!completed &&
@@ -109,58 +105,13 @@ export function ReportClassificationFields({
   return (
     <FieldGroup className="gap-3.5">
       <div className="grid min-w-0 gap-3.5 sm:grid-cols-2">
-        <div className="grid min-w-0 content-start gap-1.5">
-          <Choice
-            label="ประเภทปัญหา"
-            searchable
-            searchPlaceholder="ค้นหาประเภทปัญหา…"
-            value={fields.categoryId}
-            options={namedOptions(activeCategories)}
-            disabled={disabled}
-            onChange={(categoryId) => onChange({ categoryId })}
-          />
-          <OverrideBadge changed={changed.category} />
-          {completed?.categoryConfidence != null && (
-            <p className="text-xs text-muted-foreground wrap-anywhere">
-              AI แนะนำ{changed.category && originalCategory ? ` · ${originalCategory.name}` : ""} ·
-              ความมั่นใจ{" "}
-              <span className="font-mono tabular-nums">{completed.categoryConfidence}%</span>
-            </p>
-          )}
-          {alternative && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="justify-self-start text-start"
-              disabled={disabled || fields.categoryId === alternative.id}
-              onClick={() => onChange({ categoryId: alternative.id })}
-            >
-              ใช้ทางเลือก: {alternative.name}
-            </Button>
-          )}
-        </div>
-
-        <div className="grid min-w-0 content-start gap-1.5">
-          <Choice
-            label="ความรุนแรง"
-            value={fields.severity}
-            options={labelOptions(severityLabels)}
-            disabled={disabled}
-            onChange={(value) => {
-              if (isSeverity(value)) onChange({ severity: value });
-            }}
-          />
-          <OverrideBadge changed={changed.severity} />
-          {completed?.suggestedSeverity && (
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-              <SeverityBadge level={completed.suggestedSeverity} />
-              {completed.severityRationale && (
-                <span className="wrap-anywhere">{completed.severityRationale}</span>
-              )}
-            </div>
-          )}
-        </div>
+        <ClassificationCategory
+          {...{ fields, categories, activeCategories, completed, disabled, onChange }}
+        />
+        <ClassificationSeverity
+          {...{ fields, completed, disabled, onChange }}
+          changed={changed.severity}
+        />
       </div>
 
       <div className="grid min-w-0 gap-1.5">
@@ -192,5 +143,95 @@ export function ReportClassificationFields({
         <p className="text-xs text-muted-foreground">{reportTitleHint}</p>
       </div>
     </FieldGroup>
+  );
+}
+
+function ClassificationCategory({
+  fields,
+  categories,
+  activeCategories,
+  completed,
+  disabled,
+  onChange,
+}: {
+  fields: ReviewedReportFields;
+  categories: Category[];
+  activeCategories: Category[];
+  completed: ReviewerAIRun | undefined;
+  disabled: boolean;
+  onChange: (patch: Partial<ReviewedReportFields>) => void;
+}) {
+  const originalCategory = categories.find((item) => item.id === completed?.suggestedCategoryId);
+  const alternative = activeCategories.find((item) => item.id === completed?.alternativeCategoryId);
+  const changed =
+    !!completed && fields.categoryId !== (originalCategory?.isActive ? originalCategory.id : "");
+  return (
+    <div className="grid min-w-0 content-start gap-1.5">
+      <Choice
+        label="ประเภทปัญหา"
+        searchable
+        searchPlaceholder="ค้นหาประเภทปัญหา…"
+        value={fields.categoryId}
+        options={namedOptions(activeCategories)}
+        disabled={disabled}
+        onChange={(categoryId) => onChange({ categoryId })}
+      />
+      <OverrideBadge changed={changed} />
+      {completed?.categoryConfidence != null && (
+        <p className="text-xs text-muted-foreground wrap-anywhere">
+          AI แนะนำ{changed && originalCategory ? ` · ${originalCategory.name}` : ""} · ความมั่นใจ{" "}
+          <span className="font-mono tabular-nums">{completed.categoryConfidence}%</span>
+        </p>
+      )}
+      {alternative && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="justify-self-start text-start"
+          disabled={disabled || fields.categoryId === alternative.id}
+          onClick={() => onChange({ categoryId: alternative.id })}
+        >
+          ใช้ทางเลือก: {alternative.name}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function ClassificationSeverity({
+  fields,
+  completed,
+  disabled,
+  onChange,
+  changed,
+}: {
+  fields: ReviewedReportFields;
+  completed: ReviewerAIRun | undefined;
+  disabled: boolean;
+  onChange: (patch: Partial<ReviewedReportFields>) => void;
+  changed: boolean;
+}) {
+  return (
+    <div className="grid min-w-0 content-start gap-1.5">
+      <Choice
+        label="ความรุนแรง"
+        value={fields.severity}
+        options={labelOptions(severityLabels)}
+        disabled={disabled}
+        onChange={(value) => {
+          if (isSeverity(value)) onChange({ severity: value });
+        }}
+      />
+      <OverrideBadge changed={changed} />
+      {completed?.suggestedSeverity && (
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+          <SeverityBadge level={completed.suggestedSeverity} />
+          {completed.severityRationale && (
+            <span className="wrap-anywhere">{completed.severityRationale}</span>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
