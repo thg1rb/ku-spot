@@ -73,6 +73,10 @@ jobs:
         if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.web == 'true'
         run: bun run lint
 
+      - name: Check for unused code (Knip)
+        if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.web == 'true'
+        run: bun run audit:deadcode
+
       - name: Typecheck (TypeScript)
         if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.web == 'true'
         run: bun run typecheck
@@ -236,6 +240,10 @@ jobs:
       - name: Lint (Ruff)
         if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.ai == 'true'
         run: uv run --locked ruff check .
+
+      - name: Typecheck (Pyright)
+        if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.ai == 'true'
+        run: uv run --locked pyright
 
       - name: Unit & contract tests (Pytest)
         if: github.event_name == 'workflow_dispatch' || steps.changes.outputs.ai == 'true'

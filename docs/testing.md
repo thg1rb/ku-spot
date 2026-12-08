@@ -9,10 +9,10 @@ This document defines the verification commands, test pyramid, mandatory domain 
 Always run the repository-wide check before finishing code changes:
 
 ```sh
-make check          # Validates Compose configs + Web format/lint/typecheck/test/build + Go fmt/vet/lint/test/build + AI lock/ruff/pytest/import
-make check-web      # Runs apps/web checks only (Prettier, ESLint, TypeScript, Vitest, Next.js build)
-make check-api      # Runs apps/api checks only (gofmt, go mod verify, go vet, golangci-lint if installed, go test -race, go build)
-make check-ai       # Runs apps/ai checks only (uv lock, Ruff format/lint, pytest, app_factory import)
+make check          # Runs Compose validation and all three service checks
+make check-web      # Prettier, ESLint/SonarJS, Knip, TypeScript, Vitest, and Next.js build
+make check-api      # gofmt, module verification, go vet, golangci-lint, race tests, and Go build
+make check-ai       # uv lock/sync, Ruff format/lint, Pyright, pytest, and app factory import
 make check-compose  # Validates core, development, and quality Compose syntax
 make format         # Auto-formats apps/web (Prettier), apps/api (gofmt), and apps/ai (Ruff)
 make smoke          # Full running stack HTTP + dependency readiness verification
@@ -24,18 +24,20 @@ make smoke-outage   # Stops AI container, verifies degraded 503 readiness and au
 GitHub Actions runs automatically on Pull Requests targeting `develop` or `main` (open a **Draft PR** for continuous checks on feature-branch pushes without duplicate runs), on `push` to `develop`/`main`, and via `workflow_dispatch`:
 
 * **3 Clean Checks (`CI / Web`, `CI / API`, `CI / AI`):** Each job opens with a fast `dorny/paths-filter@v4` step (~5s). Service setup and tests are path-filtered. A manual workflow dispatch runs all services.
-* **`CI / Web`:** Prettier (`format:check`), ESLint, TypeScript (`typecheck`), Vitest (`test`), and Next.js (`build`) when `apps/web/**` changes.
-* **`CI / API`:** `gofmt`, `go mod verify`, `go vet`, `golangci-lint` v2 (`v2.15.0`), and `go build ./...` when `apps/api/**` changes. Go setup and `go test -race -count=1 ./...` against PostgreSQL 18.7 run when `apps/api/**` or `.github/workflows/ci.yml` changes, or on manual dispatch. Run `docker compose config --quiet` when `compose*.yaml` or `apps/*/Dockerfile` changes.
-* **`CI / AI`:** `uv lock --check`, `uv sync --locked`, Ruff (`format --check` & `check`), `pytest`, and `app_factory()` import verification when `apps/ai/**` changes. Changes to `.github/workflows/ci.yml` trigger all 3 jobs.
+* **`CI / Web`** runs Prettier, ESLint with SonarJS and complexity and size limits, Knip, TypeScript, Vitest, and the Next.js build for `apps/web/**` changes.
+* **`CI / API`** runs gofmt, module verification, go vet, golangci-lint v2.15.0 with the expanded linter set, race tests against PostgreSQL 18.7, and the Go build for `apps/api/**` changes. The job also validates the core and development Compose configurations for changes to their files, service Dockerfiles, or `infra/**`.
+* **`CI / AI`** checks and syncs the uv lock, checks Ruff formatting and the expanded lint rules, runs Pyright and pytest, and verifies the app factory import for `apps/ai/**` changes.
+
+Changes to `.github/workflows/ci.yml` trigger all three service check sets. Locally, `make check-api` uses an installed golangci-lint v2.15.0 or runs the pinned release through Go.
 
 ### Per-Service Test Commands
 
 | Service | Command | Scope |
 | --- | --- | --- |
-| **Web (`apps/web`)** | `cd apps/web && bun run format:check && bun run lint && bun run typecheck && bun run test` | Prettier formatting, ESLint, TypeScript, and pure domain/store unit tests (`tests/*.test.ts` via Vitest) |
+| **Web (`apps/web`)** | `cd apps/web && bun run format:check && bun run lint && bun run audit:deadcode && bun run typecheck && bun run test` | Prettier formatting, ESLint, Knip, TypeScript, and pure domain/store unit tests (`tests/*.test.ts` via Vitest) |
 | **Web E2E** | `cd apps/web && bunx playwright test` *(when E2E suite added)* | Full browser journeys across Public, Reporter, Reviewer, Department, Admin |
 | **API (`apps/api`)** | `cd apps/api && go test -race ./...` | Domain state machines, authorization, HTTP handlers, PostgreSQL integration tests (paired with `gofmt`, `go vet`, and `golangci-lint` v2 via `.golangci.yml`) |
-| **AI (`apps/ai`)** | `cd apps/ai && uv run --locked ruff check . && uv run --locked ruff format --check . && uv run --locked pytest` | Ruff Python lint/format, FastAPI API contract tests (`tests/test_triage_api.py`), provider unit/mock tests (`tests/test_gemini_provider.py`), deterministic severity, vector blending, and error handling. |
+| **AI (`apps/ai`)** | `cd apps/ai && uv run --locked ruff check . && uv run --locked ruff format --check . && uv run --locked pyright && uv run --locked pytest` | Ruff Python lint/format, Pyright, FastAPI API contract tests (`tests/test_triage_api.py`), provider unit/mock tests (`tests/test_gemini_provider.py`), deterministic severity, vector blending, and error handling. |
 
 ---
 
@@ -108,8 +110,10 @@ Coverage defaults to two Vitest workers. Set `VITEST_MAX_WORKERS` to tune
 local concurrency.
 
 `make quality-audit` collects ESLint/SonarJS, Knip, golangci-lint, Ruff, and
-Pyright diagnostics. Findings are advisory. A failed analyzer is reported
-separately and makes the command fail after the other analyzers finish.
+Pyright diagnostics and exports finding counts. The audit records findings
+without failing the command for those findings. Analyzer execution errors
+fail the command after the other analyzers finish. The standard service
+checks enforce the promoted rules and tools.
 Knip allows unused shadcn/ui exports and types because the primitives form a
 reusable component library.
 

@@ -30,7 +30,7 @@ line-length = 100
 indent-width = 4
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "C90", "SIM", "S", "PERF", "RET", "ARG"]
 # E501 is handled by `ruff format`; ignoring it avoids false positives on long Thai prompt strings/URLs.
 ignore = ["E501"]
 

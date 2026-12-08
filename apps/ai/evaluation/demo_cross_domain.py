@@ -134,8 +134,10 @@ async def main() -> None:
         print(
             "\n=== Step 3: /v1/triage/summarize-ticket (Ticket Severity + Departments + Blended Vector) ==="
         )
-        assert report1_res.embedding is not None and report2_res.embedding is not None
-        assert report1_res.severity is not None and report2_res.severity is not None
+        if report1_res.embedding is None or report2_res.embedding is None:
+            raise RuntimeError("Campus analysis did not return both requested embeddings")
+        if report1_res.severity is None or report2_res.severity is None:
+            raise RuntimeError("Campus analysis did not return both requested severities")
         ticket_res = await service.summarize_ticket(
             SummarizeTicketRequest.model_validate(
                 {
@@ -220,8 +222,10 @@ async def main() -> None:
                 }
             )
         )
-        assert ticket_res.blended_embedding is not None
-        assert dup_probe.embedding is not None and it_res.embedding is not None
+        if ticket_res.blended_embedding is None:
+            raise RuntimeError("Ticket summary did not return a blended embedding")
+        if dup_probe.embedding is None or it_res.embedding is None:
+            raise RuntimeError("Report analysis did not return both comparison embeddings")
         sim_dup = _cosine_similarity(
             dup_probe.embedding.values, ticket_res.blended_embedding.values
         )
