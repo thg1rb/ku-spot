@@ -274,131 +274,117 @@ func (s *Service) confirm(ctx context.Context, actor identity.User, reportID, ta
 	if err := authorize(actor); err != nil {
 		return ConfirmResult{}, err
 	}
-	var precomputedRun *report.AIAnalysisRun
-	if s.queries != nil {
-		if preReport, err := s.reports.Find(ctx, reportID, false); err == nil && preReport.Status == report.PendingReview {
-			if run, err := s.queries.LatestAnalysis(ctx, reportID); err == nil && run != nil {
-				precomputedRun = run
-				if outcome, ok := s.recomputeMatch(ctx, preReport, run); ok {
-					applyDomainMatchOutcome(precomputedRun, outcome)
-				}
-			}
-		}
-	}
-	var (
-		t        ticket.Ticket
-		reevalID string
-	)
-	event := notifications.ConfirmedNew
+	precomputedRun := s.bestEffortReportMatch(ctx, reportID)
+	outcome := confirmationOutcome{event: notifications.ConfirmedNew}
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
-		var err error
-		if target != "" {
-			t, err = s.checkTicket(tx, target, actor.ID)
-			if err != nil {
-				return err
-			}
-			event = notifications.ConfirmedExisting
-		}
-		r, err := s.reports.Find(tx, reportID, true)
-		if err != nil {
-			return err
-		}
-		if err := domain.CheckPending(actor.ID, r, input.ExpectedVersion); err != nil {
-			return err
-		}
-		reviewedTitle, err := s.confirmFields(tx, &input, r.Title)
-		if err != nil {
-			return err
-		}
-		now := s.now().UTC()
-		activity := ticket.PublicActivityEvent{ActorID: &actor.ID, ActorRole: "REVIEWER", CreatedAt: now}
-		action := "CONFIRM_EXISTING"
-		reportNumber := ""
-		if r.ReportNumber != nil {
-			reportNumber = *r.ReportNumber
-		}
-		latestRun := precomputedRun
-		if (latestRun == nil || latestRun.ReportVersion != r.Version || latestRun.IsOutdated) && s.queries != nil {
-			if run, err := s.queries.LatestAnalysis(tx, r.ID); err == nil && run != nil {
-				latestRun = run
-				if outcome, ok := s.recomputeMatch(tx, r, latestRun); ok {
-					applyDomainMatchOutcome(latestRun, outcome)
-				}
-			}
-		}
-		if target == "" {
-			title, err = domain.RequiredText(title, 200)
-			if err != nil {
-				return err
-			}
-			summary, err = domain.RequiredText(summary, 5000)
-			if err != nil {
-				return err
-			}
-			number, err := s.numbers.NextNumber(tx, "TKT")
-			if err != nil {
-				return err
-			}
-			t = ticket.Ticket{ID: uuid.NewString(), TicketNumber: number, Title: title, Summary: summary,
-				Status: ticket.Confirmed, CategoryID: input.CategoryID, Severity: input.Severity, Location: r.Location,
-				ConfirmedBy: actor.ID, ConfirmedAt: now, CreatedAt: now, UpdatedAt: now}
-			if err := s.tickets.Insert(tx, t); err != nil {
-				return err
-			}
-			for _, id := range input.DepartmentIDs {
-				if err := s.assignment(tx, t.ID, id, actor.ID, now); err != nil {
-					return err
-				}
-			}
-			action = "CONFIRM_NEW"
-			activity.Type, activity.Summary, activity.NewStatus = ticket.TicketConfirmed, "ยืนยันเรื่องจากรายงาน "+reportNumber, &t.Status
-		} else {
-			t.ReevaluationRevision++
-			t.UpdatedAt = now
-			if err := s.tickets.SaveState(tx, t); err != nil {
-				return err
-			}
-			run, err := s.createPendingReevaluation(tx, t.ID, reportID, t.ReevaluationRevision, now)
-			if err != nil {
-				return err
-			}
-			reevalID = run.ID
-			activity.Type, activity.Summary = ticket.ReportAttached, "เพิ่มรายงาน "+reportNumber+" ในเรื่องนี้"
-		}
-		r.Status, r.TicketID, r.AIGeneratedTitle = report.Confirmed, &t.ID, &reviewedTitle
-		r.ReviewedBy, r.ReviewedAt, r.UpdatedAt = &actor.ID, &now, now
-		if err := s.reports.SaveReview(tx, r); err != nil {
-			return err
-		}
-		activity.TicketID = t.ID
-		if err := s.tickets.AppendActivity(tx, activity); err != nil {
-			return err
-		}
-		aiRunID, overrides := aiAuditOverrides(latestRun, r, input, t.ID)
-		details := map[string]any{"ticketId": t.ID, "ticketNumber": t.TicketNumber, "reportId": r.ID, "reporterId": r.ReporterID,
-			"reportTitle": reviewedTitle, "version": r.Version, "categoryId": input.CategoryID, "severity": input.Severity,
-			"departmentIds": input.DepartmentIDs, "requestedTargetTicketId": r.RequestedTargetTicketID, "aiRunId": aiRunID,
-			"overrides": overrides}
-		if target == "" {
-			details["title"], details["summary"] = title, summary
-			if err := s.record(tx, actor, "TICKET", t.ID, "CREATE", details); err != nil {
-				return err
-			}
-		}
-		if err := s.record(tx, actor, "REPORT", r.ID, action, details); err != nil {
-			return err
-		}
-		return s.enqueueNotification(tx, MajorEvent{Type: event, TicketID: t.ID, ReportID: reportID})
+		return s.confirmLockedReport(tx, actor, reportID, target, input, title, summary, precomputedRun, &outcome)
 	})
 	if err != nil {
 		return ConfirmResult{}, err
 	}
 	if target != "" {
-		s.dispatchReevaluation(ctx, reevalID, t.ID, reportID, t.ReevaluationRevision)
+		s.dispatchReevaluation(ctx, outcome.reevalID, outcome.ticket.ID, reportID, outcome.ticket.ReevaluationRevision)
 	}
-	s.dispatchTicketEmbed(ctx, t.ID, reportID)
-	s.dispatchNotification(ctx, MajorEvent{Type: event, TicketID: t.ID, ReportID: reportID})
-	return ConfirmResult{ReportID: reportID, TicketID: t.ID, TicketNumber: t.TicketNumber}, nil
+	s.dispatchTicketEmbed(ctx, outcome.ticket.ID, reportID)
+	s.dispatchNotification(ctx, MajorEvent{Type: outcome.event, TicketID: outcome.ticket.ID, ReportID: reportID})
+	return ConfirmResult{ReportID: reportID, TicketID: outcome.ticket.ID, TicketNumber: outcome.ticket.TicketNumber}, nil
+}
+
+func (s *Service) bestEffortReportMatch(ctx context.Context, reportID string) *report.AIAnalysisRun {
+	if s.queries == nil {
+		return nil
+	}
+	pending, err := s.reports.Find(ctx, reportID, false)
+	if err != nil || pending.Status != report.PendingReview {
+		return nil
+	}
+	return s.recomputeLatestMatch(ctx, reportID, pending)
+}
+
+func (s *Service) matchForConfirmation(ctx context.Context, precomputed *report.AIAnalysisRun, pending report.Report) *report.AIAnalysisRun {
+	if precomputed != nil && precomputed.ReportVersion == pending.Version && !precomputed.IsOutdated {
+		return precomputed
+	}
+	if s.queries != nil {
+		if latest := s.recomputeLatestMatch(ctx, pending.ID, pending); latest != nil {
+			return latest
+		}
+	}
+	return precomputed
+}
+
+func (s *Service) recomputeLatestMatch(ctx context.Context, reportID string, pending report.Report) *report.AIAnalysisRun {
+	run, err := s.queries.LatestAnalysis(ctx, reportID)
+	if err != nil || run == nil {
+		return nil
+	}
+	if outcome, ok := s.recomputeMatch(ctx, pending, run); ok {
+		applyDomainMatchOutcome(run, outcome)
+	}
+	return run
+}
+
+func (s *Service) createConfirmedTicket(
+	ctx context.Context, actorID string, location report.Location, input Confirmation, title, summary string, now time.Time,
+) (ticket.Ticket, error) {
+	title, err := domain.RequiredText(title, 200)
+	if err != nil {
+		return ticket.Ticket{}, err
+	}
+	summary, err = domain.RequiredText(summary, 5000)
+	if err != nil {
+		return ticket.Ticket{}, err
+	}
+	number, err := s.numbers.NextNumber(ctx, "TKT")
+	if err != nil {
+		return ticket.Ticket{}, err
+	}
+	t := ticket.Ticket{ID: uuid.NewString(), TicketNumber: number, Title: title, Summary: summary,
+		Status: ticket.Confirmed, CategoryID: input.CategoryID, Severity: input.Severity, Location: location,
+		ConfirmedBy: actorID, ConfirmedAt: now, CreatedAt: now, UpdatedAt: now}
+	if err := s.tickets.Insert(ctx, t); err != nil {
+		return ticket.Ticket{}, err
+	}
+	for _, id := range input.DepartmentIDs {
+		if err := s.assignment(ctx, t.ID, id, actorID, now); err != nil {
+			return ticket.Ticket{}, err
+		}
+	}
+	return t, nil
+}
+
+func (s *Service) attachConfirmationReevaluation(ctx context.Context, t *ticket.Ticket, reportID string, now time.Time) (string, error) {
+	t.ReevaluationRevision++
+	t.UpdatedAt = now
+	if err := s.tickets.SaveState(ctx, *t); err != nil {
+		return "", err
+	}
+	run, err := s.createPendingReevaluation(ctx, t.ID, reportID, t.ReevaluationRevision, now)
+	if err != nil {
+		return "", err
+	}
+	return run.ID, nil
+}
+
+func (s *Service) recordConfirmation(
+	ctx context.Context, actor identity.User, t ticket.Ticket, r report.Report,
+	input Confirmation, latestRun *report.AIAnalysisRun, reviewedTitle, action, reportID string, event notifications.EventType,
+) error {
+	aiRunID, overrides := aiAuditOverrides(latestRun, r, input, t.ID)
+	details := map[string]any{"ticketId": t.ID, "ticketNumber": t.TicketNumber, "reportId": r.ID, "reporterId": r.ReporterID,
+		"reportTitle": reviewedTitle, "version": r.Version, "categoryId": input.CategoryID, "severity": input.Severity,
+		"departmentIds": input.DepartmentIDs, "requestedTargetTicketId": r.RequestedTargetTicketID, "aiRunId": aiRunID,
+		"overrides": overrides}
+	if action == "CONFIRM_NEW" {
+		details["title"], details["summary"] = t.Title, t.Summary
+		if err := s.record(ctx, actor, "TICKET", t.ID, "CREATE", details); err != nil {
+			return err
+		}
+	}
+	if err := s.record(ctx, actor, "REPORT", r.ID, action, details); err != nil {
+		return err
+	}
+	return s.enqueueNotification(ctx, MajorEvent{Type: event, TicketID: t.ID, ReportID: reportID})
 }
 
 func (s *Service) ConfirmNew(ctx context.Context, actor identity.User, id string, in ConfirmNewInput) (ConfirmResult, error) {
@@ -468,25 +454,8 @@ func (s *Service) applyDepartmentReplacement(ctx context.Context, actor identity
 	if err := s.validateDepartments(ctx, change.Added); err != nil {
 		return false, err
 	}
-	for _, dept := range change.Added {
-		if err := s.assignment(ctx, t.ID, dept, actor.ID, now); err != nil {
-			return false, err
-		}
-		if err := s.tickets.AppendActivity(ctx, ticket.PublicActivityEvent{TicketID: t.ID, DepartmentID: &dept,
-			Type: ticket.DepartmentAdded, ActorID: &actor.ID, ActorRole: "REVIEWER", Summary: "เพิ่มหน่วยงานที่รับผิดชอบ", CreatedAt: now}); err != nil {
-			return false, err
-		}
-	}
-	if len(change.Removed) > 0 {
-		if err := s.tickets.RemoveAssignments(ctx, t.ID, change.Removed); err != nil {
-			return false, err
-		}
-	}
-	for _, dept := range change.Removed {
-		if err := s.tickets.AppendActivity(ctx, ticket.PublicActivityEvent{TicketID: t.ID, DepartmentID: &dept,
-			Type: ticket.DepartmentRemoved, ActorID: &actor.ID, ActorRole: "REVIEWER", Summary: "นำหน่วยงานออกจากเรื่องนี้", CreatedAt: now}); err != nil {
-			return false, err
-		}
+	if err := s.applyAssignmentChanges(ctx, actor, t.ID, change.Added, change.Removed, now); err != nil {
+		return false, err
 	}
 	before := make([]string, 0, len(current))
 	for _, a := range current {
@@ -502,16 +471,48 @@ func (s *Service) applyDepartmentReplacement(ctx context.Context, actor identity
 		return !slices.Contains(ids, a.DepartmentID)
 	})
 	if change.AutoResolve && t.ResolveCompleted(remaining, now) {
-		if err := s.tickets.AppendActivity(ctx, ticket.PublicActivityEvent{TicketID: t.ID, Type: ticket.AutoResolved,
-			ActorRole: "SYSTEM", OldStatus: &old, NewStatus: &t.Status, Summary: ticket.DefaultResolutionSummary, CreatedAt: now}); err != nil {
-			return false, err
-		}
-		if err := s.record(ctx, identity.User{}, "TICKET", t.ID, "AUTO_RESOLVED", map[string]any{"oldStatus": old, "newStatus": t.Status}); err != nil {
+		if err := s.recordDepartmentResolution(ctx, t, old, now); err != nil {
 			return false, err
 		}
 	}
 	return true, nil
 }
+
+func (s *Service) applyAssignmentChanges(ctx context.Context, actor identity.User, ticketID string, added, removed []string, now time.Time) error {
+	for _, dept := range added {
+		if err := s.assignment(ctx, ticketID, dept, actor.ID, now); err != nil {
+			return err
+		}
+		if err := s.tickets.AppendActivity(ctx, ticket.PublicActivityEvent{TicketID: ticketID, DepartmentID: &dept,
+			Type: ticket.DepartmentAdded, ActorID: &actor.ID, ActorRole: "REVIEWER", Summary: "เพิ่มหน่วยงานที่รับผิดชอบ", CreatedAt: now}); err != nil {
+			return err
+		}
+	}
+	if len(removed) > 0 {
+		if err := s.tickets.RemoveAssignments(ctx, ticketID, removed); err != nil {
+			return err
+		}
+	}
+	for _, dept := range removed {
+		if err := s.tickets.AppendActivity(ctx, ticket.PublicActivityEvent{TicketID: ticketID, DepartmentID: &dept,
+			Type: ticket.DepartmentRemoved, ActorID: &actor.ID, ActorRole: "REVIEWER", Summary: "นำหน่วยงานออกจากเรื่องนี้", CreatedAt: now}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) recordDepartmentResolution(ctx context.Context, t *ticket.Ticket, old ticket.TicketStatus, now time.Time) error {
+	if err := s.tickets.AppendActivity(ctx, ticket.PublicActivityEvent{TicketID: t.ID, Type: ticket.AutoResolved,
+		ActorRole: "SYSTEM", OldStatus: &old, NewStatus: &t.Status, Summary: ticket.DefaultResolutionSummary, CreatedAt: now}); err != nil {
+		return err
+	}
+	if err := s.record(ctx, identity.User{}, "TICKET", t.ID, "AUTO_RESOLVED", map[string]any{"oldStatus": old, "newStatus": t.Status}); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (s *Service) ReplaceDepartments(ctx context.Context, actor identity.User, id string, desired []string) (DepartmentResult, error) {
 	if err := authorize(actor); err != nil {
 		return DepartmentResult{}, err
@@ -646,4 +647,85 @@ func (s *Service) enqueueNotification(ctx context.Context, event MajorEvent) err
 		return hook.Enqueue(ctx, event)
 	}
 	return nil
+}
+
+type confirmationOutcome struct {
+	ticket   ticket.Ticket
+	reevalID string
+	event    notifications.EventType
+}
+
+func (s *Service) confirmLockedReport(
+	tx context.Context, actor identity.User, reportID, target string, input Confirmation, title, summary string,
+	precomputedRun *report.AIAnalysisRun, outcome *confirmationOutcome,
+) error {
+
+	var err error
+	t := &outcome.ticket
+	if target != "" {
+		*t, err = s.checkTicket(tx, target, actor.ID)
+		if err != nil {
+			return err
+		}
+		outcome.event = notifications.ConfirmedExisting
+	}
+	r, err := s.reports.Find(tx, reportID, true)
+	if err != nil {
+		return err
+	}
+	if err := domain.CheckPending(actor.ID, r, input.ExpectedVersion); err != nil {
+		return err
+	}
+	reviewedTitle, err := s.confirmFields(tx, &input, r.Title)
+	if err != nil {
+		return err
+	}
+	now := s.now().UTC()
+	action := "CONFIRM_EXISTING"
+	if target == "" {
+		action = "CONFIRM_NEW"
+	}
+	latestRun := s.matchForConfirmation(tx, precomputedRun, r)
+	activity, err := s.confirmationActivity(tx, actor, r, reportID, target, title, summary, input, now, outcome)
+	if err != nil {
+		return err
+	}
+
+	r.Status, r.TicketID, r.AIGeneratedTitle = report.Confirmed, &t.ID, &reviewedTitle
+	r.ReviewedBy, r.ReviewedAt, r.UpdatedAt = &actor.ID, &now, now
+	if err := s.reports.SaveReview(tx, r); err != nil {
+		return err
+	}
+	activity.TicketID = t.ID
+	if err := s.tickets.AppendActivity(tx, activity); err != nil {
+		return err
+	}
+	return s.recordConfirmation(tx, actor, *t, r, input, latestRun, reviewedTitle, action, reportID, outcome.event)
+}
+
+func (s *Service) confirmationActivity(
+	tx context.Context, actor identity.User, r report.Report, reportID, target, title, summary string,
+	input Confirmation, now time.Time, outcome *confirmationOutcome,
+) (ticket.PublicActivityEvent, error) {
+	t := &outcome.ticket
+	var err error
+	activity := ticket.PublicActivityEvent{ActorID: &actor.ID, ActorRole: "REVIEWER", CreatedAt: now}
+	reportNumber := ""
+	if r.ReportNumber != nil {
+		reportNumber = *r.ReportNumber
+	}
+	if target == "" {
+		*t, err = s.createConfirmedTicket(tx, actor.ID, r.Location, input, title, summary, now)
+		if err != nil {
+			return ticket.PublicActivityEvent{}, err
+		}
+		activity.Type, activity.Summary, activity.NewStatus = ticket.TicketConfirmed, "ยืนยันเรื่องจากรายงาน "+reportNumber, &t.Status
+	} else {
+		outcome.reevalID, err = s.attachConfirmationReevaluation(tx, t, reportID, now)
+		if err != nil {
+			return ticket.PublicActivityEvent{}, err
+		}
+		activity.Type, activity.Summary = ticket.ReportAttached, "เพิ่มรายงาน "+reportNumber+" ในเรื่องนี้"
+	}
+	return activity, nil
 }

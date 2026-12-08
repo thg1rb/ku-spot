@@ -79,45 +79,16 @@ func (r *Repository) reportQuery(ctx context.Context) *gorm.DB {
 const reportColumns = "r.id, r.report_number, r.version, r.title, r.ai_generated_title, r.description, r.location_id, r.location_name, r.location_detail_note, r.lat, r.lng, u.username AS reporter_username, r.submitted_at"
 
 func (r *Repository) Queue(ctx context.Context, actor string, filter app.QueueFilter, page pagination.Query) ([]app.QueueItem, int64, error) {
-	q := r.reportQuery(ctx).Where("r.status = 'PENDING_REVIEW'")
-	if filter.ReportNumber != "" {
-		q = q.Where("r.report_number = ?", filter.ReportNumber)
-		// Check the exact pending Report before list filters or pagination can hide it.
-		var selfReported bool
-		err := q.Session(&gorm.Session{}).Select("r.reporter_id = ?", actor).Scan(&selfReported).Error
-		if err != nil {
-			return nil, 0, err
-		}
-		if selfReported {
-			return nil, 0, domain.ErrSoD
-		}
-	} else {
-		q = q.Where("r.reporter_id <> ?", actor)
-	}
-	if filter.Search != "" {
-		q = q.Where("strpos(lower(concat_ws(' ', r.report_number, r.title, r.ai_generated_title, r.description, r.location_name)), lower(?)) > 0 OR strpos(lower(u.username), lower(?)) > 0", filter.Search, usernameSearch(filter.Search))
-	}
-	if filter.AIStatus != "" {
-		q = q.Joins(`LEFT JOIN LATERAL (
-			SELECT status FROM ai_analysis_runs ar
-			WHERE ar.report_id = r.id
-				AND ar.report_version = r.version
-				AND NOT ar.is_outdated
-			ORDER BY ar.report_version DESC, ar.created_at DESC, ar.id DESC
-			LIMIT 1
-		) latest_ai ON true`)
-		if filter.AIStatus == "NOT_RUN" {
-			q = q.Where("latest_ai.status IS NULL")
-		} else {
-			q = q.Where("latest_ai.status = ?", filter.AIStatus)
-		}
+	q, err := r.queueQuery(ctx, actor, filter)
+	if err != nil {
+		return nil, 0, err
 	}
 	var total int64
 	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 	var rows []queueRow
-	err := q.Select(reportColumns+", r.updated_at, r.reporter_id = ? AS is_self_reported, r.requested_target_ticket_id, t.ticket_number AS requested_target_ticket_number", actor).
+	err = q.Select(reportColumns+", r.updated_at, r.reporter_id = ? AS is_self_reported, r.requested_target_ticket_id, t.ticket_number AS requested_target_ticket_number", actor).
 		Joins("LEFT JOIN tickets t ON t.id = r.requested_target_ticket_id").
 		Order("r.submitted_at DESC, r.id DESC").Limit(page.Size).Offset(page.Offset()).Scan(&rows).Error
 	if err != nil {
@@ -149,6 +120,43 @@ func (r *Repository) Queue(ctx context.Context, actor string, filter app.QueueFi
 			RequestedTargetTicketNumber: row.RequestedTargetTicketNumber, LatestAiRun: latestAI})
 	}
 	return items, total, nil
+}
+
+func (r *Repository) queueQuery(ctx context.Context, actor string, filter app.QueueFilter) (*gorm.DB, error) {
+	q := r.reportQuery(ctx).Where("r.status = 'PENDING_REVIEW'")
+	if filter.ReportNumber != "" {
+		q = q.Where("r.report_number = ?", filter.ReportNumber)
+		// Check the exact pending Report before list filters or pagination can hide it.
+		var selfReported bool
+		err := q.Session(&gorm.Session{}).Select("r.reporter_id = ?", actor).Scan(&selfReported).Error
+		if err != nil {
+			return nil, err
+		}
+		if selfReported {
+			return nil, domain.ErrSoD
+		}
+	} else {
+		q = q.Where("r.reporter_id <> ?", actor)
+	}
+	if filter.Search != "" {
+		q = q.Where("strpos(lower(concat_ws(' ', r.report_number, r.title, r.ai_generated_title, r.description, r.location_name)), lower(?)) > 0 OR strpos(lower(u.username), lower(?)) > 0", filter.Search, usernameSearch(filter.Search))
+	}
+	if filter.AIStatus != "" {
+		q = q.Joins(`LEFT JOIN LATERAL (
+			SELECT status FROM ai_analysis_runs ar
+			WHERE ar.report_id = r.id
+				AND ar.report_version = r.version
+				AND NOT ar.is_outdated
+			ORDER BY ar.report_version DESC, ar.created_at DESC, ar.id DESC
+			LIMIT 1
+		) latest_ai ON true`)
+		if filter.AIStatus == "NOT_RUN" {
+			q = q.Where("latest_ai.status IS NULL")
+		} else {
+			q = q.Where("latest_ai.status = ?", filter.AIStatus)
+		}
+	}
+	return q, nil
 }
 
 func usernameSearch(q string) string {

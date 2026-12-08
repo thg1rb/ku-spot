@@ -170,71 +170,7 @@ func (s *Service) ApplyReevaluation(ctx context.Context, actor identity.User, ti
 		triggeredReportID string
 	)
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
-		t, err := s.checkTicket(tx, ticketID, actor.ID)
-		if err != nil {
-			return err
-		}
-		reeval, err := s.reevalStore.LockReevaluation(tx, ticketID, reevalID)
-		if err != nil {
-			return err
-		}
-		if reeval.IsReviewed || reeval.IsOutdated || reeval.TicketRevision != t.ReevaluationRevision {
-			return domain.ErrStaleReevaluation
-		}
-		now := s.now().UTC()
-		if in.Action == "dismiss" {
-			if err := s.reevalStore.MarkReevaluationReviewed(tx, reevalID, actor.ID, now); err != nil {
-				return err
-			}
-			if err := s.record(tx, actor, "TICKET", t.ID, "DISMISS_REEVALUATION", map[string]any{
-				"reevaluationId": reevalID, "ticketRevision": reeval.TicketRevision,
-			}); err != nil {
-				return err
-			}
-			result = DepartmentResult{TicketID: t.ID, Status: t.Status, ResolvedAt: t.ResolvedAt}
-			return nil
-		}
-		if reeval.Status != report.AICompleted {
-			return report.ErrTransition
-		}
-
-		nextTitle, nextSummary, nextSeverity, nextDepts, err := s.resolveApplyFields(tx, &t, reeval, in)
-		if err != nil {
-			return err
-		}
-		before := map[string]any{
-			"title": t.Title, "summary": t.Summary, "severity": t.Severity,
-		}
-		if _, err := s.applyDepartmentReplacement(tx, actor, &t, nextDepts, now); err != nil {
-			return err
-		}
-		t.Title = nextTitle
-		t.Summary = nextSummary
-		t.Severity = nextSeverity
-		t.UpdatedAt = now
-		if err := s.tickets.SaveState(tx, t); err != nil {
-			return err
-		}
-		if err := s.reevalStore.MarkReevaluationReviewed(tx, reevalID, actor.ID, now); err != nil {
-			return err
-		}
-		if err := s.record(tx, actor, "TICKET", t.ID, "APPLY_REEVALUATION", map[string]any{
-			"reevaluationId": reevalID,
-			"ticketRevision": reeval.TicketRevision,
-			"before":         before,
-			"after": map[string]any{
-				"title": t.Title, "summary": t.Summary, "severity": t.Severity, "departmentIds": nextDepts,
-			},
-		}); err != nil {
-			return err
-		}
-		applied = true
-		triggeredReportID = reeval.TriggeredByReportID
-		result = DepartmentResult{TicketID: t.ID, Status: t.Status, ResolvedAt: t.ResolvedAt}
-		if t.Status == ticket.Resolved {
-			return s.enqueueNotification(tx, MajorEvent{Type: notifications.Resolved, TicketID: t.ID})
-		}
-		return nil
+		return s.reviewLockedReevaluation(tx, actor, ticketID, reevalID, in, &result, &applied, &triggeredReportID)
 	})
 	if err != nil {
 		return DepartmentResult{}, err
@@ -248,52 +184,78 @@ func (s *Service) ApplyReevaluation(ctx context.Context, actor identity.User, ti
 	return result, nil
 }
 
-func (s *Service) resolveApplyFields(ctx context.Context, t *ticket.Ticket, reeval TicketAIReevaluation, in ApplyReevaluationInput) (string, string, ticket.Severity, []string, error) {
-	rawTitle := t.Title
-	if in.Title != nil {
-		rawTitle = *in.Title
-	} else if reeval.SuggestedTitle != nil {
-		rawTitle = *reeval.SuggestedTitle
+func (s *Service) dismissReevaluation(
+	ctx context.Context, actor identity.User, ticketID, reevalID string, revision int, now time.Time,
+) error {
+	if err := s.reevalStore.MarkReevaluationReviewed(ctx, reevalID, actor.ID, now); err != nil {
+		return err
 	}
+	if err := s.record(ctx, actor, "TICKET", ticketID, "DISMISS_REEVALUATION", map[string]any{
+		"reevaluationId": reevalID, "ticketRevision": revision,
+	}); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) applyFreshReevaluation(
+	ctx context.Context, actor identity.User, t *ticket.Ticket, reevalID string, reeval TicketAIReevaluation,
+	in ApplyReevaluationInput, now time.Time,
+) error {
+	nextTitle, nextSummary, nextSeverity, nextDepts, err := s.resolveApplyFields(ctx, t, reeval, in)
+	if err != nil {
+		return err
+	}
+	before := map[string]any{
+		"title": t.Title, "summary": t.Summary, "severity": t.Severity,
+	}
+	if _, err := s.applyDepartmentReplacement(ctx, actor, t, nextDepts, now); err != nil {
+		return err
+	}
+	t.Title = nextTitle
+	t.Summary = nextSummary
+	t.Severity = nextSeverity
+	t.UpdatedAt = now
+	if err := s.tickets.SaveState(ctx, *t); err != nil {
+		return err
+	}
+	if err := s.reevalStore.MarkReevaluationReviewed(ctx, reevalID, actor.ID, now); err != nil {
+		return err
+	}
+	if err := s.record(ctx, actor, "TICKET", t.ID, "APPLY_REEVALUATION", map[string]any{
+		"reevaluationId": reevalID,
+		"ticketRevision": reeval.TicketRevision,
+		"before":         before,
+		"after": map[string]any{
+			"title": t.Title, "summary": t.Summary, "severity": t.Severity, "departmentIds": nextDepts,
+		},
+	}); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (s *Service) resolveApplyFields(ctx context.Context, t *ticket.Ticket, reeval TicketAIReevaluation, in ApplyReevaluationInput) (string, string, ticket.Severity, []string, error) {
+	rawTitle := reevaluationValue(in.Title, reeval.SuggestedTitle, t.Title)
 	nextTitle, err := domain.RequiredText(rawTitle, 200)
 	if err != nil {
 		return "", "", "", nil, err
 	}
 
-	rawSummary := t.Summary
-	if in.Summary != nil {
-		rawSummary = *in.Summary
-	} else if reeval.SuggestedSummary != nil {
-		rawSummary = *reeval.SuggestedSummary
-	}
+	rawSummary := reevaluationValue(in.Summary, reeval.SuggestedSummary, t.Summary)
 	nextSummary, err := domain.RequiredText(rawSummary, 5000)
 	if err != nil {
 		return "", "", "", nil, err
 	}
 
-	nextSeverity := t.Severity
-	if in.Severity != nil {
-		nextSeverity = *in.Severity
-	} else if reeval.SuggestedSeverity != nil {
-		nextSeverity = *reeval.SuggestedSeverity
-	}
+	nextSeverity := reevaluationValue(in.Severity, reeval.SuggestedSeverity, t.Severity)
 	if !nextSeverity.Valid() {
 		return "", "", "", nil, domain.ErrInvalid
 	}
 
-	nextDepts := in.DepartmentIDs
-	if in.DepartmentIDs == nil {
-		if len(reeval.RecommendedDepartmentIDs) > 0 {
-			nextDepts = reeval.RecommendedDepartmentIDs
-		} else {
-			current, err := s.tickets.Assignments(ctx, t.ID)
-			if err != nil {
-				return "", "", "", nil, err
-			}
-			for _, a := range current {
-				nextDepts = append(nextDepts, a.DepartmentID)
-			}
-		}
+	nextDepts, err := s.reevaluationDepartmentIDs(ctx, t.ID, in.DepartmentIDs, reeval.RecommendedDepartmentIDs)
+	if err != nil {
+		return "", "", "", nil, err
 	}
 	distinctDepts, err := ticket.DistinctDepartments(nextDepts)
 	if err != nil {
@@ -303,6 +265,34 @@ func (s *Service) resolveApplyFields(ctx context.Context, t *ticket.Ticket, reev
 }
 
 // FailStaleReevaluations sweeps pending re-evaluations older than cutoff to FAILED.
+func reevaluationValue[T any](reviewed, suggested *T, current T) T {
+	if reviewed != nil {
+		return *reviewed
+	}
+	if suggested != nil {
+		return *suggested
+	}
+	return current
+}
+
+func (s *Service) reevaluationDepartmentIDs(ctx context.Context, id string, requested, suggested []string) ([]string, error) {
+	if requested != nil {
+		return requested, nil
+	}
+	if len(suggested) > 0 {
+		return suggested, nil
+	}
+	current, err := s.tickets.Assignments(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, assignment := range current {
+		ids = append(ids, assignment.DepartmentID)
+	}
+	return ids, nil
+}
+
 func (s *Service) FailStaleReevaluations(ctx context.Context) (int64, error) {
 	if s.reevalStore == nil {
 		return 0, nil
@@ -346,17 +336,7 @@ func (s *Service) runReevaluation(ctx context.Context, reevalID, ticketID string
 		s.failReevaluationRun(ctx, reevalID, ticketID, revision, "AI returned incomplete ticket re-evaluation fields.")
 		return
 	}
-	activeDeptSet := make(map[string]struct{}, len(input.ActiveDepartments))
-	for _, dept := range input.ActiveDepartments {
-		activeDeptSet[dept.ID] = struct{}{}
-	}
-	validDepts := make([]string, 0, len(out.RecommendedDepartmentIDs))
-	for _, id := range out.RecommendedDepartmentIDs {
-		if _, ok := activeDeptSet[id]; ok && !slices.Contains(validDepts, id) {
-			validDepts = append(validDepts, id)
-		}
-	}
-	out.RecommendedDepartmentIDs = validDepts
+	out.RecommendedDepartmentIDs = activeReevaluationDepartments(input.ActiveDepartments, out.RecommendedDepartmentIDs)
 
 	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reevalSaveTimeout)
 	defer cancel()
@@ -494,4 +474,59 @@ func truncateRunes(value string, maxRunes int) string {
 		return clean
 	}
 	return strings.TrimSpace(string([]rune(clean)[:maxRunes]))
+}
+
+func activeReevaluationDepartments(departments []ReevaluationDepartment, recommended []string) []string {
+	activeDeptSet := make(map[string]struct{}, len(departments))
+	for _, dept := range departments {
+		activeDeptSet[dept.ID] = struct{}{}
+	}
+	validDepts := make([]string, 0, len(recommended))
+	for _, id := range recommended {
+		if _, ok := activeDeptSet[id]; ok && !slices.Contains(validDepts, id) {
+			validDepts = append(validDepts, id)
+		}
+	}
+	return validDepts
+
+}
+
+func (s *Service) reviewLockedReevaluation(
+	tx context.Context, actor identity.User, ticketID, reevalID string, in ApplyReevaluationInput,
+	result *DepartmentResult, applied *bool, triggeredReportID *string,
+) error {
+
+	t, err := s.checkTicket(tx, ticketID, actor.ID)
+	if err != nil {
+		return err
+	}
+	reeval, err := s.reevalStore.LockReevaluation(tx, ticketID, reevalID)
+	if err != nil {
+		return err
+	}
+	if reeval.IsReviewed || reeval.IsOutdated || reeval.TicketRevision != t.ReevaluationRevision {
+		return domain.ErrStaleReevaluation
+	}
+	now := s.now().UTC()
+	if in.Action == "dismiss" {
+		if err := s.dismissReevaluation(tx, actor, t.ID, reevalID, reeval.TicketRevision, now); err != nil {
+			return err
+		}
+		*result = DepartmentResult{TicketID: t.ID, Status: t.Status, ResolvedAt: t.ResolvedAt}
+		return nil
+	}
+	if reeval.Status != report.AICompleted {
+		return report.ErrTransition
+	}
+
+	if err := s.applyFreshReevaluation(tx, actor, &t, reevalID, reeval, in, now); err != nil {
+		return err
+	}
+	*applied = true
+	*triggeredReportID = reeval.TriggeredByReportID
+	*result = DepartmentResult{TicketID: t.ID, Status: t.Status, ResolvedAt: t.ResolvedAt}
+	if t.Status == ticket.Resolved {
+		return s.enqueueNotification(tx, MajorEvent{Type: notifications.Resolved, TicketID: t.ID})
+	}
+	return nil
 }
