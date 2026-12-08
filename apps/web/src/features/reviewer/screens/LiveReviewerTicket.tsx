@@ -1,5 +1,9 @@
 "use client";
 
+import { TicketWorkspaceIdentity } from "@/features/tickets/components/TicketWorkspaceIdentity";
+
+import { TicketLocationPanel } from "@/features/tickets/components/TicketLocationPanel";
+
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import {
@@ -15,14 +19,11 @@ import {
   MapPin,
 } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
-import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
 import { ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CampusMap } from "@/features/map";
-import { CategoryBadge } from "@/features/public-feed";
 import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
 import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
 import { TicketLifecycle } from "@/features/tickets/components/TicketLifecycle";
@@ -120,28 +121,15 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
       <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
         <div className="grid lg:grid-cols-[minmax(0,1fr)_22rem]">
           <div className="grid content-between gap-4 p-5 sm:p-6">
-            <div className="grid min-w-0 gap-2.5 [overflow-wrap:anywhere]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <TicketWorkspaceIdentity
+              ticket={ticket}
+              eyebrow={
                 <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
                   <ClipboardCheck size={14} className="shrink-0" aria-hidden="true" />
                   <span>รายละเอียดเรื่อง (ผู้ตรวจสอบ)</span>
                 </p>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className="rounded-sm border border-border bg-muted px-2 py-0.5 font-mono text-xs font-semibold tracking-tight text-foreground tabular-nums"
-                    translate="no"
-                  >
-                    {ticket.ticketNumber}
-                  </span>
-                  <StatusBadge status={ticket.status} />
-                  <SeverityBadge level={ticket.severity} />
-                  <CategoryBadge categoryId={ticket.categoryId} name={ticket.categoryName} />
-                </div>
-              </div>
-              <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem] sm:leading-snug">
-                {ticket.title}
-              </h1>
-            </div>
+              }
+            />
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border/70 pt-3.5 text-xs text-muted-foreground tabular-nums">
               <span className="inline-flex items-center gap-1.5">
@@ -258,30 +246,13 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
             </section>
           )}
 
-          <section className="campus-panel grid min-w-0 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
-              <h2 className="text-base font-semibold text-foreground">รายละเอียดปัญหาและพิกัด</h2>
-              <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                {ticket.location.lat.toFixed(5)}, {ticket.location.lng.toFixed(5)}
-              </span>
-            </div>
-            <div className="grid gap-4 p-4 sm:p-5">
-              <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
-                {ticket.summary}
-              </p>
-              <div className="grid gap-2.5 border-t border-border pt-4">
-                <p className="flex items-start gap-1.5 text-sm font-medium text-foreground [overflow-wrap:anywhere]">
-                  <MapPin
-                    size={15}
-                    className="mt-0.5 shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <span>{locationText}</span>
-                </p>
-                <CampusMap point={reviewerLocation(ticket.location)} />
-              </div>
-            </div>
-          </section>
+          <TicketLocationPanel
+            position={ticket.location}
+            mapPoint={reviewerLocation(ticket.location)}
+            locationText={locationText}
+            summary={ticket.summary}
+            wrapLocation
+          />
 
           <section className="campus-panel grid min-w-0 content-start overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-3 sm:px-5">

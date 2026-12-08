@@ -82,48 +82,14 @@ export function RephraseAssistant({
         </Button>
       </div>
       {rephraseNotice && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="campus-enter grid gap-3 rounded-md border border-border bg-card p-3 text-sm text-foreground"
-        >
-          <p className="flex min-w-0 items-start gap-2 font-medium text-foreground">
-            <PenLine size={15} className="mt-1 shrink-0 text-primary" aria-hidden="true" />
-            <span>ข้อความหัวข้อและรายละเอียดถูกประมวลผลโดย AI กรุณาตรวจสอบความถูกต้องอีกครั้งก่อนส่งรายงาน</span>
-          </p>
-          <dl className="grid gap-2 rounded-md border border-border bg-muted/40 p-2.5 text-sm [overflow-wrap:anywhere]">
-            <div className="grid gap-0.5">
-              <dt className="text-xs font-medium text-muted-foreground">หัวข้อที่อัปเดต</dt>
-              <dd className="font-medium">{title}</dd>
-            </div>
-            <div className="grid gap-0.5">
-              <dt className="text-xs font-medium text-muted-foreground">รายละเอียดที่อัปเดต</dt>
-              <dd className="whitespace-pre-wrap">{description}</dd>
-            </div>
-          </dl>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={disabled}
-              onClick={onFocusTitle}
-            >
-              <ArrowUp aria-hidden="true" /> แก้ไขข้อความด้านบน
-            </Button>
-            {hasUndo && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={disabled}
-                onClick={onUndo}
-              >
-                <RotateCcw aria-hidden="true" /> ใช้ข้อความเดิม
-              </Button>
-            )}
-          </div>
-        </div>
+        <RephrasePreview
+          title={title}
+          description={description}
+          disabled={disabled}
+          onFocusTitle={onFocusTitle}
+          hasUndo={hasUndo}
+          onUndo={onUndo}
+        />
       )}
       {rephraseError && (
         <Alert data-tone="warning">
@@ -131,6 +97,61 @@ export function RephraseAssistant({
           <AlertDescription>{rephraseError}</AlertDescription>
         </Alert>
       )}
+    </div>
+  );
+}
+
+function RephrasePreview({
+  title,
+  description,
+  disabled,
+  onFocusTitle,
+  hasUndo,
+  onUndo,
+}: {
+  title: string;
+  description: string;
+  disabled: boolean;
+  onFocusTitle: () => void;
+  hasUndo: boolean;
+  onUndo: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="campus-enter grid gap-3 rounded-md border border-border bg-card p-3 text-sm text-foreground"
+    >
+      <p className="flex min-w-0 items-start gap-2 font-medium text-foreground">
+        <PenLine size={15} className="mt-1 shrink-0 text-primary" aria-hidden="true" />
+        <span>ข้อความหัวข้อและรายละเอียดถูกประมวลผลโดย AI กรุณาตรวจสอบความถูกต้องอีกครั้งก่อนส่งรายงาน</span>
+      </p>
+      <dl className="grid gap-2 rounded-md border border-border bg-muted/40 p-2.5 text-sm [overflow-wrap:anywhere]">
+        <div className="grid gap-0.5">
+          <dt className="text-xs font-medium text-muted-foreground">หัวข้อที่อัปเดต</dt>
+          <dd className="font-medium">{title}</dd>
+        </div>
+        <div className="grid gap-0.5">
+          <dt className="text-xs font-medium text-muted-foreground">รายละเอียดที่อัปเดต</dt>
+          <dd className="whitespace-pre-wrap">{description}</dd>
+        </div>
+      </dl>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled}
+          onClick={onFocusTitle}
+        >
+          <ArrowUp aria-hidden="true" /> แก้ไขข้อความด้านบน
+        </Button>
+        {hasUndo && (
+          <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onUndo}>
+            <RotateCcw aria-hidden="true" /> ใช้ข้อความเดิม
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

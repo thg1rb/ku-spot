@@ -1,23 +1,20 @@
 "use client";
 
+import type { Dispatch, SetStateAction } from "react";
+
+import type { Report } from "@/types/domain";
+
+import type { ReportDetail } from "@/lib/api/reports";
+
+import type { PageSize } from "@/components/shared/PaginationBar";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
-import {
-  ArrowRight,
-  Ban,
-  CheckCircle2,
-  Clock,
-  CopyPlus,
-  FileEdit,
-  FileText,
-  Plus,
-  Slash,
-} from "lucide-react";
+import { ArrowRight, CopyPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { cn } from "@/lib/utils";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -44,6 +41,7 @@ import { allResults, ResultFilters } from "@/components/shared/ResultFilters";
 import { PaginationBar } from "@/components/shared/PaginationBar";
 import { usePagination } from "@/hooks/usePagination";
 import { ReportListCard } from "../components/ReportListCard";
+import { MyReportsHeader } from "./MyReportsHeader";
 
 function MyReportsLoading() {
   return (
@@ -90,6 +88,15 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
   const resource = useApiResource(load);
   const response =
     resource.result.status === "ready" ? resource.result.value : resource.previousValue;
+  const { duplicate, cancel } = useReportActions({
+    duplicatingRef,
+    cancellingRef,
+    resource,
+    setDuplicating,
+    setCancelling,
+    setError,
+    router,
+  });
   if (!response) {
     if (resource.result.status === "error")
       return <ReportLoadError error={resource.result.error} reload={resource.reload} />;
@@ -111,188 +118,12 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
   };
   const counts = response.counts;
 
-  const actionsDisabled = !!cancelling || !!duplicating || resource.isRefreshing;
-
-  async function duplicate(id: string) {
-    if (duplicatingRef.current || cancellingRef.current || resource.isRefreshing) return;
-    duplicatingRef.current = true;
-    setDuplicating(id);
-    setError("");
-    try {
-      const draft = await duplicateReportToDraft(id);
-      toast.success("คัดลอกข้อมูลและรูปภาพเป็นฉบับร่างใหม่แล้ว");
-      router.push(`/reports/new?draftId=${draft.id}`);
-    } catch (cause) {
-      setError(reportErrorMessage(cause));
-      setDuplicating(undefined);
-      duplicatingRef.current = false;
-    }
-  }
-
-  async function cancel(id: string) {
-    if (cancellingRef.current || duplicatingRef.current || resource.isRefreshing) return;
-    setError("");
-    setCancelling(id);
-    cancellingRef.current = true;
-    try {
-      await cancelPendingReport(id);
-      resource.reload();
-      toast.success("ยกเลิกรายงานแล้ว");
-    } catch (cause) {
-      setError(reportErrorMessage(cause));
-      resource.reload();
-    } finally {
-      setCancelling(undefined);
-      cancellingRef.current = false;
-    }
-  }
-  const stats: {
-    key: "all" | ReportStatus;
-    label: string;
-    value: number;
-    icon: typeof FileText;
-    dot: string;
-  }[] = [
-    { key: "all", label: "ทั้งหมด", value: counts.total, icon: FileText, dot: "bg-primary" },
-    {
-      key: "PENDING_REVIEW",
-      label: "รอตรวจสอบ",
-      value: counts.pendingReview,
-      icon: Clock,
-      dot: "bg-[var(--color-warning)]",
-    },
-    {
-      key: "CONFIRMED",
-      label: "ยืนยันแล้ว",
-      value: counts.confirmed,
-      icon: CheckCircle2,
-      dot: "bg-[var(--color-success)]",
-    },
-    {
-      key: "DRAFT",
-      label: "ฉบับร่าง",
-      value: counts.draft,
-      icon: FileEdit,
-      dot: "bg-[var(--color-border-strong)]",
-    },
-
-    {
-      key: "REJECTED" as const,
-      label: "ปฏิเสธ",
-      value: counts.rejected,
-      icon: Ban,
-      dot: "bg-[var(--color-danger)]",
-    },
-    {
-      key: "CANCELLED" as const,
-      label: "ยกเลิก",
-      value: counts.cancelled,
-      icon: Slash,
-      dot: "bg-muted-foreground/40",
-    },
-  ];
-
-  const shareTotal = Math.max(
-    1,
-    counts.confirmed + counts.pendingReview + counts.draft + counts.rejected + counts.cancelled,
-  );
-  const segments = [
-    { key: "confirmed", count: counts.confirmed, color: "bg-[var(--color-success)]" },
-    { key: "pending", count: counts.pendingReview, color: "bg-[var(--color-warning)]" },
-    { key: "draft", count: counts.draft, color: "bg-[var(--color-border-strong)]" },
-    { key: "rejected", count: counts.rejected, color: "bg-[var(--color-danger)]" },
-    { key: "cancelled", count: counts.cancelled, color: "bg-muted-foreground/30" },
-  ].filter((segment) => segment.count > 0);
+  const actionsDisabled = Boolean(cancelling || duplicating || resource.isRefreshing);
 
   return (
     <PageFrame wide>
-      <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-4 p-5 sm:p-6">
-          <div className="grid min-w-0 gap-1.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
-              รายงานของฉัน
-            </h1>
-            <p className="text-sm text-muted-foreground">มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน</p>
-            {counts.total > 0 && (
-              <div
-                aria-hidden="true"
-                className="mt-1.5 flex h-1.5 w-full max-w-xs overflow-hidden rounded-full bg-muted"
-              >
-                {segments.map((segment) => (
-                  <span
-                    key={segment.key}
-                    className={segment.color}
-                    style={{ width: `${(segment.count / shareTotal) * 100}%` }}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-          {canWrite && (
-            <Button asChild>
-              <Link href="/reports/new">
-                <Plus aria-hidden="true" /> แจ้งปัญหา
-              </Link>
-            </Button>
-          )}
-        </div>
-
-        <nav
-          aria-label="กรองตามสถานะจากสรุป"
-          className={cn(
-            "grid grid-cols-2 divide-x divide-y divide-border border-t border-border bg-muted/35 sm:grid-cols-3",
-            "lg:grid-cols-6 lg:divide-y-0",
-          )}
-        >
-          {stats.map(({ key, label, value, icon: Icon, dot }) => {
-            const active = filter === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setFilter(active && key !== "all" ? "all" : key)}
-                className={cn(
-                  "flex min-h-14 cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left transition-colors sm:grid sm:gap-1 focus-visible:outline-[1.5px] focus-visible:-outline-offset-2 focus-visible:outline-primary",
-                  active
-                    ? "border-t-2 border-t-primary bg-card text-foreground"
-                    : "text-muted-foreground hover:bg-card/60 hover:text-foreground",
-                )}
-              >
-                <span className="flex items-center gap-1.5 text-xs font-medium">
-                  <span className={cn("size-2 shrink-0 rounded-full", dot)} aria-hidden="true" />
-                  <Icon size={13} className="shrink-0" aria-hidden="true" />
-                  <span>{label}</span>
-                </span>
-                <span className="text-xl font-semibold text-foreground tabular-nums">{value}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </header>
-      <ResultFilters
-        label="ค้นหารายงาน"
-        placeholder="ค้นหาเลขรายงาน หัวข้อ หรือสถานที่…"
-        query={query}
-        onQuery={(value) => {
-          setQuery(value);
-        }}
-        onClear={() => {
-          setQuery("");
-          setFilter("all");
-        }}
-      >
-        <div className="w-full sm:w-52">
-          <Choice
-            label="สถานะรายงาน"
-            value={filter}
-            options={[allResults, ...labelOptions(reportStatusLabels)]}
-            onChange={(next) => {
-              setFilter(next);
-            }}
-          />
-        </div>
-      </ResultFilters>
+      <MyReportsHeader counts={counts} canWrite={canWrite} filter={filter} setFilter={setFilter} />
+      <MyReportsFilters query={query} setQuery={setQuery} setFilter={setFilter} filter={filter} />
       {error && <ErrorNotice message={error} />}
       {resource.isRefreshing && (
         <p role="status" className="text-sm text-muted-foreground">
@@ -303,47 +134,121 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
         <LoadErrorState resource="report" error={resource.result.error} reload={resource.reload} />
       )}
       {page.items.length === 0 && <EmptyState title="ไม่พบรายงานที่ตรงกับตัวกรอง" />}
-      <ul className="grid gap-3">
-        {page.items.map((report) => {
-          const linkedTicketNumber =
-            report.status === "CONFIRMED" &&
-            "ticketNumber" in report &&
-            typeof report.ticketNumber === "string"
-              ? report.ticketNumber
-              : null;
-          const aside = (
-            <ReportActions
-              report={report}
-              canWrite={canWrite}
-              actionsDisabled={actionsDisabled}
-              cancel={cancel}
-              duplicate={duplicate}
-              duplicating={duplicating}
-              linkedTicketNumber={linkedTicketNumber}
-            />
-          );
-
-          return (
-            <ReportListCard key={report.id} report={report} statusAccent aside={aside}>
-              {report.status === "DRAFT" && canWrite && (
-                <p className="text-xs text-muted-foreground">ฉบับร่างเก็บไว้ 30 วันนับจากวันที่สร้าง</p>
-              )}
-              {report.rejectionReason && (
-                <p className="rounded-md border border-[var(--color-danger-border)] border-l-2 border-l-[var(--color-danger)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs whitespace-pre-wrap text-[var(--color-danger)]">
-                  เหตุผลการปฏิเสธ · {report.rejectionReason}
-                </p>
-              )}
-              {report.status === "CANCELLED" && (
-                <p className="text-xs text-muted-foreground">
-                  ยกเลิกเมื่อ {formatThaiDateTime(report.cancelledAt)} · เก็บประวัติไว้ 30 วัน
-                </p>
-              )}
-            </ReportListCard>
-          );
-        })}
-      </ul>
+      <MyReportCards
+        page={page}
+        canWrite={canWrite}
+        actionsDisabled={actionsDisabled}
+        cancel={cancel}
+        duplicate={duplicate}
+        duplicating={duplicating}
+      />
       <PaginationBar {...page.controls} disabled={resource.isRefreshing} />
     </PageFrame>
+  );
+}
+
+function MyReportsFilters({
+  query,
+  setQuery,
+  setFilter,
+  filter,
+}: {
+  query: string;
+  setQuery: Dispatch<SetStateAction<string>>;
+  setFilter: Dispatch<SetStateAction<string>>;
+  filter: string;
+}) {
+  return (
+    <ResultFilters
+      label="ค้นหารายงาน"
+      placeholder="ค้นหาเลขรายงาน หัวข้อ หรือสถานที่…"
+      query={query}
+      onQuery={(value) => {
+        setQuery(value);
+      }}
+      onClear={() => {
+        setQuery("");
+        setFilter("all");
+      }}
+    >
+      <div className="w-full sm:w-52">
+        <Choice
+          label="สถานะรายงาน"
+          value={filter}
+          options={[allResults, ...labelOptions(reportStatusLabels)]}
+          onChange={(next) => {
+            setFilter(next);
+          }}
+        />
+      </div>
+    </ResultFilters>
+  );
+}
+
+function MyReportCards({
+  page,
+  canWrite,
+  actionsDisabled,
+  cancel,
+  duplicate,
+  duplicating,
+}: {
+  page: {
+    items: (Report & Pick<ReportDetail, "ticketNumber">)[];
+    controls: {
+      size: PageSize;
+      page: number;
+      total: number;
+      onPage: (page: number) => void;
+      onSize: (nextSize: PageSize) => void;
+    };
+  };
+  canWrite: boolean;
+  actionsDisabled: boolean;
+  cancel: (id: string) => Promise<void>;
+  duplicate: (id: string) => Promise<void>;
+  duplicating: string | undefined;
+}) {
+  return (
+    <ul className="grid gap-3">
+      {page.items.map((report) => {
+        const linkedTicketNumber =
+          report.status === "CONFIRMED" &&
+          "ticketNumber" in report &&
+          typeof report.ticketNumber === "string"
+            ? report.ticketNumber
+            : null;
+        const aside = (
+          <ReportActions
+            report={report}
+            canWrite={canWrite}
+            actionsDisabled={actionsDisabled}
+            cancel={cancel}
+            duplicate={duplicate}
+            duplicating={duplicating}
+            linkedTicketNumber={linkedTicketNumber}
+          />
+        );
+
+        return (
+          <ReportListCard key={report.id} report={report} statusAccent aside={aside}>
+            {report.status === "DRAFT" && canWrite && (
+              <p className="text-xs text-muted-foreground">ฉบับร่างเก็บไว้ 30 วันนับจากวันที่สร้าง</p>
+            )}
+            {report.rejectionReason && (
+              <p className="rounded-md border border-[var(--color-danger-border)] border-l-2 border-l-[var(--color-danger)] bg-[var(--color-danger-bg)] px-3 py-2 text-xs whitespace-pre-wrap text-[var(--color-danger)]">
+                เหตุผลการปฏิเสธ · {report.rejectionReason}
+              </p>
+            )}
+            {report.status === "CANCELLED" && (
+              <p className="text-xs text-muted-foreground">
+                ยกเลิกเมื่อ {formatThaiDateTime(report.cancelledAt)} · เก็บประวัติไว้ 30 วัน
+              </p>
+            )}
+          </ReportListCard>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -433,4 +338,57 @@ function ReportActions({
       </Button>
     );
   return null;
+}
+
+function useReportActions({
+  duplicatingRef,
+  cancellingRef,
+  resource,
+  setDuplicating,
+  setCancelling,
+  setError,
+  router,
+}: {
+  duplicatingRef: React.RefObject<boolean>;
+  cancellingRef: React.RefObject<boolean>;
+  resource: Pick<ReturnType<typeof useApiResource>, "isRefreshing" | "reload">;
+  setDuplicating: (value: string | undefined) => void;
+  setCancelling: (value: string | undefined) => void;
+  setError: (value: string) => void;
+  router: ReturnType<typeof useRouter>;
+}) {
+  async function duplicate(id: string) {
+    if (duplicatingRef.current || cancellingRef.current || resource.isRefreshing) return;
+    duplicatingRef.current = true;
+    setDuplicating(id);
+    setError("");
+    try {
+      const draft = await duplicateReportToDraft(id);
+      toast.success("คัดลอกข้อมูลและรูปภาพเป็นฉบับร่างใหม่แล้ว");
+      router.push(`/reports/new?draftId=${draft.id}`);
+    } catch (cause) {
+      setError(reportErrorMessage(cause));
+      setDuplicating(undefined);
+      duplicatingRef.current = false;
+    }
+  }
+
+  async function cancel(id: string) {
+    if (cancellingRef.current || duplicatingRef.current || resource.isRefreshing) return;
+    setError("");
+    setCancelling(id);
+    cancellingRef.current = true;
+    try {
+      await cancelPendingReport(id);
+      resource.reload();
+      toast.success("ยกเลิกรายงานแล้ว");
+    } catch (cause) {
+      setError(reportErrorMessage(cause));
+      resource.reload();
+    } finally {
+      setCancelling(undefined);
+      cancellingRef.current = false;
+    }
+  }
+  return { duplicate, cancel };
 }
