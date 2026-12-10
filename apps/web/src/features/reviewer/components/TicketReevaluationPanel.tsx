@@ -137,6 +137,52 @@ function CompletedReevaluation({
   );
 }
 
+type ReevaluationRowData = {
+  label: string;
+  changed: boolean;
+  current: React.ReactNode;
+  suggested: React.ReactNode;
+};
+
+function buildReevaluationRows(
+  ticket: ReevaluationProps["ticket"],
+  run: NonNullable<ReevaluationProps["ticket"]["pendingReevaluation"]>,
+  currentDeptList: string,
+  suggestedDeptList: string,
+): ReevaluationRowData[] {
+  const nextTitle = run.suggestedTitle ?? ticket.title;
+  const nextSummary = run.suggestedSummary ?? ticket.summary;
+  const nextSeverity = run.suggestedSeverity ?? ticket.severity;
+  return [
+    {
+      label: "ชื่อเรื่อง",
+      changed: nextTitle.trim() !== ticket.title.trim(),
+      current: <span className="text-foreground">{ticket.title}</span>,
+      suggested: <span className="text-foreground">{nextTitle}</span>,
+    },
+    {
+      label: "สรุปปัญหา",
+      changed: nextSummary.trim() !== ticket.summary.trim(),
+      current: (
+        <p className="line-clamp-3 whitespace-pre-wrap text-muted-foreground">{ticket.summary}</p>
+      ),
+      suggested: <p className="whitespace-pre-wrap text-foreground">{nextSummary}</p>,
+    },
+    {
+      label: "ความรุนแรง",
+      changed: nextSeverity !== ticket.severity,
+      current: <SeverityBadge level={ticket.severity} />,
+      suggested: <SeverityBadge level={nextSeverity} />,
+    },
+    {
+      label: "หน่วยงาน",
+      changed: suggestedDeptList !== currentDeptList,
+      current: <span className="text-muted-foreground">{currentDeptList}</span>,
+      suggested: <span className="font-medium text-foreground">{suggestedDeptList}</span>,
+    },
+  ];
+}
+
 function ReevaluationComparison({
   ticket,
   run,
@@ -148,42 +194,7 @@ function ReevaluationComparison({
   currentDeptList: string;
   suggestedDeptList: string;
 }) {
-  const nextTitle = run.suggestedTitle ?? ticket.title;
-  const nextSummary = run.suggestedSummary ?? ticket.summary;
-  const nextSeverity = run.suggestedSeverity ?? ticket.severity;
-  const titleChanged = nextTitle.trim() !== ticket.title.trim();
-  const summaryChanged = nextSummary.trim() !== ticket.summary.trim();
-  const severityChanged = nextSeverity !== ticket.severity;
-  const deptsChanged = suggestedDeptList !== currentDeptList;
-
-  const rows = [
-    {
-      label: "ชื่อเรื่อง",
-      changed: titleChanged,
-      current: <span className="text-foreground">{ticket.title}</span>,
-      suggested: <span className="text-foreground">{nextTitle}</span>,
-    },
-    {
-      label: "สรุปปัญหา",
-      changed: summaryChanged,
-      current: (
-        <p className="line-clamp-3 whitespace-pre-wrap text-muted-foreground">{ticket.summary}</p>
-      ),
-      suggested: <p className="whitespace-pre-wrap text-foreground">{nextSummary}</p>,
-    },
-    {
-      label: "ความรุนแรง",
-      changed: severityChanged,
-      current: <SeverityBadge level={ticket.severity} />,
-      suggested: <SeverityBadge level={nextSeverity} />,
-    },
-    {
-      label: "หน่วยงาน",
-      changed: deptsChanged,
-      current: <span className="text-muted-foreground">{currentDeptList}</span>,
-      suggested: <span className="font-medium text-foreground">{suggestedDeptList}</span>,
-    },
-  ];
+  const rows = buildReevaluationRows(ticket, run, currentDeptList, suggestedDeptList);
 
   return (
     <div className="grid min-w-0 gap-3">

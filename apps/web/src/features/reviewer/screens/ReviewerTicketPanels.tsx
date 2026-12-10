@@ -45,7 +45,6 @@ export function ReviewerTicketHeader({
   setEditError: (message: string) => void;
   reload: () => void;
 }) {
-  const completedDepartments = ticket.departments.filter((item) => item.isCompleted).length;
   return (
     <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
       <div className="grid lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -77,61 +76,82 @@ export function ReviewerTicketHeader({
           </div>
         </div>
 
-        <div className="flex flex-col border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
-          <dl className="grid grid-cols-2 divide-x divide-border border-b border-border">
-            <div className="grid content-center gap-1 px-4 py-3.5">
-              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <FileText size={14} className="shrink-0" aria-hidden="true" />
-                รายงานที่ยืนยัน
-              </dt>
-              <dd className="text-2xl font-semibold text-foreground tabular-nums">
-                {ticket.confirmedReportCount}
-              </dd>
-            </div>
-            <div className="grid content-center gap-1 px-4 py-3.5">
-              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Building2 size={14} className="shrink-0" aria-hidden="true" />
-                หน่วยงานเสร็จสิ้น
-              </dt>
-              <dd className="text-2xl font-semibold text-foreground tabular-nums">
-                {completedDepartments} / {ticket.departments.length}
-              </dd>
-            </div>
-          </dl>
-          <div className="grid gap-2 p-4 [&_button]:w-full">
-            <LiveRequestInfo ticket={ticket} disabled={disabled} reload={reload} />
-            {active && !disabled && (
-              <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
-                <EditTicketMetadataDialog
-                  ticket={ticket}
-                  categories={data?.categories}
-                  onSave={() => {
-                    setEditError("");
-                    reload();
-                  }}
-                  onFinal={(message) => {
-                    setEditError(message);
-                    reload();
-                  }}
-                />
-                <Button asChild variant="outline" className="min-h-11 w-full">
-                  <Link href={`/reviewer/tickets/merge?source=${ticket.ticketNumber}`}>
-                    <GitMerge aria-hidden="true" />
-                    รวมกับเคสอื่น
-                  </Link>
-                </Button>
-              </div>
-            )}
-            <Button asChild variant="ghost" className="w-full justify-center text-muted-foreground">
-              <Link href={`/tickets/${ticket.ticketNumber}`}>
-                เปิดรายละเอียดสาธารณะ
-                <ExternalLink aria-hidden="true" />
+        <ReviewerTicketSidebar {...{ ticket, active, disabled, data, setEditError, reload }} />
+      </div>
+    </header>
+  );
+}
+
+function ReviewerTicketSidebar({
+  ticket,
+  active,
+  disabled,
+  data,
+  setEditError,
+  reload,
+}: {
+  ticket: Ticket;
+  active: boolean;
+  disabled: boolean;
+  data: Data | undefined;
+  setEditError: (message: string) => void;
+  reload: () => void;
+}) {
+  const completedDepartments = ticket.departments.filter((item) => item.isCompleted).length;
+  return (
+    <div className="flex flex-col border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
+      <dl className="grid grid-cols-2 divide-x divide-border border-b border-border">
+        <div className="grid content-center gap-1 px-4 py-3.5">
+          <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <FileText size={14} className="shrink-0" aria-hidden="true" />
+            รายงานที่ยืนยัน
+          </dt>
+          <dd className="text-2xl font-semibold text-foreground tabular-nums">
+            {ticket.confirmedReportCount}
+          </dd>
+        </div>
+        <div className="grid content-center gap-1 px-4 py-3.5">
+          <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Building2 size={14} className="shrink-0" aria-hidden="true" />
+            หน่วยงานเสร็จสิ้น
+          </dt>
+          <dd className="text-2xl font-semibold text-foreground tabular-nums">
+            {completedDepartments} / {ticket.departments.length}
+          </dd>
+        </div>
+      </dl>
+      <div className="grid gap-2 p-4 [&_button]:w-full">
+        <LiveRequestInfo ticket={ticket} disabled={disabled} reload={reload} />
+        {active && !disabled && (
+          <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+            <EditTicketMetadataDialog
+              ticket={ticket}
+              categories={data?.categories}
+              onSave={() => {
+                setEditError("");
+                reload();
+              }}
+              onFinal={(message) => {
+                setEditError(message);
+                reload();
+              }}
+            />
+            <Button asChild variant="outline" className="min-h-11 w-full">
+              <Link href={`/reviewer/tickets/merge?source=${ticket.ticketNumber}`}>
+                <GitMerge aria-hidden="true" />
+                รวมกับเคสอื่น
               </Link>
             </Button>
           </div>
-        </div>
+        )}
+        <Button asChild variant="ghost" className="w-full justify-center text-muted-foreground">
+          <Link href={`/tickets/${ticket.ticketNumber}`}>
+            เปิดรายละเอียดสาธารณะ
+            <ExternalLink aria-hidden="true" />
+          </Link>
+        </Button>
       </div>
-    </header>
+    </div>
   );
 }
 
