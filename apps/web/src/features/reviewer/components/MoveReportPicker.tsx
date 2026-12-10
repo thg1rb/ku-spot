@@ -24,7 +24,7 @@ import { reviewerErrorIs, reviewerErrorMessage, ticketConflictCodes } from "../l
 import { InspectTicket, MoveCandidates } from "./MoveCandidates";
 
 const headerClass = "shrink-0 rounded-t-lg border-b border-border bg-muted/30 px-5 py-4 sm:px-6";
-const bodyClass = "grid min-h-0 flex-1 content-start gap-5 overflow-y-auto px-5 py-4 sm:px-6";
+const bodyClass = "flex w-full min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4 sm:px-6";
 const footerClass =
   "mx-0 mb-0 shrink-0 flex-row flex-wrap justify-end rounded-b-lg border-t border-border bg-muted/30 px-5 py-3.5 sm:px-6";
 
@@ -81,7 +81,7 @@ export function MoveReportPicker({
             document.getElementById(pickerId)?.focus();
           }}
         />
-        <div className="grid min-w-0 gap-1.5">
+        <div className="grid min-w-0 shrink-0 gap-1.5">
           <Label id={`${pickerId}-label`} htmlFor={pickerId} className="text-sm font-semibold">
             ค้นหาและเลือกเรื่องปลายทาง
           </Label>
@@ -102,7 +102,7 @@ export function MoveReportPicker({
           {...{ outcome, candidates, targetID, sourceConflict, busy, setTarget }}
           reload={reload}
         />
-        <p className="flex items-start gap-2 rounded-md border border-border bg-muted/25 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+        <p className="flex shrink-0 items-start gap-2 rounded-md border border-border bg-muted/25 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
           <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
           หลังย้ายรายงาน ระบบจะให้ AI ประเมินทั้งสองเรื่องใหม่ ส่งลิงก์เรื่องปลายทางให้ผู้แจ้งทางอีเมล
           และสิทธิ์สนทนาส่วนตัวจะอิงกับเรื่องที่ผู้แจ้งมีรายงานอยู่
@@ -148,7 +148,7 @@ function MoveOverview({
   onClear: () => void;
 }) {
   return (
-    <div className="grid items-stretch gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+    <div className="grid shrink-0 items-stretch gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
       <section
         aria-label="รายงานที่จะย้าย"
         className="grid min-w-0 content-start gap-1.5 rounded-lg border border-border bg-muted/25 p-3"

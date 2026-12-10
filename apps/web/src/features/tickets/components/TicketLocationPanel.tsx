@@ -25,10 +25,12 @@ export function TicketLocationPanel({
         </span>
       </div>
       <div className="grid gap-4 p-4 sm:p-5">
-        <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
-          {summary}
-        </p>
-        <div className="grid gap-2.5 border-t border-border pt-4">
+        {summary && (
+          <p className="text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">
+            {summary}
+          </p>
+        )}
+        <div className={cn("grid gap-2.5", summary && "border-t border-border pt-4")}>
           <p
             className={cn(
               "flex items-start gap-1.5 text-sm font-medium text-foreground",

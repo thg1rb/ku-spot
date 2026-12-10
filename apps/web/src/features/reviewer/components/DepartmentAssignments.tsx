@@ -16,10 +16,16 @@ export function DepartmentStatus({ assignment }: { assignment?: TicketDepartment
     );
   const Icon = assignment.isCompleted ? CheckCircle2 : Clock;
   return (
-    <Badge variant="outline" data-tone={assignment.isCompleted ? "success" : "neutral"}>
-      <Icon aria-hidden="true" />
+    <span
+      className={
+        assignment.isCompleted
+          ? "inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-success)]"
+          : "inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+      }
+    >
+      <Icon className="size-3.5 shrink-0" aria-hidden="true" />
       {assignment.isCompleted ? "เสร็จสิ้นแล้ว" : "กำลังดำเนินการ"}
-    </Badge>
+    </span>
   );
 }
 

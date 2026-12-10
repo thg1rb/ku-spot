@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { Building2, Pencil, X } from "lucide-react";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -72,14 +71,12 @@ export function DepartmentManager({
             <Building2 aria-hidden="true" className="size-4 shrink-0 text-primary" />
             จัดการหน่วยงาน
           </h2>
-          <Badge variant="outline" className="tabular-nums">
+          <span className="text-xs font-medium text-muted-foreground tabular-nums">
             {inEditMode ? ids.length : assignments.length} หน่วยงาน
-          </Badge>
+          </span>
         </div>
         {inEditMode ? (
-          <Badge variant="outline" data-tone="info">
-            กำลังแก้ไข
-          </Badge>
+          <span className="text-xs font-medium text-primary">กำลังแก้ไข</span>
         ) : (
           <Button
             type="button"

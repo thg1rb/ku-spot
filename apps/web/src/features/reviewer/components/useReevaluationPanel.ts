@@ -103,6 +103,7 @@ export function useReevaluationPanel({ ticket, departments, disabled, reload }: 
 
   const suggestedDeptList = initialSuggestedDepts.map(deptName).join(" · ");
   const currentDeptList = currentDeptIds.map(deptName).join(" · ");
+  const departmentsChanged = haveDepartmentSetsChanged(currentDeptIds, initialSuggestedDepts);
 
   return {
     headingId,
@@ -117,7 +118,14 @@ export function useReevaluationPanel({ ticket, departments, disabled, reload }: 
     submitDecision,
     suggestedDeptList,
     currentDeptList,
+    departmentsChanged,
   };
+}
+
+function haveDepartmentSetsChanged(currentIds: string[], suggestedIds: string[]) {
+  const current = new Set(currentIds);
+  const suggested = new Set(suggestedIds);
+  return current.size !== suggested.size || [...suggested].some((id) => !current.has(id));
 }
 
 function validateReevaluation(
