@@ -98,7 +98,7 @@ func TestReportAdapterGatewayResults(t *testing.T) {
 		case "/v1/triage/embed-ticket":
 			body = `{"blended_embedding":{"model":"embedding","text_version":"v1","dimensions":1,"values":[0.25]}}`
 		case "/v1/triage/summarize-ticket", "/v1/triage/merge-tickets":
-			body = `{"ticket_title":"New title","ticket_description":"New summary","model":"model","classification":{"category_code":"cat"},"recommended_departments":[{"department_code":"dept"}],"severity":{"level":"LOW","confidence":0.8}}`
+			body = `{"ticket_title":"New title","ticket_description":"New summary","model":"model","classification":{"category_code":"cat"},"recommended_departments":[{"department_code":"dept"}],"severity":{"level":"CRITICAL","risk_score":1.2,"factors":{"safety_risk":3,"operational_impact":0,"affected_scope":0,"urgency":0},"safety_override_triggered":true,"confidence":0.8}}`
 		default:
 			http.NotFound(w, r)
 			return
@@ -117,13 +117,14 @@ func TestReportAdapterGatewayResults(t *testing.T) {
 	if err != nil || embedded.Model != "embedding" {
 		t.Fatalf("embedding = %+v, %v", embedded, err)
 	}
-	if _, err := adapter.SummarizeTicket(ctx, review.ReevaluationInput{}); err != nil {
-		t.Fatal(err)
+	want := bootstrapSeverityDetails("CRITICAL")
+	if got, err := adapter.SummarizeTicket(ctx, review.ReevaluationInput{}); err != nil || got.SeverityDetails != want {
+		t.Fatalf("summarize severity details = %+v, %v", got.SeverityDetails, err)
 	}
-	if _, err := adapter.MergeTickets(ctx, review.MergePreviewInput{}); err != nil {
-		t.Fatal(err)
+	if got, err := adapter.MergeTickets(ctx, review.MergePreviewInput{}); err != nil || got.SeverityDetails != want {
+		t.Fatalf("merge severity details = %+v, %v", got.SeverityDetails, err)
 	}
-	if _, err := adapter.PreviewSplitTickets(ctx, review.SplitPreviewInput{}); err != nil {
-		t.Fatal(err)
+	if got, err := adapter.PreviewSplitTickets(ctx, review.SplitPreviewInput{}); err != nil || got.SeverityDetails != want {
+		t.Fatalf("split severity details = %+v, %v", got.SeverityDetails, err)
 	}
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { SeverityAssessmentBreakdown } from "@/components/shared/SeverityAssessmentBreakdown";
 import { useId } from "react";
 import { ArrowDownToLine, ChevronDown, ChevronUp, GitMerge } from "lucide-react";
 import { SeverityBadge } from "@/components/shared/Badges";
@@ -287,22 +288,11 @@ function RecommendationDetails({
           {run.severityRationale}
         </p>
       )}
-      {detailed?.severityDetails && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="font-medium text-foreground">คะแนนความเสี่ยง:</span>
-          <span className="tabular-nums">{detailed.severityDetails.riskScore.toFixed(1)}/3.0</span>
-          <span className="tabular-nums">
-            ความปลอดภัย {detailed.severityDetails.factors.safetyRisk}/3 · ผลกระทบ{" "}
-            {detailed.severityDetails.factors.operationalImpact}/3 · ขอบเขต{" "}
-            {detailed.severityDetails.factors.affectedScope}/3 · ความเร่งด่วน{" "}
-            {detailed.severityDetails.factors.urgency}/3
-          </span>
-          {detailed.severityDetails.safetyOverrideTriggered && (
-            <Badge variant="outline" data-tone="warning">
-              ยกระดับด้านความปลอดภัย
-            </Badge>
-          )}
-        </div>
+      {detailed?.severityDetails && run.suggestedSeverity && (
+        <SeverityAssessmentBreakdown
+          level={run.suggestedSeverity}
+          details={detailed.severityDetails}
+        />
       )}
       {detailedDepts.some((item) => item.reason) && (
         <div className="grid gap-1">

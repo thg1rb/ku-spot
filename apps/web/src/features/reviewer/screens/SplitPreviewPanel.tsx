@@ -1,5 +1,5 @@
+import { SeverityAssessmentBreakdown } from "@/components/shared/SeverityAssessmentBreakdown";
 import { Bot, RefreshCw } from "lucide-react";
-import { SeverityBadge } from "@/components/shared/Badges";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -86,7 +86,10 @@ function SplitPreviewSuggestion({
       <p className="font-semibold">{data.suggestedTitle}</p>
       <p className="whitespace-pre-wrap">{data.suggestedSummary}</p>
       <div className="flex flex-wrap items-center gap-1.5">
-        <SeverityBadge level={data.suggestedSeverity} />
+        <SeverityAssessmentBreakdown
+          level={data.suggestedSeverity}
+          details={data.severityDetails}
+        />
         {data.severityConfidence !== null && (
           <Badge variant="outline" className="tabular-nums">
             ความมั่นใจ {Math.round(data.severityConfidence * 100)}%

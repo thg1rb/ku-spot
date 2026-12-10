@@ -13,7 +13,7 @@ import (
 //go:embed *.sql
 var files embed.FS
 
-// Versions returns the Goose SQL versions shipped with this API build.
+// Versions returns the Goose SQL versions (including the severity snapshot) shipped with this API build.
 func Versions() ([]int64, error) {
 	return readVersions(files)
 }

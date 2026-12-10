@@ -129,7 +129,7 @@ func (s *Service) DepartmentDetail(ctx context.Context, actor identity.User, num
 			last = false
 		}
 	}
-	return DepartmentDetail{TicketDetail: t, MyAssignment: mine,
+	return DepartmentDetail{TicketDetail: t, SeverityAssessment: t.SavedSeverityAssessment, MyAssignment: mine,
 		IsLastIncompleteDepartment: last, ConfirmedReportCount: t.ReportCount}, nil
 }
 

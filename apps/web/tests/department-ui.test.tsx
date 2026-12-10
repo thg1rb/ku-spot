@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { computeSeverity } from "@/lib/domain/severity";
+
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -25,6 +27,12 @@ const ticket: DepartmentTicket = {
   summary: "Lighting issue",
   status: "CONFIRMED",
   severity: "HIGH",
+  severityAssessment: computeSeverity({
+    safetyRisk: 2,
+    operationalImpact: 2,
+    affectedScope: 2,
+    urgency: 2,
+  }),
   categoryId: "cat",
   categoryName: "Electrical",
   location: { locationId: null, locationName: "Gate", lat: 13.85, lng: 100.56, detailNote: null },
@@ -136,6 +144,14 @@ it("uses caller-eligible items and summary counts in both tabs", async () => {
   );
   await screen.findByText("ไม่พบงานที่ตรงกับเงื่อนไข");
   expect(screen.queryByText("—")).toBeNull();
+});
+
+it("shows the saved severity assessment to assigned Department Staff", async () => {
+  fetchWith(() => Response.json(ticket));
+  open(<DepartmentTicketScreen ticketNumber={ticket.ticketNumber} />);
+  const assessment = await screen.findByRole("region", { name: "การประเมินความรุนแรง" });
+  expect(within(assessment).getByText("เสี่ยงบาดเจ็บ / เสียหาย")).toBeTruthy();
+  expect(within(assessment).getByText(/2.00\/3.00/)).toBeTruthy();
 });
 
 it("denies a self-reported workspace ticket and links to its public detail", async () => {

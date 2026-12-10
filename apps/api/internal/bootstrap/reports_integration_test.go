@@ -454,8 +454,8 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 		t.Fatalf("expected stale run marked FAILED, got %q (%v)", sweptStatus, err)
 	}
 	ticketID := uuid.NewString()
-	exec(`INSERT INTO tickets (id,ticket_number,title,summary,category_id,severity,location_name,lat,lng,confirmed_by)
-		SELECT ?, 'TKT-2027-00001', 'Walkway', 'Broken walkway', id, 'HIGH', 'Campus Gate', 13.85, 100.56, ?
+	exec(`INSERT INTO tickets (id,ticket_number,title,summary,category_id,severity,location_name,lat,lng,confirmed_by,safety_risk,operational_impact,affected_scope,urgency,risk_score,safety_override_triggered,severity_policy_snapshot)
+		SELECT ?, 'TKT-2027-00001', 'Walkway', 'Broken walkway', id, 'HIGH', 'Campus Gate', 13.85, 100.56, ?,2,2,2,2,2,false,'{"weights":{"safetyRisk":0.4,"operationalImpact":0.25,"affectedScope":0.2,"urgency":0.15},"thresholds":{"medium":0.8,"high":1.6,"critical":2.35},"safetyOverride":true}'
 		FROM categories ORDER BY id LIMIT 1`, ticketID, reviewerID)
 	exec("UPDATE reports SET status='CONFIRMED',ticket_id=? WHERE id=?", ticketID, direct.ID)
 	public := send(t, app, "GET", images+"/"+publicImage.ID, "")

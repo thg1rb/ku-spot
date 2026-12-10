@@ -1,3 +1,4 @@
+import { completeSeverityFactors } from "@/lib/domain/severity";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -63,8 +64,13 @@ export function useReportDecision(input: DecisionInput & { reloadTargets: () => 
 
 function decisionValidation({ mode, verified, reason, selected, title, summary }: DecisionInput) {
   if (mode === "reject") return rejectionValidation(reason);
-  const { severity, categoryId, departmentIds, reportTitle } = verified;
-  if (!severity || !categoryId || !departmentIds.length || !reportTitle.trim())
+  const { severityFactors, categoryId, departmentIds, reportTitle } = verified;
+  if (
+    !completeSeverityFactors(severityFactors) ||
+    !categoryId ||
+    !departmentIds.length ||
+    !reportTitle.trim()
+  )
     return "กรุณากรอกชื่อรายงาน ประเภท ความรุนแรง และหน่วยงานที่รับผิดชอบ";
   if (mode === "existing" && !selected) return "กรุณาเลือกเรื่องที่เปิดอยู่";
   if (exceedsLength(reportTitle, 200)) return "ชื่อรายงานต้องไม่เกิน 200 ตัวอักษร";
@@ -107,14 +113,14 @@ async function commitDecision(
   { report, mode, verified, reason, selected, title, summary }: DecisionInput,
   router: ReturnType<typeof useRouter>,
 ) {
-  const { reportTitle, categoryId, severity, departmentIds } = verified;
+  const { reportTitle, categoryId, severityFactors, departmentIds } = verified;
   const expectedVersion = report.version;
   if (mode === "reject") {
     await rejectReport(report.id, { expectedVersion, reason });
     toast.success("ปฏิเสธรายงานแล้ว");
     router.push("/reviewer");
-  } else if (severity) {
-    const input = { expectedVersion, reportTitle, categoryId, severity, departmentIds };
+  } else if (completeSeverityFactors(severityFactors)) {
+    const input = { expectedVersion, reportTitle, categoryId, severityFactors, departmentIds };
     const result =
       mode === "existing" && selected
         ? await confirmExistingTicket(report.id, { ...input, targetTicketId: selected.id })

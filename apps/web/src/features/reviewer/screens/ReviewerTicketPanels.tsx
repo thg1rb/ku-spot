@@ -1,5 +1,6 @@
 "use client";
 
+import { SeverityAssessmentBreakdown } from "@/components/shared/SeverityAssessmentBreakdown";
 import { TicketWorkspaceIdentity } from "@/features/tickets/components/TicketWorkspaceIdentity";
 
 import Link from "next/link";
@@ -60,6 +61,10 @@ export function ReviewerTicketHeader({
             }
           />
 
+          <SeverityAssessmentBreakdown
+            level={ticket.severity}
+            details={ticket.severityAssessment}
+          />
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border/70 pt-3.5 text-xs text-muted-foreground tabular-nums">
             <span className="inline-flex items-center gap-1.5">
               <Tag size={14} className="shrink-0" aria-hidden="true" />

@@ -1,3 +1,4 @@
+import { completeSeverityFactors, type PartialSeverityFactors } from "@/lib/domain/severity";
 import { useCallback, useRef, useState, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -11,7 +12,6 @@ import {
 } from "@/lib/api/reviewer";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { isActiveTicket } from "@/lib/domain/permissions";
-import type { Severity } from "@/types/domain";
 import { reviewerErrorIs, reviewerErrorMessage, validReviewerNumber } from "../liveReviewer";
 
 import { isSplitSourceConflict, useSplitPreview } from "./useSplitPreview";
@@ -20,7 +20,7 @@ function useSplitFields() {
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
   const [category, setCategory] = useState("");
-  const [severity, setSeverity] = useState<Severity | "">("");
+  const [severityFactors, setSeverityFactors] = useState<PartialSeverityFactors>({});
   const [departments, setDepartments] = useState<string[]>([]);
   return {
     title,
@@ -29,8 +29,8 @@ function useSplitFields() {
     setSummary,
     category,
     setCategory,
-    severity,
-    setSeverity,
+    severityFactors,
+    setSeverityFactors,
     departments,
     setDepartments,
   };
@@ -86,8 +86,9 @@ export function useSplitWorkspace(ticketNumber: string) {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const { title, summary, category, severity, departments } = fields;
-    if (!ticket || !valid || !severity || busy || writing.current) return;
+    const { title, summary, category, severityFactors, departments } = fields;
+    if (!ticket || !valid || !completeSeverityFactors(severityFactors) || busy || writing.current)
+      return;
     await submitSplit(
       ticket.id,
       {
@@ -96,7 +97,7 @@ export function useSplitWorkspace(ticketNumber: string) {
         title: title.trim(),
         summary: summary.trim(),
         categoryId: category,
-        severity,
+        severityFactors,
         departmentIds: departments,
       },
       {
@@ -144,7 +145,7 @@ export function useSplitWorkspace(ticketNumber: string) {
 
 function splitTargetFields(
   master: ReturnType<typeof useApiResource<Awaited<ReturnType<typeof getPublicMasterData>>>>,
-  { title, summary, severity, category, departments }: ReturnType<typeof useSplitFields>,
+  { title, summary, severityFactors, category, departments }: ReturnType<typeof useSplitFields>,
   currentPreview: ReturnType<typeof useSplitPreview>["currentPreview"],
   primaryID: string,
   ready: boolean,
@@ -163,7 +164,7 @@ function splitTargetFields(
   const valid =
     canSubmit &&
     validSplitFields(
-      { titleLength, summaryLength, severity, category, departments },
+      { titleLength, summaryLength, severityFactors, category, departments },
       categories,
       activeDepartments,
     );
@@ -173,6 +174,7 @@ function splitTargetFields(
     activeDepartments,
     suggestedCategory,
     suggestedDepartments,
+    aiFactors: advice?.severityDetails.factors,
     titleLength,
     summaryLength,
     valid,
@@ -236,7 +238,7 @@ function applySplitSuggestion(
   if (!references || writing) return;
   fields.setTitle(data.suggestedTitle);
   fields.setSummary(data.suggestedSummary);
-  fields.setSeverity(data.suggestedSeverity);
+  fields.setSeverityFactors(data.severityDetails.factors);
   if (data.suggestedCategoryId && categories.some((item) => item.id === data.suggestedCategoryId)) {
     fields.setCategory(data.suggestedCategoryId);
   }
@@ -250,10 +252,10 @@ function validSplitFields(
   {
     titleLength,
     summaryLength,
-    severity,
+    severityFactors,
     category,
     departments,
-  }: Pick<ReturnType<typeof useSplitFields>, "severity" | "category" | "departments"> & {
+  }: Pick<ReturnType<typeof useSplitFields>, "severityFactors" | "category" | "departments"> & {
     titleLength: number;
     summaryLength: number;
   },
@@ -263,7 +265,7 @@ function validSplitFields(
   const hasValidText =
     titleLength > 0 && titleLength <= 200 && summaryLength > 0 && summaryLength <= 5000;
   const hasValidClassification =
-    !!severity &&
+    completeSeverityFactors(severityFactors) &&
     categories.some((item) => item.id === category) &&
     departments.length > 0 &&
     departments.every((id) => activeDepartments.some((item) => item.id === id));

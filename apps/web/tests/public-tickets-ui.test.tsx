@@ -368,6 +368,8 @@ it("renders guest ticket evidence, confirmed report details, and the current pub
   holdTicket = false;
   pendingTicket.resolve(Response.json(ticket));
   await screen.findByText("Inspected gate");
+  expect(screen.queryByText("ความเสี่ยงด้านความปลอดภัย")).toBeNull();
+  expect(screen.queryByText(/คะแนนความเสี่ยง/)).toBeNull();
   expect(screen.getByText("อัปเดตข้อมูลเรื่อง (หมวดหมู่ปัญหา)")).toBeTruthy();
   expect(screen.getByRole("heading", { name: ticket.title })).toBeTruthy();
   expect(screen.getByText(ticket.categoryName)).toBeTruthy();

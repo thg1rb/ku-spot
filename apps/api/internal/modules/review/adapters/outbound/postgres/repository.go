@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	ticketdb "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
 	"strings"
 	"time"
 
@@ -220,6 +221,7 @@ func (r *Repository) images(ctx context.Context, ids []string) (map[string][]app
 }
 
 type ticketRow struct {
+	ticketdb.SeveritySnapshot                                  `gorm:"embedded"`
 	ID, TicketNumber, Title, Summary, CategoryID, CategoryName string
 	Status                                                     ticket.TicketStatus
 	Severity                                                   ticket.Severity
@@ -246,7 +248,7 @@ func summary(row ticketRow, assignments map[string][]app.TicketDepartment, reeva
 		departments = []app.TicketDepartment{}
 	}
 	return app.TicketSummary{ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
-		Status: row.Status, Severity: row.Severity, CategoryID: row.CategoryID, CategoryName: row.CategoryName, Location: row.location(), Departments: departments,
+		Status: row.Status, Severity: row.Severity, SeverityAssessment: row.Assessment(row.Severity), CategoryID: row.CategoryID, CategoryName: row.CategoryName, Location: row.location(), Departments: departments,
 		ConfirmedReportCount: row.ConfirmedReportCount, IsSelfReported: row.IsSelfReported, ThumbnailURL: row.ThumbnailURL, ConfirmedAt: row.ConfirmedAt.UTC(),
 		PendingReevaluation: reevals[row.ID]}
 }

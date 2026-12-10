@@ -36,6 +36,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0024-reviewer-detach-reject-and-void-active-ticket.md](0024-reviewer-detach-reject-and-void-active-ticket.md) | Reviewer Detach and Reject or Void Active Ticket | Accepted |
 | [0025-department-work-filter-and-undo-completion.md](0025-department-work-filter-and-undo-completion.md) | Department Work Filter and Undo Completion | Accepted |
 | [0026-code-quality-sonarqube-and-audit-pipeline.md](0026-code-quality-sonarqube-and-audit-pipeline.md) | Code Quality and SonarQube Audit Pipeline | Accepted. Wave 5 static checks enforced. |
+| [0027-factor-based-severity-assessment.md](0027-factor-based-severity-assessment.md) | Factor-Based Severity Assessment | Accepted. |
 
 ## Template
 

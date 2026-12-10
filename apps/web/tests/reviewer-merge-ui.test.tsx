@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { computeSeverity } from "@/lib/domain/severity";
+
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -69,6 +71,12 @@ const sourceTicket: ReviewerTicketDetail = {
   summary: "Water dripping near gate",
   status: "IN_PROGRESS",
   severity: "MEDIUM",
+  severityAssessment: computeSeverity({
+    safetyRisk: 2,
+    operationalImpact: 0,
+    affectedScope: 0,
+    urgency: 0,
+  }),
   categoryId: "cat-2",
   categoryName: "ประปา",
   location: {
@@ -109,6 +117,12 @@ const targetTicket: ReviewerTicketDetail = {
   title: "Burst water pipe at Gate 1",
   summary: "Flooding on walkway",
   severity: "HIGH",
+  severityAssessment: computeSeverity({
+    safetyRisk: 2,
+    operationalImpact: 2,
+    affectedScope: 2,
+    urgency: 2,
+  }),
   departments: [
     {
       departmentId: deptA.id,
@@ -209,6 +223,12 @@ it("pre-fills source ticket, applies AI merge preview, warns on auto-resolve, an
         suggestedSummary: "Combined leak and burst at Gate 1",
         suggestedCategoryId: "cat-2",
         suggestedSeverity: "CRITICAL",
+        severityDetails: computeSeverity({
+          safetyRisk: 3,
+          operationalImpact: 2,
+          affectedScope: 2,
+          urgency: 2,
+        }),
         recommendedDepartmentIds: ["dept-a"],
         keywords: ["ท่อน้ำแตก", "น้ำท่วมขัง"],
         rationale: "น้ำไหลท่วมทางเดินหลัก",
@@ -259,7 +279,7 @@ it("pre-fills source ticket, applies AI merge preview, warns on auto-resolve, an
       title: "AI Merged Pipe Burst",
       summary: "Combined leak and burst at Gate 1",
       categoryId: "cat-2",
-      severity: "CRITICAL",
+      severityFactors: { safetyRisk: 3, operationalImpact: 2, affectedScope: 2, urgency: 2 },
       departmentIds: ["dept-a"],
     }),
   );
@@ -778,6 +798,12 @@ const splitAdvice = {
   suggestedSummary: "AI summary",
   suggestedCategoryId: "cat-1",
   suggestedSeverity: "HIGH",
+  severityDetails: computeSeverity({
+    safetyRisk: 2,
+    operationalImpact: 2,
+    affectedScope: 2,
+    urgency: 2,
+  }),
   severityConfidence: 0.81,
   rationale: "เหตุผลจากรายงาน",
   recommendedDepartmentIds: [deptA.id],
@@ -875,7 +901,7 @@ it("enforces Split selection and location, ignores stale AI, and submits after a
     title: "Manual title",
     summary: "AI summary",
     categoryId: "cat-1",
-    severity: "HIGH",
+    severityFactors: { safetyRisk: 2, operationalImpact: 2, affectedScope: 2, urgency: 2 },
     departmentIds: [deptA.id],
   });
 });

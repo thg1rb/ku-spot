@@ -155,6 +155,7 @@ type PublicActivity struct {
 }
 
 type TicketAIReevaluation struct {
+	SeverityDetails          *ticket.SeverityDetails `json:"severityDetails"`
 	ID                       string                  `json:"id"`
 	TicketID                 string                  `json:"ticketId"`
 	TriggeredByReportID      string                  `json:"triggeredByReportId"`
@@ -173,21 +174,22 @@ type TicketAIReevaluation struct {
 }
 
 type TicketSummary struct {
-	ID                   string                `json:"id"`
-	TicketNumber         string                `json:"ticketNumber"`
-	Title                string                `json:"title"`
-	Summary              string                `json:"summary"`
-	Status               ticket.TicketStatus   `json:"status"`
-	Severity             ticket.Severity       `json:"severity"`
-	CategoryID           string                `json:"categoryId"`
-	CategoryName         string                `json:"categoryName"`
-	Location             Location              `json:"location"`
-	Departments          []TicketDepartment    `json:"departments"`
-	ConfirmedReportCount int64                 `json:"confirmedReportCount"`
-	IsSelfReported       bool                  `json:"isSelfReported"`
-	ThumbnailURL         *string               `json:"thumbnailUrl"`
-	ConfirmedAt          time.Time             `json:"confirmedAt"`
-	PendingReevaluation  *TicketAIReevaluation `json:"pendingReevaluation"`
+	SeverityAssessment   ticket.SeverityAssessment `json:"severityAssessment"`
+	ID                   string                    `json:"id"`
+	TicketNumber         string                    `json:"ticketNumber"`
+	Title                string                    `json:"title"`
+	Summary              string                    `json:"summary"`
+	Status               ticket.TicketStatus       `json:"status"`
+	Severity             ticket.Severity           `json:"severity"`
+	CategoryID           string                    `json:"categoryId"`
+	CategoryName         string                    `json:"categoryName"`
+	Location             Location                  `json:"location"`
+	Departments          []TicketDepartment        `json:"departments"`
+	ConfirmedReportCount int64                     `json:"confirmedReportCount"`
+	IsSelfReported       bool                      `json:"isSelfReported"`
+	ThumbnailURL         *string                   `json:"thumbnailUrl"`
+	ConfirmedAt          time.Time                 `json:"confirmedAt"`
+	PendingReevaluation  *TicketAIReevaluation     `json:"pendingReevaluation"`
 }
 
 type TicketDetail struct {

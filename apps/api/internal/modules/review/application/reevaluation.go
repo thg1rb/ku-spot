@@ -56,6 +56,7 @@ type ReevaluationInput struct {
 }
 
 type ReevaluationOutput struct {
+	SeverityDetails          ticket.SeverityDetails
 	SuggestedTitle           string
 	SuggestedSummary         string
 	SuggestedSeverity        ticket.Severity
@@ -81,11 +82,12 @@ type ReevaluationStore interface {
 }
 
 type ApplyReevaluationInput struct {
-	Action        string           `json:"action"`
-	Title         *string          `json:"title,omitempty"`
-	Summary       *string          `json:"summary,omitempty"`
-	Severity      *ticket.Severity `json:"severity,omitempty"`
-	DepartmentIDs []string         `json:"departmentIds,omitempty"`
+	assessment      *ticket.SeverityAssessment
+	Action          string              `json:"action"`
+	Title           *string             `json:"title,omitempty"`
+	Summary         *string             `json:"summary,omitempty"`
+	SeverityFactors SeverityFactorInput `json:"severityFactors,omitempty"`
+	DepartmentIDs   []string            `json:"departmentIds,omitempty"`
 }
 
 func (s *Service) SetReevaluation(store ReevaluationStore, summarizer TicketSummarizer) {
@@ -160,6 +162,13 @@ func (s *Service) ApplyReevaluation(ctx context.Context, actor identity.User, ti
 	if in.Action != "apply" && in.Action != "dismiss" {
 		return DepartmentResult{}, domain.ErrInvalid
 	}
+	if in.SeverityFactors != (SeverityFactorInput{}) {
+		assessment, err := in.SeverityFactors.assessment()
+		if err != nil {
+			return DepartmentResult{}, err
+		}
+		in.assessment = &assessment
+	}
 	if s.reevalStore == nil {
 		return DepartmentResult{}, apperror.Unavailable
 	}
@@ -202,19 +211,19 @@ func (s *Service) applyFreshReevaluation(
 	ctx context.Context, actor identity.User, t *ticket.Ticket, reevalID string, reeval TicketAIReevaluation,
 	in ApplyReevaluationInput, now time.Time,
 ) error {
-	nextTitle, nextSummary, nextSeverity, nextDepts, err := s.resolveApplyFields(ctx, t, reeval, in)
+	nextTitle, nextSummary, assessment, nextDepts, err := s.resolveApplyFields(ctx, t, reeval, in)
 	if err != nil {
 		return err
 	}
 	before := map[string]any{
-		"title": t.Title, "summary": t.Summary, "severity": t.Severity,
+		"title": t.Title, "summary": t.Summary, "severity": t.Severity, "severityAssessment": t.SeverityAssessment,
 	}
 	if _, err := s.applyDepartmentReplacement(ctx, actor, t, nextDepts, now); err != nil {
 		return err
 	}
 	t.Title = nextTitle
 	t.Summary = nextSummary
-	t.Severity = nextSeverity
+	t.SetSeverity(assessment)
 	t.UpdatedAt = now
 	if err := s.tickets.SaveState(ctx, *t); err != nil {
 		return err
@@ -227,7 +236,7 @@ func (s *Service) applyFreshReevaluation(
 		"ticketRevision": reeval.TicketRevision,
 		"before":         before,
 		"after": map[string]any{
-			"title": t.Title, "summary": t.Summary, "severity": t.Severity, "departmentIds": nextDepts,
+			"title": t.Title, "summary": t.Summary, "severity": t.Severity, "severityAssessment": t.SeverityAssessment, "departmentIds": nextDepts,
 		},
 	}); err != nil {
 		return err
@@ -235,33 +244,33 @@ func (s *Service) applyFreshReevaluation(
 	return nil
 }
 
-func (s *Service) resolveApplyFields(ctx context.Context, t *ticket.Ticket, reeval TicketAIReevaluation, in ApplyReevaluationInput) (string, string, ticket.Severity, []string, error) {
+func (s *Service) resolveApplyFields(ctx context.Context, t *ticket.Ticket, reeval TicketAIReevaluation, in ApplyReevaluationInput) (string, string, ticket.SeverityAssessment, []string, error) {
 	rawTitle := reevaluationValue(in.Title, reeval.SuggestedTitle, t.Title)
 	nextTitle, err := domain.RequiredText(rawTitle, 200)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", ticket.SeverityAssessment{}, nil, err
 	}
 
 	rawSummary := reevaluationValue(in.Summary, reeval.SuggestedSummary, t.Summary)
 	nextSummary, err := domain.RequiredText(rawSummary, 5000)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", ticket.SeverityAssessment{}, nil, err
 	}
 
-	nextSeverity := reevaluationValue(in.Severity, reeval.SuggestedSeverity, t.Severity)
-	if !nextSeverity.Valid() {
-		return "", "", "", nil, domain.ErrInvalid
+	assessment, err := reevaluationAssessment(reeval, in.assessment)
+	if err != nil {
+		return "", "", ticket.SeverityAssessment{}, nil, err
 	}
 
 	nextDepts, err := s.reevaluationDepartmentIDs(ctx, t.ID, in.DepartmentIDs, reeval.RecommendedDepartmentIDs)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", ticket.SeverityAssessment{}, nil, err
 	}
 	distinctDepts, err := ticket.DistinctDepartments(nextDepts)
 	if err != nil {
-		return "", "", "", nil, err
+		return "", "", ticket.SeverityAssessment{}, nil, err
 	}
-	return nextTitle, nextSummary, nextSeverity, distinctDepts, nil
+	return nextTitle, nextSummary, assessment, distinctDepts, nil
 }
 
 // FailStaleReevaluations sweeps pending re-evaluations older than cutoff to FAILED.

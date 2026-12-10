@@ -115,6 +115,7 @@ type Activity struct {
 }
 
 type TicketDetail struct {
+	SavedSeverityAssessment domain.SeverityAssessment `json:"-"`
 	TicketCard
 	ResolutionSummary *string    `json:"resolutionSummary"`
 	PublicActivities  []Activity `json:"publicActivities"`
@@ -159,6 +160,7 @@ type DepartmentList struct {
 }
 
 type DepartmentDetail struct {
+	SeverityAssessment domain.SeverityAssessment `json:"severityAssessment"`
 	TicketDetail
 	MyAssignment               Department `json:"myAssignment"`
 	IsSelfReported             bool       `json:"isSelfReported"`

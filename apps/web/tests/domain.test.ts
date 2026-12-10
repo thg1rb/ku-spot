@@ -6,7 +6,6 @@ import {
   campusBounds,
   imageError,
   inCampus,
-  isSeverity,
   reportErrors,
   sameDepartmentSelection,
   usernameError,
@@ -24,11 +23,7 @@ it("recognizes active tickets and the exclusive administrator role", () => {
   expect(isExclusiveAdmin(null)).toBe(false);
 });
 
-it("recognizes severities and compares department selections by membership", () => {
-  for (const severity of ["CRITICAL", "HIGH", "MEDIUM", "LOW"]) {
-    expect(isSeverity(severity)).toBe(true);
-  }
-  expect(isSeverity("unknown")).toBe(false);
+it("compares department selections by membership", () => {
   expect(sameDepartmentSelection(["a", "b"], ["b", "a"])).toBe(true);
   expect(sameDepartmentSelection(["a"], ["b"])).toBe(false);
 });

@@ -44,6 +44,7 @@ type Ticket struct {
 	Status               TicketStatus
 	CategoryID           string
 	Severity             Severity
+	SeverityAssessment   SeverityAssessment
 	Location             report.Location
 	ConfirmedBy          string
 	ConfirmedAt          time.Time

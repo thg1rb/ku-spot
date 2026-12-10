@@ -1960,7 +1960,7 @@ paths:
       operationId: updateReviewerTicketMetadata
       tags: [Reviewer]
       summary: "Edit Active Ticket metadata"
-      description: "Replaces Ticket title, summary, category and severity for an eligible Reviewer. Identical validated values preserve the timestamp and revision. Changed values invalidate pending AI re-evaluations and queue a best-effort embedding refresh after commit."
+      description: "Replaces Ticket title, summary, category and severity factors for an eligible Reviewer. The API computes severity and persists the assessment. Identical validated values preserve the timestamp and revision. Changed values invalidate pending AI re-evaluations and queue a best-effort embedding refresh after commit."
       security:
       - cookieAuth: []
       parameters:
@@ -2169,7 +2169,7 @@ paths:
       operationId: applyTicketReevaluation
       tags: [Reviewer]
       summary: "Apply or dismiss a pending ticket AI re-evaluation"
-      description: "Reviewer applies AI suggestions (optionally edited) or dismisses a pending TicketAIReevaluation. Enforces row lock, active ticket, separation of duties, latest revision, and UC-REV-006 department auto-resolution rules."
+      description: "Reviewer applies AI suggestions (optionally edited) or dismisses a pending TicketAIReevaluation. Enforces row lock, active ticket, separation of duties, latest revision, and UC-REV-006 department auto-resolution rules. Apply returns 422 VALIDATION_ERROR when the completed run lacks severity details and the Reviewer omits severityFactors."
       security:
       - cookieAuth: []
       parameters:
@@ -3785,13 +3785,14 @@ components:
     DepartmentTicketDetail:
       type: object
       additionalProperties: false
-      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt", "resolutionSummary", "publicActivities", "myAssignment", "isSelfReported", "isLastIncompleteDepartment", "confirmedReportCount"]
+      required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt", "resolutionSummary", "publicActivities", "myAssignment", "isSelfReported", "isLastIncompleteDepartment", "confirmedReportCount", "severityAssessment"]
       properties:
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string"}
         title: {"type": "string"}
         status: {"$ref": "#/components/schemas/TicketStatus"}
         severity: {"$ref": "#/components/schemas/Severity"}
+        severityAssessment: {"$ref": "#/components/schemas/SeverityAssessment"}
         categoryId: {"type": "string", "format": "uuid"}
         categoryName: {"type": "string"}
         reportCount: {"type": "integer", "minimum": 0}
@@ -3944,7 +3945,7 @@ components:
     ReviewerTicketSummary:
       type: object
       additionalProperties: false
-      required: ["id", "ticketNumber", "title", "summary", "status", "severity", "categoryId", "categoryName", "location", "departments", "confirmedReportCount", "isSelfReported", "thumbnailUrl", "confirmedAt", "pendingReevaluation"]
+      required: ["id", "ticketNumber", "title", "summary", "status", "severity", "categoryId", "categoryName", "location", "departments", "confirmedReportCount", "isSelfReported", "thumbnailUrl", "confirmedAt", "pendingReevaluation", "severityAssessment"]
       properties:
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}
@@ -3952,6 +3953,7 @@ components:
         summary: {"type": "string", "minLength": 1, "maxLength": 5000}
         status: {"$ref": "#/components/schemas/TicketStatus"}
         severity: {"$ref": "#/components/schemas/Severity"}
+        severityAssessment: {"$ref": "#/components/schemas/SeverityAssessment"}
         categoryName: {"type": "string"}
         categoryId: {"type": "string", "format": "uuid"}
         location: {"$ref": "#/components/schemas/ReviewerLocation"}
@@ -3971,7 +3973,7 @@ components:
     ReviewerTicketDetail:
       type: object
       additionalProperties: false
-      required: ["id", "ticketNumber", "title", "summary", "status", "severity", "categoryId", "categoryName", "location", "departments", "confirmedReportCount", "isSelfReported", "thumbnailUrl", "confirmedAt", "pendingReevaluation", "reports", "publicActivities", "reevaluationRevision", "resolvedAt", "resolutionSummary"]
+      required: ["id", "ticketNumber", "title", "summary", "status", "severity", "categoryId", "categoryName", "location", "departments", "confirmedReportCount", "isSelfReported", "thumbnailUrl", "confirmedAt", "pendingReevaluation", "reports", "publicActivities", "reevaluationRevision", "resolvedAt", "resolutionSummary", "severityAssessment"]
       properties:
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}
@@ -3979,6 +3981,7 @@ components:
         summary: {"type": "string", "minLength": 1, "maxLength": 5000}
         status: {"$ref": "#/components/schemas/TicketStatus"}
         severity: {"$ref": "#/components/schemas/Severity"}
+        severityAssessment: {"$ref": "#/components/schemas/SeverityAssessment"}
         categoryName: {"type": "string"}
         categoryId: {"type": "string", "format": "uuid"}
         location: {"$ref": "#/components/schemas/ReviewerLocation"}
@@ -3996,24 +3999,24 @@ components:
     ConfirmNewTicketRequest:
       type: object
       additionalProperties: false
-      required: ["expectedVersion", "categoryId", "severity", "departmentIds", "title", "summary"]
+      required: ["expectedVersion", "categoryId", "severityFactors", "departmentIds", "title", "summary"]
       properties:
         expectedVersion: {"type": "integer", "minimum": 1}
         reportTitle: {"type": "string", "minLength": 1, "maxLength": 200, "nullable": true}
         categoryId: {"type": "string", "format": "uuid"}
-        severity: {"$ref": "#/components/schemas/Severity"}
+        severityFactors: {"$ref": "#/components/schemas/SeverityFactors"}
         departmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1}
         title: {"type": "string", "minLength": 1, "maxLength": 200}
         summary: {"type": "string", "minLength": 1, "maxLength": 5000}
     ConfirmExistingTicketRequest:
       type: object
       additionalProperties: false
-      required: ["expectedVersion", "categoryId", "severity", "departmentIds", "targetTicketId"]
+      required: ["expectedVersion", "categoryId", "severityFactors", "departmentIds", "targetTicketId"]
       properties:
         expectedVersion: {"type": "integer", "minimum": 1}
         reportTitle: {"type": "string", "minLength": 1, "maxLength": 200, "nullable": true}
         categoryId: {"type": "string", "format": "uuid"}
-        severity: {"$ref": "#/components/schemas/Severity"}
+        severityFactors: {"$ref": "#/components/schemas/SeverityFactors"}
         departmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1}
         targetTicketId: {"type": "string", "format": "uuid"}
     RejectReportRequest:
@@ -4026,15 +4029,15 @@ components:
     UpdateReviewerTicketMetadataRequest:
       type: object
       additionalProperties: false
-      required: [title, summary, categoryId, severity]
+      required: [title, summary, categoryId, severityFactors]
       properties:
         title: {type: string, description: "1–200 Unicode characters after trimming."}
         summary: {type: string, description: "1–5000 Unicode characters after trimming."}
         categoryId: {type: string, format: uuid, description: "UUID of an active category."}
-        severity: {"$ref": "#/components/schemas/Severity"}
+        severityFactors: {"$ref": "#/components/schemas/SeverityFactors"}
     UpdateReviewerTicketMetadataResponse:
       type: object
-      required: [ticketId, ticketNumber, title, summary, categoryId, categoryName, severity, reevaluationRevision, updatedAt]
+      required: [ticketId, ticketNumber, title, summary, categoryId, categoryName, severity, reevaluationRevision, updatedAt, "severityAssessment"]
       properties:
         ticketId: {type: string, format: uuid}
         ticketNumber: {type: string, pattern: "^TKT-[0-9]{4}-[0-9]{5}$"}
@@ -4043,6 +4046,7 @@ components:
         categoryId: {type: string, format: uuid}
         categoryName: {type: string}
         severity: {"$ref": "#/components/schemas/Severity"}
+        severityAssessment: {"$ref": "#/components/schemas/SeverityAssessment"}
         reevaluationRevision: {type: integer, minimum: 0}
         updatedAt: {type: string, format: date-time}
     UpdateTicketDepartmentsRequest:
@@ -4054,23 +4058,31 @@ components:
     TicketAIReevaluation:
       type: object
       additionalProperties: false
-      required: ["id", "ticketId", "triggeredByReportId", "ticketRevision", "status", "isOutdated", "suggestedTitle", "suggestedSummary", "suggestedSeverity", "recommendedDepartmentIds", "rationale", "modelVersion", "errorMessage", "isReviewed", "createdAt"]
+      required: ["id", "ticketId", "triggeredByReportId", "ticketRevision", "status", "isOutdated", "suggestedTitle", "suggestedSummary", "suggestedSeverity", "recommendedDepartmentIds", "rationale", "modelVersion", "errorMessage", "isReviewed", "createdAt", "severityDetails"]
       properties:
         id: {"type": "string", "format": "uuid"}
         ticketId: {"type": "string", "format": "uuid"}
         triggeredByReportId: {"type": "string", "format": "uuid"}
         ticketRevision: {"type": "integer", "minimum": 1}
-        status: {"$ref": "#/components/schemas/AIAnalysisStatus"}
+        status: {"type": "string", "enum": ["PENDING", "COMPLETED", "FAILED"]}
         isOutdated: {"type": "boolean"}
         suggestedTitle: {"type": "string", "minLength": 1, "maxLength": 200, "nullable": true}
         suggestedSummary: {"type": "string", "minLength": 1, "maxLength": 5000, "nullable": true}
         suggestedSeverity: {"nullable": true, "allOf": [{"$ref": "#/components/schemas/Severity"}]}
+        severityDetails: {"type": "object", "nullable": true, "description": "Present for COMPLETED and null for PENDING or FAILED."}
         recommendedDepartmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}}
         rationale: {"type": "string", "nullable": true}
         modelVersion: {"type": "string", "nullable": true}
         errorMessage: {"type": "string", "nullable": true}
         isReviewed: {"type": "boolean"}
         createdAt: {"type": "string", "format": "date-time"}
+      oneOf:
+        - properties:
+            status: {type: string, enum: [COMPLETED]}
+            severityDetails: {$ref: "#/components/schemas/TicketSeverityDetails"}
+        - properties:
+            status: {type: string, enum: [PENDING, FAILED]}
+            severityDetails: {type: object, nullable: true, enum: [null]}
     ApplyTicketReevaluationRequest:
       type: object
       additionalProperties: false
@@ -4079,7 +4091,7 @@ components:
         action: {"type": "string", "enum": ["apply", "dismiss"]}
         title: {"type": "string", "minLength": 1, "maxLength": 200}
         summary: {"type": "string", "minLength": 1, "maxLength": 5000}
-        severity: {"$ref": "#/components/schemas/Severity"}
+        severityFactors: {"$ref": "#/components/schemas/SeverityFactors"}
         departmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1}
     MergeTicketsPreviewRequest:
       type: object
@@ -4125,18 +4137,19 @@ components:
     MoveReportRequest: {"type": "object", "required": ["targetTicketId"], "properties": {"targetTicketId": {"type": "string", "format": "uuid"}}, "additionalProperties": false}
     MoveReportResponse: {"type": "object", "required": ["reportId", "reportNumber", "sourceTicketId", "sourceTicketNumber", "targetTicketId", "targetTicketNumber"], "properties": {"reportId": {"type": "string", "format": "uuid"}, "reportNumber": {"type": "string"}, "sourceTicketId": {"type": "string", "format": "uuid"}, "sourceTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}, "targetTicketId": {"type": "string", "format": "uuid"}, "targetTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}}, "additionalProperties": false}
     SplitPreviewRequest: {"type": "object", "required": ["reportIds"], "properties": {"reportIds": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uuid"}}}, "additionalProperties": false}
-    SplitPreviewResponse: {"type": "object", "required": ["suggestedTitle", "suggestedSummary", "suggestedCategoryId", "suggestedSeverity", "recommendedDepartmentIds", "keywords", "rationale", "modelVersion", "severityConfidence"], "properties": {"suggestedTitle": {"type": "string"}, "suggestedSummary": {"type": "string"}, "suggestedCategoryId": {"type": "string", "nullable": true, "format": "uuid"}, "suggestedSeverity": {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}, "recommendedDepartmentIds": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "keywords": {"type": "array", "items": {"type": "string"}}, "rationale": {"type": "string", "nullable": true}, "modelVersion": {"type": "string", "nullable": true}, "severityConfidence": {"type": "number", "nullable": true, "minimum": 0, "maximum": 1}}, "additionalProperties": false}
-    SplitTicketRequest: {"type": "object", "required": ["reportIds", "primaryLocationReportId", "title", "summary", "categoryId", "severity", "departmentIds"], "properties": {"reportIds": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uuid"}, "uniqueItems": true}, "primaryLocationReportId": {"type": "string", "format": "uuid"}, "title": {"type": "string", "minLength": 1, "maxLength": 200}, "summary": {"type": "string", "minLength": 1, "maxLength": 5000}, "categoryId": {"type": "string", "format": "uuid"}, "severity": {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}, "departmentIds": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uuid"}, "uniqueItems": true}}, "additionalProperties": false}
+    SplitPreviewResponse: {"type": "object", "required": ["suggestedTitle", "suggestedSummary", "suggestedCategoryId", "suggestedSeverity", "recommendedDepartmentIds", "keywords", "rationale", "modelVersion", "severityConfidence", "severityDetails"], "properties": {"suggestedTitle": {"type": "string"}, "suggestedSummary": {"type": "string"}, "suggestedCategoryId": {"type": "string", "nullable": true, "format": "uuid"}, "suggestedSeverity": {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]}, "recommendedDepartmentIds": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "keywords": {"type": "array", "items": {"type": "string"}}, "rationale": {"type": "string", "nullable": true}, "modelVersion": {"type": "string", "nullable": true}, "severityConfidence": {"type": "number", "nullable": true, "minimum": 0, "maximum": 1}, "severityDetails": {"$ref": "#/components/schemas/TicketSeverityDetails"}}, "additionalProperties": false}
+    SplitTicketRequest: {"type": "object", "required": ["reportIds", "primaryLocationReportId", "title", "summary", "categoryId", "severityFactors", "departmentIds"], "properties": {"reportIds": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uuid"}, "uniqueItems": true}, "primaryLocationReportId": {"type": "string", "format": "uuid"}, "title": {"type": "string", "minLength": 1, "maxLength": 200}, "summary": {"type": "string", "minLength": 1, "maxLength": 5000}, "categoryId": {"type": "string", "format": "uuid"}, "departmentIds": {"type": "array", "minItems": 1, "items": {"type": "string", "format": "uuid"}, "uniqueItems": true}, "severityFactors": {"$ref": "#/components/schemas/SeverityFactors"}}, "additionalProperties": false}
     SplitTicketResponse: {"type": "object", "required": ["sourceTicketId", "sourceTicketNumber", "newTicketId", "newTicketNumber", "movedReportCount"], "properties": {"sourceTicketId": {"type": "string", "format": "uuid"}, "sourceTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}, "newTicketId": {"type": "string", "format": "uuid"}, "newTicketNumber": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}, "movedReportCount": {"type": "integer", "minimum": 1}}, "additionalProperties": false}
     MergeTicketsPreviewResponse:
       type: object
       additionalProperties: false
-      required: ["suggestedTitle", "suggestedSummary", "suggestedCategoryId", "suggestedSeverity", "recommendedDepartmentIds", "keywords", "rationale", "modelVersion"]
+      required: ["suggestedTitle", "suggestedSummary", "suggestedCategoryId", "suggestedSeverity", "recommendedDepartmentIds", "keywords", "rationale", "modelVersion", "severityDetails"]
       properties:
         suggestedTitle: {"type": "string"}
         suggestedSummary: {"type": "string"}
         suggestedCategoryId: {"type": "string", "format": "uuid", "nullable": true}
         suggestedSeverity: {"$ref": "#/components/schemas/Severity"}
+        severityDetails: {"$ref": "#/components/schemas/TicketSeverityDetails"}
         recommendedDepartmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}}
         keywords: {"type": "array", "items": {"type": "string"}}
         rationale: {"type": "string", "nullable": true}
@@ -4144,14 +4157,14 @@ components:
     MergeTicketsRequest:
       type: object
       additionalProperties: false
-      required: ["sourceTicketId", "targetTicketId", "title", "summary", "categoryId", "severity", "departmentIds"]
+      required: ["sourceTicketId", "targetTicketId", "title", "summary", "categoryId", "severityFactors", "departmentIds"]
       properties:
         sourceTicketId: {"type": "string", "format": "uuid"}
         targetTicketId: {"type": "string", "format": "uuid"}
         title: {"type": "string", "minLength": 1, "maxLength": 200}
         summary: {"type": "string", "minLength": 1, "maxLength": 5000}
         categoryId: {"type": "string", "format": "uuid"}
-        severity: {"$ref": "#/components/schemas/Severity"}
+        severityFactors: {"$ref": "#/components/schemas/SeverityFactors"}
         departmentIds: {"type": "array", "items": {"type": "string", "format": "uuid"}, "minItems": 1}
     MergeTicketsResponse:
       type: object
@@ -5010,6 +5023,8 @@ components:
     AIMatchDecision:
       type: "string"
       enum: ["MATCHED", "NO_MATCH"]
+    TicketSeverityDetails: {"type": "object", "additionalProperties": false, "required": ["riskScore", "factors", "safetyOverrideTriggered"], "properties": {"riskScore": {"type": "number", "minimum": 0, "maximum": 3}, "factors": {"$ref": "#/components/schemas/SeverityFactors"}, "safetyOverrideTriggered": {"type": "boolean"}}}
+    SeverityAssessment: {"type": "object", "additionalProperties": false, "required": ["riskScore", "factors", "safetyOverrideTriggered", "policy"], "properties": {"riskScore": {"type": "number", "minimum": 0, "maximum": 3}, "factors": {"$ref": "#/components/schemas/SeverityFactors"}, "safetyOverrideTriggered": {"type": "boolean"}, "policy": {"type": "object", "additionalProperties": false, "required": ["weights", "thresholds", "safetyOverride"], "properties": {"weights": {"type": "object", "additionalProperties": false, "required": ["safetyRisk", "operationalImpact", "affectedScope", "urgency"], "properties": {"safetyRisk": {"type": "number", "minimum": 0}, "operationalImpact": {"type": "number", "minimum": 0}, "affectedScope": {"type": "number", "minimum": 0}, "urgency": {"type": "number", "minimum": 0}}}, "thresholds": {"type": "object", "additionalProperties": false, "required": ["medium", "high", "critical"], "properties": {"medium": {"type": "number", "minimum": 0, "maximum": 3}, "high": {"type": "number", "minimum": 0, "maximum": 3}, "critical": {"type": "number", "minimum": 0, "maximum": 3}}}, "safetyOverride": {"type": "boolean"}}}}}
     SeverityFactors:
       type: "object"
       additionalProperties: false

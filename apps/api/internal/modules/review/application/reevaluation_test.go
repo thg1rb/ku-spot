@@ -84,6 +84,7 @@ func (m *memoryReevalStore) CompleteReevaluation(ctx context.Context, reevalID s
 	r.SuggestedTitle = &out.SuggestedTitle
 	r.SuggestedSummary = &out.SuggestedSummary
 	r.SuggestedSeverity = &out.SuggestedSeverity
+	r.SeverityDetails = &out.SeverityDetails
 	r.RecommendedDepartmentIDs = out.RecommendedDepartmentIDs
 	r.Rationale = out.Rationale
 	r.ModelVersion = out.ModelVersion
@@ -159,16 +160,16 @@ func TestConfirmExistingAndRetryReevaluationLifecycle(t *testing.T) {
 			return ReevaluationOutput{}, errors.New("upstream timeout")
 		}
 		return ReevaluationOutput{
-			SuggestedTitle:           "Updated urgent light hazard",
-			SuggestedSummary:         "Exposed wires found on campus path",
-			SuggestedSeverity:        "CRITICAL",
+			SuggestedTitle:    "Updated urgent light hazard",
+			SuggestedSummary:  "Exposed wires found on campus path",
+			SuggestedSeverity: "CRITICAL", SeverityDetails: *testSeverityDetails("CRITICAL"),
 			RecommendedDepartmentIDs: []string{"department", "inactive-dept"},
 		}, nil
 	}})
 
 	if _, err := s.ConfirmExisting(t.Context(), actor, "report", ConfirmExistingInput{
 		TargetTicketID: "ticket",
-		Confirmation:   Confirmation{ExpectedVersion: 2, CategoryID: "category", Severity: "HIGH", DepartmentIDs: []string{"department"}},
+		Confirmation:   Confirmation{ExpectedVersion: 2, CategoryID: "category", SeverityFactors: testSeverityInput("HIGH"), DepartmentIDs: []string{"department"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -255,6 +256,7 @@ func TestApplyReevaluationGuardsAndDismiss(t *testing.T) {
 		SuggestedTitle:           &title,
 		SuggestedSummary:         &summary,
 		SuggestedSeverity:        &sev,
+		SeverityDetails:          testSeverityDetails("HIGH"),
 		RecommendedDepartmentIDs: []string{"department"},
 	})
 
@@ -282,6 +284,50 @@ func TestApplyReevaluationGuardsAndDismiss(t *testing.T) {
 	// Missing summarizer skips orphaned pending runs and returns 503 on manual trigger.
 	if _, err := s.TriggerReevaluation(t.Context(), actor, "ticket"); !errors.Is(err, apperror.Unavailable) {
 		t.Fatalf("expected ErrUnavailable when summarizer is nil, got %v", err)
+	}
+}
+
+func TestApplyReevaluationMissingSeverityDetails(t *testing.T) {
+	s, p, actor := reviewerFixture()
+	store := newMemoryReevalStore()
+	s.SetReevaluation(store, nil)
+	p.ticket.Title = "Broken light"
+	p.ticket.Summary = "Light is out"
+	run := TicketAIReevaluation{
+		ID:                  "reeval-1",
+		TicketID:            p.ticket.ID,
+		TriggeredByReportID: p.report.ID,
+		TicketRevision:      p.ticket.ReevaluationRevision,
+		Status:              report.AICompleted,
+		SuggestedSeverity:   ptr(ticket.Severity("LOW")),
+	}
+	ctx := t.Context()
+	if err := store.CreatePendingReevaluation(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+
+	in := ApplyReevaluationInput{Action: "apply"}
+	_, err := s.ApplyReevaluation(ctx, actor, p.ticket.ID, run.ID, in)
+	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "completed re-evaluation is missing severity details") {
+		t.Fatalf("expected invalid decision with missing severity details diagnostic, got %v", err)
+	}
+	if p.ticketWrites != 0 || store.runs[run.ID].IsReviewed {
+		t.Fatal("invalid apply changed the ticket or marked the run reviewed")
+	}
+
+	in.SeverityFactors = testSeverityInput("CRITICAL")
+	want, err := in.SeverityFactors.assessment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApplyReevaluation(ctx, actor, p.ticket.ID, run.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	if p.ticketWrites == 0 || p.ticket.Severity != "CRITICAL" || p.ticket.SeverityAssessment != want {
+		t.Fatalf("persisted severity %q and assessment %+v, want %+v", p.ticket.Severity, p.ticket.SeverityAssessment, want)
+	}
+	if !store.runs[run.ID].IsReviewed {
+		t.Fatal("successful apply did not mark the run reviewed")
 	}
 }
 

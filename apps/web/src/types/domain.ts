@@ -1,3 +1,4 @@
+import { type SeverityDetails } from "@/lib/domain/severity";
 export type Role = "REPORTER" | "REVIEWER" | "DEPARTMENT_STAFF" | "ADMINISTRATOR";
 
 export type ReportStatus = "DRAFT" | "PENDING_REVIEW" | "CONFIRMED" | "REJECTED" | "CANCELLED";
@@ -176,6 +177,7 @@ export interface TicketDepartmentAssignment {
 }
 
 export interface TicketAIReevaluation {
+  severityDetails: SeverityDetails | null;
   id: string;
   ticketId: string;
   triggeredByReportId: string;

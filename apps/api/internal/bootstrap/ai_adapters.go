@@ -253,9 +253,9 @@ func (a reportAI) SummarizeTicket(ctx context.Context, input review.Reevaluation
 	}
 	recDepts, rationale, model := extractSynthesisMeta(res)
 	return review.ReevaluationOutput{
-		SuggestedTitle:           res.TicketTitle,
-		SuggestedSummary:         res.TicketDescription,
-		SuggestedSeverity:        ticketDomain.Severity(res.Severity.Level),
+		SuggestedTitle:    res.TicketTitle,
+		SuggestedSummary:  res.TicketDescription,
+		SuggestedSeverity: ticketDomain.Severity(res.Severity.Level), SeverityDetails: synthesisSeverityDetails(res.Severity),
 		RecommendedDepartmentIDs: recDepts,
 		Rationale:                rationale,
 		ModelVersion:             model,
@@ -312,10 +312,10 @@ func (a reportAI) MergeTickets(ctx context.Context, input review.MergePreviewInp
 		}
 	}
 	return review.MergeTicketsPreview{
-		SuggestedTitle:           res.TicketTitle,
-		SuggestedSummary:         res.TicketDescription,
-		SuggestedCategoryID:      suggestedCat,
-		SuggestedSeverity:        ticketDomain.Severity(res.Severity.Level),
+		SuggestedTitle:      res.TicketTitle,
+		SuggestedSummary:    res.TicketDescription,
+		SuggestedCategoryID: suggestedCat,
+		SuggestedSeverity:   ticketDomain.Severity(res.Severity.Level), SeverityDetails: synthesisSeverityDetails(res.Severity),
 		RecommendedDepartmentIDs: recDepts,
 		Keywords:                 keywords,
 		Rationale:                rationale,
@@ -360,9 +360,17 @@ func (a reportAI) PreviewSplitTickets(ctx context.Context, input review.SplitPre
 	return review.SplitPreview{
 		MergeTicketsPreview: review.MergeTicketsPreview{
 			SuggestedTitle: res.TicketTitle, SuggestedSummary: res.TicketDescription, SuggestedCategoryID: categoryID,
-			SuggestedSeverity: ticketDomain.Severity(res.Severity.Level), RecommendedDepartmentIDs: depts,
+			SuggestedSeverity: ticketDomain.Severity(res.Severity.Level), SeverityDetails: synthesisSeverityDetails(res.Severity), RecommendedDepartmentIDs: depts,
 			Keywords: keywords, Rationale: rationale, ModelVersion: model,
 		},
 		SeverityConfidence: confidence,
 	}, nil
+}
+
+func synthesisSeverityDetails(severity ai.SeverityResult) ticketDomain.SeverityDetails {
+	return ticketDomain.SeverityDetails{
+		RiskScore:               severity.RiskScore,
+		Factors:                 ticketDomain.SeverityFactors(severity.Factors),
+		SafetyOverrideTriggered: severity.SafetyOverrideTriggered,
+	}
 }

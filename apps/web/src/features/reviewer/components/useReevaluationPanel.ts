@@ -1,5 +1,6 @@
 "use client";
 
+import { type PartialSeverityFactors } from "@/lib/domain/severity";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { namedOptions } from "@/components/shared/Controls";
@@ -8,7 +9,6 @@ import {
   triggerTicketReevaluation,
   type ApplyTicketReevaluationInput,
 } from "@/lib/api/reviewer";
-import type { Severity } from "@/types/domain";
 import { exceedsLength, reviewerErrorIs, reviewerErrorMessage } from "../liveReviewer";
 
 import type { ReevaluationProps } from "./TicketReevaluationPanel";
@@ -180,7 +180,9 @@ function useReevaluationFields(
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(run?.suggestedTitle ?? ticket.title);
   const [summary, setSummary] = useState(run?.suggestedSummary ?? ticket.summary);
-  const [severity, setSeverity] = useState<Severity>(run?.suggestedSeverity ?? ticket.severity);
+  const [severityFactors, setSeverityFactors] = useState<PartialSeverityFactors>(
+    run?.severityDetails?.factors ?? {},
+  );
   const [selectedDepts, setSelectedDepts] = useState<string[]>(initialSuggestedDepts);
   return {
     editing,
@@ -189,8 +191,8 @@ function useReevaluationFields(
     setTitle,
     summary,
     setSummary,
-    severity,
-    setSeverity,
+    severityFactors,
+    setSeverityFactors,
     selectedDepts,
     setSelectedDepts,
   };

@@ -43,8 +43,8 @@ func seedMetadataTicket(ctx context.Context, t *testing.T, db *database.Connecti
 	}
 	if err := db.DB(ctx).Exec(`
 		INSERT INTO tickets (id, ticket_number, title, summary, status, category_id, severity, location_name,
-		                    lat, lng, confirmed_by, confirmed_at, resolved_at, reevaluation_revision, updated_at)
-		VALUES (?, ?, 'Original title', 'Original summary', ?, ?, 'LOW', 'Gate', 13.85, 100.56, ?, ?, ?, 2, ?)
+		                    lat, lng, confirmed_by, confirmed_at, resolved_at, reevaluation_revision, updated_at,safety_risk,operational_impact,affected_scope,urgency,risk_score,safety_override_triggered,severity_policy_snapshot)
+		VALUES (?, ?, 'Original title', 'Original summary', ?, ?, 'LOW', 'Gate', 13.85, 100.56, ?, ?, ?, 2, ?,0,0,0,0,0,false,'{"weights":{"safetyRisk":0.4,"operationalImpact":0.25,"affectedScope":0.2,"urgency":0.15},"thresholds":{"medium":0.8,"high":1.6,"critical":2.35},"safetyOverride":true}')
 	`, id, number, status, categoryID, reviewerID, at, resolvedAt, at).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,10 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 
 	encode := func(t *testing.T, input metadataFields) string {
 		t.Helper()
-		body, err := json.Marshal(input)
+		factors := bootstrapFactorInput(input.Severity)
+		body, err := json.Marshal(review.TicketMetadata{
+			Title: input.Title, Summary: input.Summary, CategoryID: input.CategoryID, SeverityFactors: factors,
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -455,7 +458,13 @@ func TestTicketUpdatedActivityMigrationPostgres(t *testing.T) {
 	if err := db.DB(ctx).Table("categories").Limit(1).Pluck("id", &categoryID).Error; err != nil || categoryID == "" {
 		t.Fatalf("expected migration test category, got err=%v", err)
 	}
-	ticketID := seedMetadataTicket(ctx, t, db, "TKT-2026-00001", "CONFIRMED", categoryID, reviewerID, time.Now())
+	ticketID := uuid.NewString()
+	if err := db.DB(ctx).Exec(`
+		INSERT INTO tickets (id, ticket_number, title, summary, category_id, severity, location_name, lat, lng, confirmed_by)
+		VALUES (?, 'TKT-2026-00001', 'Migration fixture', 'Migration fixture', ?, 'LOW', 'Gate', 13.85, 100.56, ?)
+	`, ticketID, categoryID, reviewerID).Error; err != nil {
+		t.Fatal(err)
+	}
 	insertActivity := func(activityType string) error {
 		return db.DB(ctx).Exec(`
 			INSERT INTO public_activity_events (ticket_id, type, actor_id, actor_role, summary)

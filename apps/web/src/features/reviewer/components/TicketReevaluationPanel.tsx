@@ -1,8 +1,15 @@
 "use client";
 
+import { SeverityFactorSelector } from "./SeverityFactorSelector";
+import { SeverityBadge } from "@/components/shared/Badges";
+import { SeverityAssessmentBreakdown } from "@/components/shared/SeverityAssessmentBreakdown";
+import {
+  completeSeverityFactors,
+  computeSeverity,
+  sameSeverityFactors,
+} from "@/lib/domain/severity";
 import { Bot, Check, RefreshCw, X } from "lucide-react";
-import { SeverityBadge, severityLabels } from "@/components/shared/Badges";
-import { Choice, ErrorNotice, labelOptions } from "@/components/shared/Controls";
+import { ErrorNotice } from "@/components/shared/Controls";
 import { MultiChoice, TextField } from "@/components/shared/FormControls";
 import {
   AlertDialog,
@@ -16,7 +23,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { type ReviewerTicketDetail } from "@/lib/api/reviewer";
-import type { Department, Severity } from "@/types/domain";
+import type { Department } from "@/types/domain";
 
 import { useReevaluationPanel } from "./useReevaluationPanel";
 import { ReevaluationStatus } from "./ReevaluationStatus";
@@ -154,7 +161,16 @@ function buildReevaluationRows(
 ): ReevaluationRowData[] {
   const nextTitle = run.suggestedTitle ?? ticket.title;
   const nextSummary = run.suggestedSummary ?? ticket.summary;
-  const nextSeverity = run.suggestedSeverity ?? ticket.severity;
+  const currentSeverity = ticket.severityAssessment;
+  const suggestedSeverity = run.severityDetails;
+  const nextSeverity =
+    run.suggestedSeverity ??
+    (suggestedSeverity ? computeSeverity(suggestedSeverity.factors).level : ticket.severity);
+  const severityDetailsChanged =
+    suggestedSeverity !== null &&
+    (!sameSeverityFactors(currentSeverity.factors, suggestedSeverity.factors) ||
+      currentSeverity.riskScore !== suggestedSeverity.riskScore ||
+      currentSeverity.safetyOverrideTriggered !== suggestedSeverity.safetyOverrideTriggered);
   return [
     {
       label: "ชื่อเรื่อง",
@@ -170,9 +186,13 @@ function buildReevaluationRows(
     },
     {
       label: "ความรุนแรง",
-      changed: nextSeverity !== ticket.severity,
-      current: <SeverityBadge level={ticket.severity} />,
-      suggested: <SeverityBadge level={nextSeverity} />,
+      changed: nextSeverity !== ticket.severity || severityDetailsChanged,
+      current: <SeverityAssessmentBreakdown level={ticket.severity} details={currentSeverity} />,
+      suggested: suggestedSeverity ? (
+        <SeverityAssessmentBreakdown level={nextSeverity} details={suggestedSeverity} />
+      ) : (
+        <SeverityBadge level={nextSeverity} />
+      ),
     },
     {
       label: "หน่วยงาน",
@@ -279,8 +299,9 @@ function ReevaluationEditForm({
     setTitle,
     summary,
     setSummary,
-    severity,
-    setSeverity,
+    severityFactors,
+    setSeverityFactors,
+    run,
     selectedDepts,
     setSelectedDepts,
     deptOptions,
@@ -303,12 +324,11 @@ function ReevaluationEditForm({
         onChange={setSummary}
         disabled={disabled || busy}
       />
-      <Choice
-        label="ระดับความรุนแรง"
-        value={severity}
-        options={labelOptions(severityLabels)}
+      <SeverityFactorSelector
+        value={severityFactors}
+        aiFactors={run?.severityDetails?.factors}
         disabled={disabled || busy}
-        onChange={(value) => setSeverity(value as Severity)}
+        onChange={setSeverityFactors}
       />
       <MultiChoice
         legend="หน่วยงานที่รับผิดชอบสำหรับผลทบทวน"
@@ -320,16 +340,17 @@ function ReevaluationEditForm({
       <Button
         type="button"
         className="justify-self-start"
-        disabled={disabled || busy}
-        onClick={() =>
+        disabled={disabled || busy || !completeSeverityFactors(severityFactors)}
+        onClick={() => {
+          if (!completeSeverityFactors(severityFactors)) return;
           void submitDecision({
             action: "apply",
             title,
             summary,
-            severity,
+            severityFactors,
             departmentIds: selectedDepts,
-          })
-        }
+          });
+        }}
       >
         บันทึกข้อมูลที่ทบทวน
       </Button>

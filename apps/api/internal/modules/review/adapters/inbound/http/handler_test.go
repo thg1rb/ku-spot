@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -261,6 +262,7 @@ func TestReviewerErrorMapping(t *testing.T) {
 		{domain.ErrReasonRequired, 422, "REJECTION_REASON_REQUIRED"}, {ticket.ErrDepartmentRequired, 422, "DEPARTMENT_REQUIRED"},
 		{domain.ErrDepartmentUnavailable, 422, "DEPARTMENT_UNAVAILABLE"}, {domain.ErrCategoryUnavailable, 422, "CATEGORY_UNAVAILABLE"},
 		{domain.ErrInvalid, 422, "VALIDATION_ERROR"},
+		{fmt.Errorf("completed re-evaluation is missing severity details: %w", domain.ErrInvalid), 422, "VALIDATION_ERROR"},
 		{report.ErrInvalid, 422, "VALIDATION_ERROR"}, {errors.New("unknown"), 500, "INTERNAL_ERROR"},
 		{context.DeadlineExceeded, 503, "SERVICE_UNAVAILABLE"},
 	} {
@@ -271,6 +273,22 @@ func TestReviewerErrorMapping(t *testing.T) {
 			if tc.code == "STALE_REPORT_VERSION" && (got.Error.Details["expectedVersion"] != 1 || got.Error.Details["currentVersion"] != 2) {
 				t.Fatalf("missing version details: %+v", got.Error)
 			}
+		})
+	}
+}
+
+func TestSeverityWriteRoutesRejectRawSeverity(t *testing.T) {
+	server, cookie := testServer(identity.Reviewer)
+	for _, route := range []struct{ method, path string }{
+		{"POST", "/reports/" + reportID + "/confirm-new"},
+		{"POST", "/reports/" + reportID + "/confirm-existing"},
+		{"PATCH", "/tickets/" + reportID},
+		{"POST", "/tickets/merge"},
+		{"POST", "/tickets/" + reportID + "/split"},
+		{"POST", "/tickets/" + reportID + "/reevaluations/" + reportID + "/apply"},
+	} {
+		t.Run(route.path, func(t *testing.T) {
+			request(t, server, cookie, route.method, prefix+route.path, `{"severity":"HIGH"}`, origin, 400, "INVALID_REQUEST")
 		})
 	}
 }

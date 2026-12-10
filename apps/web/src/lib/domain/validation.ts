@@ -1,10 +1,4 @@
-import type { Report, ReportImage, ReportLocation, Severity } from "../../types/domain";
-
-const severities: readonly Severity[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
-
-export function isSeverity(value: unknown): value is Severity {
-  return severities.some((severity) => severity === value);
-}
+import type { Report, ReportImage, ReportLocation } from "../../types/domain";
 
 export function sameDepartmentSelection(first: readonly string[], second: readonly string[]) {
   const ids = new Set(first);

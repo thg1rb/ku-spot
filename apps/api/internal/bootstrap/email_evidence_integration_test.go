@@ -107,8 +107,8 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 	makeTicket := func(number int, staffCount int) string {
 		t.Helper()
 		id := uuid.NewString()
-		execute(`INSERT INTO tickets(id,ticket_number,title,summary,status,severity,category_id,location_name,lat,lng,confirmed_by,confirmed_at)
-		 VALUES (?,?,'Lighting','Gate','IN_PROGRESS','HIGH',(SELECT id FROM categories LIMIT 1),'Gate',13.85,100.56,?,now())`,
+		execute(`INSERT INTO tickets(id,ticket_number,title,summary,status,severity,category_id,location_name,lat,lng,confirmed_by,confirmed_at,safety_risk,operational_impact,affected_scope,urgency,risk_score,safety_override_triggered,severity_policy_snapshot)
+		 VALUES (?,?,'Lighting','Gate','IN_PROGRESS','HIGH',(SELECT id FROM categories LIMIT 1),'Gate',13.85,100.56,?,now(),2,2,2,2,2,false,'{"weights":{"safetyRisk":0.4,"operationalImpact":0.25,"affectedScope":0.2,"urgency":0.15},"thresholds":{"medium":0.8,"high":1.6,"critical":2.35},"safetyOverride":true}')`,
 			id, fmt.Sprintf("TKT-2026-%05d", number), usersID["reviewer"])
 		for _, dept := range depts[:staffCount] {
 			execute("INSERT INTO ticket_department_assignments(ticket_id,department_id,assigned_by) VALUES (?,?,?)", id, dept, usersID["reviewer"])
@@ -237,8 +237,6 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 	singleImage := upload("a")
 	operate(single, "/departments/complete", "a", "note", "Done", []string{singleImage}, 200, "RESOLVED")
 	expect(single, notification.Resolved, singleImage)
-	down(true)
-	migrateUp()
 
 	together := makeTicket(102, 2)
 	stale := upload("b")
@@ -285,12 +283,6 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 			t.Fatal("resolution snapshot included reverted evidence")
 		}
 	}
-	downgrade := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "down")
-	downgrade.Dir = "../.."
-	downgrade.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-	if output, err := downgrade.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("while department completion undo events exist")) {
-		t.Fatalf("undo history migration guard: %v %s", err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
-	}
 	// An address change makes a previously queued progress or resolution row terminal.
 	for _, event := range []notification.EventType{notification.DepartmentAction, notification.Resolved} {
 		execute(`INSERT INTO email_notification_logs(event_type,ticket_id,recipient_user_id,recipient_email,subject,body_preview)
@@ -305,4 +297,13 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 		OR jsonb_exists_any(payload, ARRAY['email','realName','studentId'])`, usersID["reporter"]) != 0 {
 		t.Fatal("ineligible recipient or private field leaked into evidence notifications")
 	}
+
+	downgrade := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "down-to", "20261204044402")
+	downgrade.Dir = "../.."
+	downgrade.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
+	if output, err := downgrade.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("while department completion undo events exist")) {
+		t.Fatalf("undo history migration guard: %v %s", err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
+	}
+	execute("DELETE FROM public_activity_events WHERE type = 'DEPARTMENT_COMPLETION_REVERTED'")
+	down(true)
 }

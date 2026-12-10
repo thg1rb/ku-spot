@@ -1,3 +1,8 @@
+import {
+  type SeverityAssessment,
+  type SeverityDetails,
+  type SeverityFactors,
+} from "@/lib/domain/severity";
 import type { PublicActivity } from "./publicTickets";
 import type {
   AIAnalysisStatus,
@@ -47,6 +52,7 @@ export type ReviewerQueueCounts = {
 
 type ReviewerDepartment = TicketDepartmentAssignment & { name: string };
 export type ReviewerTicketSummary = {
+  severityAssessment: SeverityAssessment;
   id: string;
   ticketNumber: string;
   title: string;
@@ -89,7 +95,7 @@ type Confirmation = {
   expectedVersion: number;
   reportTitle?: string;
   categoryId: string;
-  severity: Severity;
+  severityFactors: SeverityFactors;
   departmentIds: string[];
 };
 
@@ -150,11 +156,17 @@ export function updateTicketDepartments(id: string, departmentIds: string[]) {
 
 export type UpdateReviewerTicketMetadataInput = Pick<
   ReviewerTicketDetail,
-  "title" | "summary" | "categoryId" | "severity"
->;
+  "title" | "summary" | "categoryId"
+> & { severityFactors: SeverityFactors };
 
-export type UpdateReviewerTicketMetadataResult = UpdateReviewerTicketMetadataInput &
-  Pick<ReviewerTicketDetail, "ticketNumber" | "categoryName" | "reevaluationRevision"> & {
+export type UpdateReviewerTicketMetadataResult = Omit<
+  UpdateReviewerTicketMetadataInput,
+  "severityFactors"
+> &
+  Pick<
+    ReviewerTicketDetail,
+    "ticketNumber" | "categoryName" | "reevaluationRevision" | "severity" | "severityAssessment"
+  > & {
     ticketId: string;
     updatedAt: string;
   };
@@ -174,11 +186,12 @@ export type ApplyTicketReevaluationInput = {
   action: "apply" | "dismiss";
   title?: string;
   summary?: string;
-  severity?: Severity;
+  severityFactors?: SeverityFactors;
   departmentIds?: string[];
 };
 
 export type MergeTicketsPreview = {
+  severityDetails: SeverityDetails;
   suggestedTitle: string;
   suggestedSummary: string;
   suggestedCategoryId: string | null;
@@ -195,7 +208,7 @@ export type MergeTicketsInput = {
   title: string;
   summary: string;
   categoryId: string;
-  severity: Severity;
+  severityFactors: SeverityFactors;
   departmentIds: string[];
 };
 
@@ -264,7 +277,7 @@ export type SplitTicketInput = {
   title: string;
   summary: string;
   categoryId: string;
-  severity: Severity;
+  severityFactors: SeverityFactors;
   departmentIds: string[];
 };
 

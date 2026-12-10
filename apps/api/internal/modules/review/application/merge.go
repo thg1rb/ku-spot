@@ -42,14 +42,15 @@ type MergePreviewInput struct {
 }
 
 type MergeTicketsPreview struct {
-	SuggestedTitle           string          `json:"suggestedTitle"`
-	SuggestedSummary         string          `json:"suggestedSummary"`
-	SuggestedCategoryID      *string         `json:"suggestedCategoryId"`
-	SuggestedSeverity        ticket.Severity `json:"suggestedSeverity"`
-	RecommendedDepartmentIDs []string        `json:"recommendedDepartmentIds"`
-	Keywords                 []string        `json:"keywords"`
-	Rationale                *string         `json:"rationale"`
-	ModelVersion             *string         `json:"modelVersion"`
+	SeverityDetails          ticket.SeverityDetails `json:"severityDetails"`
+	SuggestedTitle           string                 `json:"suggestedTitle"`
+	SuggestedSummary         string                 `json:"suggestedSummary"`
+	SuggestedCategoryID      *string                `json:"suggestedCategoryId"`
+	SuggestedSeverity        ticket.Severity        `json:"suggestedSeverity"`
+	RecommendedDepartmentIDs []string               `json:"recommendedDepartmentIds"`
+	Keywords                 []string               `json:"keywords"`
+	Rationale                *string                `json:"rationale"`
+	ModelVersion             *string                `json:"modelVersion"`
 }
 
 type PreviewMergeInput struct {
@@ -58,13 +59,14 @@ type PreviewMergeInput struct {
 }
 
 type MergeTicketsInput struct {
-	SourceTicketID string          `json:"sourceTicketId"`
-	TargetTicketID string          `json:"targetTicketId"`
-	Title          string          `json:"title"`
-	Summary        string          `json:"summary"`
-	CategoryID     string          `json:"categoryId"`
-	Severity       ticket.Severity `json:"severity"`
-	DepartmentIDs  []string        `json:"departmentIds"`
+	SourceTicketID  string              `json:"sourceTicketId"`
+	TargetTicketID  string              `json:"targetTicketId"`
+	Title           string              `json:"title"`
+	Summary         string              `json:"summary"`
+	CategoryID      string              `json:"categoryId"`
+	SeverityFactors SeverityFactorInput `json:"severityFactors"`
+	assessment      ticket.SeverityAssessment
+	DepartmentIDs   []string `json:"departmentIds"`
 }
 
 type MergeTicketsResult struct {
@@ -187,7 +189,8 @@ func (s *Service) MergeTickets(ctx context.Context, actor identity.User, in Merg
 	if err != nil {
 		return MergeTicketsResult{}, err
 	}
-	if !in.Severity.Valid() || in.CategoryID == "" {
+	in.assessment, err = in.SeverityFactors.assessment()
+	if err != nil || in.CategoryID == "" {
 		return MergeTicketsResult{}, domain.ErrInvalid
 	}
 	depts, err := ticket.DistinctDepartments(in.DepartmentIDs)
@@ -291,7 +294,7 @@ func (s *Service) updateMergeTarget(
 	target.Title = title
 	target.Summary = summary
 	target.CategoryID = in.CategoryID
-	target.Severity = in.Severity
+	target.SetSeverity(in.assessment)
 	target.ReevaluationRevision++
 	target.UpdatedAt = now
 	if err := s.tickets.SaveState(ctx, *target); err != nil {
@@ -313,7 +316,7 @@ func (s *Service) recordMergeAudit(
 		"before":                 targetBefore,
 		"after": map[string]any{
 			"title": target.Title, "summary": target.Summary,
-			"categoryId": target.CategoryID, "severity": target.Severity, "departmentIds": depts,
+			"categoryId": target.CategoryID, "severity": target.Severity, "severityAssessment": target.SeverityAssessment, "departmentIds": depts,
 		},
 	}); err != nil {
 		return err
@@ -367,7 +370,7 @@ func (s *Service) mergeLockedTickets(
 
 	targetBefore := map[string]any{
 		"title": target.Title, "summary": target.Summary,
-		"categoryId": target.CategoryID, "severity": target.Severity,
+		"categoryId": target.CategoryID, "severity": target.Severity, "severityAssessment": target.SeverityAssessment,
 	}
 	if err := s.updateMergeTarget(tx, actor, &target, in, depts, title, summary, now); err != nil {
 		return err

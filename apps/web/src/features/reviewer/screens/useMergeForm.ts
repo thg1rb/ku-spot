@@ -1,16 +1,15 @@
 "use client";
 
+import { type PartialSeverityFactors } from "@/lib/domain/severity";
 import { useMemo, useState } from "react";
 import { type PublicMasterData } from "@/lib/api/masterdata";
 import { type MergeTicketsPreview, type ReviewerTicketSummary } from "@/lib/api/reviewer";
-import { isSeverity } from "@/lib/domain/validation";
-import type { Severity } from "@/types/domain";
 
 export type MergeFormState = {
   title: string;
   summary: string;
   categoryId: string;
-  severity: Severity | "";
+  severityFactors: PartialSeverityFactors;
   departmentIds: string[];
 };
 
@@ -31,7 +30,7 @@ function initialFormFromTickets(
     title: target.title,
     summary: target.summary,
     categoryId: activeCatIds.has(target.categoryId) ? target.categoryId : "",
-    severity: target.severity,
+    severityFactors: target.severityAssessment.factors,
     departmentIds: mergedDepts,
   };
 }
@@ -53,9 +52,7 @@ function mapSuggestionToForm(
       suggestion.suggestedCategoryId && activeCats.has(suggestion.suggestedCategoryId)
         ? suggestion.suggestedCategoryId
         : fallback.categoryId,
-    severity: isSeverity(suggestion.suggestedSeverity)
-      ? suggestion.suggestedSeverity
-      : fallback.severity,
+    severityFactors: suggestion.severityDetails.factors,
     departmentIds: suggestedDepts.length ? suggestedDepts : fallback.departmentIds,
   };
 }
@@ -75,7 +72,7 @@ export function useMergeForm(
   }>();
   const baselineForm = useMemo<MergeFormState>(() => {
     if (!source || !target || !masterData) {
-      return { title: "", summary: "", categoryId: "", severity: "", departmentIds: [] };
+      return { title: "", summary: "", categoryId: "", severityFactors: {}, departmentIds: [] };
     }
     return initialFormFromTickets(source, target, masterData);
   }, [source, target, masterData]);

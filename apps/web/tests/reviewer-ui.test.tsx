@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { computeSeverity } from "@/lib/domain/severity";
+
 import type { ReactNode } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -117,6 +119,12 @@ const ticket: ReviewerTicketDetail = {
   summary: "Repair broken pavement",
   status: "WAITING_INFORMATION",
   severity: "HIGH",
+  severityAssessment: computeSeverity({
+    safetyRisk: 2,
+    operationalImpact: 2,
+    affectedScope: 2,
+    urgency: 2,
+  }),
   categoryId: "category",
   categoryName: "ประเภทเดิม",
   location: report.location,
@@ -142,6 +150,12 @@ const completedReevaluation: NonNullable<ReviewerTicketDetail["pendingReevaluati
   suggestedTitle: "Updated title",
   suggestedSummary: "Updated summary",
   suggestedSeverity: "HIGH",
+  severityDetails: computeSeverity({
+    safetyRisk: 2,
+    operationalImpact: 2,
+    affectedScope: 2,
+    urgency: 2,
+  }),
   recommendedDepartmentIds: [department.id, secondDepartment.id],
   rationale: "ต้องประสานงานเพิ่ม",
   modelVersion: "gemini-2.5-flash",
@@ -203,7 +217,9 @@ function activate(label: string | RegExp) {
 
 async function fillVerifiedFields() {
   fireEvent.change(screen.getByLabelText("ประเภทปัญหา"), { target: { value: "category" } });
-  fireEvent.change(screen.getByLabelText("ความรุนแรง"), { target: { value: "HIGH" } });
+  for (const name of ["เสี่ยงบาดเจ็บ / เสียหาย", "กระทบการใช้งานหลัก", "ทั้งชั้น / หลายห้อง", "ภายในวันนี้"]) {
+    fireEvent.click(screen.getByRole("radio", { name }));
+  }
   const trigger = screen.getByRole("button", { name: /หน่วยงานที่รับผิดชอบ/ });
   fireEvent.click(trigger);
   fireEvent.click(await screen.findByRole("checkbox", { name: "ซ่อมบำรุง" }));
@@ -833,7 +849,7 @@ it("edits the prefilled Ticket metadata once, reloads, and renders the update ac
     title: "เปลี่ยนไฟหน้าประตู",
     summary: "ไฟหน้าประตูหลักดับ",
     categoryId: "electrical",
-    severity: "CRITICAL",
+    severityFactors: { safetyRisk: 3, operationalImpact: 2, affectedScope: 2, urgency: 2 } as const,
   };
   const activity = {
     id: "ticket-update",
@@ -852,7 +868,15 @@ it("edits the prefilled Ticket metadata once, reloads, and renders the update ac
   const fetch = installFetch((path) => {
     if (path === ticketURL)
       return Response.json(
-        saved ? { ...ticket, ...payload, publicActivities: [activity] } : ticket,
+        saved
+          ? {
+              ...ticket,
+              ...payload,
+              severity: "CRITICAL",
+              severityAssessment: computeSeverity(payload.severityFactors),
+              publicActivities: [activity],
+            }
+          : ticket,
       );
     if (path === ticketMetadataURL) return pending.promise;
     return fail(404, "NOT_FOUND");
@@ -872,12 +896,13 @@ it("edits the prefilled Ticket metadata once, reloads, and renders the update ac
   expect(summary.value).toBe(ticket.summary);
   expect(category.value).toBe(ticket.categoryId);
   expect(dialog.queryByRole("option", { name: "หมวดหมู่เดิม" })).toBeNull();
-  const selectedSeverity = dialog.getByRole<HTMLInputElement>("radio", { name: "สูง" });
-  expect(selectedSeverity.checked).toBe(true);
-  expect(selectedSeverity.name).toMatch(/^.+-severity$/);
-  for (const radio of dialog.getAllByRole<HTMLInputElement>("radio")) {
-    expect(radio.name).toBe(selectedSeverity.name);
-  }
+  const selectedSafety = dialog.getByRole<HTMLInputElement>("radio", {
+    name: "เสี่ยงบาดเจ็บ / เสียหาย",
+  });
+  expect(selectedSafety.checked).toBe(true);
+  expect(dialog.getAllByRole("group").filter((group) => group.tagName === "FIELDSET")).toHaveLength(
+    4,
+  );
   const save = dialog.getByRole<HTMLButtonElement>("button", { name: "บันทึกการแก้ไข" });
   expect(save.disabled).toBe(true);
   fireEvent.change(title, { target: { value: " " + ticket.title + " " } });
@@ -888,7 +913,7 @@ it("edits the prefilled Ticket metadata once, reloads, and renders the update ac
   fireEvent.change(title, { target: { value: " " + payload.title + " " } });
   fireEvent.change(summary, { target: { value: payload.summary } });
   fireEvent.change(category, { target: { value: payload.categoryId } });
-  fireEvent.click(dialog.getByRole("radio", { name: "วิกฤต" }));
+  fireEvent.click(dialog.getByRole("radio", { name: "อันตรายร้ายแรงทันที" }));
   expect(save.disabled).toBe(false);
   fireEvent.click(save);
   expect(dialog.getByRole<HTMLButtonElement>("button", { name: "กำลังบันทึก…" }).disabled).toBe(true);
@@ -901,7 +926,7 @@ it("edits the prefilled Ticket metadata once, reloads, and renders the update ac
       title: payload.title,
       summary: payload.summary,
       categoryId: payload.categoryId,
-      severity: payload.severity,
+      severityFactors: payload.severityFactors,
     }),
   });
   saved = true;
@@ -1078,7 +1103,7 @@ it("copies selected ticket classification defaults with one click when attaching
       expect.objectContaining({
         targetTicketId: ticket.id,
         categoryId: ticket.categoryId,
-        severity: ticket.severity,
+        severityFactors: ticket.severityAssessment.factors,
         departmentIds: [department.id, secondDepartment.id],
       }),
     ),
@@ -1213,11 +1238,15 @@ it("auto-fills live reviewer report fields from latestAiRun and renders detailed
   open(<ReviewerReportScreen reportNumber={report.reportNumber} />);
   expect(await screen.findByText("เติมค่าจาก AI แล้ว")).toBeTruthy();
   expect((screen.getByLabelText("ประเภทปัญหา") as HTMLSelectElement).value).toBe("category");
-  expect((screen.getByLabelText("ความรุนแรง") as HTMLSelectElement).value).toBe("HIGH");
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: /^อันตรายร้ายแรงทันที/ }).checked).toBe(
+    true,
+  );
   fireEvent.click(screen.getByRole("button", { name: /ดูเหตุผล AI/ }));
   expect(screen.getByText(/พื้นทางเดินแตกร้าวชัดเจน/)).toBeTruthy();
   expect(screen.getByText(/รับผิดชอบซ่อมพื้นทางเดิน/)).toBeTruthy();
-  expect(screen.getByText("ยกระดับด้านความปลอดภัย")).toBeTruthy();
+  expect(
+    screen.getAllByText("ยกระดับเป็นวิกฤตอัตโนมัติจากความเสี่ยงด้านความปลอดภัยสูงสุด").length,
+  ).toBeGreaterThan(0);
   expect(screen.getByText("ทางเดิน")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "ยืนยันเปิดเรื่องใหม่" }));
   await waitFor(() =>
@@ -1225,7 +1254,7 @@ it("auto-fills live reviewer report fields from latestAiRun and renders detailed
       expect.objectContaining({
         expectedVersion: 1,
         categoryId: "category",
-        severity: "HIGH",
+        severityFactors: { safetyRisk: 3, operationalImpact: 2, affectedScope: 2, urgency: 2 },
         departmentIds: [department.id],
       }),
     ),
@@ -1247,7 +1276,10 @@ it("preserves reviewer-edited reportTitle when resetting AI recommendations", as
       alternativeCategoryId: null,
       suggestedSeverity: "HIGH",
       severityRationale: null,
-      severityDetails: null,
+      severityDetails: {
+        ...computeSeverity({ safetyRisk: 2, operationalImpact: 2, affectedScope: 2, urgency: 2 }),
+        confidence: 0.9,
+      },
       recommendedDepartmentIds: [department.id],
       recommendedDepartments: [],
       keywords: [],
@@ -1270,9 +1302,11 @@ it("preserves reviewer-edited reportTitle when resetting AI recommendations", as
   fireEvent.change(screen.getByLabelText("ชื่อรายงานที่ยืนยัน"), {
     target: { value: "ชื่อรายงานที่ผู้ตรวจสอบปรับแก้เอง" },
   });
-  fireEvent.change(screen.getByLabelText("ความรุนแรง"), { target: { value: "LOW" } });
+  fireEvent.click(screen.getByRole("radio", { name: "ไม่มี" }));
   fireEvent.click(await screen.findByRole("button", { name: /คืนค่าตามที่ AI แนะนำ/ }));
-  expect((screen.getByLabelText("ความรุนแรง") as HTMLSelectElement).value).toBe("HIGH");
+  expect(
+    screen.getByRole<HTMLInputElement>("radio", { name: /^เสี่ยงบาดเจ็บ \/ เสียหาย/ }).checked,
+  ).toBe(true);
   expect((screen.getByLabelText("ชื่อรายงานที่ยืนยัน") as HTMLInputElement).value).toBe(
     "ชื่อรายงานที่ผู้ตรวจสอบปรับแก้เอง",
   );
@@ -1310,6 +1344,10 @@ it("preserves in-progress reviewer edits when refreshing a pending AI run", asyn
     status: "COMPLETED" as const,
     suggestedCategoryId: "category",
     suggestedSeverity: "HIGH" as const,
+    severityDetails: {
+      ...computeSeverity({ safetyRisk: 2, operationalImpact: 2, affectedScope: 2, urgency: 2 }),
+      confidence: 0.9,
+    },
     recommendedDepartmentIds: [department.id],
   };
   installFetch((path) => {
@@ -1324,13 +1362,15 @@ it("preserves in-progress reviewer edits when refreshing a pending AI run", asyn
   fireEvent.change(screen.getByLabelText("ชื่อเรื่องใหม่"), {
     target: { value: "หัวข้อที่ผู้ตรวจสอบพิมพ์ค้างไว้" },
   });
-  fireEvent.change(screen.getByLabelText("ความรุนแรง"), { target: { value: "CRITICAL" } });
+  fireEvent.click(screen.getByRole("radio", { name: "อันตรายร้ายแรงทันที" }));
   fireEvent.click(screen.getByRole("button", { name: "รีเฟรชผล AI" }));
   await screen.findByRole("button", { name: /นำค่าไปกรอกเปิดเรื่องใหม่/ });
   expect((screen.getByLabelText("ชื่อเรื่องใหม่") as HTMLInputElement).value).toBe(
     "หัวข้อที่ผู้ตรวจสอบพิมพ์ค้างไว้",
   );
-  expect((screen.getByLabelText("ความรุนแรง") as HTMLSelectElement).value).toBe("CRITICAL");
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: /^อันตรายร้ายแรงทันที/ }).checked).toBe(
+    true,
+  );
 });
 
 it("does not show prefilled AI badge when a completed run has no usable active suggestions", async () => {
@@ -1399,7 +1439,10 @@ it("defaults to existing tab on MATCHED, hydrates separated AI vs all-active sec
       alternativeCategoryId: null,
       suggestedSeverity: "HIGH",
       severityRationale: "เสี่ยงสะดุดล้ม",
-      severityDetails: null,
+      severityDetails: {
+        ...computeSeverity({ safetyRisk: 2, operationalImpact: 2, affectedScope: 2, urgency: 2 }),
+        confidence: 0.9,
+      },
       recommendedDepartmentIds: [department.id],
       recommendedDepartments: [],
       keywords: ["ทางเดิน"],
@@ -1501,7 +1544,10 @@ it.each([
       alternativeCategoryId: null,
       suggestedSeverity: "HIGH" as const,
       severityRationale: null,
-      severityDetails: null,
+      severityDetails: {
+        ...computeSeverity({ safetyRisk: 2, operationalImpact: 2, affectedScope: 2, urgency: 2 }),
+        confidence: 0.9,
+      },
       recommendedDepartmentIds: [department.id],
       recommendedDepartments: [],
       keywords: [],
@@ -1658,6 +1704,12 @@ it.each([false, true])(
         suggestedTitle: "Urgent exposed wiring at North gate",
         suggestedSummary: "Synthesized summary across 2 reports",
         suggestedSeverity: "CRITICAL",
+        severityDetails: computeSeverity({
+          safetyRisk: 3,
+          operationalImpact: 2,
+          affectedScope: 2,
+          urgency: 2,
+        }),
         recommendedDepartmentIds: [department.id],
         rationale: "พบสายไฟเปลือยเพิ่มเติม",
         modelVersion: "gemini-2.5-flash",
@@ -1725,6 +1777,7 @@ it("handles failed ticket AI reevaluation retry and dismiss", async () => {
       suggestedTitle: null,
       suggestedSummary: null,
       suggestedSeverity: null,
+      severityDetails: null,
       recommendedDepartmentIds: [],
       rationale: null,
       modelVersion: null,
@@ -1834,6 +1887,36 @@ it("treats reordered department IDs as unchanged and added/removed IDs as change
   expect(within(updatedDeptTerm).getByText("เปลี่ยน")).toBeTruthy();
 });
 
+it("shows changed re-evaluation factors when the severity level stays the same", async () => {
+  const severityDetails = computeSeverity({
+    safetyRisk: 2,
+    operationalImpact: 3,
+    affectedScope: 1,
+    urgency: 1,
+  });
+  const activeTicket: ReviewerTicketDetail = {
+    ...ticket,
+    reevaluationRevision: 1,
+    pendingReevaluation: {
+      ...completedReevaluation,
+      suggestedSeverity: severityDetails.level,
+      severityDetails,
+    },
+  };
+  installFetch((path) =>
+    path === ticketURL ? Response.json(activeTicket) : fail(404, "NOT_FOUND"),
+  );
+
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+
+  const panel = within(await screen.findByRole("region", { name: "ข้อเสนอแนะอัปเดตเรื่องจาก AI" }));
+  const severityTerm = panel.getByText("ความรุนแรง").closest("dt")!;
+  expect(severityDetails.level).toBe(ticket.severity);
+  expect(within(severityTerm).getByText("เปลี่ยน")).toBeTruthy();
+  expect(panel.getByText("คะแนนความเสี่ยง 2.00/3.00")).toBeTruthy();
+  expect(panel.getByText("คะแนนความเสี่ยง 1.90/3.00")).toBeTruthy();
+});
+
 it("toggles ticket selection, skips pinning during search, and clears selection on leave or reload", async () => {
   const matchedHintReport: ReviewerQueueItem = {
     ...hintedReport,
@@ -1849,7 +1932,10 @@ it("toggles ticket selection, skips pinning during search, and clears selection 
       alternativeCategoryId: null,
       suggestedSeverity: "HIGH",
       severityRationale: null,
-      severityDetails: null,
+      severityDetails: {
+        ...computeSeverity({ safetyRisk: 2, operationalImpact: 2, affectedScope: 2, urgency: 2 }),
+        confidence: 0.9,
+      },
       recommendedDepartmentIds: [department.id],
       recommendedDepartments: [],
       keywords: [],
@@ -1934,4 +2020,30 @@ it("toggles ticket selection, skips pinning during search, and clears selection 
       await within(reopenedAiSection).findByRole("button", { name: /เลือกเรื่องนี้\s*TKT-2026-00001/ })
     ).getAttribute("aria-pressed"),
   ).toBe("false");
+});
+
+it("applies edited re-evaluation factors from the live result bar", async () => {
+  const write = vi.fn();
+  installFetch((path, options) => {
+    if (path === ticketURL)
+      return Response.json({ ...ticket, pendingReevaluation: completedReevaluation });
+    if (path === workspace + "/tickets/" + ticket.id + "/reevaluations/reeval-completed/apply") {
+      write(JSON.parse(String(options.body)));
+      return Response.json({ ticketId: ticket.id, status: ticket.status, resolvedAt: null });
+    }
+    return fail(404, "NOT_FOUND");
+  });
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+  fireEvent.click(await screen.findByRole("button", { name: "แก้ไขก่อนบันทึก" }));
+  fireEvent.click(screen.getByRole("radio", { name: "อันตรายร้ายแรงทันที" }));
+  expect(screen.getByText(/2.40\/3.00/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "บันทึกข้อมูลที่ทบทวน" }));
+  await waitFor(() =>
+    expect(write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "apply",
+        severityFactors: { safetyRisk: 3, operationalImpact: 2, affectedScope: 2, urgency: 2 },
+      }),
+    ),
+  );
 });
