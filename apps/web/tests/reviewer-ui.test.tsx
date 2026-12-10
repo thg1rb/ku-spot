@@ -1794,6 +1794,46 @@ it("loads master-data department names for eligible active ticket re-evaluation"
   ).toBe(false);
 });
 
+it("treats reordered department IDs as unchanged and added/removed IDs as changed in AI re-evaluation", async () => {
+  const reorderedTicket: ReviewerTicketDetail = {
+    ...ticket,
+    departments: assignments,
+    reevaluationRevision: 1,
+    pendingReevaluation: {
+      ...completedReevaluation,
+      suggestedTitle: ticket.title,
+      suggestedSummary: ticket.summary,
+      suggestedSeverity: ticket.severity,
+      recommendedDepartmentIds: [secondDepartment.id, department.id],
+    },
+  };
+  let current: ReviewerTicketDetail = reorderedTicket;
+  installFetch((path) => {
+    if (path === ticketURL) return Response.json(current);
+    return fail(404, "NOT_FOUND");
+  });
+
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+  const panel = within(await screen.findByRole("region", { name: "ข้อเสนอแนะอัปเดตเรื่องจาก AI" }));
+  const deptTerm = panel.getByText("หน่วยงาน").closest("dt")!;
+  expect(within(deptTerm).queryByText("เปลี่ยน")).toBeNull();
+  expect(panel.getAllByText("คงเดิม")).toHaveLength(4);
+
+  cleanup();
+  current = {
+    ...ticket,
+    departments: assignments.slice(0, 1),
+    reevaluationRevision: 1,
+    pendingReevaluation: completedReevaluation,
+  };
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+  const updatedPanel = within(
+    await screen.findByRole("region", { name: "ข้อเสนอแนะอัปเดตเรื่องจาก AI" }),
+  );
+  const updatedDeptTerm = updatedPanel.getByText("หน่วยงาน").closest("dt")!;
+  expect(within(updatedDeptTerm).getByText("เปลี่ยน")).toBeTruthy();
+});
+
 it("toggles ticket selection, skips pinning during search, and clears selection on leave or reload", async () => {
   const matchedHintReport: ReviewerQueueItem = {
     ...hintedReport,

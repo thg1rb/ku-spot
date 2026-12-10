@@ -90,7 +90,7 @@ export function MoveReportDialog({
         </Button>
       </DialogTrigger>
       <DialogContent
-        className="flex! max-h-[92dvh] w-full! flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl!"
+        className="flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-[min(48rem,calc(100%-2rem))]"
         showCloseButton={!busy}
       >
         {renderMoveDialog()}

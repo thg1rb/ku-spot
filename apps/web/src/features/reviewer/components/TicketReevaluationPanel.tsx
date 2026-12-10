@@ -99,6 +99,7 @@ function CompletedReevaluation({
         {...{ ticket, run }}
         currentDeptList={panel.currentDeptList}
         suggestedDeptList={panel.suggestedDeptList}
+        departmentsChanged={panel.departmentsChanged}
       />
       <div className="flex flex-wrap gap-2">
         <Button
@@ -149,6 +150,7 @@ function buildReevaluationRows(
   run: NonNullable<ReevaluationProps["ticket"]["pendingReevaluation"]>,
   currentDeptList: string,
   suggestedDeptList: string,
+  departmentsChanged: boolean,
 ): ReevaluationRowData[] {
   const nextTitle = run.suggestedTitle ?? ticket.title;
   const nextSummary = run.suggestedSummary ?? ticket.summary;
@@ -163,9 +165,7 @@ function buildReevaluationRows(
     {
       label: "สรุปปัญหา",
       changed: nextSummary.trim() !== ticket.summary.trim(),
-      current: (
-        <p className="line-clamp-3 whitespace-pre-wrap text-muted-foreground">{ticket.summary}</p>
-      ),
+      current: <p className="whitespace-pre-wrap text-muted-foreground">{ticket.summary}</p>,
       suggested: <p className="whitespace-pre-wrap text-foreground">{nextSummary}</p>,
     },
     {
@@ -176,7 +176,7 @@ function buildReevaluationRows(
     },
     {
       label: "หน่วยงาน",
-      changed: suggestedDeptList !== currentDeptList,
+      changed: departmentsChanged,
       current: <span className="text-muted-foreground">{currentDeptList}</span>,
       suggested: <span className="font-medium text-foreground">{suggestedDeptList}</span>,
     },
@@ -188,13 +188,21 @@ function ReevaluationComparison({
   run,
   currentDeptList,
   suggestedDeptList,
+  departmentsChanged,
 }: {
   ticket: ReevaluationProps["ticket"];
   run: NonNullable<ReevaluationProps["ticket"]["pendingReevaluation"]>;
   currentDeptList: string;
   suggestedDeptList: string;
+  departmentsChanged: boolean;
 }) {
-  const rows = buildReevaluationRows(ticket, run, currentDeptList, suggestedDeptList);
+  const rows = buildReevaluationRows(
+    ticket,
+    run,
+    currentDeptList,
+    suggestedDeptList,
+    departmentsChanged,
+  );
 
   return (
     <div className="grid min-w-0 gap-3">
@@ -206,7 +214,10 @@ function ReevaluationComparison({
       )}
 
       <div className="overflow-hidden rounded-lg border border-border bg-card">
-        <div className="hidden grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-3 border-b border-border bg-muted/35 px-3.5 py-2 text-xs font-semibold text-muted-foreground sm:grid">
+        <div
+          aria-hidden="true"
+          className="hidden grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-3 border-b border-border bg-muted/35 px-3.5 py-2 text-xs font-semibold text-muted-foreground sm:grid"
+        >
           <span>หัวข้อ</span>
           <span>ข้อมูลปัจจุบัน</span>
           <span className="text-primary">ข้อเสนอแนะจาก AI</span>
@@ -226,7 +237,7 @@ function ReevaluationComparison({
                 )}
               </dt>
               <dd className="min-w-0">
-                <span className="mb-1 block text-[11px] font-medium text-muted-foreground sm:hidden">
+                <span className="mb-1 block text-[11px] font-medium text-muted-foreground sm:sr-only">
                   ข้อมูลปัจจุบัน
                 </span>
                 {row.current}
@@ -238,7 +249,7 @@ function ReevaluationComparison({
                     : "min-w-0 text-muted-foreground"
                 }
               >
-                <span className="mb-1 block text-[11px] font-medium text-primary sm:hidden">
+                <span className="mb-1 block text-[11px] font-medium text-primary sm:sr-only">
                   ข้อเสนอแนะจาก AI
                 </span>
                 {row.changed ? (
