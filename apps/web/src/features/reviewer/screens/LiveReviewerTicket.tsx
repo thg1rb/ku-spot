@@ -148,7 +148,7 @@ function LoadedReviewerTicket({
             position={ticket.location}
             mapPoint={reviewerLocation(ticket.location)}
             locationText={locationText}
-            summary={ticket.summary}
+            summary=""
             wrapLocation
           />
 

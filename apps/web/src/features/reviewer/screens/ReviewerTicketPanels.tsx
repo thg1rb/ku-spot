@@ -13,8 +13,8 @@ import {
   GitBranch,
   ImageIcon,
   MapPin,
+  Tag,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
 import { LiveRequestInfo } from "@/features/tickets/components/TicketStatusActions";
@@ -52,6 +52,7 @@ export function ReviewerTicketHeader({
         <div className="grid content-between gap-4 p-5 sm:p-6">
           <TicketWorkspaceIdentity
             ticket={ticket}
+            summary={ticket.summary}
             eyebrow={
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary">
                 <ClipboardCheck size={14} className="shrink-0" aria-hidden="true" />
@@ -61,6 +62,10 @@ export function ReviewerTicketHeader({
           />
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border/70 pt-3.5 text-xs text-muted-foreground tabular-nums">
+            <span className="inline-flex items-center gap-1.5">
+              <Tag size={14} className="shrink-0" aria-hidden="true" />
+              {ticket.categoryName}
+            </span>
             <span className="inline-flex items-center gap-1.5">
               <MapPin size={14} className="shrink-0" aria-hidden="true" />
               {ticket.location.locationName}
@@ -117,7 +122,7 @@ export function ReviewerTicketHeader({
                 </Button>
               </div>
             )}
-            <Button asChild variant="outline" className="w-full justify-center">
+            <Button asChild variant="ghost" className="w-full justify-center text-muted-foreground">
               <Link href={`/tickets/${ticket.ticketNumber}`}>
                 เปิดรายละเอียดสาธารณะ
                 <ExternalLink aria-hidden="true" />
@@ -146,10 +151,10 @@ export function ConfirmedTicketReports({
           <FileText size={16} className="shrink-0 text-primary" aria-hidden="true" />
           รายงานที่ยืนยันแล้ว
         </h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline" data-tone="neutral" className="tabular-nums">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-xs font-medium text-muted-foreground tabular-nums">
             {ticket.reports.length} รายงาน
-          </Badge>
+          </span>
           {active && ticket.reports.length >= 2 && (
             <Button asChild variant="outline" size="sm" className="min-h-11">
               <Link href={`/reviewer/tickets/${ticket.ticketNumber}/split`}>

@@ -6,7 +6,6 @@ import { useCallback, useEffect, useId, useRef } from "react";
 import { LockKeyhole, MessageCircle } from "lucide-react";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
 import { ThreadComposer, type SendMessage } from "./ThreadComposer";
@@ -46,12 +45,12 @@ function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; user
       aria-label="ข้อความในการสนทนา"
       aria-live="polite"
       tabIndex={0}
-      className="max-h-[420px] min-h-24 min-w-0 overflow-y-auto overscroll-contain rounded-md border border-border bg-background/80 p-3 focus-visible:-outline-offset-2 sm:p-4"
+      className="max-h-[420px] min-h-24 min-w-0 overflow-y-auto overscroll-contain bg-muted/15 px-4 py-4 focus-visible:-outline-offset-2 sm:px-5"
     >
       {messages.length === 0 ? (
-        <p className="text-sm text-muted-foreground">ยังไม่มีข้อความในบทสนทนา</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">ยังไม่มีข้อความในบทสนทนา</p>
       ) : (
-        <ol className="grid gap-3">
+        <ol className="grid gap-3.5">
           {messages.map((message, index) => (
             <ThreadEntry
               key={message.id}
@@ -138,7 +137,7 @@ function OwnThreadMessage({ message, grouped, gallery, timestamp }: ThreadMessag
       )}
     >
       {message.body && (
-        <p className="min-w-0 rounded-lg rounded-br-xs bg-primary px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-primary-foreground [overflow-wrap:anywhere]">
+        <p className="min-w-0 rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap text-primary-foreground [overflow-wrap:anywhere]">
           {message.body}
         </p>
       )}
@@ -178,21 +177,17 @@ function OtherThreadMessage({ message, grouped, gallery, timestamp }: ThreadMess
       )}
       <div className="col-start-2 grid min-w-0 grid-cols-[minmax(0,1fr)] justify-items-start gap-1">
         {!grouped && (
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 px-1 text-xs leading-normal">
-            <span className="font-semibold [overflow-wrap:anywhere]">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 px-1 text-xs leading-normal">
+            <span className="font-semibold text-foreground [overflow-wrap:anywhere]">
               {message.authorRole === "REPORTER" && sender ? `@${sender}` : (sender ?? role)}
             </span>
-            <Badge
-              variant="outline"
-              data-tone={tone}
-              className="h-auto max-w-full whitespace-normal"
-            >
+            <span data-tone={tone} className="bg-transparent! font-medium">
               {role}
-            </Badge>
+            </span>
           </div>
         )}
         {message.body && (
-          <p className="min-w-0 rounded-lg rounded-bl-xs border border-border bg-card px-3.5 py-2.5 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
+          <p className="min-w-0 rounded-2xl rounded-bl-sm border border-border bg-card px-3.5 py-2 text-sm leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
             {message.body}
           </p>
         )}
@@ -279,34 +274,35 @@ function ThreadPanel({
   const canPost = !!onSend;
   return (
     <section aria-labelledby={headingId} className="campus-panel grid min-w-0 overflow-hidden">
-      <header className="grid gap-2 border-b border-border bg-muted/50 p-3 sm:p-4">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <h2 id={headingId} className="flex min-w-0 items-start gap-2 text-base font-semibold">
-            <LockKeyhole size={19} className="mt-0.5 shrink-0" aria-hidden="true" />{" "}
+      <header className="grid min-w-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
+          <h2 id={headingId} className="flex min-w-0 items-center gap-2 text-base font-semibold">
+            <LockKeyhole size={16} className="shrink-0 text-primary" aria-hidden="true" />
             ช่องทางขอข้อมูลเพิ่มเติม
           </h2>
-          <Badge
-            variant="outline"
+          <span
             data-tone={canPost ? "waiting" : "neutral"}
-            className="h-auto max-w-full whitespace-normal"
+            className="inline-flex items-center gap-1.5 bg-transparent! text-xs font-medium"
           >
-            {canPost ? <MessageCircle aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}
+            {canPost ? (
+              <MessageCircle className="size-3.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
+            )}
             {canPost ? "เปิดสนทนา · รอข้อมูลเพิ่มเติม" : "ประวัติการสนทนา · อ่านอย่างเดียว"}
-          </Badge>
+          </span>
         </div>
-        <p className="rounded-md border bg-card px-3 py-2 text-sm text-foreground">
+        <p className="border-b border-border/70 bg-muted/20 px-4 py-2 text-xs leading-relaxed text-muted-foreground sm:px-5">
           แชทส่วนตัวระหว่างผู้แจ้ง หน่วยงานที่รับผิดชอบ และผู้ตรวจสอบ
           ระบบจะลบบทสนทนาและรูปภาพทั้งหมดอย่างถาวรเมื่อดำเนินการแก้ไขเรื่องนี้เสร็จสิ้น
         </p>
       </header>
-      <div className="min-w-0 p-3 sm:p-4">
-        <ThreadMessages messages={messages} userId={userId} />
-      </div>
+      <ThreadMessages messages={messages} userId={userId} />
       {onSend ? (
         <ThreadComposer ticketId={ticketId} onSend={onSend} />
       ) : (
-        <p className="flex items-start gap-2 border-t bg-muted/60 px-4 py-3 text-sm text-muted-foreground">
-          <LockKeyhole size={17} aria-hidden="true" className="mt-0.5 shrink-0" />
+        <p className="flex items-start gap-2 border-t border-border bg-muted/25 px-4 py-2.5 text-xs leading-relaxed text-muted-foreground sm:px-5">
+          <LockKeyhole size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
           ปิดการส่งข้อความแล้ว เนื่องจากหน่วยงานกำลังดำเนินการแก้ไข
           (แสดงเฉพาะประวัติการสนทนาจากสถานะรอข้อมูลเพิ่มเติม)
         </p>

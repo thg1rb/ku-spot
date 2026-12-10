@@ -788,7 +788,8 @@ it("renders historical category, mapped location text and enriched activities fo
   open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
   expect(await screen.findByText("ประเภทเดิม")).toBeTruthy();
   expect(screen.getByText("North gate · ทางเข้าด้านซ้าย")).toBeTruthy();
-  const history = within(screen.getByRole("region", { name: "ประวัติการดำเนินงาน" }));
+  const historyRegion = screen.getByRole("region", { name: "ประวัติการดำเนินงาน" });
+  const history = within(historyRegion);
   expect(history.getByText("3 รายการ")).toBeTruthy();
   const [assignment, undo, system] = history.getAllByRole("listitem");
   expect(within(assignment).getByText("เพิ่มหน่วยงาน").dataset.tone).toBe("violet");
@@ -799,9 +800,9 @@ it("renders historical category, mapped location text and enriched activities fo
   expect(transition.querySelector('[data-tone="info"]')?.textContent).toBe("ยืนยันแล้ว");
   expect(transition.querySelector('[data-tone="warning"]')?.textContent).toBe("กำลังดำเนินการ");
   expect(within(undo).getByText("ตรวจสอบจุดเดิมอีกครั้ง")).toBeTruthy();
-  const undoBadge = within(undo).getByText("ยกเลิกการยืนยันเสร็จสิ้น");
-  expect(undoBadge.getAttribute("data-variant")).toBe("outline");
-  expect(undoBadge.getAttribute("data-tone")).toBe("warning");
+  const undoLabel = within(undo).getByText("ยกเลิกการยืนยันเสร็จสิ้น");
+  expect(undoLabel.getAttribute("data-tone")).toBe("warning");
+  expect(historyRegion.querySelectorAll('[data-slot="badge"]')).toHaveLength(0);
   expect(within(undo).getByText("เจ้าหน้าที่หน่วยงาน")).toBeTruthy();
   expect(within(undo).getByText("หน่วยงานเดิม")).toBeTruthy();
   expect(undo.querySelector("svg.lucide-rotate-ccw")).toBeTruthy();
@@ -1785,9 +1786,7 @@ it("loads master-data department names for eligible active ticket re-evaluation"
   open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
 
   expect(await screen.findByText("ข้อเสนอแนะอัปเดตเรื่องจาก AI")).toBeTruthy();
-  expect(
-    screen.getByText(`หน่วยงานที่แนะนำ: ${department.name} · ${secondDepartment.name}`),
-  ).toBeTruthy();
+  expect(screen.getByText(`${department.name} · ${secondDepartment.name}`)).toBeTruthy();
   expect(screen.queryByText(secondDepartment.id)).toBeNull();
   expect(fetch).toHaveBeenCalledWith("/api/v1/public/master-data", expect.anything());
   expect(

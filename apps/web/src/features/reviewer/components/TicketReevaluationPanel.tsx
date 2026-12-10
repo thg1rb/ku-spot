@@ -14,7 +14,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type ReviewerTicketDetail } from "@/lib/api/reviewer";
 import type { Department, Severity } from "@/types/domain";
@@ -80,9 +79,9 @@ function CompletedReevaluation({
             <Bot size={16} className="shrink-0 text-primary" aria-hidden="true" />
             ข้อเสนอแนะอัปเดตเรื่องจาก AI
           </h2>
-          <Badge variant="outline" data-tone="neutral" className="tabular-nums">
+          <span className="font-mono text-xs text-muted-foreground tabular-nums">
             รอบทบทวน #{run.ticketRevision}
-          </Badge>
+          </span>
         </div>
         <Button
           type="button"
@@ -149,33 +148,97 @@ function ReevaluationComparison({
   currentDeptList: string;
   suggestedDeptList: string;
 }) {
-  return (
-    <div className="grid gap-3 sm:grid-cols-2">
-      <div className="grid min-w-0 content-start gap-2 rounded-lg border border-border bg-muted/35 p-3.5 text-sm wrap-anywhere">
-        <h3 className="text-xs font-semibold text-muted-foreground">ข้อมูลปัจจุบัน</h3>
-        <p className="font-semibold text-foreground">{ticket.title}</p>
-        <p className="whitespace-pre-wrap text-muted-foreground">{ticket.summary}</p>
-        <div className="flex flex-wrap items-center gap-2">
-          <SeverityBadge level={ticket.severity} />
-        </div>
-        <p className="text-xs text-muted-foreground">หน่วยงาน: {currentDeptList}</p>
-      </div>
+  const nextTitle = run.suggestedTitle ?? ticket.title;
+  const nextSummary = run.suggestedSummary ?? ticket.summary;
+  const nextSeverity = run.suggestedSeverity ?? ticket.severity;
+  const titleChanged = nextTitle.trim() !== ticket.title.trim();
+  const summaryChanged = nextSummary.trim() !== ticket.summary.trim();
+  const severityChanged = nextSeverity !== ticket.severity;
+  const deptsChanged = suggestedDeptList !== currentDeptList;
 
-      <div className="grid min-w-0 content-start gap-2 rounded-lg border border-[var(--color-brand-border)] bg-[var(--color-brand-soft)]/35 p-3.5 text-sm wrap-anywhere">
-        <h3 className="text-xs font-semibold text-primary">ข้อเสนอแนะจาก AI</h3>
-        <p className="font-semibold text-foreground">{run.suggestedTitle ?? ticket.title}</p>
-        <p className="whitespace-pre-wrap text-foreground/90">
-          {run.suggestedSummary ?? ticket.summary}
+  const rows = [
+    {
+      label: "ชื่อเรื่อง",
+      changed: titleChanged,
+      current: <span className="text-foreground">{ticket.title}</span>,
+      suggested: <span className="text-foreground">{nextTitle}</span>,
+    },
+    {
+      label: "สรุปปัญหา",
+      changed: summaryChanged,
+      current: (
+        <p className="line-clamp-3 whitespace-pre-wrap text-muted-foreground">{ticket.summary}</p>
+      ),
+      suggested: <p className="whitespace-pre-wrap text-foreground">{nextSummary}</p>,
+    },
+    {
+      label: "ความรุนแรง",
+      changed: severityChanged,
+      current: <SeverityBadge level={ticket.severity} />,
+      suggested: <SeverityBadge level={nextSeverity} />,
+    },
+    {
+      label: "หน่วยงาน",
+      changed: deptsChanged,
+      current: <span className="text-muted-foreground">{currentDeptList}</span>,
+      suggested: <span className="font-medium text-foreground">{suggestedDeptList}</span>,
+    },
+  ];
+
+  return (
+    <div className="grid min-w-0 gap-3">
+      {run.rationale && (
+        <p className="rounded-md border border-border/80 bg-muted/35 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
+          <span className="font-semibold text-foreground">เหตุผลจาก AI: </span>
+          {run.rationale}
         </p>
-        <div className="flex flex-wrap items-center gap-2">
-          {run.suggestedSeverity && <SeverityBadge level={run.suggestedSeverity} />}
+      )}
+
+      <div className="overflow-hidden rounded-lg border border-border bg-card">
+        <div className="hidden grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1fr)] gap-3 border-b border-border bg-muted/35 px-3.5 py-2 text-xs font-semibold text-muted-foreground sm:grid">
+          <span>หัวข้อ</span>
+          <span>ข้อมูลปัจจุบัน</span>
+          <span className="text-primary">ข้อเสนอแนะจาก AI</span>
         </div>
-        <p className="text-xs text-muted-foreground">หน่วยงานที่แนะนำ: {suggestedDeptList}</p>
-        {run.rationale && (
-          <p className="border-t border-[var(--color-brand-border)]/70 pt-2 text-xs text-muted-foreground">
-            เหตุผล: {run.rationale}
-          </p>
-        )}
+        <dl className="divide-y divide-border text-sm">
+          {rows.map((row) => (
+            <div
+              key={row.label}
+              className="grid min-w-0 gap-2 px-3.5 py-3 wrap-anywhere sm:grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1fr)] sm:items-start sm:gap-3"
+            >
+              <dt className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
+                <span>{row.label}</span>
+                {row.changed && (
+                  <span className="rounded-sm bg-(--color-brand-soft) px-1.5 py-0.5 text-[11px] font-semibold text-primary">
+                    เปลี่ยน
+                  </span>
+                )}
+              </dt>
+              <dd className="min-w-0">
+                <span className="mb-1 block text-[11px] font-medium text-muted-foreground sm:hidden">
+                  ข้อมูลปัจจุบัน
+                </span>
+                {row.current}
+              </dd>
+              <dd
+                className={
+                  row.changed
+                    ? "min-w-0 rounded-md border border-(--color-brand-border) bg-(--color-brand-soft)/35 px-2.5 py-1.5"
+                    : "min-w-0 text-muted-foreground"
+                }
+              >
+                <span className="mb-1 block text-[11px] font-medium text-primary sm:hidden">
+                  ข้อเสนอแนะจาก AI
+                </span>
+                {row.changed ? (
+                  row.suggested
+                ) : (
+                  <span className="text-xs text-muted-foreground">คงเดิม</span>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </div>
     </div>
   );
