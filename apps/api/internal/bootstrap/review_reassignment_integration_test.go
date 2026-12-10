@@ -303,7 +303,7 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 
 	inputSplit := review.SplitTicketInput{
 		ReportIDs: []string{splitA, splitB}, PrimaryLocationReportID: splitB,
-		Title: " New lamps ", Summary: " Restore lighting ", CategoryID: cat, Severity: "HIGH", DepartmentIDs: []string{dept},
+		Title: " New lamps ", Summary: " Restore lighting ", CategoryID: cat, SeverityFactors: bootstrapFactorInput("HIGH"), DepartmentIDs: []string{dept},
 	}
 	badInput := inputSplit
 	badInput.PrimaryLocationReportID = remaining
@@ -395,7 +395,7 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 	go func() {
 		<-start
 		updates <- send(t, app, "PATCH", "/api/v1/reviewer/tickets/"+target,
-			fmt.Sprintf(`{"title":"Updated","summary":"Summary","categoryId":%q,"severity":"LOW"}`, cat), reviewer)
+			fmt.Sprintf(`{"title":"Updated","summary":"Summary","categoryId":%q,"severityFactors":{"safetyRisk":0,"operationalImpact":0,"affectedScope":0,"urgency":0}}`, cat), reviewer)
 	}()
 	close(start)
 	for range 3 {
@@ -491,6 +491,6 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 		goose(true, "down-to", predecessor)
 		run("DELETE FROM public_activity_events WHERE type = 'REPORT_DETACHED'")
 		goose(false, "down-to", predecessor)
-		goose(false, "up")
+		goose(false, "up-to", "20261203145304")
 	})
 }

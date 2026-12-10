@@ -318,7 +318,7 @@ func TestSplitDispatchesAllEventsAndReevaluationAfterCommit(t *testing.T) {
 	result, err := s.SplitTicket(t.Context(), actor, ports.ticket.ID, SplitTicketInput{
 		ReportIDs: []string{ports.report.ID, other.ID}, PrimaryLocationReportID: other.ID,
 		Title: "New ticket", Summary: "Fix lamps", CategoryID: "lighting",
-		Severity: "LOW", DepartmentIDs: []string{"maintenance"},
+		SeverityFactors: testSeverityInput("LOW"), DepartmentIDs: []string{"maintenance"},
 	})
 	if err != nil {
 		t.Fatal(err)

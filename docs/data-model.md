@@ -170,7 +170,9 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `title` TEXT NOT NULL, `summary` TEXT NOT NULL
   * `status` TEXT NOT NULL (`TicketStatus`)
   * `category_id` UUID NOT NULL REFERENCES `categories(id)`
-  * `severity` TEXT NOT NULL (`Severity`)
+  * `severity` TEXT NOT NULL (`Severity`), computed from the saved factors and policy.
+  * `safety_risk`, `operational_impact`, `affected_scope`, `urgency` SMALLINT NOT NULL, each 0–3.
+  * `risk_score` DOUBLE PRECISION NOT NULL (0–3), `safety_override_triggered` BOOLEAN NOT NULL DEFAULT FALSE, `severity_policy_snapshot` JSONB NOT NULL (effective weights, thresholds, and safety override setting).
   * `location_id` UUID NULL REFERENCES `campus_locations(id)`, `location_name` TEXT NOT NULL, `location_detail_note` TEXT NULL, `lat` DOUBLE PRECISION NOT NULL, `lng` DOUBLE PRECISION NOT NULL
     * `location_detail_note` is retained for historical records and API compatibility after the web input was retired in [ADR 0018](decisions/0018-retire-report-location-detail-note-ui.md).
   * `confirmed_by` UUID NOT NULL REFERENCES `users(id)`, `confirmed_at` TIMESTAMPTZ NOT NULL
@@ -200,6 +202,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `status` TEXT NOT NULL (`PENDING` | `COMPLETED` | `FAILED`)
   * `is_outdated` BOOLEAN NOT NULL DEFAULT FALSE *(set `true` for prior unreviewed runs whenever `tickets.reevaluation_revision` increments)*
   * `suggested_title` TEXT NULL, `suggested_summary` TEXT NULL, `suggested_severity` TEXT NULL, `recommended_department_ids` JSONB NOT NULL DEFAULT `'[]'`, `rationale` TEXT NULL
+  * `suggested_risk_score` DOUBLE PRECISION (0–3), `suggested_safety_risk`, `suggested_operational_impact`, `suggested_affected_scope`, `suggested_urgency` SMALLINT (0–3), `suggested_safety_override_triggered` BOOLEAN. All six are required for `COMPLETED` and null for `PENDING` or `FAILED`.
   * `model_version` TEXT NULL, `error_message` TEXT NULL *(populated when `status = 'FAILED'`)*
   * `is_reviewed` BOOLEAN NOT NULL DEFAULT FALSE, `reviewed_by` UUID NULL REFERENCES `users(id)`, `reviewed_at` TIMESTAMPTZ NULL
   * `created_at` TIMESTAMPTZ NOT NULL

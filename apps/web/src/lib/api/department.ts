@@ -1,3 +1,4 @@
+import { type SeverityAssessment } from "@/lib/domain/severity";
 import { apiFetch, queryString, type PageResult } from "./client";
 import type {
   PublicActivity,
@@ -30,6 +31,7 @@ export type DepartmentTickets = PageResult<DepartmentTicketCard> & {
 };
 
 export type DepartmentTicket = TicketDetail & {
+  severityAssessment: SeverityAssessment;
   confirmedReportCount: number;
   myAssignment: PublicDepartment;
   isSelfReported: boolean;

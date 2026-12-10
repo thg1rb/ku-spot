@@ -46,7 +46,7 @@ function suggestedFieldsFromAI(
     return {
       reportTitle: report.title,
       categoryId: "",
-      severity: "",
+      severityFactors: {},
       departmentIds: [],
     };
   }
@@ -61,7 +61,7 @@ function suggestedFieldsFromAI(
   return {
     reportTitle: report.title,
     categoryId: activeCategory,
-    severity: run.suggestedSeverity ?? "",
+    severityFactors: run.severityDetails?.factors ?? {},
     departmentIds: activeDepartments,
   };
 }
@@ -294,7 +294,7 @@ function applyTicketClassification(
   return {
     ...current,
     categoryId: activeCategory || current.categoryId,
-    severity: ticket.severity,
+    severityFactors: ticket.severityAssessment.factors,
     departmentIds: activeDepartmentIds.length ? activeDepartmentIds : current.departmentIds,
   };
 }
@@ -309,9 +309,16 @@ function useDecisionFields(
       ? "existing"
       : "new",
   );
-  const [verified, setVerified] = useState<ReviewedReportFields>(() =>
-    suggestedFieldsFromAI(report, data),
-  );
+  const [reviewed, setVerified] = useState<ReviewedReportFields>(() => ({
+    ...suggestedFieldsFromAI(report, data),
+    severityFactors: {},
+  }));
+  const verified = {
+    ...reviewed,
+    severityFactors: Object.keys(reviewed.severityFactors).length
+      ? reviewed.severityFactors
+      : (completedAI?.severityDetails?.factors ?? {}),
+  };
   const [title, setTitle] = useState(report.title);
   const [summary, setSummary] = useState(report.description);
   const [reason, setReason] = useState("");

@@ -1,21 +1,22 @@
 "use client";
 
-import { SeverityBadge, severityLabels } from "@/components/shared/Badges";
-import { Choice, labelOptions, namedOptions } from "@/components/shared/Controls";
+import { SeverityFactorSelector } from "./SeverityFactorSelector";
+import { sameSeverityFactors, type PartialSeverityFactors } from "@/lib/domain/severity";
+import { Choice, namedOptions } from "@/components/shared/Controls";
 import { TextField } from "@/components/shared/FormControls";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { Separator } from "@/components/ui/separator";
-import { isSeverity, sameDepartmentSelection } from "@/lib/domain/validation";
-import type { Category, Department, Severity } from "@/types/domain";
+import { sameDepartmentSelection } from "@/lib/domain/validation";
+import type { Category, Department } from "@/types/domain";
 import type { ReviewerAIRun } from "./AIRecommendationStrip";
 import { ReviewDepartmentPicker } from "./ReviewDepartmentPicker";
 
 export type ReviewedReportFields = {
   reportTitle: string;
   categoryId: string;
-  severity: Severity | "";
+  severityFactors: PartialSeverityFactors;
   departmentIds: string[];
 };
 
@@ -31,7 +32,7 @@ export function hasUsableAISuggestions(
   const hasActiveDepartment = run.recommendedDepartmentIds.some((id) =>
     departments.some((dept) => dept.id === id && dept.isActive),
   );
-  return Boolean(hasActiveCategory || run.suggestedSeverity || hasActiveDepartment);
+  return Boolean(hasActiveCategory || advisoryFactors(run) || hasActiveDepartment);
 }
 
 export function hasAIOverrides(
@@ -45,7 +46,7 @@ export function hasAIOverrides(
   const originalCategory = categories.find((item) => item.id === run.suggestedCategoryId);
   const categoryChanged =
     fields.categoryId !== (originalCategory?.isActive ? originalCategory.id : "");
-  const severityChanged = fields.severity !== (run.suggestedSeverity ?? "");
+  const severityChanged = !sameSeverityFactors(fields.severityFactors, advisoryFactors(run) ?? {});
   const departmentsChanged = !sameDepartmentSelection(
     fields.departmentIds,
     run.recommendedDepartmentIds.filter((id) => activeDepartments.some((item) => item.id === id)),
@@ -91,7 +92,6 @@ export function ReportClassificationFields({
     .join(" · ");
 
   const changed = {
-    severity: !!completed && fields.severity !== (completed.suggestedSeverity ?? ""),
     departments:
       !!completed &&
       !sameDepartmentSelection(
@@ -104,13 +104,15 @@ export function ReportClassificationFields({
 
   return (
     <FieldGroup className="gap-3.5">
-      <div className="grid min-w-0 gap-3.5 sm:grid-cols-2">
+      <div className="grid min-w-0 gap-3.5">
         <ClassificationCategory
           {...{ fields, categories, activeCategories, completed, disabled, onChange }}
         />
-        <ClassificationSeverity
-          {...{ fields, completed, disabled, onChange }}
-          changed={changed.severity}
+        <SeverityFactorSelector
+          value={fields.severityFactors}
+          aiFactors={advisoryFactors(completed)}
+          disabled={disabled}
+          onChange={(severityFactors) => onChange({ severityFactors })}
         />
       </div>
 
@@ -199,39 +201,6 @@ function ClassificationCategory({
   );
 }
 
-function ClassificationSeverity({
-  fields,
-  completed,
-  disabled,
-  onChange,
-  changed,
-}: {
-  fields: ReviewedReportFields;
-  completed: ReviewerAIRun | undefined;
-  disabled: boolean;
-  onChange: (patch: Partial<ReviewedReportFields>) => void;
-  changed: boolean;
-}) {
-  return (
-    <div className="grid min-w-0 content-start gap-1.5">
-      <Choice
-        label="ความรุนแรง"
-        value={fields.severity}
-        options={labelOptions(severityLabels)}
-        disabled={disabled}
-        onChange={(value) => {
-          if (isSeverity(value)) onChange({ severity: value });
-        }}
-      />
-      <OverrideBadge changed={changed} />
-      {completed?.suggestedSeverity && (
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <SeverityBadge level={completed.suggestedSeverity} />
-          {completed.severityRationale && (
-            <span className="wrap-anywhere">{completed.severityRationale}</span>
-          )}
-        </div>
-      )}
-    </div>
-  );
+function advisoryFactors(run: ReviewerAIRun | undefined) {
+  return run && "severityDetails" in run ? run.severityDetails?.factors : undefined;
 }

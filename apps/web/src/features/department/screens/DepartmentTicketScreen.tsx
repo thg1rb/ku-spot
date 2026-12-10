@@ -1,5 +1,6 @@
 "use client";
 
+import { SeverityAssessmentBreakdown } from "@/components/shared/SeverityAssessmentBreakdown";
 import { TicketLocationPanel } from "@/features/tickets/components/TicketLocationPanel";
 
 import type { Dispatch, SetStateAction } from "react";
@@ -150,6 +151,9 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
       />
 
       <DepartmentTicketHeader ticket={ticket} locationText={locationText} />
+      <section aria-label="การประเมินความรุนแรง" className="campus-panel p-4 sm:p-5">
+        <SeverityAssessmentBreakdown level={ticket.severity} details={ticket.severityAssessment} />
+      </section>
       {error && <ErrorNotice message={error} />}
 
       <TicketLifecycle status={ticket.status} />

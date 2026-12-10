@@ -153,8 +153,8 @@ func TestDuplicateReportDraftPostgres(t *testing.T) {
 
 	pending := createPending("null")
 	ticketID := uuid.NewString()
-	exec(`INSERT INTO tickets (id,ticket_number,title,summary,category_id,severity,location_name,lat,lng,confirmed_by)
-		SELECT ?, 'TKT-2026-00001', 'Path', 'Broken path', id, 'HIGH', 'Campus Gate', 13.85, 100.56, ?
+	exec(`INSERT INTO tickets (id,ticket_number,title,summary,category_id,severity,location_name,lat,lng,confirmed_by,safety_risk,operational_impact,affected_scope,urgency,risk_score,safety_override_triggered,severity_policy_snapshot)
+		SELECT ?, 'TKT-2026-00001', 'Path', 'Broken path', id, 'HIGH', 'Campus Gate', 13.85, 100.56, ?,2,2,2,2,2,false,'{"weights":{"safetyRisk":0.4,"operationalImpact":0.25,"affectedScope":0.2,"urgency":0.15},"thresholds":{"medium":0.8,"high":1.6,"critical":2.35},"safetyOverride":true}'
 		FROM categories ORDER BY id LIMIT 1`, ticketID, reviewerID)
 	exec("UPDATE reports SET status='CONFIRMED',ticket_id=? WHERE id=?", ticketID, pending.ID)
 	send(t, app, "POST", reports+"/"+pending.ID+duplicate, "{}", owner).want(t, 409, "TRANSITION_FORBIDDEN")

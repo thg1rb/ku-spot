@@ -201,13 +201,13 @@ func TestMergeTicketsCanonicalLockAndAutoResolve(t *testing.T) {
 
 	// Keeping only dept-1 (already completed on target) triggers BR-DEP-007 Auto-RESOLVED on target and deletes source.
 	res, err := s.MergeTickets(t.Context(), actor, MergeTicketsInput{
-		SourceTicketID: srcID,
-		TargetTicketID: tgtID,
-		Title:          "Merged target title",
-		Summary:        "Merged target summary",
-		CategoryID:     "cat-2",
-		Severity:       "CRITICAL",
-		DepartmentIDs:  []string{"dept-1"},
+		SourceTicketID:  srcID,
+		TargetTicketID:  tgtID,
+		Title:           "Merged target title",
+		Summary:         "Merged target summary",
+		CategoryID:      "cat-2",
+		SeverityFactors: testSeverityInput("CRITICAL"),
+		DepartmentIDs:   []string{"dept-1"},
 	})
 	if err != nil {
 		t.Fatalf("MergeTickets failed: %v", err)
@@ -297,13 +297,13 @@ func TestMergeTicketsLockAndSoDPrecedenceBeforeInactiveRefs(t *testing.T) {
 	ports.inactive = "inactive-ref"
 	ports.reportersByID[srcID] = []string{actor.ID}
 	if _, err := s.MergeTickets(t.Context(), actor, MergeTicketsInput{
-		SourceTicketID: srcID,
-		TargetTicketID: tgtID,
-		Title:          "Title",
-		Summary:        "Summary",
-		CategoryID:     "inactive-ref",
-		Severity:       "HIGH",
-		DepartmentIDs:  []string{"inactive-ref"},
+		SourceTicketID:  srcID,
+		TargetTicketID:  tgtID,
+		Title:           "Title",
+		Summary:         "Summary",
+		CategoryID:      "inactive-ref",
+		SeverityFactors: testSeverityInput("HIGH"),
+		DepartmentIDs:   []string{"inactive-ref"},
 	}); !errors.Is(err, domain.ErrSoD) {
 		t.Fatalf("expected ErrSoD before inactive category/department error, got %v", err)
 	}
@@ -313,13 +313,13 @@ func TestMergeTicketsLockAndSoDPrecedenceBeforeInactiveRefs(t *testing.T) {
 	src.Status = ticket.Resolved
 	ports.ticketsByID[srcID] = src
 	if _, err := s.MergeTickets(t.Context(), actor, MergeTicketsInput{
-		SourceTicketID: srcID,
-		TargetTicketID: tgtID,
-		Title:          "Title",
-		Summary:        "Summary",
-		CategoryID:     "inactive-ref",
-		Severity:       "HIGH",
-		DepartmentIDs:  []string{"inactive-ref"},
+		SourceTicketID:  srcID,
+		TargetTicketID:  tgtID,
+		Title:           "Title",
+		Summary:         "Summary",
+		CategoryID:      "inactive-ref",
+		SeverityFactors: testSeverityInput("HIGH"),
+		DepartmentIDs:   []string{"inactive-ref"},
 	}); !errors.Is(err, ticket.ErrFinal) {
 		t.Fatalf("expected ErrFinal before inactive category/department error, got %v", err)
 	}

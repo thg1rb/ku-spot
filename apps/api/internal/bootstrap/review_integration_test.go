@@ -166,7 +166,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	}
 	newPayload := func(version int, selected ...string) string {
 		ids, _ := json.Marshal(selected)
-		return fmt.Sprintf(`{"expectedVersion":%d,"title":"Verified light","summary":"Lighting failed","categoryId":%q,"severity":"HIGH","departmentIds":%s}`,
+		return fmt.Sprintf(`{"expectedVersion":%d,"title":"Verified light","summary":"Lighting failed","categoryId":%q,"severityFactors":{"safetyRisk":2,"operationalImpact":2,"affectedScope":2,"urgency":2},"departmentIds":%s}`,
 			version, categories[0], ids)
 	}
 	imageID := upload(dual)
@@ -308,7 +308,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		t.Fatalf("advisory target changed report eligibility: %s", hinted.body)
 	}
 	send(t, app, "GET", queue+"?reportNumber="+*second.ReportNumber, "", dual).want(t, 200, target.TicketNumber)
-	attach := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"categoryId":%q,"severity":"LOW","departmentIds":[%q]}`,
+	attach := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"categoryId":%q,"severityFactors":{"safetyRisk":0,"operationalImpact":0,"affectedScope":0,"urgency":0},"departmentIds":[%q]}`,
 		target.TicketID, categories[1], departments[2])
 	confirm(second.ID, "confirm-existing", attach, dual).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	send(t, app, "POST", reports+"/drafts", fmt.Sprintf(`{"requestedTargetTicketId":%q}`, target.TicketID), owner).want(t, 400, "INVALID_REQUEST")
@@ -321,12 +321,13 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	execute("UPDATE departments SET is_active=false WHERE id=?", departments[2])
 	confirm(second.ID, "confirm-existing", attach, reviewer).want(t, 422, "DEPARTMENT_UNAVAILABLE")
 	execute("UPDATE departments SET is_active=true WHERE id=?", departments[2])
+	assertSeverityWriteValidation(t, app, reviewer, second.ID, target.TicketID, categories[0], departments[0])
 	confirm(second.ID, "confirm-existing", attach, reviewer).want(t, 200, target.TicketNumber)
 	got := send(t, app, "GET", ticketPath, "", reviewer)
 	got.want(t, 200, "TICKET_CONFIRMED")
 	ticket := reviewJSON[review.TicketDetail](t, got)
 	if ticket.Title != "Verified light" || ticket.Summary != "Lighting failed" || ticket.CategoryID != categories[0] ||
-		ticket.Severity != "HIGH" || len(ticket.Departments) != 2 || ticket.ReevaluationRevision != 1 ||
+		ticket.Severity != "HIGH" || ticket.SeverityAssessment.SeverityDetails != bootstrapSeverityDetails("HIGH") || len(ticket.Departments) != 2 || ticket.ReevaluationRevision != 1 ||
 		len(ticket.Reports) != 2 || ticket.ConfirmedReportCount != 2 || len(ticket.PublicActivities) != 2 || ticket.ThumbnailURL == nil {
 		t.Fatalf("unexpected ticket after attaching report: %s", got.body)
 	}
@@ -497,18 +498,6 @@ func TestReviewerTriagePostgres(t *testing.T) {
 			t.Fatalf("%s: wrong snapshot %+v", expectation.event, snapshots[0])
 		}
 	}
-	cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "down-to", "20261130050755")
-	cmd.Dir = "../.."
-	cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "while rejection notifications exist") {
-		t.Fatalf("expected rollback guard: %v %s", err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
-	}
-	upCmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "up")
-	upCmd.Dir = "../.."
-	upCmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-	if out, err := upCmd.CombinedOutput(); err != nil {
-		t.Fatalf("restore migrations after rollback guard: %v %s", err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
-	}
 	var autoCount int64
 	err = db.DB(ctx).Table("public_activity_events").Where("ticket_id=? AND type='AUTO_RESOLVED' AND actor_role='SYSTEM' AND actor_id IS NULL", target.TicketID).Count(&autoCount).Error
 	if err != nil || autoCount != 1 {
@@ -613,6 +602,13 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		if value, ok := rawTicket[field].(string); !ok || !strings.HasSuffix(value, "Z") {
 			t.Fatalf("%s = %#v, want UTC Z-formatted timestamp", field, rawTicket[field])
 		}
+	}
+
+	cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "down-to", "20261130050755")
+	cmd.Dir = "../.."
+	cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
+	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "while rejection notifications exist") {
+		t.Fatalf("expected rollback guard: %v %s", err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
 	}
 }
 
@@ -771,7 +767,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 	if err := reportSvc.WaitTriage(ctx); err != nil {
 		t.Fatal(err)
 	}
-	confirmBody1 := fmt.Sprintf(`{"expectedVersion":1,"title":"สายไฟเปลือยข้าง ศร.1","summary":"ตู้ไฟและสายไฟเปลือย","reportTitle":"สายไฟเปลือย ศร.1","categoryId":%q,"severity":"HIGH","departmentIds":[%q]}`, categories[0], departments[0])
+	confirmBody1 := fmt.Sprintf(`{"expectedVersion":1,"title":"สายไฟเปลือยข้าง ศร.1","summary":"ตู้ไฟและสายไฟเปลือย","reportTitle":"สายไฟเปลือย ศร.1","categoryId":%q,"severityFactors":{"safetyRisk":2,"operationalImpact":2,"affectedScope":2,"urgency":2},"departmentIds":[%q]}`, categories[0], departments[0])
 	t1 := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r1.ID+"/confirm-new", confirmBody1, reviewer))
 	if err := reviewSvc.Wait(ctx); err != nil {
 		t.Fatal(err)
@@ -798,7 +794,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 	if err := reportSvc.WaitTriage(ctx); err != nil {
 		t.Fatal(err)
 	}
-	confirmBody2 := fmt.Sprintf(`{"expectedVersion":1,"title":"สายไฟเปลือย ศร.1","summary":"แก้ไขเสร็จแล้ว","reportTitle":"สายไฟเปลือย ศร.1","categoryId":%q,"severity":"HIGH","departmentIds":[%q]}`, categories[0], departments[0])
+	confirmBody2 := fmt.Sprintf(`{"expectedVersion":1,"title":"สายไฟเปลือย ศร.1","summary":"แก้ไขเสร็จแล้ว","reportTitle":"สายไฟเปลือย ศร.1","categoryId":%q,"severityFactors":{"safetyRisk":2,"operationalImpact":2,"affectedScope":2,"urgency":2},"departmentIds":[%q]}`, categories[0], departments[0])
 	t2 := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r2.ID+"/confirm-new", confirmBody2, reviewer))
 	if err := reviewSvc.Wait(ctx); err != nil {
 		t.Fatal(err)
@@ -847,7 +843,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 	if err := reportSvc.WaitTriage(ctx); err != nil {
 		t.Fatal(err)
 	}
-	confirmBody3 := fmt.Sprintf(`{"expectedVersion":1,"title":"ม้านั่งหัก ลานกีฬา","summary":"ม้านั่งไม้หักที่ลานกีฬา","reportTitle":"ม้านั่งหัก ลานกีฬา","categoryId":%q,"severity":"MEDIUM","departmentIds":[%q]}`, categories[0], departments[0])
+	confirmBody3 := fmt.Sprintf(`{"expectedVersion":1,"title":"ม้านั่งหัก ลานกีฬา","summary":"ม้านั่งไม้หักที่ลานกีฬา","reportTitle":"ม้านั่งหัก ลานกีฬา","categoryId":%q,"severityFactors":{"safetyRisk":2,"operationalImpact":0,"affectedScope":0,"urgency":0},"departmentIds":[%q]}`, categories[0], departments[0])
 	t3 := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r5.ID+"/confirm-new", confirmBody3, reviewer))
 	if err := reviewSvc.Wait(ctx); err != nil {
 		t.Fatal(err)
@@ -864,7 +860,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 	}
 
 	// 5. Confirm existing report into t1 -> async ticket embedding refreshed with 2 report embeddings
-	confirmExistingBody := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"สายไฟเปลือยข้าง ศร.1 (เพิ่มเติม)","categoryId":%q,"severity":"HIGH","departmentIds":[%q]}`, t1.TicketID, categories[0], departments[0])
+	confirmExistingBody := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"สายไฟเปลือยข้าง ศร.1 (เพิ่มเติม)","categoryId":%q,"severityFactors":{"safetyRisk":2,"operationalImpact":2,"affectedScope":2,"urgency":2},"departmentIds":[%q]}`, t1.TicketID, categories[0], departments[0])
 	send(t, app, "POST", "/api/v1/reviewer/reports/"+r3.ID+"/confirm-existing", confirmExistingBody, reviewer).want(t, 200, t1.TicketNumber)
 	if err := reviewSvc.Wait(ctx); err != nil {
 		t.Fatal(err)
@@ -1074,7 +1070,7 @@ func TestReviewerQueueAIHydrationAndFilterPostgres(t *testing.T) {
 	if err := db.DB(ctx).Exec("UPDATE ai_analysis_runs SET is_outdated = false WHERE report_id = ?", first.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	confirmBody := fmt.Sprintf(`{"expectedVersion":1,"title":"Dark walkway","summary":"No lights","reportTitle":"Dark walkway","categoryId":%q,"severity":"CRITICAL","departmentIds":[%q]}`,
+	confirmBody := fmt.Sprintf(`{"expectedVersion":1,"title":"Dark walkway","summary":"No lights","reportTitle":"Dark walkway","categoryId":%q,"severityFactors":{"safetyRisk":3,"operationalImpact":0,"affectedScope":0,"urgency":0},"departmentIds":[%q]}`,
 		categories[1], departments[0])
 	send(t, app, "POST", "/api/v1/reviewer/reports/"+first.ID+"/confirm-new", confirmBody, reviewer).want(t, 201, "ticketNumber")
 	var auditDetailsRaw string
@@ -1084,15 +1080,22 @@ func TestReviewerQueueAIHydrationAndFilterPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	var auditDetails struct {
-		AIRunID   *string         `json:"aiRunId"`
-		Overrides map[string]bool `json:"overrides"`
+		AIRunID                 *string                      `json:"aiRunId"`
+		Overrides               map[string]bool              `json:"overrides"`
+		SeverityFactorOverrides map[string]bool              `json:"severityFactorOverrides"`
+		AISeverityFactors       reportDomain.SeverityFactors `json:"aiSeverityFactors"`
+		RiskScore               float64                      `json:"riskScore"`
+		SafetyOverrideTriggered bool                         `json:"safetyOverrideTriggered"`
 	}
 	if err := json.Unmarshal([]byte(auditDetailsRaw), &auditDetails); err != nil {
 		t.Fatalf("decode confirm audit details: %v (%s)", err, auditDetailsRaw)
 	}
 	if auditDetails.AIRunID == nil || *auditDetails.AIRunID != aiRun.ID ||
 		!auditDetails.Overrides["categoryId"] || !auditDetails.Overrides["severity"] ||
-		auditDetails.Overrides["departmentIds"] || auditDetails.Overrides["reportTitle"] {
+		auditDetails.Overrides["departmentIds"] || auditDetails.Overrides["reportTitle"] ||
+		!auditDetails.Overrides["severityFactors"] || !auditDetails.SafetyOverrideTriggered || auditDetails.RiskScore != 1.2 ||
+		auditDetails.AISeverityFactors.SafetyRisk != 3 || auditDetails.AISeverityFactors.Urgency != 2 ||
+		auditDetails.SeverityFactorOverrides["safetyRisk"] || !auditDetails.SeverityFactorOverrides["urgency"] {
 		t.Fatalf("unexpected BR-AUD-005 AI override audit: %s", auditDetailsRaw)
 	}
 }
@@ -1169,6 +1172,7 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 				SuggestedTitle:           "Updated: Broken light & exposed wire",
 				SuggestedSummary:         fmt.Sprintf("Synthesized from %d reports", len(in.Reports)),
 				SuggestedSeverity:        "CRITICAL",
+				SeverityDetails:          bootstrapSeverityDetails("CRITICAL"),
 				RecommendedDepartmentIDs: []string{departments[0]},
 				Rationale:                &rationale,
 				ModelVersion:             &model,
@@ -1211,12 +1215,12 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	confirmNew := fmt.Sprintf(`{"expectedVersion":1,"title":"Broken light","summary":"Lamp off","reportTitle":"Reviewed r1 title","categoryId":%q,"severity":"HIGH","departmentIds":[%q,%q]}`,
+	confirmNew := fmt.Sprintf(`{"expectedVersion":1,"title":"Broken light","summary":"Lamp off","reportTitle":"Reviewed r1 title","categoryId":%q,"severityFactors":{"safetyRisk":2,"operationalImpact":2,"affectedScope":2,"urgency":2},"departmentIds":[%q,%q]}`,
 		categories[0], departments[0], departments[1])
 	t1 := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r1+"/confirm-new", confirmNew, reviewer))
 
 	// Attaching r2 triggers UC-AI-003 (1st call fails gracefully, leaving sanitized FAILED pendingReevaluation).
-	confirmExisting := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"Reviewed r2 title","categoryId":%q,"severity":"CRITICAL","departmentIds":[%q]}`,
+	confirmExisting := fmt.Sprintf(`{"expectedVersion":1,"targetTicketId":%q,"reportTitle":"Reviewed r2 title","categoryId":%q,"severityFactors":{"safetyRisk":3,"operationalImpact":0,"affectedScope":0,"urgency":0},"departmentIds":[%q]}`,
 		t1.TicketID, categories[0], departments[0])
 	send(t, app, "POST", "/api/v1/reviewer/reports/"+r2+"/confirm-existing", confirmExisting, reviewer).want(t, 200, t1.TicketNumber)
 	if err := reviewSvc.Wait(ctx); err != nil {
@@ -1258,6 +1262,9 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 	detail2 := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
 	if detail2.PendingReevaluation == nil || detail2.PendingReevaluation.Status != reportDomain.AICompleted || detail2.ReevaluationRevision != 2 {
 		t.Fatalf("expected COMPLETED pendingReevaluation at rev 2, got %+v (rev %d)", detail2.PendingReevaluation, detail2.ReevaluationRevision)
+	}
+	if details := detail2.PendingReevaluation.SeverityDetails; details == nil || *details != bootstrapSeverityDetails("CRITICAL") {
+		t.Fatalf("completed AI severity details: %+v", details)
 	}
 	if detail2.PendingReevaluation.SuggestedSummary == nil || *detail2.PendingReevaluation.SuggestedSummary != "Synthesized from 2 reports" {
 		t.Fatalf("unexpected synthesized summary: %+v", detail2.PendingReevaluation.SuggestedSummary)
@@ -1334,6 +1341,7 @@ func TestMergeTicketsPostgres(t *testing.T) {
 				SuggestedSummary:         in.Target.Summary + " + " + in.Source.Summary,
 				SuggestedCategoryID:      &cat,
 				SuggestedSeverity:        "CRITICAL",
+				SeverityDetails:          bootstrapSeverityDetails("CRITICAL"),
 				RecommendedDepartmentIDs: []string{departments[0], departments[1]},
 				Keywords:                 []string{"ท่อน้ำแตก"},
 				Rationale:                &rat,
@@ -1379,8 +1387,8 @@ func TestMergeTicketsPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srcConfirm := fmt.Sprintf(`{"expectedVersion":1,"title":"Source leak","summary":"Leak at gate","categoryId":%q,"severity":"MEDIUM","departmentIds":[%q],"reportTitle":"Source leak"}`, categories[0], departments[0])
-	tgtConfirm := fmt.Sprintf(`{"expectedVersion":1,"title":"Target burst","summary":"Burst at gate","categoryId":%q,"severity":"HIGH","departmentIds":[%q],"reportTitle":"Target burst"}`, categories[0], departments[0])
+	srcConfirm := fmt.Sprintf(`{"expectedVersion":1,"title":"Source leak","summary":"Leak at gate","categoryId":%q,"severityFactors":{"safetyRisk":2,"operationalImpact":0,"affectedScope":0,"urgency":0},"departmentIds":[%q],"reportTitle":"Source leak"}`, categories[0], departments[0])
+	tgtConfirm := fmt.Sprintf(`{"expectedVersion":1,"title":"Target burst","summary":"Burst at gate","categoryId":%q,"severityFactors":{"safetyRisk":2,"operationalImpact":2,"affectedScope":2,"urgency":2},"departmentIds":[%q],"reportTitle":"Target burst"}`, categories[0], departments[0])
 	srcTkt := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r1+"/confirm-new", srcConfirm, reviewerCookie))
 	tgtTkt := reviewJSON[review.ConfirmResult](t, send(t, app, "POST", "/api/v1/reviewer/reports/"+r2+"/confirm-new", tgtConfirm, reviewerCookie))
 
@@ -1448,7 +1456,7 @@ func TestMergeTicketsPostgres(t *testing.T) {
 		t.Fatalf("unexpected preview: %+v", preview)
 	}
 
-	mergeBody := fmt.Sprintf(`{"sourceTicketId":%q,"targetTicketId":%q,"title":"Merged burst","summary":"Combined incident","categoryId":%q,"severity":"CRITICAL","departmentIds":[%q,%q]}`,
+	mergeBody := fmt.Sprintf(`{"sourceTicketId":%q,"targetTicketId":%q,"title":"Merged burst","summary":"Combined incident","categoryId":%q,"severityFactors":{"safetyRisk":3,"operationalImpact":0,"affectedScope":0,"urgency":0},"departmentIds":[%q,%q]}`,
 		srcTkt.TicketID, tgtTkt.TicketID, categories[0], departments[0], departments[1])
 	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, repACookie).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 
@@ -1533,7 +1541,7 @@ func TestMergeTicketsPostgres(t *testing.T) {
 	`, source.TicketID, reviewerID, reservedKey).Error; err != nil {
 		t.Fatal(err)
 	}
-	resolveMerge := fmt.Sprintf(`{"sourceTicketId":%q,"targetTicketId":%q,"title":"Merged and resolved","summary":"Combined incident","categoryId":%q,"severity":"HIGH","departmentIds":[%q]}`, source.TicketID, target.TicketID, categories[0], departments[0])
+	resolveMerge := fmt.Sprintf(`{"sourceTicketId":%q,"targetTicketId":%q,"title":"Merged and resolved","summary":"Combined incident","categoryId":%q,"severityFactors":{"safetyRisk":2,"operationalImpact":2,"affectedScope":2,"urgency":2},"departmentIds":[%q]}`, source.TicketID, target.TicketID, categories[0], departments[0])
 	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", resolveMerge, reviewerCookie).want(t, 200, "RESOLVED")
 	if err := purger.Wait(ctx); err != nil {
 		t.Fatal(err)

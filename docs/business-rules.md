@@ -116,7 +116,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | Rule ID | Business Rule |
 | --- | --- |
 | `BR-REV-001` | Reviewers act as the central authority for final Report triage. |
-| `BR-REV-002` | Reviewers may override AI Category, Severity, Responsible Departments, Title/Summary, and Ticket Matching. |
+| `BR-REV-002` | Reviewers may override AI Category, Responsible Departments, Title/Summary, and Ticket Matching. They verify four severity factors, using fresh advisory AI factors or selecting the factors manually. The system computes the severity level, risk score, and safety override under Campus Default. |
 | `BR-REV-003` | Reviewers may choose a different Existing Active Ticket instead of the AI-suggested candidate. |
 | `BR-REV-004` | Reviewers may attach a Report to an Existing Active Ticket instead of confirming an AI-generated Ticket Candidate. |
 | `BR-REV-005` | Reviewers may override the Reporter's requested Target Ticket (from `UC-RPT-005`). |
@@ -128,10 +128,10 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-REV-011` | Reviewers may merge one Active Source Ticket into a different Active Target Ticket (`sourceTicketId != targetTicketId`; Final `RESOLVED` Tickets cannot be merged; see [ADR 0017](decisions/0017-reviewer-ticket-merge.md)). |
 | `BR-REV-012` | Reviewers must never merge Tickets when the caller is a Confirmed Reporter of either the Source Ticket or the Target Ticket (`403 SEPARATION_OF_DUTIES_VIOLATION`). |
 | `BR-REV-013` | Merging transfers Confirmed Reports, pending hints, unique `ticket_affected_users`, and `email_notification_logs` from Source to Target, updates Target with Reviewer-verified fields (preserving retained completed Departments and evaluating `BR-DEP-007` Auto-`RESOLVED`), records `MERGE_TICKETS` audit logs for both Tickets, and permanently deletes the Source Ticket. |
-| `BR-REV-014` | AI merge synthesis (`POST /v1/triage/merge-tickets`) is strictly advisory; Reviewers confirm final merged Title, Summary, Category, Severity, and Responsible Departments. |
-| `BR-REV-015` | An active Reviewer may directly edit the Title, Summary, Category, and Severity of an Active Ticket if they are not a Confirmed Reporter of that Ticket. `RESOLVED` Tickets are immutable. |
+| `BR-REV-014` | AI merge synthesis (`POST /v1/triage/merge-tickets`) is strictly advisory; Reviewers confirm final merged Title, Summary, Category, four severity factors, and Responsible Departments. |
+| `BR-REV-015` | An active Reviewer may edit the Title, Summary, Category, and four severity factors of an Active Ticket if they are not a Confirmed Reporter of that Ticket. `RESOLVED` Tickets are immutable. |
 | `BR-REV-016` | An active Reviewer may move a Confirmed Report between distinct Active Tickets when Source has at least two. The caller cannot be the Report owner or a Confirmed Reporter of either Ticket. |
-| `BR-REV-017` | An active Reviewer may split a nonempty proper subset of Confirmed Reports from an Active Ticket they did not report. The Reviewer supplies canonical fields, at least one distinct active Department, and a primary location Report from the selection. |
+| `BR-REV-017` | An active Reviewer may split a nonempty proper subset of Confirmed Reports from an Active Ticket they did not report. The Reviewer supplies canonical fields including all four severity factors, at least one distinct active Department, and a primary location Report from the selection. |
 | `BR-REV-018` | Split AI Preview is optional and advisory. Only the selected Reports supply evidence, and an unavailable Preview leaves manual Split available. |
 | `BR-REV-019` | Move and Split atomically preserve Report history, append neutral Source detachment and destination activities, audit both Tickets, and queue reassignment emails. Private thread eligibility follows current Confirmed membership and Ticket status. |
 | `BR-REV-020` | An active Reviewer may detach and reject a Confirmed Report on an Active Ticket. Check Ticket Separation of Duties before final status and Report Separation of Duties before validating the required rejection reason. |
@@ -175,7 +175,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-AI-006` | Every `Ticket Candidate` must pass Reviewer verification before becoming an operational Ticket. |
 | `BR-AI-007` | AI must recommend a Problem Category (and optional alternative category). |
 | `BR-AI-008` | AI must report Category confidence as a percentage (`0–100%`). |
-| `BR-AI-009` | AI must assess Report Severity (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`). |
+| `BR-AI-009` | AI must return advisory factors and the computed result for Report Severity (`CRITICAL`, `HIGH`, `MEDIUM`, `LOW`). |
 | `BR-AI-010` | AI may recommend multiple Responsible Departments. |
 | `BR-AI-011` | AI may optionally propose a rephrased Report Title (`ai_generated_title`) while preserving the Reporter's authored `title` (see [ADR 0008](decisions/0008-reporter-authored-report-title.md)). |
 | `BR-AI-012` | AI must generate a Ticket Title and Ticket Summary. |
@@ -315,7 +315,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | `BR-AUD-002` | Additional Information Thread must remain strictly separate from Public Activity Timeline. |
 | `BR-AUD-003` | Audit every Report save, submit, edit, cancel, confirm, and reject. `CORRECT_CONFIRMED` is retained for historical entries. |
 | `BR-AUD-004` | Audit every AI recommendation run (including version and outdated/failure status). |
-| `BR-AUD-005` | Audit every Reviewer final decision and override. |
+| `BR-AUD-005` | Audit every Reviewer final decision and override. Record assessed factors, score, level, and safety override. For confirmation against fresh AI, record suggested factors and the level, aggregate factor, and per-factor differences. |
 | `BR-AUD-006` | Audit every Ticket status transition and Responsible Department change. |
 | `BR-AUD-007` | Audit every Department completion confirmation and undo. |
 | `BR-AUD-008` | Every audit entry must record Actor, Role/Department, and Timestamp. |

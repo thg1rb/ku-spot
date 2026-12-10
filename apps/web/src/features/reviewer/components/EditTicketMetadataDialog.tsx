@@ -1,11 +1,12 @@
 "use client";
 
+import { SeverityFactorSelector } from "./SeverityFactorSelector";
+import { completeSeverityFactors, sameSeverityFactors } from "@/lib/domain/severity";
 import { trimUnicodeWhitespace } from "@/lib/domain/text";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Choice, ErrorNotice, namedOptions } from "@/components/shared/Controls";
-import { severityLabels } from "@/components/shared/Badges";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,17 +26,9 @@ import {
   type ReviewerTicketDetail,
   type UpdateReviewerTicketMetadataInput,
 } from "@/lib/api/reviewer";
-import type { Category, Severity } from "@/types/domain";
+import type { Category } from "@/types/domain";
 import { reviewerErrorIs, reviewerErrorMessage } from "../liveReviewer";
 
-const severityStyles = {
-  LOW: "border-[#CBD5E1] bg-[#F1F5F9] text-[#475569]",
-  MEDIUM: "border-[#FCD34D] bg-[#FEF3C7] text-[#92400E]",
-  HIGH: "border-[#FDBA74] bg-[#FFEDD5] text-[#9A3412]",
-  CRITICAL: "border-[#FCA5A5] bg-[#FEE2E2] text-[#991B1B]",
-} satisfies Record<Severity, string>;
-
-const severityOptions: Severity[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 const titleLimit = 200;
 const summaryLimit = 5000;
 
@@ -44,7 +37,7 @@ function initialFields(ticket: ReviewerTicketDetail): UpdateReviewerTicketMetada
     title: ticket.title,
     summary: ticket.summary,
     categoryId: ticket.categoryId,
-    severity: ticket.severity,
+    severityFactors: ticket.severityAssessment.factors,
   };
 }
 
@@ -248,48 +241,14 @@ function MetadataFields({
           </p>
         )}
       </div>
-      <MetadataSeverity
-        {...{ pending, id }}
-        chosen={fields.severity}
-        onChange={(severity) => setFields({ ...fields, severity })}
+      <SeverityFactorSelector
+        disabled={pending}
+        value={fields.severityFactors}
+        onChange={(severityFactors) => {
+          if (completeSeverityFactors(severityFactors)) setFields({ ...fields, severityFactors });
+        }}
       />
     </div>
-  );
-}
-
-function MetadataSeverity({
-  pending,
-  id,
-  chosen,
-  onChange,
-}: {
-  pending: boolean;
-  id: string;
-  chosen: UpdateReviewerTicketMetadataInput["severity"];
-  onChange: (severity: UpdateReviewerTicketMetadataInput["severity"]) => void;
-}) {
-  return (
-    <fieldset disabled={pending} className="grid gap-2">
-      <legend className="mb-2 text-sm font-medium">ระดับความรุนแรง</legend>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {severityOptions.map((severity) => (
-          <label
-            key={severity}
-            className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-2 text-sm font-medium has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring ${severityStyles[severity]}`}
-          >
-            <input
-              type="radio"
-              name={id + "-severity"}
-              value={severity}
-              checked={chosen === severity}
-              className="shrink-0 accent-primary"
-              onChange={() => onChange(severity)}
-            />
-            {severityLabels[severity]}
-          </label>
-        ))}
-      </div>
-    </fieldset>
   );
 }
 
@@ -306,7 +265,7 @@ function metadataChanges(
     title !== ticket.title ||
     summary !== ticket.summary ||
     fields.categoryId !== ticket.categoryId ||
-    fields.severity !== ticket.severity;
+    !sameSeverityFactors(fields.severityFactors, ticket.severityAssessment.factors);
   const valid = validMetadataText(title, summary, titleLength, summaryLength) && categoryIsActive;
   return { title, summary, titleLength, summaryLength, dirty, valid };
 }

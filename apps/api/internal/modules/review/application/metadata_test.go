@@ -55,7 +55,7 @@ func TestUpdateTicketMetadata(t *testing.T) {
 
 	input := TicketMetadata{
 		Title: " ไฟเสีย ", Summary: ports.ticket.Summary,
-		CategoryID: strings.ToUpper(metadataCategoryID), Severity: "LOW",
+		CategoryID: strings.ToUpper(metadataCategoryID), SeverityFactors: testSeverityInput("LOW"),
 	}
 	got, err := s.UpdateTicketMetadata(t.Context(), actor, ports.ticket.ID, input)
 	wait(t)
@@ -85,7 +85,7 @@ func TestUpdateTicketMetadata(t *testing.T) {
 	})
 
 	ports.committed.Store(false)
-	input.Severity = "HIGH"
+	input.SeverityFactors = testSeverityInput("HIGH")
 	got, err = s.UpdateTicketMetadata(t.Context(), actor, ports.ticket.ID, input)
 	wait(t)
 	if err != nil || got.ReevaluationRevision != 4 || got.Severity != "HIGH" {
@@ -108,7 +108,7 @@ func TestUpdateTicketMetadata(t *testing.T) {
 	}
 
 	ports.rollback = errors.New("commit failed")
-	input.Severity = "CRITICAL"
+	input.SeverityFactors = testSeverityInput("CRITICAL")
 	if _, err := s.UpdateTicketMetadata(t.Context(), actor, ports.ticket.ID, input); !errors.Is(err, ports.rollback) {
 		t.Fatalf("expected commit error, got %v", err)
 	}
@@ -118,10 +118,36 @@ func TestUpdateTicketMetadata(t *testing.T) {
 	}
 }
 
+func TestMetadataSameLevelFactorEdit(t *testing.T) {
+	s, ports, actor := reviewerFixture()
+	ports.ticket.Title = "Lamp"
+	ports.ticket.Summary = "Lamp is off"
+	ports.ticket.CategoryID = metadataCategoryID
+	before, err := testSeverityInput("HIGH").assessment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ports.ticket.SetSeverity(before)
+	store := newMemoryReevalStore()
+	s.SetReevaluation(store, nil)
+	fields := testSeverityInput("HIGH")
+	*fields.Urgency = 1
+	got, err := s.UpdateTicketMetadata(t.Context(), actor, ports.ticket.ID, TicketMetadata{
+		Title: ports.ticket.Title, Summary: ports.ticket.Summary, CategoryID: metadataCategoryID, SeverityFactors: fields,
+	})
+	if err != nil || got.ReevaluationRevision != 4 || got.Severity != "HIGH" || got.SeverityAssessment.Factors.Urgency != 1 {
+		t.Fatalf("same-level change: %+v, %v", got, err)
+	}
+	if got.SeverityAssessment.RiskScore != 1.85 || ports.ticketWrites != 1 ||
+		len(ports.entries) != 1 || len(ports.activities) != 1 {
+		t.Fatalf("same-level change did not persist an assessed revision and audit: %+v", ports.ticket)
+	}
+}
+
 func TestNormalizeTicketMetadata(t *testing.T) {
 	valid := TicketMetadata{
 		Title: " " + strings.Repeat("ก", 200) + " ", Summary: strings.Repeat("😀", 5000),
-		CategoryID: metadataCategoryID, Severity: "MEDIUM",
+		CategoryID: metadataCategoryID, SeverityFactors: testSeverityInput("MEDIUM"),
 	}
 	got, err := normalizeTicketMetadata(valid)
 	if err != nil || got.Title != strings.TrimSpace(valid.Title) || got.Summary != valid.Summary {
@@ -135,7 +161,7 @@ func TestNormalizeTicketMetadata(t *testing.T) {
 		"NUL":              func(v *TicketMetadata) { v.Summary = "a\x00b" },
 		"invalid UUID":     func(v *TicketMetadata) { v.CategoryID = "category" },
 		"nil UUID":         func(v *TicketMetadata) { v.CategoryID = "00000000-0000-0000-0000-000000000000" },
-		"invalid severity": func(v *TicketMetadata) { v.Severity = "SEVERE" },
+		"invalid severity": func(v *TicketMetadata) { v.SeverityFactors = SeverityFactorInput{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			input := valid

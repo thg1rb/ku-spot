@@ -145,8 +145,8 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	execute("UPDATE users SET is_active=false WHERE id=?", ids["inactive"])
 	makeTicket := func(n int, confirmed time.Time, dept string) string {
 		id := uuid.NewString()
-		execute(`INSERT INTO tickets(id,ticket_number,title,summary,status,severity,category_id,location_name,lat,lng,confirmed_by,confirmed_at)
-  VALUES (?,?,'Lighting','Gate','CONFIRMED','HIGH',?,'Gate',13.85,100.56,?,?)`, id, fmt.Sprintf("TKT-2026-%05d", n), category, ids["reviewer"], confirmed)
+		execute(`INSERT INTO tickets(id,ticket_number,title,summary,status,severity,category_id,location_name,lat,lng,confirmed_by,confirmed_at,safety_risk,operational_impact,affected_scope,urgency,risk_score,safety_override_triggered,severity_policy_snapshot)
+  VALUES (?,?,'Lighting','Gate','CONFIRMED','HIGH',?,'Gate',13.85,100.56,?,?,2,2,2,2,2,false,'{"weights":{"safetyRisk":0.4,"operationalImpact":0.25,"affectedScope":0.2,"urgency":0.15},"thresholds":{"medium":0.8,"high":1.6,"critical":2.35},"safetyOverride":true}')`, id, fmt.Sprintf("TKT-2026-%05d", n), category, ids["reviewer"], confirmed)
 		execute("INSERT INTO ticket_department_assignments(ticket_id,department_id,assigned_by) VALUES (?,?,?)", id, dept, ids["reviewer"])
 		return id
 	}
@@ -725,7 +725,7 @@ func TestBinaryFeedbackMigrationPostgres(t *testing.T) {
 		ticket, user)
 	execSQL(`INSERT INTO feedback_submissions(id,ticket_id,reporter_id,speed_rating,quality_rating,communication_rating,overall_rating,comment)
   VALUES (?,?,?,3,4,2,5,'legacy comment')`, submission, ticket, user)
-	migrate("up")
+	migrate("up-to", "20261205084759")
 	repo := feedbackDB.Repository{Repository: ticketDB.New(db), Connection: db}
 	own, err := repo.Own(ctx, ticket, user)
 	if err != nil || own == nil || own.ID != submission || own.Comment == nil || *own.Comment != "legacy comment" ||

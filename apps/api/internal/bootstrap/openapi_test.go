@@ -324,3 +324,39 @@ func TestSwaggerHTTP(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenAPISeverityContract(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromData(docs.OpenAPIV1YAML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"ConfirmNewTicketRequest", "ConfirmExistingTicketRequest", "UpdateReviewerTicketMetadataRequest",
+		"MergeTicketsRequest", "SplitTicketRequest", "ApplyTicketReevaluationRequest",
+	} {
+		schema := doc.Components.Schemas[name].Value
+		optional := name == "ApplyTicketReevaluationRequest"
+		if schema.Properties["severity"] != nil || schema.Properties["severityFactors"] == nil ||
+			slices.Contains(schema.Required, "severityFactors") == optional ||
+			schema.AdditionalProperties.Has == nil || *schema.AdditionalProperties.Has {
+			t.Errorf("%s does not declare strict severity factor input", name)
+		}
+	}
+	for _, name := range []string{
+		"ReviewerTicketSummary", "ReviewerTicketDetail", "UpdateReviewerTicketMetadataResponse", "DepartmentTicketDetail",
+	} {
+		schema := doc.Components.Schemas[name].Value
+		assessment := schema.Properties["severityAssessment"]
+		if assessment == nil || assessment.Value.Nullable || !slices.Contains(schema.Required, "severityAssessment") {
+			t.Errorf("%s must require severityAssessment", name)
+		}
+	}
+	for _, name := range []string{"MergeTicketsPreviewResponse", "SplitPreviewResponse", "TicketAIReevaluation"} {
+		schema := doc.Components.Schemas[name].Value
+		details := schema.Properties["severityDetails"]
+		if details == nil || details.Value.Nullable != (name == "TicketAIReevaluation") ||
+			!slices.Contains(schema.Required, "severityDetails") {
+			t.Errorf("%s must declare severityDetails with the correct nullability", name)
+		}
+	}
+}

@@ -165,7 +165,7 @@ func TestConfirmExistingAuthorizationAndValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, p, actor := reviewerFixture()
 			in := ConfirmExistingInput{TargetTicketID: "ticket", Confirmation: Confirmation{
-				ExpectedVersion: 2, CategoryID: "category", Severity: "HIGH", DepartmentIDs: []string{"department"},
+				ExpectedVersion: 2, CategoryID: "category", SeverityFactors: testSeverityInput("HIGH"), DepartmentIDs: []string{"department"},
 			}}
 			tc.configure(p, &actor, &in)
 			if _, err := s.ConfirmExisting(t.Context(), actor, "report", in); !errors.Is(err, tc.want) {
@@ -235,7 +235,7 @@ func TestConfirmExistingAuditAndHooks(t *testing.T) {
 				p.rollback = errors.New("commit failed")
 			}
 			_, err := s.ConfirmExisting(t.Context(), actor, "report", ConfirmExistingInput{TargetTicketID: "ticket", Confirmation: Confirmation{
-				ExpectedVersion: 2, CategoryID: "category", Severity: "HIGH", DepartmentIDs: []string{"department"},
+				ExpectedVersion: 2, CategoryID: "category", SeverityFactors: testSeverityInput("HIGH"), DepartmentIDs: []string{"department"},
 			}})
 			if !errors.Is(err, p.rollback) {
 				t.Fatalf("confirm = %v", err)
@@ -302,7 +302,7 @@ func TestDispatchNilHooksAndConcurrencyCap(t *testing.T) {
 	s.reevaluate = nil
 	s.notify = nil
 	if _, err := s.ConfirmExisting(t.Context(), actor, "report", ConfirmExistingInput{TargetTicketID: "ticket", Confirmation: Confirmation{
-		ExpectedVersion: 2, CategoryID: "category", Severity: "HIGH", DepartmentIDs: []string{"department"},
+		ExpectedVersion: 2, CategoryID: "category", SeverityFactors: testSeverityInput("HIGH"), DepartmentIDs: []string{"department"},
 	}}); err != nil {
 		t.Fatalf("confirm with nil hooks failed: %v", err)
 	}
@@ -451,7 +451,7 @@ func TestConfirmExistingAuditsLiveRecomputedMatchOverride(t *testing.T) {
 	})
 	if _, err := s.ConfirmExisting(t.Context(), actor, "report", ConfirmExistingInput{
 		TargetTicketID: "ticket",
-		Confirmation:   Confirmation{ExpectedVersion: 2, CategoryID: "category", Severity: "HIGH", DepartmentIDs: []string{"department"}},
+		Confirmation:   Confirmation{ExpectedVersion: 2, CategoryID: "category", SeverityFactors: testSeverityInput("HIGH"), DepartmentIDs: []string{"department"}},
 	}); err != nil {
 		t.Fatal(err)
 	}

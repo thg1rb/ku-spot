@@ -18,6 +18,7 @@ type Repository struct{ db *database.Connection }
 func New(db *database.Connection) *Repository { return &Repository{db: db} }
 
 type ticketRow struct {
+	SeveritySnapshot                                          `gorm:"embedded"`
 	ID, TicketNumber, Title, Summary, CategoryID, ConfirmedBy string
 	Status                                                    domain.TicketStatus
 	Severity                                                  domain.Severity
@@ -48,7 +49,7 @@ func (r *Repository) Lock(ctx context.Context, id string) (domain.Ticket, error)
 	}
 	return domain.Ticket{
 		ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
-		Status: row.Status, CategoryID: row.CategoryID, Severity: row.Severity,
+		Status: row.Status, CategoryID: row.CategoryID, Severity: row.Severity, SeverityAssessment: row.Assessment(row.Severity),
 		Location:    report.Location{ID: row.LocationID, Name: row.LocationName, DetailNote: row.LocationDetailNote, Lat: row.Lat, Lng: row.Lng},
 		ConfirmedBy: row.ConfirmedBy, ConfirmedAt: row.ConfirmedAt.UTC(), ReevaluationRevision: row.ReevaluationRevision,
 		ResolvedAt: utcTime(row.ResolvedAt), ResolutionSummary: row.ResolutionSummary, CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
@@ -66,21 +67,29 @@ func (r *Repository) LockStatusForShare(ctx context.Context, id string) (domain.
 }
 
 func (r *Repository) Insert(ctx context.Context, t domain.Ticket) error {
-	return r.db.DB(ctx).Table("tickets").Create(map[string]any{
+	values := map[string]any{
 		"id": t.ID, "ticket_number": t.TicketNumber, "title": t.Title, "summary": t.Summary,
 		"status": t.Status, "category_id": t.CategoryID, "severity": t.Severity,
 		"location_id": t.Location.ID, "location_name": t.Location.Name, "location_detail_note": t.Location.DetailNote,
 		"lat": t.Location.Lat, "lng": t.Location.Lng, "confirmed_by": t.ConfirmedBy,
 		"confirmed_at": t.ConfirmedAt, "created_at": t.CreatedAt, "updated_at": t.UpdatedAt,
-	}).Error
+	}
+	if err := addSeveritySnapshot(values, t.SeverityAssessment); err != nil {
+		return err
+	}
+	return r.db.DB(ctx).Table("tickets").Create(values).Error
 }
 
 func (r *Repository) SaveState(ctx context.Context, t domain.Ticket) error {
-	return r.db.DB(ctx).Table("tickets").Where("id = ?", t.ID).Updates(map[string]any{
+	values := map[string]any{
 		"title": t.Title, "summary": t.Summary, "category_id": t.CategoryID, "severity": t.Severity,
 		"status": t.Status, "resolved_at": t.ResolvedAt, "resolution_summary": t.ResolutionSummary,
 		"updated_at": t.UpdatedAt, "reevaluation_revision": t.ReevaluationRevision,
-	}).Error
+	}
+	if err := addSeveritySnapshot(values, t.SeverityAssessment); err != nil {
+		return err
+	}
+	return r.db.DB(ctx).Table("tickets").Where("id = ?", t.ID).Updates(values).Error
 }
 
 type assignmentRow struct {

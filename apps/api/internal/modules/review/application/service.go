@@ -119,11 +119,12 @@ func authorize(actor identity.User) error {
 }
 
 type Confirmation struct {
-	ExpectedVersion int             `json:"expectedVersion"`
-	ReportTitle     *string         `json:"reportTitle"`
-	CategoryID      string          `json:"categoryId"`
-	Severity        ticket.Severity `json:"severity"`
-	DepartmentIDs   []string        `json:"departmentIds"`
+	ExpectedVersion int                 `json:"expectedVersion"`
+	ReportTitle     *string             `json:"reportTitle"`
+	CategoryID      string              `json:"categoryId"`
+	SeverityFactors SeverityFactorInput `json:"severityFactors"`
+	assessment      ticket.SeverityAssessment
+	DepartmentIDs   []string `json:"departmentIds"`
 }
 
 type ConfirmNewInput struct {
@@ -164,9 +165,11 @@ func (s *Service) confirmFields(ctx context.Context, input *Confirmation, fallba
 			return "", err
 		}
 	}
-	if !input.Severity.Valid() || input.CategoryID == "" {
+	assessment, err := input.SeverityFactors.assessment()
+	if err != nil || input.CategoryID == "" {
 		return "", domain.ErrInvalid
 	}
+	input.assessment = assessment
 	ids, err := ticket.DistinctDepartments(input.DepartmentIDs)
 	if err != nil {
 		return "", err
@@ -257,7 +260,7 @@ func aiAuditOverrides(run *report.AIAnalysisRun, r report.Report, input Confirma
 	if run.SuggestedCategoryID != nil && *run.SuggestedCategoryID != input.CategoryID {
 		overrides["categoryId"] = true
 	}
-	if run.SuggestedSeverity != nil && *run.SuggestedSeverity != string(input.Severity) {
+	if run.SuggestedSeverity != nil && *run.SuggestedSeverity != string(input.assessment.Level) {
 		overrides["severity"] = true
 	}
 	if recommended := run.DepartmentIDs(); len(recommended) > 0 && !sameIDSet(recommended, input.DepartmentIDs) {
@@ -340,8 +343,9 @@ func (s *Service) createConfirmedTicket(
 		return ticket.Ticket{}, err
 	}
 	t := ticket.Ticket{ID: uuid.NewString(), TicketNumber: number, Title: title, Summary: summary,
-		Status: ticket.Confirmed, CategoryID: input.CategoryID, Severity: input.Severity, Location: location,
+		Status: ticket.Confirmed, CategoryID: input.CategoryID, Location: location,
 		ConfirmedBy: actorID, ConfirmedAt: now, CreatedAt: now, UpdatedAt: now}
+	t.SetSeverity(input.assessment)
 	if err := s.tickets.Insert(ctx, t); err != nil {
 		return ticket.Ticket{}, err
 	}
@@ -372,9 +376,26 @@ func (s *Service) recordConfirmation(
 ) error {
 	aiRunID, overrides := aiAuditOverrides(latestRun, r, input, t.ID)
 	details := map[string]any{"ticketId": t.ID, "ticketNumber": t.TicketNumber, "reportId": r.ID, "reporterId": r.ReporterID,
-		"reportTitle": reviewedTitle, "version": r.Version, "categoryId": input.CategoryID, "severity": input.Severity,
-		"departmentIds": input.DepartmentIDs, "requestedTargetTicketId": r.RequestedTargetTicketID, "aiRunId": aiRunID,
+		"reportTitle": reviewedTitle, "version": r.Version, "categoryId": input.CategoryID, "severity": input.assessment.Level,
+		"riskScore": input.assessment.RiskScore, "safetyOverrideTriggered": input.assessment.SafetyOverrideTriggered,
+		"severityFactors": input.assessment.Factors,
+		"departmentIds":   input.DepartmentIDs, "requestedTargetTicketId": r.RequestedTargetTicketID, "aiRunId": aiRunID,
 		"overrides": overrides}
+	if aiRunID != nil && latestRun.SeverityDetails != nil {
+		ai := latestRun.SeverityDetails.Factors
+		got := input.assessment.Factors
+		perFactor := map[string]bool{
+			"safetyRisk":        got.SafetyRisk != ai.SafetyRisk,
+			"operationalImpact": got.OperationalImpact != ai.OperationalImpact,
+			"affectedScope":     got.AffectedScope != ai.AffectedScope,
+			"urgency":           got.Urgency != ai.Urgency,
+		}
+		for _, changed := range perFactor {
+			overrides["severityFactors"] = overrides["severityFactors"] || changed
+		}
+		details["aiSeverityFactors"] = ai
+		details["severityFactorOverrides"] = perFactor
+	}
 	if action == "CONFIRM_NEW" {
 		details["title"], details["summary"] = t.Title, t.Summary
 		if err := s.record(ctx, actor, "TICKET", t.ID, "CREATE", details); err != nil {

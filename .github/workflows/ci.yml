@@ -38,6 +38,7 @@ jobs:
           filters: |
             web:
               - 'apps/web/**'
+              - 'contracts/testdata/campus-severity.json'
               - '.github/workflows/ci.yml'
 
       - name: Set up Node.js
@@ -135,6 +136,7 @@ jobs:
           filters: |
             api:
               - 'apps/api/**'
+              - 'contracts/testdata/campus-severity.json'
               - '.github/workflows/ci.yml'
             compose:
               - 'compose.yaml'
@@ -211,6 +213,7 @@ jobs:
           filters: |
             ai:
               - 'apps/ai/**'
+              - 'contracts/testdata/campus-severity.json'
               - '.github/workflows/ci.yml'
 
       - name: Set up uv

@@ -1,9 +1,11 @@
+import { SeverityFactorSelector } from "../components/SeverityFactorSelector";
+import { type PartialSeverityFactors, type SeverityFactors } from "@/lib/domain/severity";
 import { useId } from "react";
 import Link from "next/link";
 import { FileText, GitBranch, MapPin } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
-import { SeverityBadge, StatusBadge, severityLabels } from "@/components/shared/Badges";
-import { Choice, labelOptions, namedOptions } from "@/components/shared/Controls";
+import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
+import { Choice, namedOptions } from "@/components/shared/Controls";
 import { TextField } from "@/components/shared/FormControls";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,8 +15,6 @@ import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
 import type { getPublicMasterData } from "@/lib/api/masterdata";
 import type { ReviewerConfirmedReport, ReviewerTicketDetail } from "@/lib/api/reviewer";
 import type { useApiResource } from "@/lib/api/useApiResource";
-import { isSeverity } from "@/lib/domain/validation";
-import type { Severity } from "@/types/domain";
 import { ConfirmedReportMetadata } from "../components/ConfirmedReportMetadata";
 import { ReviewDepartmentPicker } from "../components/ReviewDepartmentPicker";
 import { ReviewerError, reviewerErrorMessage, reviewerImages } from "../liveReviewer";
@@ -193,14 +193,15 @@ export function SplitTargetFields({
   titleLength,
   summaryLength,
   category,
-  severity,
+  severityFactors,
+  aiFactors,
   categories,
   activeDepartments,
   departments,
   setTitle,
   setSummary,
   setCategory,
-  setSeverity,
+  setSeverityFactors,
   setDepartments,
 }: {
   master: ReturnType<typeof useApiResource<MasterData>>;
@@ -212,14 +213,15 @@ export function SplitTargetFields({
   titleLength: number;
   summaryLength: number;
   category: string;
-  severity: Severity | "";
+  severityFactors: PartialSeverityFactors;
+  aiFactors?: SeverityFactors;
   categories: MasterData["categories"];
   activeDepartments: MasterData["departments"];
   departments: string[];
   setTitle: (value: string) => void;
   setSummary: (value: string) => void;
   setCategory: (value: string) => void;
-  setSeverity: (value: Severity) => void;
+  setSeverityFactors: (value: PartialSeverityFactors) => void;
   setDepartments: (value: string[]) => void;
 }) {
   return (
@@ -260,14 +262,11 @@ export function SplitTargetFields({
             disabled={busy || !references}
             onChange={setCategory}
           />
-          <Choice
-            label="ระดับความรุนแรง"
-            value={severity}
-            options={labelOptions(severityLabels)}
+          <SeverityFactorSelector
+            value={severityFactors}
+            aiFactors={aiFactors}
             disabled={busy}
-            onChange={(value) => {
-              if (isSeverity(value)) setSeverity(value);
-            }}
+            onChange={setSeverityFactors}
           />
         </div>
         <ReviewDepartmentPicker

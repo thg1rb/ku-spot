@@ -1,3 +1,4 @@
+import { type SeverityDetails } from "@/lib/domain/severity";
 import type {
   AIAnalysisStatus,
   AIMatchDecision,
@@ -19,17 +20,7 @@ export type AIAnalysisRunDetail = {
   alternativeCategoryId: string | null;
   suggestedSeverity: Severity | null;
   severityRationale: string | null;
-  severityDetails: {
-    riskScore: number;
-    factors: {
-      safetyRisk: number;
-      operationalImpact: number;
-      affectedScope: number;
-      urgency: number;
-    };
-    safetyOverrideTriggered: boolean;
-    confidence: number;
-  } | null;
+  severityDetails: (SeverityDetails & { confidence: number }) | null;
   recommendedDepartmentIds: string[];
   recommendedDepartments: {
     departmentId: string;

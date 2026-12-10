@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { getPublicMasterData } from "@/lib/api/masterdata";
 import { mergeTickets, type ReviewerTicketSummary } from "@/lib/api/reviewer";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { isSeverity } from "@/lib/domain/validation";
+import { completeSeverityFactors } from "@/lib/domain/severity";
 import { exceedsLength, reviewerErrorMessage } from "../liveReviewer";
 
 import { useMergeSlots, type MergePrefillInput } from "./useMergeSlots";
@@ -57,7 +57,12 @@ export function useMergeWorkspace(input: MergePrefillInput) {
       target,
       submitError,
       source,
-      blockingPreviewError,
+      submitDisabled:
+        busy || blockingPreviewError || !completeSeverityFactors(metadata.form.severityFactors),
+      aiFactors:
+        currentPreview.status === "ready"
+          ? currentPreview.data?.severityDetails.factors
+          : undefined,
       requestConfirmation,
     },
     confirmation: {
@@ -94,7 +99,11 @@ function useMergeConfirmation(
       setSubmitError("ชื่อเรื่องต้องไม่เกิน 200 ตัวอักษร และสรุปปัญหาต้องไม่เกิน 5,000 ตัวอักษร");
       return false;
     }
-    if (!form.categoryId || !isSeverity(form.severity) || form.departmentIds.length === 0) {
+    if (
+      !form.categoryId ||
+      !completeSeverityFactors(form.severityFactors) ||
+      form.departmentIds.length === 0
+    ) {
       setSubmitError("กรุณาเลือกประเภทปัญหา ความรุนแรง และหน่วยงานที่รับผิดชอบอย่างน้อย 1 แห่ง");
       return false;
     }
@@ -102,7 +111,14 @@ function useMergeConfirmation(
   }
 
   async function executeMerge() {
-    if (busy || writing.current || !source || !target || !isSeverity(form.severity)) return;
+    if (
+      busy ||
+      writing.current ||
+      !source ||
+      !target ||
+      !completeSeverityFactors(form.severityFactors)
+    )
+      return;
     writing.current = true;
     setBusy(true);
     setConfirmOpen(false);
@@ -114,7 +130,7 @@ function useMergeConfirmation(
         title: form.title.trim(),
         summary: form.summary.trim(),
         categoryId: form.categoryId,
-        severity: form.severity,
+        severityFactors: form.severityFactors,
         departmentIds: form.departmentIds,
       });
       toast.success(`รวม ${result.sourceTicketNumber} เข้ากับ ${result.targetTicketNumber} แล้ว`);

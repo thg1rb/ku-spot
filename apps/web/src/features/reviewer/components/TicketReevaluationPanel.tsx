@@ -1,8 +1,10 @@
 "use client";
 
+import { SeverityFactorSelector } from "./SeverityFactorSelector";
+import { SeverityAssessmentBreakdown } from "@/components/shared/SeverityAssessmentBreakdown";
+import { completeSeverityFactors } from "@/lib/domain/severity";
 import { Bot, Check, RefreshCw, X } from "lucide-react";
-import { SeverityBadge, severityLabels } from "@/components/shared/Badges";
-import { Choice, ErrorNotice, labelOptions } from "@/components/shared/Controls";
+import { ErrorNotice } from "@/components/shared/Controls";
 import { MultiChoice, TextField } from "@/components/shared/FormControls";
 import {
   AlertDialog,
@@ -17,7 +19,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { type ReviewerTicketDetail } from "@/lib/api/reviewer";
-import type { Department, Severity } from "@/types/domain";
+import type { Department } from "@/types/domain";
 
 import { useReevaluationPanel } from "./useReevaluationPanel";
 import { ReevaluationStatus } from "./ReevaluationStatus";
@@ -156,7 +158,10 @@ function ReevaluationComparison({
         <p className="font-semibold text-foreground">{ticket.title}</p>
         <p className="whitespace-pre-wrap text-muted-foreground">{ticket.summary}</p>
         <div className="flex flex-wrap items-center gap-2">
-          <SeverityBadge level={ticket.severity} />
+          <SeverityAssessmentBreakdown
+            level={ticket.severity}
+            details={ticket.severityAssessment}
+          />
         </div>
         <p className="text-xs text-muted-foreground">หน่วยงาน: {currentDeptList}</p>
       </div>
@@ -168,7 +173,12 @@ function ReevaluationComparison({
           {run.suggestedSummary ?? ticket.summary}
         </p>
         <div className="flex flex-wrap items-center gap-2">
-          {run.suggestedSeverity && <SeverityBadge level={run.suggestedSeverity} />}
+          {run.suggestedSeverity && run.severityDetails && (
+            <SeverityAssessmentBreakdown
+              level={run.suggestedSeverity}
+              details={run.severityDetails}
+            />
+          )}
         </div>
         <p className="text-xs text-muted-foreground">หน่วยงานที่แนะนำ: {suggestedDeptList}</p>
         {run.rationale && (
@@ -194,8 +204,9 @@ function ReevaluationEditForm({
     setTitle,
     summary,
     setSummary,
-    severity,
-    setSeverity,
+    severityFactors,
+    setSeverityFactors,
+    run,
     selectedDepts,
     setSelectedDepts,
     deptOptions,
@@ -218,12 +229,11 @@ function ReevaluationEditForm({
         onChange={setSummary}
         disabled={disabled || busy}
       />
-      <Choice
-        label="ระดับความรุนแรง"
-        value={severity}
-        options={labelOptions(severityLabels)}
+      <SeverityFactorSelector
+        value={severityFactors}
+        aiFactors={run?.severityDetails?.factors}
         disabled={disabled || busy}
-        onChange={(value) => setSeverity(value as Severity)}
+        onChange={setSeverityFactors}
       />
       <MultiChoice
         legend="หน่วยงานที่รับผิดชอบสำหรับผลทบทวน"
@@ -235,16 +245,17 @@ function ReevaluationEditForm({
       <Button
         type="button"
         className="justify-self-start"
-        disabled={disabled || busy}
-        onClick={() =>
+        disabled={disabled || busy || !completeSeverityFactors(severityFactors)}
+        onClick={() => {
+          if (!completeSeverityFactors(severityFactors)) return;
           void submitDecision({
             action: "apply",
             title,
             summary,
-            severity,
+            severityFactors,
             departmentIds: selectedDepts,
-          })
-        }
+          });
+        }}
       >
         บันทึกข้อมูลที่ทบทวน
       </Button>

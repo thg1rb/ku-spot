@@ -1,8 +1,9 @@
 "use client";
 
+import { SeverityFactorSelector } from "../components/SeverityFactorSelector";
+import { type SeverityFactors } from "@/lib/domain/severity";
 import { Bot, CheckCircle2, GitMerge, Layers, RefreshCw, RotateCcw } from "lucide-react";
-import { severityLabels } from "@/components/shared/Badges";
-import { Choice, ErrorNotice, labelOptions, namedOptions } from "@/components/shared/Controls";
+import { Choice, ErrorNotice, namedOptions } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TextField } from "@/components/shared/FormControls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -10,7 +11,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FieldGroup } from "@/components/ui/field";
 import { Separator } from "@/components/ui/separator";
-import { isSeverity } from "@/lib/domain/validation";
 import { ReviewDepartmentPicker } from "../components/ReviewDepartmentPicker";
 
 import type { useMergeWorkspace } from "./useMergeWorkspace";
@@ -34,7 +34,8 @@ export function MergeTargetPanel({
   willAutoResolveTarget,
   submitError,
   source,
-  blockingPreviewError,
+  submitDisabled,
+  aiFactors,
   requestConfirmation,
 }: TargetPanel) {
   return (
@@ -81,7 +82,9 @@ export function MergeTargetPanel({
               </Button>
             </div>
 
-            <MergeFormFields {...{ form, busy, activeCategories, activeDepartments, updateForm }} />
+            <MergeFormFields
+              {...{ form, busy, activeCategories, activeDepartments, updateForm, aiFactors }}
+            />
 
             {willAutoResolveTarget && (
               <Alert data-tone="info">
@@ -106,11 +109,7 @@ export function MergeTargetPanel({
                 </span>{" "}
                 จะถูกลบออกจากระบบหลังย้ายข้อมูลแล้ว
               </p>
-              <Button
-                type="button"
-                disabled={busy || blockingPreviewError}
-                onClick={requestConfirmation}
-              >
+              <Button type="button" disabled={submitDisabled} onClick={requestConfirmation}>
                 <GitMerge aria-hidden="true" />
                 {busy ? "กำลังรวมเคส…" : "ยืนยันรวมเคส"}
               </Button>
@@ -225,12 +224,15 @@ function MergePreviewFeedback({
 }
 
 function MergeFormFields({
+  aiFactors,
   form,
   busy,
   activeCategories,
   activeDepartments,
   updateForm,
-}: Pick<TargetPanel, "form" | "busy" | "activeCategories" | "activeDepartments" | "updateForm">) {
+}: Pick<TargetPanel, "form" | "busy" | "activeCategories" | "activeDepartments" | "updateForm"> & {
+  aiFactors?: SeverityFactors;
+}) {
   return (
     <FieldGroup className="gap-3.5">
       <TextField
@@ -248,7 +250,7 @@ function MergeFormFields({
         disabled={busy}
         onChange={(summary) => updateForm({ summary })}
       />
-      <div className="grid min-w-0 gap-3.5 sm:grid-cols-2">
+      <div className="grid min-w-0 gap-3.5">
         <Choice
           label="ประเภทปัญหา"
           value={form.categoryId}
@@ -256,14 +258,11 @@ function MergeFormFields({
           disabled={busy}
           onChange={(categoryId) => updateForm({ categoryId })}
         />
-        <Choice
-          label="ระดับความรุนแรง"
-          value={form.severity}
-          options={labelOptions(severityLabels)}
+        <SeverityFactorSelector
+          value={form.severityFactors}
+          aiFactors={aiFactors}
           disabled={busy}
-          onChange={(value) => {
-            if (isSeverity(value)) updateForm({ severity: value });
-          }}
+          onChange={(severityFactors) => updateForm({ severityFactors })}
         />
       </div>
       <ReviewDepartmentPicker

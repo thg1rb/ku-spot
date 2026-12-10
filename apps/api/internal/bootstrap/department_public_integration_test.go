@@ -143,8 +143,8 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	execute("INSERT INTO user_roles(user_id,role) VALUES (?, 'REVIEWER')", ids["outsider"])
 	makeTicket := func(number, status string) string {
 		id := uuid.NewString()
-		execute(`INSERT INTO tickets(id,ticket_number,title,summary,status,severity,category_id,location_id,location_name,lat,lng,confirmed_by,confirmed_at)
-			VALUES (?,?,'Lighting','Gate needs light',?,'HIGH',?,?,'Gate',13.85,100.56,?,?)`, id, number, status, categories[0], locations[0], ids["one"], now)
+		execute(`INSERT INTO tickets(id,ticket_number,title,summary,status,severity,category_id,location_id,location_name,lat,lng,confirmed_by,confirmed_at,safety_risk,operational_impact,affected_scope,urgency,risk_score,safety_override_triggered,severity_policy_snapshot)
+			VALUES (?,?,'Lighting','Gate needs light',?,'HIGH',?,?,'Gate',13.85,100.56,?,?,2,2,2,2,2,false,'{"weights":{"safetyRisk":0.4,"operationalImpact":0.25,"affectedScope":0.2,"urgency":0.15},"thresholds":{"medium":0.8,"high":1.6,"critical":2.35},"safetyOverride":true}')`, id, number, status, categories[0], locations[0], ids["one"], now)
 		for _, dept := range depts[:2] {
 			execute("INSERT INTO ticket_department_assignments(ticket_id,department_id,assigned_by) VALUES (?,?,?)", id, dept, ids["one"])
 		}
@@ -193,7 +193,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	for _, route := range []string{"/tickets", "/tickets/map", "/tickets/" + number, "/reports/" + rpt, "/users/" + strings.ToUpper(names["reporter"])} {
 		res := send(t, app, "GET", public+route, "")
 		res.want(t, 200, "")
-		for _, key := range []string{"realName", "email", "providerSubjectId", "avatarUrl", "PRIVATE_REPORT", "PRIVATE_DRAFT", "threadMessages"} {
+		for _, key := range []string{"realName", "email", "providerSubjectId", "avatarUrl", "PRIVATE_REPORT", "PRIVATE_DRAFT", "threadMessages", "severityAssessment", "severityDetails", "riskScore", "safetyRisk"} {
 			if bytes.Contains(res.body, []byte(key)) {
 				t.Fatalf("%s leaked %s: %s", route, key, res.body)
 			}
@@ -249,7 +249,11 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	if bytes.Contains(deniedDetail.body, []byte("Gate needs light")) || bytes.Contains(deniedDetail.body, []byte(`"myAssignment"`)) {
 		t.Fatalf("denied department workspace leaked data: %s", deniedDetail.body)
 	}
-	send(t, app, "GET", workspace+"/"+number, "", cookies["one"]).want(t, 200, `"isSelfReported":false`)
+	staffDetail := send(t, app, "GET", workspace+"/"+number, "", cookies["one"])
+	staffDetail.want(t, 200, `"isSelfReported":false`)
+	if got := reviewJSON[tickets.DepartmentDetail](t, staffDetail); got.SeverityAssessment.SeverityDetails != bootstrapSeverityDetails("HIGH") {
+		t.Fatalf("Department Ticket severity assessment: %+v", got.SeverityAssessment)
+	}
 	send(t, app, "GET", workspace+"/TKT-2026-99999", "", cookies["reporter"]).want(t, 404, "NOT_FOUND")
 	send(t, app, "GET", public+"/tickets/"+number, "", cookies["reporter"]).want(t, 200, "Gate needs light")
 	send(t, app, "GET", workspace+"/"+number, "", cookies["outsider"]).want(t, 403, "FORBIDDEN")
@@ -644,8 +648,8 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	a.want(t, 200, "")
 	b.want(t, 409, "NOT_COMPLETED")
 	execute(`WITH inserted AS (
-		INSERT INTO tickets(ticket_number,title,summary,status,severity,category_id,location_name,lat,lng,confirmed_by)
-		SELECT 'TKT-2026-' || lpad(n::text,5,'0'),'Map cap fixture','Map cap fixture','CONFIRMED','LOW',?,'Gate',13.85,100.56,?
+		INSERT INTO tickets(ticket_number,title,summary,status,severity,category_id,location_name,lat,lng,confirmed_by,safety_risk,operational_impact,affected_scope,urgency,risk_score,safety_override_triggered,severity_policy_snapshot)
+		SELECT 'TKT-2026-' || lpad(n::text,5,'0'),'Map cap fixture','Map cap fixture','CONFIRMED','LOW',?,'Gate',13.85,100.56,?,0,0,0,0,0,false,'{"weights":{"safetyRisk":0.4,"operationalImpact":0.25,"affectedScope":0.2,"urgency":0.15},"thresholds":{"medium":0.8,"high":1.6,"critical":2.35},"safetyOverride":true}'
 		FROM generate_series(1000,1500) n RETURNING id
 	)
 	INSERT INTO ticket_department_assignments(ticket_id,department_id,assigned_by)

@@ -128,7 +128,7 @@ func TestPrivateThreadMigrationPostgres(t *testing.T) {
  VALUES ('WAITING_INFORMATION',?,?,'legacy-thread@ku.th','Thread','https://ku.example/tickets/TKT-2026-99998',
  '{"excerpt":"old private text","role":"REVIEWER"}')`, ticket, user)
 
-	migrate("up")
+	migrate("up-to", "20261205084759")
 	var legacy struct{ Body, MessageType string }
 	if err := db.DB(ctx).Table("thread_messages").Where("ticket_id=?", ticket).Take(&legacy).Error; err != nil || legacy.Body != "keep text" || legacy.MessageType != "USER_MESSAGE" {
 		t.Fatalf("legacy message changed: %+v, %v", legacy, err)

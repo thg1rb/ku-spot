@@ -1,0 +1,104 @@
+package domain
+
+import (
+	"errors"
+	"math"
+)
+
+type SeverityFactors struct {
+	SafetyRisk        int `json:"safetyRisk"`
+	OperationalImpact int `json:"operationalImpact"`
+	AffectedScope     int `json:"affectedScope"`
+	Urgency           int `json:"urgency"`
+}
+
+type SeverityWeights struct {
+	SafetyRisk        float64 `json:"safetyRisk"`
+	OperationalImpact float64 `json:"operationalImpact"`
+	AffectedScope     float64 `json:"affectedScope"`
+	Urgency           float64 `json:"urgency"`
+}
+
+type SeverityThresholds struct {
+	Medium   float64 `json:"medium"`
+	High     float64 `json:"high"`
+	Critical float64 `json:"critical"`
+}
+
+type SeverityPolicy struct {
+	Weights        SeverityWeights    `json:"weights"`
+	Thresholds     SeverityThresholds `json:"thresholds"`
+	SafetyOverride bool               `json:"safetyOverride"`
+}
+
+type SeverityDetails struct {
+	RiskScore               float64         `json:"riskScore"`
+	Factors                 SeverityFactors `json:"factors"`
+	SafetyOverrideTriggered bool            `json:"safetyOverrideTriggered"`
+}
+
+type SeverityAssessment struct {
+	Level Severity `json:"-"`
+	SeverityDetails
+	Policy SeverityPolicy `json:"policy"`
+}
+
+func DefaultSeverityPolicy() SeverityPolicy {
+	return SeverityPolicy{
+		Weights:        SeverityWeights{SafetyRisk: .40, OperationalImpact: .25, AffectedScope: .20, Urgency: .15},
+		Thresholds:     SeverityThresholds{Medium: .80, High: 1.60, Critical: 2.35},
+		SafetyOverride: true,
+	}
+}
+
+func ComputeSeverity(factors SeverityFactors, policy SeverityPolicy) (SeverityAssessment, error) {
+	values := [...]int{factors.SafetyRisk, factors.OperationalImpact, factors.AffectedScope, factors.Urgency}
+	for _, v := range values {
+		if v < 0 || v > 3 {
+			return SeverityAssessment{}, errors.New("severity factors must be between 0 and 3")
+		}
+	}
+	w := policy.Weights
+	weights := [...]float64{w.SafetyRisk, w.OperationalImpact, w.AffectedScope, w.Urgency}
+	var maxWeight float64
+	for _, weight := range weights {
+		if math.IsNaN(weight) || math.IsInf(weight, 0) || weight < 0 {
+			return SeverityAssessment{}, errors.New("severity weights must be finite and nonnegative")
+		}
+		maxWeight = max(maxWeight, weight)
+	}
+	if maxWeight == 0 {
+		return SeverityAssessment{}, errors.New("severity weights must have a positive sum")
+	}
+	t := policy.Thresholds
+	if !(0 < t.Medium && t.Medium < t.High && t.High < t.Critical && t.Critical <= 3) {
+		return SeverityAssessment{}, errors.New("invalid severity thresholds")
+	}
+	var weightedSum, total float64
+	for i, weight := range weights {
+		scaled := weight / maxWeight
+		weightedSum += float64(scaled * float64(values[i]))
+		total += scaled
+	}
+	score := math.RoundToEven(weightedSum/total*10000) / 10000
+	override := policy.SafetyOverride && factors.SafetyRisk == 3
+	level := Severity("LOW")
+	switch {
+	case override || score >= t.Critical:
+		level = "CRITICAL"
+	case score >= t.High:
+		level = "HIGH"
+	case score >= t.Medium:
+		level = "MEDIUM"
+	}
+	return SeverityAssessment{
+		Level:           level,
+		SeverityDetails: SeverityDetails{RiskScore: score, Factors: factors, SafetyOverrideTriggered: override},
+		Policy:          policy,
+	}, nil
+}
+
+func (t *Ticket) SetSeverity(assessment SeverityAssessment) {
+	t.Severity = assessment.Level
+	t.SeverityAssessment = assessment
+}

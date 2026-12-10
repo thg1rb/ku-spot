@@ -14,21 +14,24 @@ import (
 )
 
 type reevalRow struct {
-	ID                       string
-	TicketID                 string
-	TriggeredByReportID      string
-	TicketRevision           int
-	Status                   report.AIAnalysisStatus
-	IsOutdated               bool
-	SuggestedTitle           *string
-	SuggestedSummary         *string
-	SuggestedSeverity        *ticket.Severity
-	RecommendedDepartmentIDs []byte
-	Rationale                *string
-	ModelVersion             *string
-	ErrorMessage             *string
-	IsReviewed               bool
-	CreatedAt                time.Time
+	SuggestedRiskScore                                                                        float64
+	SuggestedSafetyRisk, SuggestedOperationalImpact, SuggestedAffectedScope, SuggestedUrgency int
+	SuggestedSafetyOverrideTriggered                                                          bool
+	ID                                                                                        string
+	TicketID                                                                                  string
+	TriggeredByReportID                                                                       string
+	TicketRevision                                                                            int
+	Status                                                                                    report.AIAnalysisStatus
+	IsOutdated                                                                                bool
+	SuggestedTitle                                                                            *string
+	SuggestedSummary                                                                          *string
+	SuggestedSeverity                                                                         *ticket.Severity
+	RecommendedDepartmentIDs                                                                  []byte
+	Rationale                                                                                 *string
+	ModelVersion                                                                              *string
+	ErrorMessage                                                                              *string
+	IsReviewed                                                                                bool
+	CreatedAt                                                                                 time.Time
 }
 
 func toReevaluation(row reevalRow) (app.TicketAIReevaluation, error) {
@@ -41,8 +44,19 @@ func toReevaluation(row reevalRow) (app.TicketAIReevaluation, error) {
 	if deptIDs == nil {
 		deptIDs = []string{}
 	}
+	var severityDetails *ticket.SeverityDetails
+	if row.Status == report.AICompleted {
+		severityDetails = &ticket.SeverityDetails{
+			RiskScore: row.SuggestedRiskScore,
+			Factors: ticket.SeverityFactors{
+				SafetyRisk: row.SuggestedSafetyRisk, OperationalImpact: row.SuggestedOperationalImpact,
+				AffectedScope: row.SuggestedAffectedScope, Urgency: row.SuggestedUrgency,
+			},
+			SafetyOverrideTriggered: row.SuggestedSafetyOverrideTriggered,
+		}
+	}
 	return app.TicketAIReevaluation{
-		ID:                       row.ID,
+		SeverityDetails: severityDetails, ID: row.ID,
 		TicketID:                 row.TicketID,
 		TriggeredByReportID:      row.TriggeredByReportID,
 		TicketRevision:           row.TicketRevision,
@@ -172,6 +186,10 @@ func (r *Repository) CompleteReevaluation(ctx context.Context, reevalID string, 
 			suggested_title = ?,
 			suggested_summary = ?,
 			suggested_severity = ?,
+			suggested_risk_score = ?,
+			suggested_safety_risk = ?, suggested_operational_impact = ?,
+			suggested_affected_scope = ?, suggested_urgency = ?,
+			suggested_safety_override_triggered = ?,
 			recommended_department_ids = ?::jsonb,
 			rationale = ?,
 			model_version = ?,
@@ -181,6 +199,10 @@ func (r *Repository) CompleteReevaluation(ctx context.Context, reevalID string, 
 		out.SuggestedTitle,
 		out.SuggestedSummary,
 		string(out.SuggestedSeverity),
+		out.SeverityDetails.RiskScore,
+		out.SeverityDetails.Factors.SafetyRisk, out.SeverityDetails.Factors.OperationalImpact,
+		out.SeverityDetails.Factors.AffectedScope, out.SeverityDetails.Factors.Urgency,
+		out.SeverityDetails.SafetyOverrideTriggered,
 		string(deptJSON),
 		out.Rationale,
 		out.ModelVersion,
@@ -215,6 +237,8 @@ func (r *Repository) LockReevaluation(ctx context.Context, ticketID, reevalID st
 	err := r.db.DB(ctx).Raw(`
 		SELECT id, ticket_id, triggered_by_report_id, ticket_revision, status, is_outdated,
 		       suggested_title, suggested_summary, suggested_severity,
+		       suggested_risk_score, suggested_safety_risk, suggested_operational_impact,
+		       suggested_affected_scope, suggested_urgency, suggested_safety_override_triggered,
 		       recommended_department_ids, rationale, model_version, error_message,
 		       is_reviewed, created_at
 		FROM ticket_ai_reevaluations
@@ -248,6 +272,8 @@ func (r *Repository) pendingReevaluations(ctx context.Context, ticketIDs []strin
 		SELECT DISTINCT ON (tar.ticket_id)
 			tar.id, tar.ticket_id, tar.triggered_by_report_id, tar.ticket_revision, tar.status, tar.is_outdated,
 			tar.suggested_title, tar.suggested_summary, tar.suggested_severity,
+			tar.suggested_risk_score, tar.suggested_safety_risk, tar.suggested_operational_impact,
+			tar.suggested_affected_scope, tar.suggested_urgency, tar.suggested_safety_override_triggered,
 			tar.recommended_department_ids, tar.rationale, tar.model_version, tar.error_message,
 			tar.is_reviewed, tar.created_at
 		FROM ticket_ai_reevaluations tar

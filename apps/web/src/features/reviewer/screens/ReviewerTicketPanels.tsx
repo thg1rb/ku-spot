@@ -1,5 +1,6 @@
 "use client";
 
+import { SeverityAssessmentBreakdown } from "@/components/shared/SeverityAssessmentBreakdown";
 import { TicketWorkspaceIdentity } from "@/features/tickets/components/TicketWorkspaceIdentity";
 
 import Link from "next/link";
@@ -45,7 +46,6 @@ export function ReviewerTicketHeader({
   setEditError: (message: string) => void;
   reload: () => void;
 }) {
-  const completedDepartments = ticket.departments.filter((item) => item.isCompleted).length;
   return (
     <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
       <div className="grid lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -60,6 +60,10 @@ export function ReviewerTicketHeader({
             }
           />
 
+          <SeverityAssessmentBreakdown
+            level={ticket.severity}
+            details={ticket.severityAssessment}
+          />
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border/70 pt-3.5 text-xs text-muted-foreground tabular-nums">
             <span className="inline-flex items-center gap-1.5">
               <MapPin size={14} className="shrink-0" aria-hidden="true" />
@@ -73,26 +77,7 @@ export function ReviewerTicketHeader({
         </div>
 
         <div className="flex flex-col border-t border-border bg-muted/45 lg:border-t-0 lg:border-l">
-          <dl className="grid grid-cols-2 divide-x divide-border border-b border-border">
-            <div className="grid content-center gap-1 px-4 py-3.5">
-              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <FileText size={14} className="shrink-0" aria-hidden="true" />
-                รายงานที่ยืนยัน
-              </dt>
-              <dd className="text-2xl font-semibold text-foreground tabular-nums">
-                {ticket.confirmedReportCount}
-              </dd>
-            </div>
-            <div className="grid content-center gap-1 px-4 py-3.5">
-              <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Building2 size={14} className="shrink-0" aria-hidden="true" />
-                หน่วยงานเสร็จสิ้น
-              </dt>
-              <dd className="text-2xl font-semibold text-foreground tabular-nums">
-                {completedDepartments} / {ticket.departments.length}
-              </dd>
-            </div>
-          </dl>
+          <ReviewerTicketStats ticket={ticket} />
           <div className="grid gap-2 p-4 [&_button]:w-full">
             <LiveRequestInfo ticket={ticket} disabled={disabled} reload={reload} />
             {active && !disabled && (
@@ -127,6 +112,32 @@ export function ReviewerTicketHeader({
         </div>
       </div>
     </header>
+  );
+}
+
+function ReviewerTicketStats({ ticket }: { ticket: Ticket }) {
+  const completedDepartments = ticket.departments.filter((item) => item.isCompleted).length;
+  return (
+    <dl className="grid grid-cols-2 divide-x divide-border border-b border-border">
+      <div className="grid content-center gap-1 px-4 py-3.5">
+        <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <FileText size={14} className="shrink-0" aria-hidden="true" />
+          รายงานที่ยืนยัน
+        </dt>
+        <dd className="text-2xl font-semibold text-foreground tabular-nums">
+          {ticket.confirmedReportCount}
+        </dd>
+      </div>
+      <div className="grid content-center gap-1 px-4 py-3.5">
+        <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Building2 size={14} className="shrink-0" aria-hidden="true" />
+          หน่วยงานเสร็จสิ้น
+        </dt>
+        <dd className="text-2xl font-semibold text-foreground tabular-nums">
+          {completedDepartments} / {ticket.departments.length}
+        </dd>
+      </div>
+    </dl>
   );
 }
 

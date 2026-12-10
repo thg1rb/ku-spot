@@ -27,6 +27,7 @@ const cardColumns = `t.id,t.ticket_number,t.title,t.summary,t.status,t.severity,
 	t.location_id,t.location_name,t.location_detail_note AS detail_note,t.lat,t.lng,t.confirmed_at,t.resolved_at,t.resolution_summary,` + counts + `,` + thumbnailColumn
 
 type cardRow struct {
+	SeveritySnapshot                                           `gorm:"embedded"`
 	ID, TicketNumber, Title, Summary, CategoryID, CategoryName string
 	Status                                                     domain.TicketStatus
 	Severity                                                   domain.Severity
@@ -192,7 +193,8 @@ func (r *Repository) ListMap(ctx context.Context, f app.Filter, page *pagination
 
 func (r *Repository) FindDetail(ctx context.Context, number string) (app.TicketDetail, error) {
 	var row cardRow
-	if err := r.ticketQuery(ctx).Select(cardColumns).Where("t.ticket_number=?", number).Take(&row).Error; err != nil {
+	const severityColumns = ",t.safety_risk,t.operational_impact,t.affected_scope,t.urgency,t.risk_score,t.safety_override_triggered,t.severity_policy_snapshot"
+	if err := r.ticketQuery(ctx).Select(cardColumns+severityColumns).Where("t.ticket_number=?", number).Take(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			err = domain.ErrNotFound
 		}
@@ -203,7 +205,7 @@ func (r *Repository) FindDetail(ctx context.Context, number string) (app.TicketD
 		return app.TicketDetail{}, err
 	}
 	activities, err := r.activities(ctx, row.ID)
-	return app.TicketDetail{TicketCard: row.card(departments[row.ID]), PublicActivities: activities, ResolutionSummary: row.ResolutionSummary}, err
+	return app.TicketDetail{SavedSeverityAssessment: row.Assessment(row.Severity), TicketCard: row.card(departments[row.ID]), PublicActivities: activities, ResolutionSummary: row.ResolutionSummary}, err
 }
 
 func (r *Repository) activities(ctx context.Context, id string) ([]app.Activity, error) {

@@ -274,3 +274,19 @@ func TestReviewerErrorMapping(t *testing.T) {
 		})
 	}
 }
+
+func TestSeverityWriteRoutesRejectRawSeverity(t *testing.T) {
+	server, cookie := testServer(identity.Reviewer)
+	for _, route := range []struct{ method, path string }{
+		{"POST", "/reports/" + reportID + "/confirm-new"},
+		{"POST", "/reports/" + reportID + "/confirm-existing"},
+		{"PATCH", "/tickets/" + reportID},
+		{"POST", "/tickets/merge"},
+		{"POST", "/tickets/" + reportID + "/split"},
+		{"POST", "/tickets/" + reportID + "/reevaluations/" + reportID + "/apply"},
+	} {
+		t.Run(route.path, func(t *testing.T) {
+			request(t, server, cookie, route.method, prefix+route.path, `{"severity":"HIGH"}`, origin, 400, "INVALID_REQUEST")
+		})
+	}
+}

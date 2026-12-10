@@ -48,13 +48,13 @@ type SplitPreviewRequest struct {
 }
 
 type SplitTicketInput struct {
-	ReportIDs               []string        `json:"reportIds"`
-	PrimaryLocationReportID string          `json:"primaryLocationReportId"`
-	Title                   string          `json:"title"`
-	Summary                 string          `json:"summary"`
-	CategoryID              string          `json:"categoryId"`
-	Severity                ticket.Severity `json:"severity"`
-	DepartmentIDs           []string        `json:"departmentIds"`
+	ReportIDs               []string            `json:"reportIds"`
+	PrimaryLocationReportID string              `json:"primaryLocationReportId"`
+	Title                   string              `json:"title"`
+	Summary                 string              `json:"summary"`
+	CategoryID              string              `json:"categoryId"`
+	SeverityFactors         SeverityFactorInput `json:"severityFactors"`
+	DepartmentIDs           []string            `json:"departmentIds"`
 }
 
 type SplitTicketResult struct {
@@ -450,6 +450,7 @@ func sanitizeSplitPreview(out SplitPreview, input SplitPreviewInput) (SplitPrevi
 }
 
 type splitFields struct {
+	assessment               ticket.SeverityAssessment
 	title, summary           string
 	reportIDs, departmentIDs []string
 }
@@ -463,7 +464,8 @@ func validateSplitFields(in SplitTicketInput) (splitFields, error) {
 	if err != nil {
 		return splitFields{}, err
 	}
-	if !in.Severity.Valid() || !slices.Contains(in.ReportIDs, in.PrimaryLocationReportID) {
+	assessment, err := in.SeverityFactors.assessment()
+	if err != nil || !slices.Contains(in.ReportIDs, in.PrimaryLocationReportID) {
 		return splitFields{}, domain.ErrInvalid
 	}
 	ids := slices.Clone(in.ReportIDs)
@@ -479,7 +481,7 @@ func validateSplitFields(in SplitTicketInput) (splitFields, error) {
 		return splitFields{}, domain.ErrInvalid
 	}
 
-	return splitFields{title: title, summary: summary, reportIDs: ids, departmentIDs: depts}, nil
+	return splitFields{assessment: assessment, title: title, summary: summary, reportIDs: ids, departmentIDs: depts}, nil
 }
 
 func (s *Service) loadSplitPrimary(ctx context.Context, sourceID string, ids []string, primaryID, categoryID string, depts []string) (report.Report, error) {
@@ -512,9 +514,10 @@ func (s *Service) insertSplitTicket(ctx context.Context, actorID string, in Spli
 	}
 	newTicket := ticket.Ticket{
 		ID: uuid.NewString(), TicketNumber: number, Title: fields.title, Summary: fields.summary, Status: ticket.Confirmed,
-		CategoryID: in.CategoryID, Severity: in.Severity, Location: primary.Location,
+		CategoryID: in.CategoryID, Location: primary.Location,
 		ConfirmedBy: actorID, ConfirmedAt: now, CreatedAt: now, UpdatedAt: now,
 	}
+	newTicket.SetSeverity(fields.assessment)
 	if err := s.tickets.Insert(ctx, newTicket); err != nil {
 		return ticket.Ticket{}, err
 	}
@@ -543,6 +546,7 @@ func (s *Service) recordSplitAudit(ctx context.Context, actor identity.User, sou
 		"sourceTicketId": sourceID, "sourceTicketNumber": source.TicketNumber,
 		"newTicketId": newTicket.ID, "newTicketNumber": newTicket.TicketNumber,
 		"reportIds": ids, "primaryLocationReportId": primaryID,
+		"severity": newTicket.Severity, "severityAssessment": newTicket.SeverityAssessment,
 	}
 	if err := s.recordReassignment(ctx, actor, sourceID, newTicket.ID, "SPLIT_REPORTS", details); err != nil {
 		return err

@@ -84,6 +84,7 @@ func (m *memoryReevalStore) CompleteReevaluation(ctx context.Context, reevalID s
 	r.SuggestedTitle = &out.SuggestedTitle
 	r.SuggestedSummary = &out.SuggestedSummary
 	r.SuggestedSeverity = &out.SuggestedSeverity
+	r.SeverityDetails = &out.SeverityDetails
 	r.RecommendedDepartmentIDs = out.RecommendedDepartmentIDs
 	r.Rationale = out.Rationale
 	r.ModelVersion = out.ModelVersion
@@ -159,16 +160,16 @@ func TestConfirmExistingAndRetryReevaluationLifecycle(t *testing.T) {
 			return ReevaluationOutput{}, errors.New("upstream timeout")
 		}
 		return ReevaluationOutput{
-			SuggestedTitle:           "Updated urgent light hazard",
-			SuggestedSummary:         "Exposed wires found on campus path",
-			SuggestedSeverity:        "CRITICAL",
+			SuggestedTitle:    "Updated urgent light hazard",
+			SuggestedSummary:  "Exposed wires found on campus path",
+			SuggestedSeverity: "CRITICAL", SeverityDetails: *testSeverityDetails("CRITICAL"),
 			RecommendedDepartmentIDs: []string{"department", "inactive-dept"},
 		}, nil
 	}})
 
 	if _, err := s.ConfirmExisting(t.Context(), actor, "report", ConfirmExistingInput{
 		TargetTicketID: "ticket",
-		Confirmation:   Confirmation{ExpectedVersion: 2, CategoryID: "category", Severity: "HIGH", DepartmentIDs: []string{"department"}},
+		Confirmation:   Confirmation{ExpectedVersion: 2, CategoryID: "category", SeverityFactors: testSeverityInput("HIGH"), DepartmentIDs: []string{"department"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -255,6 +256,7 @@ func TestApplyReevaluationGuardsAndDismiss(t *testing.T) {
 		SuggestedTitle:           &title,
 		SuggestedSummary:         &summary,
 		SuggestedSeverity:        &sev,
+		SeverityDetails:          testSeverityDetails("HIGH"),
 		RecommendedDepartmentIDs: []string{"department"},
 	})
 

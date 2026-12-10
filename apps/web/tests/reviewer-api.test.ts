@@ -50,7 +50,7 @@ it("sends the precise HTTP method and fields for each Reviewer write", async () 
     expectedVersion: 2,
     reportTitle: "Gate light",
     categoryId: "category",
-    severity: "HIGH" as const,
+    severityFactors: { safetyRisk: 2, operationalImpact: 2, affectedScope: 2, urgency: 2 } as const,
     departmentIds: ["dept"],
   };
   const created = { ...fields, title: "New light issue", summary: "Light is broken" };
@@ -61,7 +61,10 @@ it("sends the precise HTTP method and fields for each Reviewer write", async () 
   await rejectReport("r", rejected);
   await updateTicketDepartments("t", ["dept"]);
   await triggerTicketReevaluation("t");
-  await applyTicketReevaluation("t", "reeval-1", { action: "apply", severity: "CRITICAL" });
+  await applyTicketReevaluation("t", "reeval-1", {
+    action: "apply",
+    severityFactors: { safetyRisk: 3, operationalImpact: 2, affectedScope: 2, urgency: 2 },
+  });
   const mergePreviewInput = { sourceTicketId: "src", targetTicketId: "tgt" };
   const mergeInput = {
     sourceTicketId: "src",
@@ -69,7 +72,7 @@ it("sends the precise HTTP method and fields for each Reviewer write", async () 
     title: "Merged",
     summary: "Combined summary",
     categoryId: "category",
-    severity: "HIGH" as const,
+    severityFactors: { safetyRisk: 2, operationalImpact: 2, affectedScope: 2, urgency: 2 } as const,
     departmentIds: ["dept"],
   };
   await previewMergeTickets(mergePreviewInput);
@@ -89,7 +92,10 @@ it("sends the precise HTTP method and fields for each Reviewer write", async () 
     [
       "/api/v1/reviewer/tickets/t/reevaluations/reeval-1/apply",
       "POST",
-      { action: "apply", severity: "CRITICAL" },
+      {
+        action: "apply",
+        severityFactors: { safetyRisk: 3, operationalImpact: 2, affectedScope: 2, urgency: 2 },
+      },
     ],
     ["/api/v1/reviewer/tickets/merge/preview", "POST", mergePreviewInput],
     ["/api/v1/reviewer/tickets/merge", "POST", mergeInput],
