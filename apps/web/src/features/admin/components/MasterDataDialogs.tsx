@@ -302,7 +302,7 @@ export function ToggleItem({
       <AlertDialogTrigger asChild>
         <Button
           variant={item.isActive ? "destructive" : "outline"}
-          className="min-w-0 w-full max-md:gap-1 max-md:px-2 md:w-auto"
+          className="min-w-0 w-full whitespace-nowrap! max-md:gap-1 max-md:px-2 md:w-auto"
           disabled={disabled}
           aria-label={`${label} ${item.name}`}
         >
@@ -363,7 +363,11 @@ function ItemEditorTrigger({
     <DialogTrigger asChild>
       <Button
         variant={item ? "outline" : "default"}
-        className={item ? "min-w-0 w-full max-md:gap-1 max-md:px-2 md:w-auto" : "w-full sm:w-auto"}
+        className={
+          item
+            ? "min-w-0 w-full whitespace-nowrap! max-md:gap-1 max-md:px-2 md:w-auto"
+            : "w-full sm:w-auto"
+        }
         disabled={disabled}
         aria-label={item ? `แก้ไข ${item.name}` : heading}
       >

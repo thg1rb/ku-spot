@@ -218,13 +218,12 @@ function UsersTable({
       <AdminTable
         label="ผู้ใช้และสิทธิ์"
         headings={["บัญชีผู้ใช้", "บทบาท", "หน่วยงาน", "สถานะ", "จัดการ"]}
-        className="md:min-w-[48rem]"
         empty={!page.items.length ? "ไม่พบผู้ใช้ที่ตรงกับตัวกรอง" : undefined}
       >
         {page.items.map((person) => (
           <TableRow key={person.id} role="row">
-            <AdminCell label="บัญชีผู้ใช้" className="md:w-1/3">
-              <div className="flex min-w-0 items-start gap-2 font-medium">
+            <AdminCell label="บัญชีผู้ใช้">
+              <div className="flex min-w-0 items-center gap-2 font-medium">
                 <Avatar aria-hidden="true">
                   <AvatarFallback className="bg-accent text-primary">
                     {person.username.slice(0, 1).toUpperCase()}
@@ -249,10 +248,16 @@ function UsersTable({
             <AdminCell label="หน่วยงาน">
               {departments.get(person.departmentId ?? "") ?? "—"}
             </AdminCell>
-            <AdminCell label="สถานะ" className="md:w-px">
+            <AdminCell
+              label="สถานะ"
+              className="md:w-px md:whitespace-nowrap md:[overflow-wrap:normal]"
+            >
               <AccountStatus active={person.isActive} />
             </AdminCell>
-            <AdminCell label="จัดการ" className="md:w-px">
+            <AdminCell
+              label="จัดการ"
+              className="md:w-px md:whitespace-nowrap md:[overflow-wrap:normal]"
+            >
               {departmentRequest.result.status === "ready" && (
                 <UserDialog
                   person={person}
