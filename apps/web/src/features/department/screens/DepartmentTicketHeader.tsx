@@ -5,7 +5,7 @@ import {
   DepartmentSummaryHeader,
 } from "../components/DepartmentSummaryHeader";
 import Link from "next/link";
-import { CheckCircle2, Clock, ExternalLink, FileText, MapPin, Users } from "lucide-react";
+import { CheckCircle2, Clock, ExternalLink, FileText, MapPin, Tag, Users } from "lucide-react";
 import { DepartmentWorkBadge } from "../components/DepartmentWorkBadge";
 import { Button } from "@/components/ui/button";
 import { type DepartmentTicket } from "@/lib/api/department";
@@ -51,6 +51,10 @@ export function DepartmentTicketHeader({
       />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-border/70 pt-3.5 text-xs text-muted-foreground tabular-nums">
+        <span className="inline-flex items-center gap-1.5">
+          <Tag size={14} className="shrink-0" aria-hidden="true" />
+          {ticket.categoryName}
+        </span>
         <span className="inline-flex items-center gap-1.5">
           <MapPin size={14} className="shrink-0" aria-hidden="true" />
           {locationText}

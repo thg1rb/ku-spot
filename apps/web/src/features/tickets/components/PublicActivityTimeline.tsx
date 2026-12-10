@@ -19,14 +19,20 @@ import {
   RotateCcw,
   Wrench,
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { StatusBadge } from "@/components/shared/Badges";
+import { ticketStatusLabels } from "@/components/shared/Badges";
 import { roleLabels } from "@/features/auth/roleLabels";
 import { cn } from "@/lib/utils";
 import { EvidenceGallery } from "@/features/reports";
 import { asReportImage, type PublicActivity } from "@/lib/api/publicTickets";
 import { formatThaiDateTime } from "@/lib/format";
-import type { PublicActivityEvent, PublicActivityType } from "@/types/domain";
+import type { PublicActivityEvent, PublicActivityType, TicketStatus } from "@/types/domain";
+
+const statusTones: Record<TicketStatus, string> = {
+  CONFIRMED: "info",
+  IN_PROGRESS: "warning",
+  WAITING_INFORMATION: "waiting",
+  RESOLVED: "success",
+};
 
 const eventStyles = {
   TICKET_CONFIRMED: { Icon: CheckCircle2, tone: "info", label: "ยืนยันเรื่อง" },
@@ -78,9 +84,9 @@ export function PublicActivityTimeline({
           <History size={16} className="shrink-0 text-primary" aria-hidden="true" />
           {title}
         </h2>
-        <Badge variant="outline" data-tone="neutral" className="tabular-nums">
+        <span className="text-xs font-medium text-muted-foreground tabular-nums">
           {events.length} รายการ
-        </Badge>
+        </span>
       </header>
       <div className="min-w-0 p-4 sm:p-5">
         {events.length === 0 ? (
@@ -88,7 +94,7 @@ export function PublicActivityTimeline({
             {emptyMessage}
           </p>
         ) : (
-          <ol className="grid gap-3.5">
+          <ol className="grid">
             {events.map((item) => (
               <TimelineEntry
                 key={item.id}
@@ -119,58 +125,66 @@ function TimelineEntry({
   const resolved = item.type === "AUTO_RESOLVED" || item.newStatus === "RESOLVED";
   const evidence = item.evidenceImages ?? [];
   return (
-    <li className="group relative grid min-w-0 grid-cols-[2rem_minmax(0,1fr)] items-start gap-2.5 sm:grid-cols-[2.25rem_minmax(0,1fr)] sm:gap-3">
+    <li className="group relative grid min-w-0 grid-cols-[1.75rem_minmax(0,1fr)] items-start gap-3 pb-5 last:pb-0">
       <span
-        className="absolute bottom-[-0.875rem] left-[15px] top-8 border-l-2 border-border group-last:hidden sm:left-[17px] sm:top-9"
+        className="absolute bottom-0 left-[13px] top-7 border-l border-border group-last:hidden"
         aria-hidden="true"
       />
       <span
         data-tone={resolved ? "success" : tone}
         className={cn(
-          "relative z-10 grid size-8 place-items-center rounded-full border sm:size-9",
+          "relative z-10 mt-0.5 grid size-7 place-items-center rounded-full border",
           resolved && "bg-[var(--color-success)]! text-white!",
         )}
       >
-        <Icon size={16} aria-hidden="true" />
+        <Icon size={14} aria-hidden="true" />
       </span>
-      <div className="grid min-w-0 gap-2 rounded-md border bg-background p-3 sm:p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          <Badge
-            variant="outline"
+      <div className="grid min-w-0 gap-1 pb-4 group-not-last:border-b group-not-last:border-border/60">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+          <span
             data-tone={resolved ? "success" : tone}
-            className="max-w-full whitespace-normal"
+            className="bg-transparent! text-xs font-semibold"
           >
             {label}
-          </Badge>
+          </span>
           <time
             dateTime={item.createdAt}
-            className="inline-flex items-center gap-1 text-xs leading-relaxed text-muted-foreground tabular-nums"
+            className="inline-flex items-center gap-1 text-[11px] leading-relaxed text-muted-foreground tabular-nums"
           >
-            <Clock size={12} className="shrink-0" aria-hidden="true" />
+            <Clock size={11} className="shrink-0" aria-hidden="true" />
             {formatThaiDateTime(item.createdAt)}
           </time>
         </div>
         {item.newStatus && (
-          <div
+          <p
             role="group"
             aria-label="การเปลี่ยนสถานะ"
-            className="flex flex-wrap items-center gap-1.5 rounded-md border border-border/80 bg-muted/40 px-2.5 py-1.5 text-xs"
+            className="flex flex-wrap items-center gap-1 text-xs"
           >
             {item.oldStatus && (
               <>
-                <StatusBadge status={item.oldStatus} />
-                <span aria-hidden="true">→</span>
+                <span
+                  data-tone={statusTones[item.oldStatus]}
+                  className="bg-transparent! font-medium"
+                >
+                  {ticketStatusLabels[item.oldStatus]}
+                </span>
+                <span className="text-muted-foreground" aria-hidden="true">
+                  →
+                </span>
               </>
             )}
-            <StatusBadge status={item.newStatus} />
-          </div>
+            <span data-tone={statusTones[item.newStatus]} className="bg-transparent! font-medium">
+              {ticketStatusLabels[item.newStatus]}
+            </span>
+          </p>
         )}
-        <p className="whitespace-pre-wrap text-sm leading-relaxed font-medium [overflow-wrap:anywhere]">
+        <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground [overflow-wrap:anywhere]">
           {item.summary}
         </p>
         <ActivityAttribution item={item} showRoleWithDepartment={showRoleWithDepartment} />
         {evidence.length > 0 && (
-          <div className="grid min-w-0 gap-1.5 border-t border-border/60 pt-2.5">
+          <div className="mt-1.5 grid min-w-0 gap-1.5">
             <p className="text-xs leading-relaxed font-medium text-muted-foreground tabular-nums">
               หลักฐานประกอบ ({evidence.length} ภาพ)
             </p>
@@ -192,7 +206,7 @@ function ActivityAttribution({
   const role = item.actorRole === "SYSTEM" ? "ระบบ" : roleLabels[item.actorRole];
   const RoleIcon = activityActorIcons[item.actorRole] ?? UserCheck;
   return (
-    <footer className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
+    <footer className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
       {(showRoleWithDepartment || !item.departmentName) && (
         <span className="inline-flex min-w-0 items-center gap-1.5">
           <RoleIcon size={14} className="shrink-0" aria-hidden="true" />

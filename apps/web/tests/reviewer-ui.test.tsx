@@ -804,7 +804,8 @@ it("renders historical category, mapped location text and enriched activities fo
   open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
   expect(await screen.findByText("ประเภทเดิม")).toBeTruthy();
   expect(screen.getByText("North gate · ทางเข้าด้านซ้าย")).toBeTruthy();
-  const history = within(screen.getByRole("region", { name: "ประวัติการดำเนินงาน" }));
+  const historyRegion = screen.getByRole("region", { name: "ประวัติการดำเนินงาน" });
+  const history = within(historyRegion);
   expect(history.getByText("3 รายการ")).toBeTruthy();
   const [assignment, undo, system] = history.getAllByRole("listitem");
   expect(within(assignment).getByText("เพิ่มหน่วยงาน").dataset.tone).toBe("violet");
@@ -815,9 +816,9 @@ it("renders historical category, mapped location text and enriched activities fo
   expect(transition.querySelector('[data-tone="info"]')?.textContent).toBe("ยืนยันแล้ว");
   expect(transition.querySelector('[data-tone="warning"]')?.textContent).toBe("กำลังดำเนินการ");
   expect(within(undo).getByText("ตรวจสอบจุดเดิมอีกครั้ง")).toBeTruthy();
-  const undoBadge = within(undo).getByText("ยกเลิกการยืนยันเสร็จสิ้น");
-  expect(undoBadge.getAttribute("data-variant")).toBe("outline");
-  expect(undoBadge.getAttribute("data-tone")).toBe("warning");
+  const undoLabel = within(undo).getByText("ยกเลิกการยืนยันเสร็จสิ้น");
+  expect(undoLabel.getAttribute("data-tone")).toBe("warning");
+  expect(historyRegion.querySelectorAll('[data-slot="badge"]')).toHaveLength(0);
   expect(within(undo).getByText("เจ้าหน้าที่หน่วยงาน")).toBeTruthy();
   expect(within(undo).getByText("หน่วยงานเดิม")).toBeTruthy();
   expect(undo.querySelector("svg.lucide-rotate-ccw")).toBeTruthy();
@@ -1838,14 +1839,82 @@ it("loads master-data department names for eligible active ticket re-evaluation"
   open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
 
   expect(await screen.findByText("ข้อเสนอแนะอัปเดตเรื่องจาก AI")).toBeTruthy();
-  expect(
-    screen.getByText(`หน่วยงานที่แนะนำ: ${department.name} · ${secondDepartment.name}`),
-  ).toBeTruthy();
+  expect(screen.getByText(`${department.name} · ${secondDepartment.name}`)).toBeTruthy();
   expect(screen.queryByText(secondDepartment.id)).toBeNull();
   expect(fetch).toHaveBeenCalledWith("/api/v1/public/master-data", expect.anything());
   expect(
     (screen.getByRole("button", { name: "นำข้อเสนอแนะไปใช้" }) as HTMLButtonElement).disabled,
   ).toBe(false);
+});
+
+it("treats reordered department IDs as unchanged and added/removed IDs as changed in AI re-evaluation", async () => {
+  const reorderedTicket: ReviewerTicketDetail = {
+    ...ticket,
+    departments: assignments,
+    reevaluationRevision: 1,
+    pendingReevaluation: {
+      ...completedReevaluation,
+      suggestedTitle: ticket.title,
+      suggestedSummary: ticket.summary,
+      suggestedSeverity: ticket.severity,
+      recommendedDepartmentIds: [secondDepartment.id, department.id],
+    },
+  };
+  let current: ReviewerTicketDetail = reorderedTicket;
+  installFetch((path) => {
+    if (path === ticketURL) return Response.json(current);
+    return fail(404, "NOT_FOUND");
+  });
+
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+  const panel = within(await screen.findByRole("region", { name: "ข้อเสนอแนะอัปเดตเรื่องจาก AI" }));
+  const deptTerm = panel.getByText("หน่วยงาน").closest("dt")!;
+  expect(within(deptTerm).queryByText("เปลี่ยน")).toBeNull();
+  expect(panel.getAllByText("คงเดิม")).toHaveLength(4);
+
+  cleanup();
+  current = {
+    ...ticket,
+    departments: assignments.slice(0, 1),
+    reevaluationRevision: 1,
+    pendingReevaluation: completedReevaluation,
+  };
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+  const updatedPanel = within(
+    await screen.findByRole("region", { name: "ข้อเสนอแนะอัปเดตเรื่องจาก AI" }),
+  );
+  const updatedDeptTerm = updatedPanel.getByText("หน่วยงาน").closest("dt")!;
+  expect(within(updatedDeptTerm).getByText("เปลี่ยน")).toBeTruthy();
+});
+
+it("shows changed re-evaluation factors when the severity level stays the same", async () => {
+  const severityDetails = computeSeverity({
+    safetyRisk: 2,
+    operationalImpact: 3,
+    affectedScope: 1,
+    urgency: 1,
+  });
+  const activeTicket: ReviewerTicketDetail = {
+    ...ticket,
+    reevaluationRevision: 1,
+    pendingReevaluation: {
+      ...completedReevaluation,
+      suggestedSeverity: severityDetails.level,
+      severityDetails,
+    },
+  };
+  installFetch((path) =>
+    path === ticketURL ? Response.json(activeTicket) : fail(404, "NOT_FOUND"),
+  );
+
+  open(<ReviewerTicketScreen ticketNumber={ticket.ticketNumber} />);
+
+  const panel = within(await screen.findByRole("region", { name: "ข้อเสนอแนะอัปเดตเรื่องจาก AI" }));
+  const severityTerm = panel.getByText("ความรุนแรง").closest("dt")!;
+  expect(severityDetails.level).toBe(ticket.severity);
+  expect(within(severityTerm).getByText("เปลี่ยน")).toBeTruthy();
+  expect(panel.getByText("คะแนนความเสี่ยง 2.00/3.00")).toBeTruthy();
+  expect(panel.getByText("คะแนนความเสี่ยง 1.90/3.00")).toBeTruthy();
 });
 
 it("toggles ticket selection, skips pinning during search, and clears selection on leave or reload", async () => {

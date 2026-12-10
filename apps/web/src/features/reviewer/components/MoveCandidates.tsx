@@ -34,8 +34,8 @@ export function MoveCandidates({
   reload: () => void;
 }) {
   return (
-    <section className="overflow-hidden rounded-lg border border-border bg-card">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-2.5">
+    <section className="w-full min-w-0 shrink-0 rounded-lg border border-border bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-lg border-b border-border bg-muted/35 px-4 py-2.5">
         <h3 className="flex items-center gap-2 font-semibold leading-snug">
           <Target aria-hidden="true" className="size-4 shrink-0 text-primary" />
           เรื่องที่ตรงกับรายงานนี้ · เรียงตามความมั่นใจ
@@ -140,7 +140,7 @@ function MoveCandidate({
   return (
     <li
       data-selected={selected}
-      className="grid min-w-0 gap-3 border-l-4 border-l-transparent p-3.5 transition-colors data-[selected=true]:border-l-primary data-[selected=true]:bg-(--color-brand-soft)/35 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
+      className="grid w-full min-w-0 gap-3 border-l-4 border-l-transparent p-3.5 transition-colors data-[selected=true]:border-l-primary data-[selected=true]:bg-(--color-brand-soft)/35 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
     >
       <div className="grid min-w-0 gap-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
