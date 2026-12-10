@@ -3,7 +3,7 @@ package application
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
+	"fmt"
 
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
@@ -52,7 +52,7 @@ func reevaluationAssessment(run TicketAIReevaluation, reviewed *ticket.SeverityA
 		return *reviewed, nil
 	}
 	if run.SeverityDetails == nil {
-		return ticket.SeverityAssessment{}, errors.New("completed re-evaluation is missing severity details")
+		return ticket.SeverityAssessment{}, fmt.Errorf("completed re-evaluation is missing severity details: %w", domain.ErrInvalid)
 	}
 	return assessFactors(run.SeverityDetails.Factors)
 }

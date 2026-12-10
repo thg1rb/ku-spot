@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -261,6 +262,7 @@ func TestReviewerErrorMapping(t *testing.T) {
 		{domain.ErrReasonRequired, 422, "REJECTION_REASON_REQUIRED"}, {ticket.ErrDepartmentRequired, 422, "DEPARTMENT_REQUIRED"},
 		{domain.ErrDepartmentUnavailable, 422, "DEPARTMENT_UNAVAILABLE"}, {domain.ErrCategoryUnavailable, 422, "CATEGORY_UNAVAILABLE"},
 		{domain.ErrInvalid, 422, "VALIDATION_ERROR"},
+		{fmt.Errorf("completed re-evaluation is missing severity details: %w", domain.ErrInvalid), 422, "VALIDATION_ERROR"},
 		{report.ErrInvalid, 422, "VALIDATION_ERROR"}, {errors.New("unknown"), 500, "INTERNAL_ERROR"},
 		{context.DeadlineExceeded, 503, "SERVICE_UNAVAILABLE"},
 	} {

@@ -16,4 +16,4 @@ Each Ticket stores the verified factors, score, override result, and effective p
 
 ## Consequences
 
-Reviewer and assigned Department Ticket workspaces can show factors and score. Public views continue to show the computed badge only. Completed Ticket re-evaluation rows always contain advisory factor details. The migration targets a fresh development database. Admin scoring configuration is deferred.
+Reviewer and assigned Department Ticket workspaces can show factors and score. Public views continue to show the computed badge only. Completed Ticket re-evaluation rows always contain advisory factor details. Migration `20261210075449_factor_based_severity_assessment.sql` supports upgrades on populated databases. It backfills existing Tickets and completed re-evaluations deterministically from their stored severity levels using Campus Default before enforcing the `NOT NULL` and `CHECK` constraints. Admin scoring configuration is deferred.

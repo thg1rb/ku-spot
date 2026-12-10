@@ -287,6 +287,50 @@ func TestApplyReevaluationGuardsAndDismiss(t *testing.T) {
 	}
 }
 
+func TestApplyReevaluationMissingSeverityDetails(t *testing.T) {
+	s, p, actor := reviewerFixture()
+	store := newMemoryReevalStore()
+	s.SetReevaluation(store, nil)
+	p.ticket.Title = "Broken light"
+	p.ticket.Summary = "Light is out"
+	run := TicketAIReevaluation{
+		ID:                  "reeval-1",
+		TicketID:            p.ticket.ID,
+		TriggeredByReportID: p.report.ID,
+		TicketRevision:      p.ticket.ReevaluationRevision,
+		Status:              report.AICompleted,
+		SuggestedSeverity:   ptr(ticket.Severity("LOW")),
+	}
+	ctx := t.Context()
+	if err := store.CreatePendingReevaluation(ctx, run); err != nil {
+		t.Fatal(err)
+	}
+
+	in := ApplyReevaluationInput{Action: "apply"}
+	_, err := s.ApplyReevaluation(ctx, actor, p.ticket.ID, run.ID, in)
+	if !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "completed re-evaluation is missing severity details") {
+		t.Fatalf("expected invalid decision with missing severity details diagnostic, got %v", err)
+	}
+	if p.ticketWrites != 0 || store.runs[run.ID].IsReviewed {
+		t.Fatal("invalid apply changed the ticket or marked the run reviewed")
+	}
+
+	in.SeverityFactors = testSeverityInput("CRITICAL")
+	want, err := in.SeverityFactors.assessment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApplyReevaluation(ctx, actor, p.ticket.ID, run.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	if p.ticketWrites == 0 || p.ticket.Severity != "CRITICAL" || p.ticket.SeverityAssessment != want {
+		t.Fatalf("persisted severity %q and assessment %+v, want %+v", p.ticket.Severity, p.ticket.SeverityAssessment, want)
+	}
+	if !store.runs[run.ID].IsReviewed {
+		t.Fatal("successful apply did not mark the run reviewed")
+	}
+}
+
 func TestRunReevaluationNormalizesInputsAndUsesDetachedSaveContext(t *testing.T) {
 	s, p, _ := reviewerFixture()
 	store := newMemoryReevalStore()

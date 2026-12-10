@@ -2169,7 +2169,7 @@ paths:
       operationId: applyTicketReevaluation
       tags: [Reviewer]
       summary: "Apply or dismiss a pending ticket AI re-evaluation"
-      description: "Reviewer applies AI suggestions (optionally edited) or dismisses a pending TicketAIReevaluation. Enforces row lock, active ticket, separation of duties, latest revision, and UC-REV-006 department auto-resolution rules."
+      description: "Reviewer applies AI suggestions (optionally edited) or dismisses a pending TicketAIReevaluation. Enforces row lock, active ticket, separation of duties, latest revision, and UC-REV-006 department auto-resolution rules. Apply returns 422 VALIDATION_ERROR when the completed run lacks severity details and the Reviewer omits severityFactors."
       security:
       - cookieAuth: []
       parameters:
