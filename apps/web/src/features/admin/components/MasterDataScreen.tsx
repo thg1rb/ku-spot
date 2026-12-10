@@ -304,17 +304,23 @@ function MasterDataTable({
         {page.items.map((item: Item) => {
           return (
             <TableRow key={item.id} role="row">
-              <AdminCell label={noun} className="font-medium md:w-1/4">
+              <AdminCell label={noun} className="font-medium">
                 {item.name}
               </AdminCell>
               <AdminCell label="รายละเอียด">
                 <MasterDataItemDetails item={item} />
               </AdminCell>
-              <AdminCell label="สถานะ" className="md:w-px">
+              <AdminCell
+                label="สถานะ"
+                className="md:w-px md:whitespace-nowrap md:[overflow-wrap:normal]"
+              >
                 <AccountStatus active={item.isActive} />
               </AdminCell>
-              <AdminCell label="จัดการ" className="md:w-px">
-                <div className="grid grid-cols-2 gap-2 md:flex md:items-center">
+              <AdminCell
+                label="จัดการ"
+                className="md:w-px md:whitespace-nowrap md:[overflow-wrap:normal]"
+              >
+                <div className="grid grid-cols-2 gap-2 md:inline-flex md:items-center">
                   <ItemEditor
                     collection={collection}
                     item={item}
@@ -342,14 +348,16 @@ function MasterDataItemDetails({ item }: { item: Item }) {
   const staffNames = "responsibilityScope" in item ? (item.staffUsernames ?? []) : [];
   if ("description" in item)
     return (
-      <p className="text-sm leading-relaxed text-foreground/90">
+      <p className="min-w-0 text-sm leading-relaxed whitespace-normal [overflow-wrap:anywhere] text-foreground/90">
         {item.description || <span className="text-muted-foreground">—</span>}
       </p>
     );
   if ("responsibilityScope" in item)
     return (
-      <div className="grid gap-1.5">
-        <p className="text-sm leading-relaxed">{item.responsibilityScope}</p>
+      <div className="grid min-w-0 gap-1.5">
+        <p className="min-w-0 text-sm leading-relaxed whitespace-normal [overflow-wrap:anywhere]">
+          {item.responsibilityScope}
+        </p>
         <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           <span>เจ้าหน้าที่:</span>
           {staffNames.map((name) => (

@@ -1,6 +1,5 @@
 import { useId, useRef, useState } from "react";
 import { ChevronsUpDown, X } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -109,26 +108,21 @@ function SelectedDepartments({
   onRemove: (id: string) => void;
 }) {
   return (
-    <ul aria-label="หน่วยงานที่เลือก" className="flex min-w-0 flex-wrap gap-2">
+    <ul aria-label="หน่วยงานที่เลือก" className="flex min-w-0 flex-wrap gap-1.5 pt-0.5">
       {chosen.map((item) => (
         <li className="min-w-0 max-w-full" key={item.id}>
-          <Badge
-            variant="outline"
-            data-tone="neutral"
-            className="max-w-full gap-1.5 py-1 pl-3 pr-1 whitespace-normal"
-          >
-            <span className="min-w-0 wrap-anywhere">{item.name}</span>
-            <Button
+          <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-(--color-brand-border) bg-(--color-brand-soft)/60 py-1 pl-2.5 pr-1 text-xs font-medium text-foreground">
+            <span className="min-w-0 leading-snug wrap-anywhere">{item.name}</span>
+            <button
               type="button"
-              variant="ghost"
-              size="icon"
               disabled={disabled}
               aria-label={`นำ ${item.name} ออก`}
               onClick={() => onRemove(item.id)}
+              className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-background/80 hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-50"
             >
-              <X aria-hidden="true" />
-            </Button>
-          </Badge>
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          </span>
         </li>
       ))}
     </ul>

@@ -37,7 +37,7 @@ export function AdminCell({
       role="cell"
       data-label={label}
       className={cn(
-        "align-top whitespace-normal [overflow-wrap:anywhere] max-md:grid max-md:min-w-0 max-md:gap-1",
+        "align-middle whitespace-normal [overflow-wrap:anywhere] max-md:grid max-md:min-w-0 max-md:gap-1",
         numeric && "tabular-nums md:text-right",
         className,
       )}
