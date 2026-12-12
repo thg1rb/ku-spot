@@ -30,29 +30,33 @@ func (in *SeverityFactorInput) UnmarshalJSON(data []byte) error {
 }
 
 func (in SeverityFactorInput) assessment() (ticket.SeverityAssessment, error) {
+	return in.assessmentWithPolicy(ticket.DefaultSeverityPolicy())
+}
+
+func (in SeverityFactorInput) assessmentWithPolicy(policy ticket.SeverityPolicy) (ticket.SeverityAssessment, error) {
 	if in.SafetyRisk == nil || in.OperationalImpact == nil || in.AffectedScope == nil || in.Urgency == nil {
 		return ticket.SeverityAssessment{}, domain.ErrInvalid
 	}
-	return assessFactors(ticket.SeverityFactors{
+	return assessFactorsWithPolicy(ticket.SeverityFactors{
 		SafetyRisk: *in.SafetyRisk, OperationalImpact: *in.OperationalImpact,
 		AffectedScope: *in.AffectedScope, Urgency: *in.Urgency,
-	})
+	}, policy)
 }
 
-func assessFactors(factors ticket.SeverityFactors) (ticket.SeverityAssessment, error) {
-	assessment, err := ticket.ComputeSeverity(factors, ticket.DefaultSeverityPolicy())
+func assessFactorsWithPolicy(factors ticket.SeverityFactors, policy ticket.SeverityPolicy) (ticket.SeverityAssessment, error) {
+	assessment, err := ticket.ComputeSeverity(factors, policy)
 	if err != nil {
 		return ticket.SeverityAssessment{}, domain.ErrInvalid
 	}
 	return assessment, nil
 }
 
-func reevaluationAssessment(run TicketAIReevaluation, reviewed *ticket.SeverityAssessment) (ticket.SeverityAssessment, error) {
+func reevaluationAssessment(run TicketAIReevaluation, reviewed *ticket.SeverityAssessment, policy ticket.SeverityPolicy) (ticket.SeverityAssessment, error) {
 	if reviewed != nil {
 		return *reviewed, nil
 	}
 	if run.SeverityDetails == nil {
 		return ticket.SeverityAssessment{}, fmt.Errorf("completed re-evaluation is missing severity details: %w", domain.ErrInvalid)
 	}
-	return assessFactors(run.SeverityDetails.Factors)
+	return assessFactorsWithPolicy(run.SeverityDetails.Factors, policy)
 }

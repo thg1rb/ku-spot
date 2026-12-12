@@ -149,7 +149,7 @@ func TestNormalizeTicketMetadata(t *testing.T) {
 		Title: " " + strings.Repeat("ก", 200) + " ", Summary: strings.Repeat("😀", 5000),
 		CategoryID: metadataCategoryID, SeverityFactors: testSeverityInput("MEDIUM"),
 	}
-	got, err := normalizeTicketMetadata(valid)
+	got, err := normalizeTicketMetadata(valid, ticket.DefaultSeverityPolicy())
 	if err != nil || got.Title != strings.TrimSpace(valid.Title) || got.Summary != valid.Summary {
 		t.Fatalf("normalize valid metadata: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestNormalizeTicketMetadata(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			input := valid
 			edit(&input)
-			if _, err := normalizeTicketMetadata(input); !errors.Is(err, domain.ErrInvalid) {
+			if _, err := normalizeTicketMetadata(input, ticket.DefaultSeverityPolicy()); !errors.Is(err, domain.ErrInvalid) {
 				t.Fatalf("expected validation error, got %v", err)
 			}
 		})

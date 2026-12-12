@@ -10,8 +10,16 @@ import (
 
 var (
 	ErrInvalidPolicy       = errors.New("invalid severity policy")
+	ErrInvalidPenalty      = errors.New("underTriagePenalty must be between 1 and 10")
 	ErrInsufficientSamples = errors.New("at least 10 confirmed tickets are required to optimize")
 	ErrPolicyNotFound      = errors.New("severity policy not found")
+)
+
+const (
+	MaxSeverityWeight     = 1_000_000.0
+	MinUnderTriagePenalty = 1.0
+	MaxUnderTriagePenalty = 10.0
+	DefaultPenalty        = 3.0
 )
 
 var SeverityLevels = [4]ticket.Severity{"LOW", "MEDIUM", "HIGH", "CRITICAL"}
@@ -77,12 +85,12 @@ func ValidatePolicy(policy ticket.SeverityPolicy) error {
 	weights := [4]float64{w.SafetyRisk, w.OperationalImpact, w.AffectedScope, w.Urgency}
 	sum := 0.0
 	for _, v := range weights {
-		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 {
+		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > MaxSeverityWeight {
 			return ErrInvalidPolicy
 		}
 		sum += v
 	}
-	if sum <= 0 {
+	if math.IsNaN(sum) || math.IsInf(sum, 0) || sum <= 0 {
 		return ErrInvalidPolicy
 	}
 	t := policy.Thresholds
@@ -95,6 +103,16 @@ func ValidatePolicy(policy ticket.SeverityPolicy) error {
 		return ErrInvalidPolicy
 	}
 	return nil
+}
+
+func ResolvePenalty(penalty float64) (float64, error) {
+	if penalty == 0 {
+		return DefaultPenalty, nil
+	}
+	if math.IsNaN(penalty) || math.IsInf(penalty, 0) || penalty < MinUnderTriagePenalty || penalty > MaxUnderTriagePenalty {
+		return 0, ErrInvalidPenalty
+	}
+	return penalty, nil
 }
 
 func NormalizeWeights(w ticket.SeverityWeights) ticket.SeverityWeights {
@@ -133,9 +151,11 @@ func Evaluate(samples []Sample, policy ticket.SeverityPolicy, underTriagePenalty
 	if err := ValidatePolicy(policy); err != nil {
 		return EvaluationMetrics{}, err
 	}
-	if underTriagePenalty <= 0 {
-		underTriagePenalty = 3.0
+	penalty, err := ResolvePenalty(underTriagePenalty)
+	if err != nil {
+		return EvaluationMetrics{}, err
 	}
+	underTriagePenalty = penalty
 	var matrix [4][4]int
 	var exact, under, criticalUnder, over int
 	var weightedScoreSum, maxPossibleScore float64

@@ -110,6 +110,9 @@ func (r *Repository) List(ctx context.Context) ([]domain.PolicyRecord, error) {
 
 func (r *Repository) CreateAndActivate(ctx context.Context, record domain.PolicyRecord) (domain.PolicyRecord, error) {
 	tx := r.db.DB(ctx)
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext('ai_triage_policies'))").Error; err != nil {
+		return domain.PolicyRecord{}, err
+	}
 	if err := tx.Table("ai_triage_policies").Where("is_active = TRUE").Update("is_active", false).Error; err != nil {
 		return domain.PolicyRecord{}, err
 	}
@@ -166,6 +169,9 @@ func (r *Repository) CreateAndActivate(ctx context.Context, record domain.Policy
 
 func (r *Repository) ActivateByID(ctx context.Context, id string) (domain.PolicyRecord, error) {
 	tx := r.db.DB(ctx)
+	if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext('ai_triage_policies'))").Error; err != nil {
+		return domain.PolicyRecord{}, err
+	}
 	var existing policyRow
 	err := tx.Table("ai_triage_policies").Where("id = ?", id).Take(&existing).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -205,19 +211,41 @@ type sampleRow struct {
 	ConfirmedAt       time.Time `gorm:"column:confirmed_at"`
 }
 
+const confirmedSampleFromSQL = `
+	FROM tickets t
+	CROSS JOIN LATERAL (
+		SELECT asd.safety_risk, asd.operational_impact, asd.affected_scope, asd.urgency
+		FROM reports r
+		JOIN ai_analysis_runs ar ON ar.report_id = r.id
+		JOIN ai_analysis_severity_details asd ON asd.analysis_run_id = ar.id
+		WHERE r.ticket_id = t.id
+			AND ar.status = 'COMPLETED'
+			AND ar.created_at <= t.confirmed_at
+		ORDER BY ar.is_outdated ASC, ar.created_at DESC, ar.id DESC
+		LIMIT 1
+	) ai
+	WHERE t.confirmed_at IS NOT NULL
+`
+
 func (r *Repository) ListConfirmedSamples(ctx context.Context, from, to *time.Time) ([]domain.Sample, error) {
-	q := r.db.DB(ctx).
-		Table("tickets").
-		Select("id, ticket_number, title, safety_risk, operational_impact, affected_scope, urgency, severity, confirmed_at").
-		Where("confirmed_at IS NOT NULL")
+	var args []any
+	whereExtra := ""
 	if from != nil {
-		q = q.Where("confirmed_at >= ?", *from)
+		whereExtra += " AND t.confirmed_at >= ?"
+		args = append(args, *from)
 	}
 	if to != nil {
-		q = q.Where("confirmed_at <= ?", *to)
+		whereExtra += " AND t.confirmed_at <= ?"
+		args = append(args, *to)
 	}
+	query := `
+		SELECT t.id, t.ticket_number, t.title,
+			ai.safety_risk, ai.operational_impact, ai.affected_scope, ai.urgency,
+			t.severity, t.confirmed_at
+	` + confirmedSampleFromSQL + whereExtra + ` ORDER BY t.confirmed_at ASC, t.id ASC`
+
 	var rows []sampleRow
-	if err := q.Order("confirmed_at ASC, id ASC").Find(&rows).Error; err != nil {
+	if err := r.db.DB(ctx).Raw(query, args...).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]domain.Sample, 0, len(rows))
@@ -241,9 +269,6 @@ func (r *Repository) ListConfirmedSamples(ctx context.Context, from, to *time.Ti
 
 func (r *Repository) CountConfirmedSamples(ctx context.Context) (int64, error) {
 	var count int64
-	err := r.db.DB(ctx).
-		Table("tickets").
-		Where("confirmed_at IS NOT NULL").
-		Count(&count).Error
+	err := r.db.DB(ctx).Raw(`SELECT COUNT(*) ` + confirmedSampleFromSQL).Scan(&count).Error
 	return count, err
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/aipolicy/domain"
 	audit "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
@@ -121,12 +122,19 @@ func (s *Service) Simulate(ctx context.Context, actor AdminActor, input Simulate
 	if err := domain.ValidatePolicy(input.Policy); err != nil {
 		return domain.SimulationComparison{}, apperror.New(422, "INVALID_SEVERITY_POLICY", err.Error())
 	}
+	penalty, err := domain.ResolvePenalty(input.UnderTriagePenalty)
+	if err != nil {
+		return domain.SimulationComparison{}, apperror.New(422, "INVALID_SEVERITY_POLICY", err.Error())
+	}
+	if input.FromDate != nil && input.ToDate != nil && input.FromDate.After(*input.ToDate) {
+		return domain.SimulationComparison{}, apperror.New(422, "INVALID_SEVERITY_POLICY", "fromDate must be on or before toDate")
+	}
 	baseline := s.ActivePolicy(ctx)
 	samples, err := s.repo.ListConfirmedSamples(ctx, input.FromDate, input.ToDate)
 	if err != nil {
 		return domain.SimulationComparison{}, err
 	}
-	comp, err := domain.ComparePolicies(samples, baseline, input.Policy, input.UnderTriagePenalty)
+	comp, err := domain.ComparePolicies(samples, baseline, input.Policy, penalty)
 	if err != nil {
 		return domain.SimulationComparison{}, apperror.New(422, "INVALID_SEVERITY_POLICY", err.Error())
 	}
@@ -137,12 +145,19 @@ func (s *Service) Optimize(ctx context.Context, actor AdminActor, input Optimize
 	if err := requireAdmin(actor); err != nil {
 		return domain.OptimizationResult{}, err
 	}
+	penalty, err := domain.ResolvePenalty(input.UnderTriagePenalty)
+	if err != nil {
+		return domain.OptimizationResult{}, apperror.New(422, "INVALID_SEVERITY_POLICY", err.Error())
+	}
+	if input.FromDate != nil && input.ToDate != nil && input.FromDate.After(*input.ToDate) {
+		return domain.OptimizationResult{}, apperror.New(422, "INVALID_SEVERITY_POLICY", "fromDate must be on or before toDate")
+	}
 	baseline := s.ActivePolicy(ctx)
 	samples, err := s.repo.ListConfirmedSamples(ctx, input.FromDate, input.ToDate)
 	if err != nil {
 		return domain.OptimizationResult{}, err
 	}
-	res, err := domain.Optimize(samples, baseline, input.UnderTriagePenalty)
+	res, err := domain.Optimize(samples, baseline, penalty)
 	if err != nil {
 		if errors.Is(err, domain.ErrInsufficientSamples) {
 			return domain.OptimizationResult{}, apperror.New(422, "INSUFFICIENT_SAMPLES", err.Error())
@@ -159,6 +174,11 @@ func (s *Service) Apply(ctx context.Context, actor AdminActor, input ApplyInput)
 	if err := domain.ValidatePolicy(input.Policy); err != nil {
 		return domain.PolicyRecord{}, apperror.New(422, "INVALID_SEVERITY_POLICY", err.Error())
 	}
+	note := strings.TrimSpace(input.Note)
+	if utf8.RuneCountInString(note) > 500 {
+		return domain.PolicyRecord{}, apperror.New(422, "INVALID_SEVERITY_POLICY", "note must not exceed 500 characters")
+	}
+	input.Note = note
 	input.Policy.Weights = domain.NormalizeWeights(input.Policy.Weights)
 
 	actorID := actor.ID

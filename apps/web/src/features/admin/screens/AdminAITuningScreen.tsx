@@ -14,7 +14,11 @@ import {
   PolicyHistoryCard,
 } from "@/features/admin/components/AIPolicyOverviewCards";
 import { ManualTuningCard } from "@/features/admin/components/AIPolicyTuningCards";
-import { POLICY_PRESETS, validateDraft } from "@/features/admin/components/aiPolicyUtils";
+import {
+  POLICY_PRESETS,
+  policiesEqual,
+  validateDraft,
+} from "@/features/admin/components/aiPolicyUtils";
 import {
   activateAIPolicy,
   applyAIPolicy,
@@ -139,6 +143,8 @@ export default function AdminAITuningScreen() {
       onPenaltyChange={tuning.setPenalty}
       onDraftChange={(next) => {
         tuning.setDraft(next);
+        tuning.setComparison(null);
+        tuning.setOptimization(null);
         tuning.setFormError(null);
       }}
       onNoteChange={tuning.setNote}
@@ -149,9 +155,15 @@ export default function AdminAITuningScreen() {
       }}
       onApplied={() => {
         tuning.setNote("");
+        tuning.setComparison(null);
+        tuning.setOptimization(null);
         tuning.reload();
       }}
-      onActivated={tuning.reload}
+      onActivated={() => {
+        tuning.setComparison(null);
+        tuning.setOptimization(null);
+        tuning.reload();
+      }}
     />
   );
 }
@@ -250,7 +262,10 @@ function AITuningLoadedView({
               applyAIPolicy({
                 ...draft,
                 note: note.trim() || undefined,
-                metricsSnapshot: comparison?.candidateMetrics,
+                metricsSnapshot:
+                  comparison && policiesEqual(draft, comparison.candidatePolicy)
+                    ? comparison.candidateMetrics
+                    : undefined,
               }),
             (res) => {
               toast.success(`บันทึกและเปิดใช้งานนโยบาย v${res.version} แล้ว`);

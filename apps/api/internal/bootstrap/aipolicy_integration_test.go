@@ -68,9 +68,14 @@ func TestReportAIInjectsActiveSeverityPolicy(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("MergeTickets: %v", err)
 	}
+	if _, err := adapter.PreviewSplitTickets(t.Context(), review.SplitPreviewInput{
+		Reports: []review.ReevaluationReportInput{{ReportID: "r1", Title: "Water leak", Description: "Floor wet"}},
+	}); err != nil {
+		t.Fatalf("PreviewSplitTickets: %v", err)
+	}
 
-	if len(seenPaths) != 3 {
-		t.Fatalf("expected 3 AI calls, got %d", len(seenPaths))
+	if len(seenPaths) != 4 {
+		t.Fatalf("expected 4 AI calls, got %d", len(seenPaths))
 	}
 	tax, ok := seenBodies[0]["taxonomy"].(map[string]any)
 	if !ok {
@@ -79,7 +84,7 @@ func TestReportAIInjectsActiveSeverityPolicy(t *testing.T) {
 	if tax["safety_override"] != false {
 		t.Fatalf("expected safety_override=false in analyze, got %#v", tax["safety_override"])
 	}
-	for i, body := range []map[string]any{tax, seenBodies[1], seenBodies[2]} {
+	for i, body := range []map[string]any{tax, seenBodies[1], seenBodies[2], seenBodies[3]} {
 		weights, ok := body["severity_weights"].(map[string]any)
 		if !ok || weights["safety_risk"] != 0.55 {
 			t.Fatalf("call %d missing custom severity_weights: %#v", i, body["severity_weights"])
@@ -116,7 +121,7 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 	// Optimize fails cleanly when < 10 confirmed tickets exist
 	send(t, app, "POST", "/api/v1/admin/ai-policies/optimize", `{}`, admin).want(t, 422, "INSUFFICIENT_SAMPLES")
 
-	// Seed 12 confirmed tickets with factor scores
+	// Seed 12 confirmed tickets with linked completed AI analysis runs & severity details
 	var categoryID string
 	if err := db.DB(t.Context()).Table("categories").Select("id").Limit(1).Scan(&categoryID).Error; err != nil || categoryID == "" {
 		t.Fatalf("load seeded category: %v", err)
@@ -134,13 +139,15 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 			safety, impact, scope, urgency = 1, 3, 2, 2
 		}
 		confirmedAt := baseTime.Add(time.Duration(i) * time.Hour)
-		if err := db.DB(t.Context()).Exec(`
+		var ticketID string
+		if err := db.DB(t.Context()).Raw(`
 			INSERT INTO tickets (
 				ticket_number, title, summary, status, severity, category_id,
 				location_name, lat, lng, confirmed_by, confirmed_at,
 				safety_risk, operational_impact, affected_scope, urgency,
 				risk_score, safety_override_triggered, severity_policy_snapshot
 			) VALUES (?, ?, ?, 'CONFIRMED', ?, ?, 'KU', 13.847, 100.57, ?, ?, ?, ?, ?, ?, 1.5, false, '{}')
+			RETURNING id
 		`,
 			fmt.Sprintf("TKT-2026-99%03d", i),
 			fmt.Sprintf("Sample ticket %d", i),
@@ -150,10 +157,61 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 			adminID,
 			confirmedAt,
 			safety, impact, scope, urgency,
-		).Error; err != nil {
+		).Scan(&ticketID).Error; err != nil {
 			t.Fatalf("insert sample ticket %d: %v", i, err)
 		}
+		var reportID string
+		if err := db.DB(t.Context()).Raw(`
+			INSERT INTO reports (
+				report_number, reporter_id, title, description, location_name, lat, lng,
+				status, version, ticket_id, created_at
+			) VALUES (?, ?, ?, 'Desc', 'KU', 13.847, 100.57, 'CONFIRMED', 1, ?, ?)
+			RETURNING id
+		`,
+			fmt.Sprintf("RPT-2026-99%03d", i),
+			adminID,
+			fmt.Sprintf("Sample report %d", i),
+			ticketID,
+			confirmedAt.Add(-10*time.Minute),
+		).Scan(&reportID).Error; err != nil {
+			t.Fatalf("insert sample report %d: %v", i, err)
+		}
+		var runID string
+		if err := db.DB(t.Context()).Raw(`
+			INSERT INTO ai_analysis_runs (
+				report_id, report_version, status, is_outdated, created_at
+			) VALUES (?, 1, 'COMPLETED', false, ?)
+			RETURNING id
+		`, reportID, confirmedAt.Add(-5*time.Minute)).Scan(&runID).Error; err != nil {
+			t.Fatalf("insert ai_analysis_run %d: %v", i, err)
+		}
+		if err := db.DB(t.Context()).Exec(`
+			INSERT INTO ai_analysis_severity_details (
+				analysis_run_id, risk_score, safety_risk, operational_impact, affected_scope, urgency,
+				safety_override_triggered, confidence
+			) VALUES (?, 1.5, ?, ?, ?, ?, false, 0.9)
+		`, runID, safety, impact, scope, urgency).Error; err != nil {
+			t.Fatalf("insert ai_analysis_severity_details %d: %v", i, err)
+		}
 	}
+
+	// CSRF Origin & Content-Type checks
+	noOrigin := send(t, app, "POST", "/api/v1/admin/ai-policies/optimize", `{}`, admin)
+	if noOrigin.StatusCode != 403 && noOrigin.StatusCode != 415 {
+		t.Fatalf("expected 403/415 without valid origin or content-type, got %d", noOrigin.StatusCode)
+	}
+
+	// Simulate candidate policy (omitted safetyOverride -> 400, invalid penalty -> 422)
+	send(t, app, "POST", "/api/v1/admin/ai-policies/simulate", `{
+		"weights":{"safetyRisk":0.20,"operationalImpact":0.40,"affectedScope":0.25,"urgency":0.15},
+		"thresholds":{"medium":0.75,"high":1.50,"critical":2.25}
+	}`, admin).want(t, 400, "INVALID_REQUEST")
+	send(t, app, "POST", "/api/v1/admin/ai-policies/simulate", `{
+		"weights":{"safetyRisk":0.20,"operationalImpact":0.40,"affectedScope":0.25,"urgency":0.15},
+		"thresholds":{"medium":0.75,"high":1.50,"critical":2.25},
+		"safetyOverride":true,
+		"underTriagePenalty":0.5
+	}`, admin).want(t, 422, "INVALID_SEVERITY_POLICY")
 
 	// Simulate candidate policy
 	send(t, app, "POST", "/api/v1/admin/ai-policies/simulate", `{

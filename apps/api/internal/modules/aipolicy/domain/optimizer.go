@@ -27,9 +27,11 @@ func Optimize(samples []Sample, baseline ticket.SeverityPolicy, underTriagePenal
 	if len(samples) < MinOptimizeSamples {
 		return OptimizationResult{}, ErrInsufficientSamples
 	}
-	if underTriagePenalty <= 0 {
-		underTriagePenalty = 3.0
+	penalty, err := ResolvePenalty(underTriagePenalty)
+	if err != nil {
+		return OptimizationResult{}, err
 	}
+	underTriagePenalty = penalty
 	ordered, train, val := chronologicalSplit(samples)
 	bestPolicy, bestEval, err := searchBestPolicy(train, baseline, underTriagePenalty)
 	if err != nil {

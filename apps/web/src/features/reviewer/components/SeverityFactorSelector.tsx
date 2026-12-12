@@ -1,30 +1,55 @@
 "use client";
 
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { SeverityResult } from "@/components/shared/SeverityAssessmentBreakdown";
 import { Badge } from "@/components/ui/badge";
+import { getReviewerSeverityPolicy } from "@/lib/api/reviewer";
 import {
+  DEFAULT_SEVERITY_POLICY,
   completeSeverityFactors,
   computeSeverity,
   severityDimensions,
   severityLevels,
   type PartialSeverityFactors,
   type SeverityFactors,
+  type SeverityPolicy,
 } from "@/lib/domain/severity";
+
+export function useActiveSeverityPolicy() {
+  const [policy, setPolicy] = useState<SeverityPolicy>(DEFAULT_SEVERITY_POLICY);
+  useEffect(() => {
+    const controller = new AbortController();
+    getReviewerSeverityPolicy(controller.signal)
+      .then((next) => {
+        if (next && typeof next === "object" && "weights" in next && "thresholds" in next) {
+          setPolicy(next);
+        }
+      })
+      .catch(() => {
+        // Keep DEFAULT_SEVERITY_POLICY on unavailable/unmocked environments.
+      });
+    return () => controller.abort();
+  }, []);
+  return policy;
+}
 
 export function SeverityFactorSelector({
   value,
   onChange,
   aiFactors,
+  policy,
   disabled,
 }: {
   value: PartialSeverityFactors;
   onChange: (factors: PartialSeverityFactors) => void;
   aiFactors?: SeverityFactors;
+  policy?: SeverityPolicy;
   disabled?: boolean;
 }) {
   const id = useId();
-  const result = completeSeverityFactors(value) ? computeSeverity(value) : null;
+  const livePolicy = useActiveSeverityPolicy();
+  const activePolicy = policy ?? livePolicy;
+  const result = completeSeverityFactors(value) ? computeSeverity(value, activePolicy) : null;
   return (
     <div className="grid min-w-0 gap-3">
       {severityDimensions.map(({ key, title, labels, guidance }) => (

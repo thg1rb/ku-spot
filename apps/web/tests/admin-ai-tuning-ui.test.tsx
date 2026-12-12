@@ -173,3 +173,52 @@ it("runs auto-optimize, renders 70/30 metrics & diffs, applies policy, and suppo
   fireEvent.click(rollbackBtn);
   await waitFor(() => expect(mockedApi.activateAIPolicy).toHaveBeenCalledWith(v1Record.id));
 });
+
+it("clears stale comparison and omits metricsSnapshot when draft is edited after optimize", async () => {
+  const v2Policy: aiPolicyApi.SeverityPolicy = {
+    weights: { safetyRisk: 0.5, operationalImpact: 0.2, affectedScope: 0.2, urgency: 0.1 },
+    thresholds: { medium: 0.75, high: 1.5, critical: 2.25 },
+    safetyOverride: true,
+  };
+  mockedApi.getAIPolicyState.mockResolvedValue({
+    activePolicy: v1Record,
+    history: [v1Record],
+    confirmedSampleCount: 20,
+    minOptimizeSamples: 10,
+  });
+  mockedApi.optimizeAIPolicy.mockResolvedValue({
+    trainSamples: 14,
+    validationSamples: 6,
+    recommendedPolicy: v2Policy,
+    trainBaseline: baseMetrics,
+    trainRecommended: improvedMetrics,
+    validationBaseline: baseMetrics,
+    validationRecommended: improvedMetrics,
+    allComparison: {
+      baselinePolicy: v1Record.policy,
+      candidatePolicy: v2Policy,
+      baselineMetrics: baseMetrics,
+      candidateMetrics: improvedMetrics,
+      changedCount: 0,
+      sampleDiffs: [],
+    },
+  });
+  mockedApi.applyAIPolicy.mockResolvedValue({ ...v1Record, version: 2 });
+
+  render(<AdminAITuningScreen />);
+  fireEvent.click(await screen.findByRole("button", { name: /หาค่าที่เหมาะสมอัตโนมัติ/ }));
+  expect(
+    await screen.findByText(/ผลตรวจสอบแบบแบ่งช่วงเวลา \(Chronological 70\/30 Split\)/),
+  ).toBeTruthy();
+
+  // Edit draft after optimize -> clears comparison & omits stale metricsSnapshot on Apply
+  fireEvent.change(screen.getByLabelText(/เกณฑ์ MEDIUM/), { target: { value: "0.7" } });
+  expect(screen.queryByText(/ผลตรวจสอบแบบแบ่งช่วงเวลา/)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: /บันทึกและใช้งานจริง/ }));
+  await waitFor(() =>
+    expect(mockedApi.applyAIPolicy).toHaveBeenCalledWith(
+      expect.objectContaining({ metricsSnapshot: undefined }),
+    ),
+  );
+});

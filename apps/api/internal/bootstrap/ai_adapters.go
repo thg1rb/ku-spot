@@ -368,8 +368,10 @@ func (a reportAI) PreviewSplitTickets(ctx context.Context, input review.SplitPre
 	for _, category := range input.ActiveCategories {
 		categories = append(categories, ai.CategoryOption{Code: category.ID, Name: category.Name, Description: category.Description})
 	}
+	sw, st, so := a.severityPolicy(ctx)
 	res, confidence, err := a.client.PreviewSplitTickets(ctx, ai.SummarizeTicketRequest{
 		Reports: reports, Categories: categories, Departments: toAIDepartmentOptions(input.ActiveDepts),
+		SeverityWeights: sw, SeverityThresholds: st, SafetyOverride: so,
 	})
 	if err != nil {
 		return review.SplitPreview{}, err

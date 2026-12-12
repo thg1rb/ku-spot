@@ -30,6 +30,9 @@ func TestValidatePolicy(t *testing.T) {
 		{"critical_over_3", func(p *ticket.SeverityPolicy) {
 			p.Thresholds.Critical = 3.1
 		}},
+		{"weight_over_max", func(p *ticket.SeverityPolicy) {
+			p.Weights.SafetyRisk = 1_000_001
+		}},
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -47,6 +50,9 @@ func TestOptimizeRequiresMinimumSamples(t *testing.T) {
 	_, err := Optimize(samples, ticket.DefaultSeverityPolicy(), 3.0)
 	if !errors.Is(err, ErrInsufficientSamples) {
 		t.Fatalf("expected ErrInsufficientSamples, got %v", err)
+	}
+	if _, err := Evaluate(nil, ticket.DefaultSeverityPolicy(), 0.5); !errors.Is(err, ErrInvalidPenalty) {
+		t.Fatalf("expected ErrInvalidPenalty for <1 penalty, got %v", err)
 	}
 }
 

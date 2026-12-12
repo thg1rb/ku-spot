@@ -32,6 +32,7 @@ tags:
 - name: Admin Departments
 - name: Admin Locations
 - name: Admin Audit Logs
+- name: Admin AI Policies
 - name: Media
 - name: Reports
 - name: Reviewer
@@ -1428,6 +1429,8 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '403':
           $ref: '#/components/responses/Forbidden'
+      security:
+      - cookieAuth: []
   /api/v1/admin/ai-policies:
     get:
       operationId: getAdminAIPolicies
@@ -1435,6 +1438,8 @@ paths:
       - Admin AI Policies
       summary: Get active AI severity policy and version history
       description: Requires an active exclusive ADMINISTRATOR.
+      security:
+      - cookieAuth: []
       parameters:
       - $ref: '#/components/parameters/RequestId'
       responses:
@@ -1453,6 +1458,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -1462,9 +1469,14 @@ paths:
       tags:
       - Admin AI Policies
       summary: Apply and activate a new AI severity policy version
-      description: Requires an active exclusive ADMINISTRATOR.
+      description: Requires an active exclusive ADMINISTRATOR and same-origin write proof.
+      security:
+      - cookieAuth: []
       parameters:
       - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Origin'
+      - $ref: '#/components/parameters/Referer'
+      - $ref: '#/components/parameters/SecFetchSite'
       requestBody:
         required: true
         content:
@@ -1477,6 +1489,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
           content:
             application/json:
               schema:
@@ -1486,13 +1500,13 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AdminWriteForbidden'
         '413':
           $ref: '#/components/responses/BodyTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
-          $ref: '#/components/responses/OperationValidation'
+          $ref: '#/components/responses/InvalidSeverityPolicy'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -1503,9 +1517,14 @@ paths:
       tags:
       - Admin AI Policies
       summary: Dry-run simulate a candidate AI severity policy against confirmed tickets
-      description: Requires an active exclusive ADMINISTRATOR.
+      description: Requires an active exclusive ADMINISTRATOR and same-origin write proof.
+      security:
+      - cookieAuth: []
       parameters:
       - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Origin'
+      - $ref: '#/components/parameters/Referer'
+      - $ref: '#/components/parameters/SecFetchSite'
       requestBody:
         required: true
         content:
@@ -1518,6 +1537,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
           content:
             application/json:
               schema:
@@ -1527,13 +1548,13 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AdminWriteForbidden'
         '413':
           $ref: '#/components/responses/BodyTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
-          $ref: '#/components/responses/OperationValidation'
+          $ref: '#/components/responses/InvalidSeverityPolicy'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -1544,9 +1565,14 @@ paths:
       tags:
       - Admin AI Policies
       summary: Auto-optimize AI severity weights and thresholds on confirmed tickets
-      description: Requires an active exclusive ADMINISTRATOR.
+      description: Requires an active exclusive ADMINISTRATOR and same-origin write proof.
+      security:
+      - cookieAuth: []
       parameters:
       - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Origin'
+      - $ref: '#/components/parameters/Referer'
+      - $ref: '#/components/parameters/SecFetchSite'
       requestBody:
         required: false
         content:
@@ -1559,6 +1585,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
           content:
             application/json:
               schema:
@@ -1568,13 +1596,13 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AdminWriteForbidden'
         '413':
           $ref: '#/components/responses/BodyTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
-          $ref: '#/components/responses/OperationValidation'
+          $ref: '#/components/responses/InsufficientSamples'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -1585,9 +1613,14 @@ paths:
       tags:
       - Admin AI Policies
       summary: Activate (roll back to) an existing AI severity policy version
-      description: Requires an active exclusive ADMINISTRATOR.
+      description: Requires an active exclusive ADMINISTRATOR and same-origin write proof.
+      security:
+      - cookieAuth: []
       parameters:
       - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Origin'
+      - $ref: '#/components/parameters/Referer'
+      - $ref: '#/components/parameters/SecFetchSite'
       - name: id
         in: path
         required: true
@@ -1600,6 +1633,8 @@ paths:
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
           content:
             application/json:
               schema:
@@ -1609,15 +1644,15 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Forbidden'
+          $ref: '#/components/responses/AdminWriteForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-      security:
-      - cookieAuth: []
   /api/v1/media/report-images:
     post:
       operationId: stageReportImage
@@ -2065,6 +2100,28 @@ paths:
         '415': {$ref: "#/components/responses/UnsupportedMediaType"}
         '500': {$ref: "#/components/responses/InternalError"}
         '503': {$ref: "#/components/responses/ServiceUnavailable"}
+  /api/v1/reviewer/severity-policy:
+    get:
+      operationId: getReviewerSeverityPolicy
+      tags: [Reviewer]
+      summary: "Get active AI severity policy"
+      description: "Returns the active SeverityPolicy used for factor-based Ticket severity computation."
+      security:
+      - cookieAuth: []
+      parameters:
+      - {"$ref": "#/components/parameters/RequestId"}
+      responses:
+        '200':
+          description: Active severity policy.
+          headers: {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/SeverityPolicy"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
+        '403': {"$ref": "#/components/responses/ReviewerDetailReadForbidden"}
+        '413': {"$ref": "#/components/responses/BodyTooLarge"}
+        '500': {"$ref": "#/components/responses/InternalError"}
+        '503': {"$ref": "#/components/responses/ServiceUnavailable"}
   /api/v1/reviewer/queue:
     get:
       operationId: listReviewerQueue
@@ -3746,6 +3803,27 @@ components:
           schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
           examples:
             VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Provide valid operation text and staged evidence images.", "details": {}, "requestId": "phase6-example"}}}
+    InvalidSeverityPolicy:
+      description: The severity weights, thresholds, penalty, date range, or note is invalid.
+      headers:
+        X-Request-Id: {"$ref": "#/components/headers/X-Request-Id"}
+        Cache-Control: {"$ref": "#/components/headers/Cache-Control"}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            INVALID_SEVERITY_POLICY: {"value": {"error": {"code": "INVALID_SEVERITY_POLICY", "message": "invalid severity policy", "details": {}, "requestId": "ai-policy-example"}}}
+    InsufficientSamples:
+      description: Not enough confirmed tickets with AI severity details, or invalid date/penalty bounds.
+      headers:
+        X-Request-Id: {"$ref": "#/components/headers/X-Request-Id"}
+        Cache-Control: {"$ref": "#/components/headers/Cache-Control"}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            INSUFFICIENT_SAMPLES: {"value": {"error": {"code": "INSUFFICIENT_SAMPLES", "message": "at least 10 confirmed tickets are required to optimize", "details": {}, "requestId": "ai-policy-example"}}}
+            INVALID_SEVERITY_POLICY: {"value": {"error": {"code": "INVALID_SEVERITY_POLICY", "message": "underTriagePenalty must be between 1 and 10", "details": {}, "requestId": "ai-policy-example"}}}
   schemas:
     ThreadMessage: {"type": "object", "additionalProperties": false, "required": ["id", "ticketId", "authorId", "authorRole", "authorUsername", "authorDepartmentId", "authorDepartmentName", "body", "createdAt", "messageType", "images"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketId": {"type": "string", "format": "uuid"}, "authorId": {"type": "string", "format": "uuid"}, "authorRole": {"type": "string", "enum": ["REPORTER", "REVIEWER", "DEPARTMENT_STAFF"]}, "authorUsername": {"type": "string"}, "authorDepartmentId": {"type": "string", "format": "uuid", "nullable": true}, "authorDepartmentName": {"type": "string", "nullable": true}, "body": {"type": "string", "maxLength": 5000}, "createdAt": {"type": "string", "format": "date-time"}, "messageType": {"type": "string", "enum": ["USER_MESSAGE", "SESSION_OPENED", "SESSION_CLOSED"]}, "images": {"type": "array", "maxItems": 5, "items": {"$ref": "#/components/schemas/ThreadImage"}}}}
     ThreadImage: {"type": "object", "additionalProperties": false, "required": ["id", "fileName", "mimeType", "sizeBytes", "previewUrl", "sortOrder"], "properties": {"id": {"type": "string", "format": "uuid"}, "fileName": {"type": "string"}, "mimeType": {"type": "string", "enum": ["image/png", "image/jpeg"]}, "sizeBytes": {"type": "integer", "minimum": 1, "maximum": 5242880}, "previewUrl": {"type": "string"}, "sortOrder": {"type": "integer", "minimum": 0}}}
@@ -5401,17 +5479,17 @@ components:
       type: object
       required: [safetyRisk, operationalImpact, affectedScope, urgency]
       properties:
-        safetyRisk: {type: number, format: double, minimum: 0}
-        operationalImpact: {type: number, format: double, minimum: 0}
-        affectedScope: {type: number, format: double, minimum: 0}
-        urgency: {type: number, format: double, minimum: 0}
+        safetyRisk: {type: number, format: double, minimum: 0, maximum: 1000000}
+        operationalImpact: {type: number, format: double, minimum: 0, maximum: 1000000}
+        affectedScope: {type: number, format: double, minimum: 0, maximum: 1000000}
+        urgency: {type: number, format: double, minimum: 0, maximum: 1000000}
     SeverityThresholds:
       type: object
       required: [medium, high, critical]
       properties:
-        medium: {type: number, format: double}
-        high: {type: number, format: double}
-        critical: {type: number, format: double}
+        medium: {type: number, format: double, exclusiveMinimum: true, minimum: 0, maximum: 3}
+        high: {type: number, format: double, exclusiveMinimum: true, minimum: 0, maximum: 3}
+        critical: {type: number, format: double, exclusiveMinimum: true, minimum: 0, maximum: 3}
     SeverityPolicy:
       type: object
       required: [weights, thresholds, safetyOverride]
@@ -5509,14 +5587,14 @@ components:
         safetyOverride: {type: boolean}
         fromDate: {type: string, format: date-time, nullable: true}
         toDate: {type: string, format: date-time, nullable: true}
-        underTriagePenalty: {type: number, format: double}
+        underTriagePenalty: {type: number, format: double, minimum: 1, maximum: 10}
     AIPolicyOptimizeRequest:
       type: object
       additionalProperties: false
       properties:
         fromDate: {type: string, format: date-time, nullable: true}
         toDate: {type: string, format: date-time, nullable: true}
-        underTriagePenalty: {type: number, format: double}
+        underTriagePenalty: {type: number, format: double, minimum: 1, maximum: 10}
     AIPolicyApplyRequest:
       type: object
       additionalProperties: false
@@ -5525,5 +5603,5 @@ components:
         weights: {$ref: '#/components/schemas/SeverityWeights'}
         thresholds: {$ref: '#/components/schemas/SeverityThresholds'}
         safetyOverride: {type: boolean}
-        note: {type: string}
+        note: {type: string, maxLength: 500}
         metricsSnapshot: {$ref: '#/components/schemas/EvaluationMetrics'}

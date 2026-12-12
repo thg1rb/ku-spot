@@ -38,6 +38,7 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 	}
 	registerReviewLists(s, read)
 	registerReviewDetails(s, read)
+	read("/severity-policy", func(c fiber.Ctx) error { return c.JSON(s.SeverityPolicy(c.Context())) })
 	registerReportDecisions(s, write)
 	registerReportReassignment(s, write)
 	registerSplit(s, write)

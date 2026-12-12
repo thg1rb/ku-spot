@@ -89,6 +89,7 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
+	reviewService.SetActivePolicy(aiPolicyService.ActivePolicy)
 	ticketService, activityService := registerTicketOperations(app, db, handler, objects, auditService, hook, time.Now) //nolint:contextcheck // Registered handlers run on the HTTP request context.
 	notificationService.SetEvidenceReader(activityEvidenceReader{activityService})
 	repo := ticketDB.New(db)

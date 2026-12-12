@@ -2,6 +2,7 @@ import {
   type SeverityAssessment,
   type SeverityDetails,
   type SeverityFactors,
+  type SeverityPolicy,
 } from "@/lib/domain/severity";
 import type { PublicActivity } from "./publicTickets";
 import type {
@@ -345,4 +346,8 @@ export function detachAndRejectReviewerReport(
     "POST",
     input,
   );
+}
+
+export function getReviewerSeverityPolicy(signal?: AbortSignal) {
+  return apiFetch<SeverityPolicy>("/reviewer/severity-policy", { signal });
 }

@@ -274,7 +274,7 @@ func (s *Service) SplitTicket(ctx context.Context, actor identity.User, sourceID
 	if s.reassignment == nil {
 		return SplitTicketResult{}, apperror.Unavailable
 	}
-	fields, err := validateSplitFields(in)
+	fields, err := validateSplitFields(in, s.SeverityPolicy(ctx))
 	if err != nil {
 		return SplitTicketResult{}, err
 	}
@@ -455,7 +455,7 @@ type splitFields struct {
 	reportIDs, departmentIDs []string
 }
 
-func validateSplitFields(in SplitTicketInput) (splitFields, error) {
+func validateSplitFields(in SplitTicketInput, policy ticket.SeverityPolicy) (splitFields, error) {
 	title, err := domain.RequiredText(in.Title, 200)
 	if err != nil {
 		return splitFields{}, err
@@ -464,7 +464,7 @@ func validateSplitFields(in SplitTicketInput) (splitFields, error) {
 	if err != nil {
 		return splitFields{}, err
 	}
-	assessment, err := in.SeverityFactors.assessment()
+	assessment, err := in.SeverityFactors.assessmentWithPolicy(policy)
 	if err != nil || !slices.Contains(in.ReportIDs, in.PrimaryLocationReportID) {
 		return splitFields{}, domain.ErrInvalid
 	}
