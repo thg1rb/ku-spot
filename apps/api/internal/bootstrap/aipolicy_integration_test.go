@@ -177,8 +177,8 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 		if err := db.DB(t.Context()).Raw(`
 			INSERT INTO reports (
 				report_number, reporter_id, title, description, location_name, lat, lng,
-				status, version, ticket_id, created_at
-			) VALUES (?, ?, ?, 'Desc', 'KU', 13.847, 100.57, 'CONFIRMED', 1, ?, ?)
+				status, version, ticket_id, created_at, submitted_at
+			) VALUES (?, ?, ?, 'Desc', 'KU', 13.847, 100.57, 'CONFIRMED', 1, ?, ?, ?)
 			RETURNING id
 		`,
 			fmt.Sprintf("RPT-2026-99%03d", i),
@@ -186,6 +186,7 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 			fmt.Sprintf("Sample report %d", i),
 			ticketID,
 			confirmedAt.Add(-10*time.Minute),
+			confirmedAt.Add(-8*time.Minute),
 		).Scan(&reportID).Error; err != nil {
 			t.Fatalf("insert sample report %d: %v", i, err)
 		}
