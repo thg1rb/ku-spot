@@ -8,11 +8,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useActionFeedback } from "@/components/shared/ActionFeedback";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { AdminPageHeader } from "@/features/admin/components/AdminPageHeader";
+import { PolicyHistoryCard } from "@/features/admin/components/AIPolicyOverviewCards";
 import { AIPolicyResults } from "@/features/admin/components/AIPolicyResults";
-import {
-  OptimizePolicyCard,
-  PolicyHistoryCard,
-} from "@/features/admin/components/AIPolicyOverviewCards";
 import { ManualTuningCard } from "@/features/admin/components/AIPolicyTuningCards";
 import {
   POLICY_PRESETS,
@@ -23,10 +20,8 @@ import {
   activateAIPolicy,
   applyAIPolicy,
   getAIPolicyState,
-  optimizeAIPolicy,
   simulateAIPolicy,
   type AIPolicyState,
-  type OptimizationResult,
   type SeverityPolicy,
   type SimulationComparison,
 } from "@/lib/api/aiPolicy";
@@ -38,9 +33,7 @@ function useAITuningState() {
   const [reloadTick, setReloadTick] = useState(0);
   const [draft, setDraft] = useState<SeverityPolicy>(POLICY_PRESETS[0].policy);
   const [note, setNote] = useState("");
-  const [penalty, setPenalty] = useState(3);
   const [comparison, setComparison] = useState<SimulationComparison | null>(null);
-  const [optimization, setOptimization] = useState<OptimizationResult | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const action = useActionFeedback();
 
@@ -89,12 +82,8 @@ function useAITuningState() {
     setDraft,
     note,
     setNote,
-    penalty,
-    setPenalty,
     comparison,
     setComparison,
-    optimization,
-    setOptimization,
     formError,
     setFormError,
     pending: action.pending,
@@ -111,7 +100,7 @@ export default function AdminAITuningScreen() {
       <div className="grid gap-4">
         <AdminPageHeader
           title="ปรับแต่งนโยบาย AI"
-          description="จำลองและค้นหาน้ำหนักคะแนนความรุนแรงที่สอดคล้องกับการตัดสินใจของผู้ตรวจสอบ"
+          description="กำหนดค่าน้ำหนักและเกณฑ์คะแนนความรุนแรงกลางของระบบ พร้อมจำลองผลก่อนเปิดใช้งาน"
         />
         <ErrorNotice message={tuning.loadError} />
         <div>
@@ -135,33 +124,24 @@ export default function AdminAITuningScreen() {
       state={tuning.state}
       draft={tuning.draft}
       note={tuning.note}
-      penalty={tuning.penalty}
       comparison={tuning.comparison}
-      optimization={tuning.optimization}
       formError={tuning.formError}
       pending={tuning.pending}
-      onPenaltyChange={tuning.setPenalty}
       onDraftChange={(next) => {
         tuning.setDraft(next);
         tuning.setComparison(null);
-        tuning.setOptimization(null);
         tuning.setFormError(null);
       }}
       onNoteChange={tuning.setNote}
       onRunAction={tuning.runPolicyAction}
-      onComparison={(comp, opt) => {
-        tuning.setComparison(comp);
-        tuning.setOptimization(opt);
-      }}
+      onComparison={tuning.setComparison}
       onApplied={() => {
         tuning.setNote("");
         tuning.setComparison(null);
-        tuning.setOptimization(null);
         tuning.reload();
       }}
       onActivated={() => {
         tuning.setComparison(null);
-        tuning.setOptimization(null);
         tuning.reload();
       }}
     />
@@ -172,12 +152,9 @@ type LoadedViewProps = {
   state: AIPolicyState;
   draft: SeverityPolicy;
   note: string;
-  penalty: number;
   comparison: SimulationComparison | null;
-  optimization: OptimizationResult | null;
   formError: string | null;
   pending: boolean;
-  onPenaltyChange: (value: number) => void;
   onDraftChange: (next: SeverityPolicy) => void;
   onNoteChange: (note: string) => void;
   onRunAction: <T>(
@@ -185,7 +162,7 @@ type LoadedViewProps = {
     task: () => Promise<T>,
     onSuccess: (result: T) => void,
   ) => void;
-  onComparison: (comparison: SimulationComparison, optimization: OptimizationResult | null) => void;
+  onComparison: (comparison: SimulationComparison) => void;
   onApplied: () => void;
   onActivated: () => void;
 };
@@ -194,12 +171,9 @@ function AITuningLoadedView({
   state,
   draft,
   note,
-  penalty,
   comparison,
-  optimization,
   formError,
   pending,
-  onPenaltyChange,
   onDraftChange,
   onNoteChange,
   onRunAction,
@@ -210,34 +184,13 @@ function AITuningLoadedView({
   return (
     <div className="grid min-w-0 gap-6">
       <AdminPageHeader
-        title="ปรับแต่งนโยบาย AI (Severity Calibration)"
-        description="ทดลองปรับค่าน้ำหนักหรือให้ระบบค้นหาค่าที่เหมาะสมจากประวัติการยืนยันเรื่องจริง ก่อนเปิดใช้งาน"
+        title="ปรับแต่งนโยบาย AI (Severity Policy)"
+        description="กำหนดค่าน้ำหนักและเกณฑ์คะแนนความรุนแรงกลางของระบบ ทดลองจำลองผล และสลับเวอร์ชันย้อนหลังได้"
       >
         <Badge variant="outline" data-tone="brand" className="tabular-nums">
           ใช้งานอยู่: v{state.activePolicy.version}
         </Badge>
-        <Badge variant="outline" data-tone="neutral" className="tabular-nums">
-          ข้อมูลยืนยันแล้ว: {state.confirmedSampleCount} เรื่อง
-        </Badge>
       </AdminPageHeader>
-
-      <OptimizePolicyCard
-        state={state}
-        penalty={penalty}
-        pending={pending}
-        onPenaltyChange={onPenaltyChange}
-        onOptimize={() =>
-          onRunAction(
-            "ค้นหาค่าไม่สำเร็จ",
-            () => optimizeAIPolicy({ underTriagePenalty: penalty }),
-            (res) => {
-              onDraftChange(res.recommendedPolicy);
-              onComparison(res.allComparison, res);
-              toast.success("พบค่าพารามิเตอร์ที่เหมาะสมที่สุดแล้ว — ตรวจสอบผลด้านล่างก่อนบันทึก");
-            },
-          )
-        }
-      />
 
       <ManualTuningCard
         state={state}
@@ -251,8 +204,8 @@ function AITuningLoadedView({
         onSimulate={() =>
           onRunAction(
             "จำลองผลไม่สำเร็จ",
-            () => simulateAIPolicy({ ...draft, underTriagePenalty: penalty }),
-            (res) => onComparison(res, null),
+            () => simulateAIPolicy(draft),
+            (res) => onComparison(res),
           )
         }
         onApply={() =>
@@ -275,7 +228,7 @@ function AITuningLoadedView({
         }
       />
 
-      {comparison && <AIPolicyResults comparison={comparison} optimization={optimization} />}
+      {comparison && <AIPolicyResults comparison={comparison} />}
 
       <PolicyHistoryCard
         history={state.history}

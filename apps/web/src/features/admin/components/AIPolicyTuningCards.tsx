@@ -46,7 +46,7 @@ export function ManualTuningCard({
           <div>
             <CardTitle className="flex items-center gap-2">
               <SlidersHorizontal size={18} className="text-primary" aria-hidden="true" />
-              2. ปรับแต่งค่าน้ำหนักและเกณฑ์คะแนนด้วยตนเอง
+              1. ปรับแต่งค่าน้ำหนักและเกณฑ์คะแนน
             </CardTitle>
             <CardDescription>
               เลือกชุดค่าตั้งต้นหรือเลื่อนปรับค่าทีละส่วน จากนั้นกด &ldquo;จำลองผล&rdquo; เพื่อดูผลเปรียบเทียบ
@@ -155,7 +155,7 @@ function ManualTuningActions({
       <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-[1fr_auto] sm:items-end">
         <Field>
           <FieldLabel htmlFor="policy-note">
-            3. หมายเหตุก่อนบันทึกใช้งานจริง (ไม่บังคับ)
+            2. หมายเหตุก่อนบันทึกใช้งานจริง (ไม่บังคับ)
             {!hasChanges && (
               <span className="ml-2 text-xs font-normal text-muted-foreground">
                 · ค่าตรงกับเวอร์ชันปัจจุบัน

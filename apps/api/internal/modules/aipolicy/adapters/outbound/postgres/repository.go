@@ -266,9 +266,3 @@ func (r *Repository) ListConfirmedSamples(ctx context.Context, from, to *time.Ti
 	}
 	return out, nil
 }
-
-func (r *Repository) CountConfirmedSamples(ctx context.Context) (int64, error) {
-	var count int64
-	err := r.db.DB(ctx).Raw(`SELECT COUNT(*) ` + confirmedSampleFromSQL).Scan(&count).Error
-	return count, err
-}

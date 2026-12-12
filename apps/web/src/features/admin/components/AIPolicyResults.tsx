@@ -12,11 +12,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { SeverityBadge } from "@/components/shared/Badges";
-import type {
-  EvaluationMetrics,
-  OptimizationResult,
-  SimulationComparison,
-} from "@/lib/api/aiPolicy";
+import type { EvaluationMetrics, SimulationComparison } from "@/lib/api/aiPolicy";
 import type { Severity } from "@/types/domain";
 
 const LEVELS: Severity[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
@@ -32,42 +28,12 @@ function deltaText(before: number, after: number, isPercent = true) {
   return isPercent ? `${sign}${(diff * 100).toFixed(1)}%` : `${sign}${diff}`;
 }
 
-export function AIPolicyResults({
-  comparison,
-  optimization,
-}: {
-  comparison: SimulationComparison;
-  optimization: OptimizationResult | null;
-}) {
+export function AIPolicyResults({ comparison }: { comparison: SimulationComparison }) {
   const base = comparison.baselineMetrics;
   const cand = comparison.candidateMetrics;
 
   return (
     <div className="grid min-w-0 gap-6">
-      {optimization && (
-        <Card className="min-w-0 border-l-4 border-l-primary">
-          <CardHeader>
-            <CardTitle>ผลตรวจสอบแบบแบ่งช่วงเวลา (Chronological 70/30 Split)</CardTitle>
-            <CardDescription>
-              ค้นหาค่าจาก {optimization.trainSamples} เรื่องแรก และทดสอบกับ{" "}
-              {optimization.validationSamples} เรื่องล่าสุดเพื่อป้องกันการปรับเข้ากับข้อมูลเก่าเกินไป
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            <SplitSummary
-              title={`ชุดฝึก (${optimization.trainSamples} เรื่อง)`}
-              before={optimization.trainBaseline}
-              after={optimization.trainRecommended}
-            />
-            <SplitSummary
-              title={`ชุดทดสอบ (${optimization.validationSamples} เรื่องล่าสุด)`}
-              before={optimization.validationBaseline}
-              after={optimization.validationRecommended}
-            />
-          </CardContent>
-        </Card>
-      )}
-
       <Card className="min-w-0">
         <CardHeader>
           <CardTitle>เปรียบเทียบผลลัพธ์ ({cand.totalSamples} เรื่องที่ยืนยันแล้ว)</CardTitle>
@@ -160,32 +126,6 @@ function ChangedSamplesCard({ diffs }: { diffs: SimulationComparison["sampleDiff
         )}
       </CardContent>
     </Card>
-  );
-}
-
-function SplitSummary({
-  title,
-  before,
-  after,
-}: {
-  title: string;
-  before: EvaluationMetrics;
-  after: EvaluationMetrics;
-}) {
-  return (
-    <div className="rounded-lg border border-border bg-muted/20 p-4">
-      <p className="text-sm font-medium">{title}</p>
-      <div className="mt-2 grid gap-1 text-sm text-muted-foreground">
-        <p className="tabular-nums">
-          Safety Score: <span className="text-foreground">{pct(before.safetyWeightedScore)}</span> →{" "}
-          <span className="font-semibold text-primary">{pct(after.safetyWeightedScore)}</span>
-        </p>
-        <p className="tabular-nums">
-          Accuracy: <span className="text-foreground">{pct(before.accuracy)}</span> →{" "}
-          <span className="font-semibold text-primary">{pct(after.accuracy)}</span>
-        </p>
-      </div>
-    </div>
   );
 }
 

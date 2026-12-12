@@ -118,9 +118,6 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 	send(t, app, "GET", "/api/v1/admin/ai-policies", "", regular).want(t, 403, "FORBIDDEN")
 	send(t, app, "GET", "/api/v1/admin/ai-policies", "", admin).want(t, 200, `"version":1`)
 
-	// Optimize fails cleanly when < 10 confirmed tickets exist
-	send(t, app, "POST", "/api/v1/admin/ai-policies/optimize", `{}`, admin).want(t, 422, "INSUFFICIENT_SAMPLES")
-
 	// Seed 12 confirmed tickets with linked completed AI analysis runs & severity details
 	var categoryID string
 	if err := db.DB(t.Context()).Table("categories").Select("id").Limit(1).Scan(&categoryID).Error; err != nil || categoryID == "" {
@@ -196,7 +193,7 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 	}
 
 	// CSRF Origin & Content-Type checks
-	noOrigin := send(t, app, "POST", "/api/v1/admin/ai-policies/optimize", `{}`, admin)
+	noOrigin := send(t, app, "POST", "/api/v1/admin/ai-policies/simulate", `{}`, admin)
 	if noOrigin.StatusCode != 403 && noOrigin.StatusCode != 415 {
 		t.Fatalf("expected 403/415 without valid origin or content-type, got %d", noOrigin.StatusCode)
 	}
@@ -226,12 +223,6 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 		"thresholds":{"medium":1.8,"high":1.6,"critical":2.35},
 		"safetyOverride":true
 	}`, admin).want(t, 422, "INVALID_SEVERITY_POLICY")
-
-	// Optimize succeeds with 70/30 split
-	opt := send(t, app, "POST", "/api/v1/admin/ai-policies/optimize", `{"underTriagePenalty":3}`, admin)
-	opt.want(t, 200, `"trainSamples":8`)
-	opt.want(t, 200, `"validationSamples":4`)
-	opt.want(t, 200, `"recommendedPolicy"`)
 
 	// Apply new policy version (creates v2)
 	applied := send(t, app, "POST", "/api/v1/admin/ai-policies", `{

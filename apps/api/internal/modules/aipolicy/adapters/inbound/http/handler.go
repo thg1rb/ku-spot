@@ -1,7 +1,6 @@
 package http
 
 import (
-	"bytes"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -24,12 +23,6 @@ type simulateBody struct {
 	UnderTriagePenalty *float64                  `json:"underTriagePenalty,omitempty"`
 }
 
-type optimizeBody struct {
-	FromDate           *time.Time `json:"fromDate,omitempty"`
-	ToDate             *time.Time `json:"toDate,omitempty"`
-	UnderTriagePenalty *float64   `json:"underTriagePenalty,omitempty"`
-}
-
 type applyBody struct {
 	Weights         ticket.SeverityWeights    `json:"weights"`
 	Thresholds      ticket.SeverityThresholds `json:"thresholds"`
@@ -44,7 +37,6 @@ func Register(api fiber.Router, service *application.Service, auth *identity.Han
 
 	writes := api.Group("/admin/ai-policies", auth.CheckWriteOrigin, auth.OptionalAuth, identity.RequireExclusiveAdmin)
 	writes.Post("/simulate", simulateHandler(service))
-	writes.Post("/optimize", optimizeHandler(service))
 	writes.Post("", applyHandler(service))
 	writes.Post("/:id/activate", activateHandler(service))
 }
@@ -80,31 +72,6 @@ func simulateHandler(service *application.Service) fiber.Handler {
 				Thresholds:     body.Thresholds,
 				SafetyOverride: *body.SafetyOverride,
 			},
-			FromDate:           body.FromDate,
-			ToDate:             body.ToDate,
-			UnderTriagePenalty: penalty,
-		})
-		if err != nil {
-			return err
-		}
-		return c.JSON(res)
-	}
-}
-
-func optimizeHandler(service *application.Service) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		user, _ := identity.Actor(c)
-		var body optimizeBody
-		if len(bytes.TrimSpace(c.BodyRaw())) > 0 || c.Get("Content-Type") != "" {
-			if err := platform.DecodeJSON(c, &body); err != nil {
-				return err
-			}
-		}
-		penalty, err := resolveOptionalPenalty(body.UnderTriagePenalty)
-		if err != nil {
-			return err
-		}
-		res, err := service.Optimize(c.Context(), toAdminActor(user), application.OptimizeInput{
 			FromDate:           body.FromDate,
 			ToDate:             body.ToDate,
 			UnderTriagePenalty: penalty,

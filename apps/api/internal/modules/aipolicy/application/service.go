@@ -19,7 +19,6 @@ type Repository interface {
 	CreateAndActivate(ctx context.Context, record domain.PolicyRecord) (domain.PolicyRecord, error)
 	ActivateByID(ctx context.Context, id string) (domain.PolicyRecord, error)
 	ListConfirmedSamples(ctx context.Context, from, to *time.Time) ([]domain.Sample, error)
-	CountConfirmedSamples(ctx context.Context) (int64, error)
 }
 
 type Transactions interface {
@@ -51,20 +50,12 @@ func New(repo Repository, tx Transactions, auditRecorder AuditRecorder, clock fu
 }
 
 type State struct {
-	ActivePolicy         domain.PolicyRecord   `json:"activePolicy"`
-	History              []domain.PolicyRecord `json:"history"`
-	ConfirmedSampleCount int64                 `json:"confirmedSampleCount"`
-	MinOptimizeSamples   int                   `json:"minOptimizeSamples"`
+	ActivePolicy domain.PolicyRecord   `json:"activePolicy"`
+	History      []domain.PolicyRecord `json:"history"`
 }
 
 type SimulateInput struct {
 	Policy             ticket.SeverityPolicy
-	FromDate           *time.Time
-	ToDate             *time.Time
-	UnderTriagePenalty float64
-}
-
-type OptimizeInput struct {
 	FromDate           *time.Time
 	ToDate             *time.Time
 	UnderTriagePenalty float64
@@ -103,15 +94,9 @@ func (s *Service) GetState(ctx context.Context, actor AdminActor) (State, error)
 	if err != nil {
 		return State{}, err
 	}
-	count, err := s.repo.CountConfirmedSamples(ctx)
-	if err != nil {
-		return State{}, err
-	}
 	return State{
-		ActivePolicy:         active,
-		History:              history,
-		ConfirmedSampleCount: count,
-		MinOptimizeSamples:   domain.MinOptimizeSamples,
+		ActivePolicy: active,
+		History:      history,
 	}, nil
 }
 
@@ -139,32 +124,6 @@ func (s *Service) Simulate(ctx context.Context, actor AdminActor, input Simulate
 		return domain.SimulationComparison{}, apperror.New(422, "INVALID_SEVERITY_POLICY", err.Error())
 	}
 	return comp, nil
-}
-
-func (s *Service) Optimize(ctx context.Context, actor AdminActor, input OptimizeInput) (domain.OptimizationResult, error) {
-	if err := requireAdmin(actor); err != nil {
-		return domain.OptimizationResult{}, err
-	}
-	penalty, err := domain.ResolvePenalty(input.UnderTriagePenalty)
-	if err != nil {
-		return domain.OptimizationResult{}, apperror.New(422, "INVALID_SEVERITY_POLICY", err.Error())
-	}
-	if input.FromDate != nil && input.ToDate != nil && input.FromDate.After(*input.ToDate) {
-		return domain.OptimizationResult{}, apperror.New(422, "INVALID_SEVERITY_POLICY", "fromDate must be on or before toDate")
-	}
-	baseline := s.ActivePolicy(ctx)
-	samples, err := s.repo.ListConfirmedSamples(ctx, input.FromDate, input.ToDate)
-	if err != nil {
-		return domain.OptimizationResult{}, err
-	}
-	res, err := domain.Optimize(samples, baseline, penalty)
-	if err != nil {
-		if errors.Is(err, domain.ErrInsufficientSamples) {
-			return domain.OptimizationResult{}, apperror.New(422, "INSUFFICIENT_SAMPLES", err.Error())
-		}
-		return domain.OptimizationResult{}, err
-	}
-	return res, nil
 }
 
 func (s *Service) Apply(ctx context.Context, actor AdminActor, input ApplyInput) (domain.PolicyRecord, error) {

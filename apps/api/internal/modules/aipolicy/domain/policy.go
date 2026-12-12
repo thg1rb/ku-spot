@@ -9,10 +9,9 @@ import (
 )
 
 var (
-	ErrInvalidPolicy       = errors.New("invalid severity policy")
-	ErrInvalidPenalty      = errors.New("underTriagePenalty must be between 1 and 10")
-	ErrInsufficientSamples = errors.New("at least 10 confirmed tickets are required to optimize")
-	ErrPolicyNotFound      = errors.New("severity policy not found")
+	ErrInvalidPolicy  = errors.New("invalid severity policy")
+	ErrInvalidPenalty = errors.New("underTriagePenalty must be between 1 and 10")
+	ErrPolicyNotFound = errors.New("severity policy not found")
 )
 
 const (

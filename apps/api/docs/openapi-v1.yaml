@@ -1559,54 +1559,6 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
-  /api/v1/admin/ai-policies/optimize:
-    post:
-      operationId: optimizeAdminAIPolicy
-      tags:
-      - Admin AI Policies
-      summary: Auto-optimize AI severity weights and thresholds on confirmed tickets
-      description: Requires an active exclusive ADMINISTRATOR and same-origin write proof.
-      security:
-      - cookieAuth: []
-      parameters:
-      - $ref: '#/components/parameters/RequestId'
-      - $ref: '#/components/parameters/Origin'
-      - $ref: '#/components/parameters/Referer'
-      - $ref: '#/components/parameters/SecFetchSite'
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AIPolicyOptimizeRequest'
-      responses:
-        '200':
-          description: Chronological 70/30 train/validation optimization result.
-          headers:
-            X-Request-Id:
-              $ref: '#/components/headers/X-Request-Id'
-            Cache-Control:
-              $ref: '#/components/headers/Cache-Control'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/OptimizationResult'
-        '400':
-          $ref: '#/components/responses/InvalidRequest'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '403':
-          $ref: '#/components/responses/AdminWriteForbidden'
-        '413':
-          $ref: '#/components/responses/BodyTooLarge'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType'
-        '422':
-          $ref: '#/components/responses/InsufficientSamples'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/admin/ai-policies/{id}/activate:
     post:
       operationId: activateAdminAIPolicy
@@ -3813,17 +3765,6 @@ components:
           schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
           examples:
             INVALID_SEVERITY_POLICY: {"value": {"error": {"code": "INVALID_SEVERITY_POLICY", "message": "invalid severity policy", "details": {}, "requestId": "ai-policy-example"}}}
-    InsufficientSamples:
-      description: Not enough confirmed tickets with AI severity details, or invalid date/penalty bounds.
-      headers:
-        X-Request-Id: {"$ref": "#/components/headers/X-Request-Id"}
-        Cache-Control: {"$ref": "#/components/headers/Cache-Control"}
-      content:
-        application/json:
-          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
-          examples:
-            INSUFFICIENT_SAMPLES: {"value": {"error": {"code": "INSUFFICIENT_SAMPLES", "message": "at least 10 confirmed tickets are required to optimize", "details": {}, "requestId": "ai-policy-example"}}}
-            INVALID_SEVERITY_POLICY: {"value": {"error": {"code": "INVALID_SEVERITY_POLICY", "message": "underTriagePenalty must be between 1 and 10", "details": {}, "requestId": "ai-policy-example"}}}
   schemas:
     ThreadMessage: {"type": "object", "additionalProperties": false, "required": ["id", "ticketId", "authorId", "authorRole", "authorUsername", "authorDepartmentId", "authorDepartmentName", "body", "createdAt", "messageType", "images"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketId": {"type": "string", "format": "uuid"}, "authorId": {"type": "string", "format": "uuid"}, "authorRole": {"type": "string", "enum": ["REPORTER", "REVIEWER", "DEPARTMENT_STAFF"]}, "authorUsername": {"type": "string"}, "authorDepartmentId": {"type": "string", "format": "uuid", "nullable": true}, "authorDepartmentName": {"type": "string", "nullable": true}, "body": {"type": "string", "maxLength": 5000}, "createdAt": {"type": "string", "format": "date-time"}, "messageType": {"type": "string", "enum": ["USER_MESSAGE", "SESSION_OPENED", "SESSION_CLOSED"]}, "images": {"type": "array", "maxItems": 5, "items": {"$ref": "#/components/schemas/ThreadImage"}}}}
     ThreadImage: {"type": "object", "additionalProperties": false, "required": ["id", "fileName", "mimeType", "sizeBytes", "previewUrl", "sortOrder"], "properties": {"id": {"type": "string", "format": "uuid"}, "fileName": {"type": "string"}, "mimeType": {"type": "string", "enum": ["image/png", "image/jpeg"]}, "sizeBytes": {"type": "integer", "minimum": 1, "maximum": 5242880}, "previewUrl": {"type": "string"}, "sortOrder": {"type": "integer", "minimum": 0}}}
@@ -5543,18 +5484,6 @@ components:
         sampleDiffs:
           type: array
           items: {$ref: '#/components/schemas/SampleDiff'}
-    OptimizationResult:
-      type: object
-      required: [trainSamples, validationSamples, recommendedPolicy, trainBaseline, trainRecommended, validationBaseline, validationRecommended, allComparison]
-      properties:
-        trainSamples: {type: integer}
-        validationSamples: {type: integer}
-        recommendedPolicy: {$ref: '#/components/schemas/SeverityPolicy'}
-        trainBaseline: {$ref: '#/components/schemas/EvaluationMetrics'}
-        trainRecommended: {$ref: '#/components/schemas/EvaluationMetrics'}
-        validationBaseline: {$ref: '#/components/schemas/EvaluationMetrics'}
-        validationRecommended: {$ref: '#/components/schemas/EvaluationMetrics'}
-        allComparison: {$ref: '#/components/schemas/SimulationComparison'}
     AIPolicyRecord:
       type: object
       required: [id, version, isActive, policy, createdAt]
@@ -5569,14 +5498,12 @@ components:
         createdAt: {type: string, format: date-time}
     AIPolicyState:
       type: object
-      required: [activePolicy, history, confirmedSampleCount, minOptimizeSamples]
+      required: [activePolicy, history]
       properties:
         activePolicy: {$ref: '#/components/schemas/AIPolicyRecord'}
         history:
           type: array
           items: {$ref: '#/components/schemas/AIPolicyRecord'}
-        confirmedSampleCount: {type: integer, format: int64}
-        minOptimizeSamples: {type: integer}
     AIPolicySimulateRequest:
       type: object
       additionalProperties: false
@@ -5585,13 +5512,6 @@ components:
         weights: {$ref: '#/components/schemas/SeverityWeights'}
         thresholds: {$ref: '#/components/schemas/SeverityThresholds'}
         safetyOverride: {type: boolean}
-        fromDate: {type: string, format: date-time, nullable: true}
-        toDate: {type: string, format: date-time, nullable: true}
-        underTriagePenalty: {type: number, format: double, minimum: 1, maximum: 10}
-    AIPolicyOptimizeRequest:
-      type: object
-      additionalProperties: false
-      properties:
         fromDate: {type: string, format: date-time, nullable: true}
         toDate: {type: string, format: date-time, nullable: true}
         underTriagePenalty: {type: number, format: double, minimum: 1, maximum: 10}

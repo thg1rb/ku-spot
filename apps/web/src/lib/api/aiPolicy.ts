@@ -56,17 +56,6 @@ export type SimulationComparison = {
   sampleDiffs: SampleDiff[];
 };
 
-export type OptimizationResult = {
-  trainSamples: number;
-  validationSamples: number;
-  recommendedPolicy: SeverityPolicy;
-  trainBaseline: EvaluationMetrics;
-  trainRecommended: EvaluationMetrics;
-  validationBaseline: EvaluationMetrics;
-  validationRecommended: EvaluationMetrics;
-  allComparison: SimulationComparison;
-};
-
 export type AIPolicyRecord = {
   id: string;
   version: number;
@@ -81,8 +70,6 @@ export type AIPolicyRecord = {
 export type AIPolicyState = {
   activePolicy: AIPolicyRecord;
   history: AIPolicyRecord[];
-  confirmedSampleCount: number;
-  minOptimizeSamples: number;
 };
 
 export function getAIPolicyState(signal?: AbortSignal) {
@@ -94,14 +81,6 @@ export function simulateAIPolicy(
   signal?: AbortSignal,
 ) {
   return apiFetch<SimulationComparison>("/admin/ai-policies/simulate", {
-    method: "POST",
-    body: JSON.stringify(body),
-    signal,
-  });
-}
-
-export function optimizeAIPolicy(body: { underTriagePenalty?: number } = {}, signal?: AbortSignal) {
-  return apiFetch<OptimizationResult>("/admin/ai-policies/optimize", {
     method: "POST",
     body: JSON.stringify(body),
     signal,

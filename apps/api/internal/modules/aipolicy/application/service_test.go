@@ -50,10 +50,6 @@ func (r *stubRepo) ListConfirmedSamples(context.Context, *time.Time, *time.Time)
 	return r.samples, nil
 }
 
-func (r *stubRepo) CountConfirmedSamples(context.Context) (int64, error) {
-	return int64(len(r.samples)), nil
-}
-
 type stubTx struct{}
 
 func (stubTx) WithTx(ctx context.Context, run func(context.Context) error) error { return run(ctx) }

@@ -8,7 +8,6 @@ import * as aiPolicyApi from "@/lib/api/aiPolicy";
 vi.mock("@/lib/api/aiPolicy", () => ({
   getAIPolicyState: vi.fn(),
   simulateAIPolicy: vi.fn(),
-  optimizeAIPolicy: vi.fn(),
   applyAIPolicy: vi.fn(),
   activateAIPolicy: vi.fn(),
 }));
@@ -68,21 +67,14 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-it("disables auto-optimize when samples are below minimum and validates threshold ordering", async () => {
+it("validates threshold ordering and disables simulate and apply on invalid thresholds", async () => {
   mockedApi.getAIPolicyState.mockResolvedValue({
     activePolicy: v1Record,
     history: [v1Record],
-    confirmedSampleCount: 4,
-    minOptimizeSamples: 10,
   });
 
   render(<AdminAITuningScreen />);
-
   expect(await screen.findByText(/ใช้งานอยู่: v1/)).toBeTruthy();
-  expect(screen.getByText(/ต้องมีเรื่องที่ผู้ตรวจสอบยืนยันแล้วอย่างน้อย 10 เรื่อง/)).toBeTruthy();
-
-  const optimizeBtn = screen.getByRole("button", { name: /หาค่าที่เหมาะสมอัตโนมัติ/ });
-  expect((optimizeBtn as HTMLButtonElement).disabled).toBe(true);
 
   const mediumInput = screen.getByLabelText(/เกณฑ์ MEDIUM/);
   fireEvent.change(mediumInput, { target: { value: "1.9" } });
@@ -91,129 +83,97 @@ it("disables auto-optimize when samples are below minimum and validates threshol
   expect(
     (screen.getByRole("button", { name: /จำลองผล \(Simulate\)/ }) as HTMLButtonElement).disabled,
   ).toBe(true);
+  expect(
+    (screen.getByRole("button", { name: /บันทึกและใช้งานจริง/ }) as HTMLButtonElement).disabled,
+  ).toBe(true);
 });
 
-it("runs auto-optimize, renders 70/30 metrics & diffs, applies policy, and supports rollback", async () => {
-  const v2Policy: aiPolicyApi.SeverityPolicy = {
-    weights: { safetyRisk: 0.5, operationalImpact: 0.2, affectedScope: 0.2, urgency: 0.1 },
-    thresholds: { medium: 0.75, high: 1.5, critical: 2.25 },
+it("simulates preset changes, applies policy with snapshot, and supports rollback", async () => {
+  const safetyPresetPolicy: aiPolicyApi.SeverityPolicy = {
+    weights: { safetyRisk: 0.55, operationalImpact: 0.2, affectedScope: 0.15, urgency: 0.1 },
+    thresholds: { medium: 0.7, high: 1.45, critical: 2.15 },
     safetyOverride: true,
   };
   const v2Record: aiPolicyApi.AIPolicyRecord = {
     id: "22222222-2222-2222-2222-222222222222",
     version: 2,
     isActive: true,
-    policy: v2Policy,
-    note: "Tuned v2",
+    policy: safetyPresetPolicy,
+    note: "Safety first",
     createdAt: "2026-12-12T10:00:00Z",
   };
 
   mockedApi.getAIPolicyState
-    .mockResolvedValueOnce({
-      activePolicy: v1Record,
-      history: [v1Record],
-      confirmedSampleCount: 20,
-      minOptimizeSamples: 10,
-    })
+    .mockResolvedValueOnce({ activePolicy: v1Record, history: [v1Record] })
     .mockResolvedValue({
       activePolicy: v2Record,
       history: [v2Record, { ...v1Record, isActive: false }],
-      confirmedSampleCount: 20,
-      minOptimizeSamples: 10,
     });
 
-  mockedApi.optimizeAIPolicy.mockResolvedValue({
-    trainSamples: 14,
-    validationSamples: 6,
-    recommendedPolicy: v2Policy,
-    trainBaseline: baseMetrics,
-    trainRecommended: improvedMetrics,
-    validationBaseline: baseMetrics,
-    validationRecommended: improvedMetrics,
-    allComparison: {
-      baselinePolicy: v1Record.policy,
-      candidatePolicy: v2Policy,
-      baselineMetrics: baseMetrics,
-      candidateMetrics: improvedMetrics,
-      changedCount: 1,
-      sampleDiffs: [
-        {
-          ticketNumber: "TKT-2026-00010",
-          title: "Water leak near electrical box",
-          confirmedSeverity: "CRITICAL",
-          baselinePredicted: "HIGH",
-          candidatePredicted: "CRITICAL",
-          baselineScore: 2.1,
-          candidateScore: 2.4,
-        },
-      ],
-    },
+  mockedApi.simulateAIPolicy.mockResolvedValue({
+    baselinePolicy: v1Record.policy,
+    candidatePolicy: safetyPresetPolicy,
+    baselineMetrics: baseMetrics,
+    candidateMetrics: improvedMetrics,
+    changedCount: 1,
+    sampleDiffs: [
+      {
+        ticketNumber: "TKT-2026-00010",
+        title: "Water leak near electrical box",
+        confirmedSeverity: "CRITICAL",
+        baselinePredicted: "HIGH",
+        candidatePredicted: "CRITICAL",
+        baselineScore: 2.1,
+        candidateScore: 2.4,
+      },
+    ],
   });
 
   mockedApi.applyAIPolicy.mockResolvedValue(v2Record);
-
   mockedApi.activateAIPolicy.mockResolvedValue(v1Record);
 
   render(<AdminAITuningScreen />);
-  const optimizeBtn = await screen.findByRole("button", { name: /หาค่าที่เหมาะสมอัตโนมัติ/ });
-  fireEvent.click(optimizeBtn);
+  fireEvent.click(await screen.findByRole("button", { name: /เน้นความปลอดภัยสูง/ }));
+  fireEvent.click(screen.getByRole("button", { name: /จำลองผล \(Simulate\)/ }));
 
-  expect(
-    await screen.findByText(/ผลตรวจสอบแบบแบ่งช่วงเวลา \(Chronological 70\/30 Split\)/),
-  ).toBeTruthy();
-  expect(screen.getByText("TKT-2026-00010")).toBeTruthy();
+  expect(await screen.findByText("TKT-2026-00010")).toBeTruthy();
 
-  const noteInput = screen.getByLabelText(/หมายเหตุก่อนบันทึกใช้งานจริง/);
-  fireEvent.change(noteInput, { target: { value: "Tuned v2" } });
-
+  fireEvent.change(screen.getByLabelText(/หมายเหตุก่อนบันทึกใช้งานจริง/), {
+    target: { value: "Safety first" },
+  });
   fireEvent.click(screen.getByRole("button", { name: /บันทึกและใช้งานจริง/ }));
-  await waitFor(() => expect(mockedApi.applyAIPolicy).toHaveBeenCalledTimes(1));
+  await waitFor(() =>
+    expect(mockedApi.applyAIPolicy).toHaveBeenCalledWith(
+      expect.objectContaining({ metricsSnapshot: improvedMetrics }),
+    ),
+  );
 
   const rollbackBtn = await screen.findByRole("button", { name: /สลับมาใช้นี้/ });
   fireEvent.click(rollbackBtn);
   await waitFor(() => expect(mockedApi.activateAIPolicy).toHaveBeenCalledWith(v1Record.id));
 });
 
-it("clears stale comparison and omits metricsSnapshot when draft is edited after optimize", async () => {
-  const v2Policy: aiPolicyApi.SeverityPolicy = {
-    weights: { safetyRisk: 0.5, operationalImpact: 0.2, affectedScope: 0.2, urgency: 0.1 },
-    thresholds: { medium: 0.75, high: 1.5, critical: 2.25 },
-    safetyOverride: true,
-  };
+it("clears stale comparison and omits metricsSnapshot when draft is edited after simulate", async () => {
   mockedApi.getAIPolicyState.mockResolvedValue({
     activePolicy: v1Record,
     history: [v1Record],
-    confirmedSampleCount: 20,
-    minOptimizeSamples: 10,
   });
-  mockedApi.optimizeAIPolicy.mockResolvedValue({
-    trainSamples: 14,
-    validationSamples: 6,
-    recommendedPolicy: v2Policy,
-    trainBaseline: baseMetrics,
-    trainRecommended: improvedMetrics,
-    validationBaseline: baseMetrics,
-    validationRecommended: improvedMetrics,
-    allComparison: {
-      baselinePolicy: v1Record.policy,
-      candidatePolicy: v2Policy,
-      baselineMetrics: baseMetrics,
-      candidateMetrics: improvedMetrics,
-      changedCount: 0,
-      sampleDiffs: [],
-    },
+  mockedApi.simulateAIPolicy.mockResolvedValue({
+    baselinePolicy: v1Record.policy,
+    candidatePolicy: v1Record.policy,
+    baselineMetrics: baseMetrics,
+    candidateMetrics: improvedMetrics,
+    changedCount: 0,
+    sampleDiffs: [],
   });
   mockedApi.applyAIPolicy.mockResolvedValue({ ...v1Record, version: 2 });
 
   render(<AdminAITuningScreen />);
-  fireEvent.click(await screen.findByRole("button", { name: /หาค่าที่เหมาะสมอัตโนมัติ/ }));
-  expect(
-    await screen.findByText(/ผลตรวจสอบแบบแบ่งช่วงเวลา \(Chronological 70\/30 Split\)/),
-  ).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: /จำลองผล \(Simulate\)/ }));
+  expect(await screen.findByText(/เปรียบเทียบผลลัพธ์/)).toBeTruthy();
 
-  // Edit draft after optimize -> clears comparison & omits stale metricsSnapshot on Apply
   fireEvent.change(screen.getByLabelText(/เกณฑ์ MEDIUM/), { target: { value: "0.7" } });
-  expect(screen.queryByText(/ผลตรวจสอบแบบแบ่งช่วงเวลา/)).toBeNull();
+  expect(screen.queryByText(/เปรียบเทียบผลลัพธ์/)).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: /บันทึกและใช้งานจริง/ }));
   await waitFor(() =>
