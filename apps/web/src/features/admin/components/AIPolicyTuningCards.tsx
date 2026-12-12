@@ -198,39 +198,47 @@ function WeightSlidersGrid({
     onDraftChange({ ...draft, weights: { ...draft.weights, [key]: val } });
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <WeightSlider
-        id="w-safety"
-        label="ความปลอดภัย (Safety Risk)"
-        hint="ความเสี่ยงต่อชีวิต ร่างกาย ไฟฟ้า รั่วไหล"
-        value={draft.weights.safetyRisk}
-        weightSum={weightSum}
-        onChange={(val) => updateWeight("safetyRisk", val)}
-      />
-      <WeightSlider
-        id="w-impact"
-        label="ผลกระทบการดำเนินงาน"
-        hint="การหยุดชะงักของการเรียนการสอนหรือระบบอาคาร"
-        value={draft.weights.operationalImpact}
-        weightSum={weightSum}
-        onChange={(val) => updateWeight("operationalImpact", val)}
-      />
-      <WeightSlider
-        id="w-scope"
-        label="ขอบเขตผู้ได้รับผลกระทบ"
-        hint="จำนวนคน พื้นที่ หรืออาคารที่ได้รับผลกระทบ"
-        value={draft.weights.affectedScope}
-        weightSum={weightSum}
-        onChange={(val) => updateWeight("affectedScope", val)}
-      />
-      <WeightSlider
-        id="w-urgency"
-        label="ความเร่งด่วน (Urgency)"
-        hint="ความจำเป็นที่ต้องเข้าแก้ไขทันที"
-        value={draft.weights.urgency}
-        weightSum={weightSum}
-        onChange={(val) => updateWeight("urgency", val)}
-      />
+    <div className="grid gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-medium text-foreground">ค่าน้ำหนักปัจจัยทั้ง 4 ด้าน</p>
+        <Badge variant="outline" data-tone="brand">
+          บังคับ (ผลรวม &gt; 0)
+        </Badge>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <WeightSlider
+          id="w-safety"
+          label="ความปลอดภัย (Safety Risk)"
+          hint="ความเสี่ยงต่อชีวิต ร่างกาย ไฟฟ้า รั่วไหล"
+          value={draft.weights.safetyRisk}
+          weightSum={weightSum}
+          onChange={(val) => updateWeight("safetyRisk", val)}
+        />
+        <WeightSlider
+          id="w-impact"
+          label="ผลกระทบการดำเนินงาน"
+          hint="การหยุดชะงักของการเรียนการสอนหรือระบบอาคาร"
+          value={draft.weights.operationalImpact}
+          weightSum={weightSum}
+          onChange={(val) => updateWeight("operationalImpact", val)}
+        />
+        <WeightSlider
+          id="w-scope"
+          label="ขอบเขตผู้ได้รับผลกระทบ"
+          hint="จำนวนคน พื้นที่ หรืออาคารที่ได้รับผลกระทบ"
+          value={draft.weights.affectedScope}
+          weightSum={weightSum}
+          onChange={(val) => updateWeight("affectedScope", val)}
+        />
+        <WeightSlider
+          id="w-urgency"
+          label="ความเร่งด่วน (Urgency)"
+          hint="ความจำเป็นที่ต้องเข้าแก้ไขทันที"
+          value={draft.weights.urgency}
+          weightSum={weightSum}
+          onChange={(val) => updateWeight("urgency", val)}
+        />
+      </div>
     </div>
   );
 }
@@ -249,7 +257,12 @@ function ThresholdSection({
     <div className="grid gap-4 rounded-lg border border-border bg-muted/20 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="text-sm font-medium">แถบเกณฑ์แบ่งระดับความรุนแรง (คะแนน 0.00 – 3.00)</p>
+          <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+            แถบเกณฑ์แบ่งระดับความรุนแรง (คะแนน 0.00 – 3.00)
+            <Badge variant="outline" data-tone="brand">
+              บังคับ
+            </Badge>
+          </p>
           <p className="text-xs text-muted-foreground">คะแนนรวมที่คำนวณได้จะถูกเทียบกับเกณฑ์ทั้ง 3 จุดนี้</p>
         </div>
         <ScoreScaleBar thresholds={draft.thresholds} />

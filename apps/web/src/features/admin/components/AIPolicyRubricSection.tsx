@@ -1,5 +1,6 @@
 "use client";
 
+import { Badge } from "@/components/ui/badge";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import type { SeverityPolicy } from "@/lib/api/aiPolicy";
@@ -50,11 +51,17 @@ export function AIPolicyRubricSection({
 
   return (
     <div className="grid gap-3 border-t border-border/70 pt-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-medium text-foreground">
-          คำอธิบายเกณฑ์ระดับความรุนแรงสำหรับ AI (Severity Rubric · ไม่บังคับ)
+      <div className="grid gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
+            คำอธิบายเกณฑ์ระดับความรุนแรงสำหรับ AI (Severity Rubric)
+            <Badge variant="outline">ไม่บังคับ (Optional)</Badge>
+          </p>
+          <span className="text-xs text-muted-foreground">สูงสุด 400 ตัวอักษรต่อระดับ</span>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          หากเว้นว่างไว้ ระบบจะไม่ส่งคำอธิบายเพิ่มเติมและให้ AI ใช้เกณฑ์มาตรฐานตามค่าเริ่มต้น
         </p>
-        <span className="text-xs text-muted-foreground">สูงสุด 400 ตัวอักษรต่อระดับ</span>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         {RUBRIC_FIELDS.map(({ key, label, placeholder }) => {

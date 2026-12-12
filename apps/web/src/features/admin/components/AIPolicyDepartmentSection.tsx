@@ -1,6 +1,7 @@
 "use client";
 
 import { Building2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import type { SeverityPolicy } from "@/lib/api/aiPolicy";
@@ -18,10 +19,15 @@ export function AIPolicyDepartmentSection({
   return (
     <div className="grid gap-3 border-t border-border/70 pt-4">
       <div className="grid gap-1">
-        <p className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <Building2 size={16} className="text-primary" aria-hidden="true" />
-          การแนะนำหน่วยงานรับผิดชอบโดย AI (Department Recommendation)
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <Building2 size={16} className="text-primary" aria-hidden="true" />
+            การแนะนำหน่วยงานรับผิดชอบโดย AI (Department Recommendation)
+          </p>
+          <Badge variant="outline" data-tone="brand">
+            บังคับ · มีค่าเริ่มต้น
+          </Badge>
+        </div>
         <p className="text-xs text-muted-foreground">
           กำหนดเกณฑ์เมื่อ AI แนะนำหน่วยงานรับผิดชอบในขั้นตอนวิเคราะห์และสรุปเรื่อง
           (ไม่มีผลต่อการคำนวณคะแนนความรุนแรง)
