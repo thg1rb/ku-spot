@@ -1,14 +1,14 @@
 import { apiFetch } from "@/lib/api/client";
 import type { Severity } from "@/types/domain";
 
-export type SeverityWeights = {
+type SeverityWeights = {
   safetyRisk: number;
   operationalImpact: number;
   affectedScope: number;
   urgency: number;
 };
 
-export type SeverityThresholds = {
+type SeverityThresholds = {
   medium: number;
   high: number;
   critical: number;
@@ -20,7 +20,7 @@ export type SeverityPolicy = {
   safetyOverride: boolean;
 };
 
-export type ConfusionRow = {
+type ConfusionRow = {
   actual: Severity;
   predicted: Record<Severity, number>;
 };
@@ -37,7 +37,7 @@ export type EvaluationMetrics = {
   confusionMatrix: ConfusionRow[];
 };
 
-export type SampleDiff = {
+type SampleDiff = {
   ticketNumber: string;
   title: string;
   confirmedSeverity: Severity;
