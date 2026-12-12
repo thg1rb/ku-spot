@@ -131,6 +131,8 @@ func assertBackfilledSeverity(t *testing.T, db *database.Connection) {
 		}
 		wantFactors := ticket.SeverityFactors{SafetyRisk: score, OperationalImpact: score, AffectedScope: score, Urgency: score}
 		wantPolicy := ticket.DefaultSeverityPolicy()
+		wantPolicy.DepartmentMinConfidence = 0
+		wantPolicy.MaxRecommendedDepartments = 0
 		want := ticket.SeverityAssessment{
 			Level: level, Policy: wantPolicy,
 			SeverityDetails: ticket.SeverityDetails{
