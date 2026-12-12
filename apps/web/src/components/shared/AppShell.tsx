@@ -16,6 +16,7 @@ import {
   Menu,
   PlusCircle,
   ShieldCheck,
+  SlidersHorizontal,
   Tags,
   UserCog,
   Users,
@@ -65,6 +66,7 @@ const adminLinks: NavLink[] = [
   { href: "/admin/categories", label: "ประเภทปัญหา", icon: Tags },
   { href: "/admin/departments", label: "หน่วยงาน", icon: Building2 },
   { href: "/admin/locations", label: "สถานที่", icon: MapPin },
+  { href: "/admin/ai-tuning", label: "ปรับแต่ง AI", icon: SlidersHorizontal },
 ];
 const reportLink = { href: "/reports/new", label: "แจ้งปัญหา", icon: PlusCircle };
 const profileLink = { href: "/settings/profile", label: "ตั้งค่าโปรไฟล์", icon: UserCog };

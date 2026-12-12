@@ -15,7 +15,28 @@ import (
 )
 
 type reportAI struct {
-	client *ai.Client
+	client       *ai.Client
+	activePolicy func(context.Context) ticketDomain.SeverityPolicy
+}
+
+func (a reportAI) severityPolicy(ctx context.Context) (*ai.SeverityWeightsInput, *ai.SeverityThresholdsInput, *bool) {
+	if a.activePolicy == nil {
+		return nil, nil, nil
+	}
+	p := a.activePolicy(ctx)
+	w := &ai.SeverityWeightsInput{
+		SafetyRisk:        p.Weights.SafetyRisk,
+		OperationalImpact: p.Weights.OperationalImpact,
+		AffectedScope:     p.Weights.AffectedScope,
+		Urgency:           p.Weights.Urgency,
+	}
+	t := &ai.SeverityThresholdsInput{
+		Medium:   p.Thresholds.Medium,
+		High:     p.Thresholds.High,
+		Critical: p.Thresholds.Critical,
+	}
+	ov := p.SafetyOverride
+	return w, t, &ov
 }
 
 func (a reportAI) Rephrase(ctx context.Context, input reportDomain.RephraseInput) (reportDomain.RephraseResult, error) {
@@ -50,7 +71,9 @@ func (a reportAI) Rephrase(ctx context.Context, input reportDomain.RephraseInput
 }
 
 func (a reportAI) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
-	res, err := a.client.Analyze(ctx, analyzeRequest(input))
+	req := analyzeRequest(input)
+	req.Taxonomy.SeverityWeights, req.Taxonomy.SeverityThresholds, req.Taxonomy.SafetyOverride = a.severityPolicy(ctx)
+	res, err := a.client.Analyze(ctx, req)
 	if err != nil {
 		return reports.AnalyzeOutput{}, err
 	}
@@ -238,15 +261,19 @@ func (a reportAI) SummarizeTicket(ctx context.Context, input review.Reevaluation
 			DepartmentCodes: input.AssignedDepartmentIDs,
 		}
 	}
+	sw, st, so := a.severityPolicy(ctx)
 	res, err := a.client.SummarizeTicket(ctx, ai.SummarizeTicketRequest{
-		Domain:           "campus_facilities",
-		Language:         "th",
-		LocationName:     input.LocationName,
-		CategoryName:     input.CategoryName,
-		CurrentTicket:    currentTicket,
-		Reports:          reportsIn,
-		Departments:      toAIDepartmentOptions(input.ActiveDepartments),
-		IncludeEmbedding: false,
+		Domain:             "campus_facilities",
+		Language:           "th",
+		LocationName:       input.LocationName,
+		CategoryName:       input.CategoryName,
+		CurrentTicket:      currentTicket,
+		Reports:            reportsIn,
+		Departments:        toAIDepartmentOptions(input.ActiveDepartments),
+		SeverityWeights:    sw,
+		SeverityThresholds: st,
+		SafetyOverride:     so,
+		IncludeEmbedding:   false,
 	})
 	if err != nil {
 		return review.ReevaluationOutput{}, err
@@ -288,13 +315,17 @@ func (a reportAI) MergeTickets(ctx context.Context, input review.MergePreviewInp
 	for _, cat := range input.ActiveCategories {
 		cats = append(cats, ai.CategoryOption{Code: cat.ID, Name: cat.Name, Description: cat.Description})
 	}
+	sw, st, so := a.severityPolicy(ctx)
 	res, err := a.client.MergeTickets(ctx, ai.MergeTicketsRequest{
-		Domain:       "campus_facilities",
-		Language:     "th",
-		TargetTicket: toSource(input.Target),
-		SourceTicket: toSource(input.Source),
-		Categories:   cats,
-		Departments:  toAIDepartmentOptions(input.ActiveDepts),
+		Domain:             "campus_facilities",
+		Language:           "th",
+		TargetTicket:       toSource(input.Target),
+		SourceTicket:       toSource(input.Source),
+		Categories:         cats,
+		Departments:        toAIDepartmentOptions(input.ActiveDepts),
+		SeverityWeights:    sw,
+		SeverityThresholds: st,
+		SafetyOverride:     so,
 	})
 	if err != nil {
 		return review.MergeTicketsPreview{}, err

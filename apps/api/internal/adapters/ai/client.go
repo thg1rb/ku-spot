@@ -68,9 +68,25 @@ type DepartmentOption struct {
 	ResponsibilityScope string `json:"responsibility_scope"`
 }
 
+type SeverityWeightsInput struct {
+	SafetyRisk        float64 `json:"safety_risk"`
+	OperationalImpact float64 `json:"operational_impact"`
+	AffectedScope     float64 `json:"affected_scope"`
+	Urgency           float64 `json:"urgency"`
+}
+
+type SeverityThresholdsInput struct {
+	Medium   float64 `json:"medium"`
+	High     float64 `json:"high"`
+	Critical float64 `json:"critical"`
+}
+
 type AnalyzeTaxonomyInput struct {
-	Categories  []CategoryOption   `json:"categories,omitempty"`
-	Departments []DepartmentOption `json:"departments,omitempty"`
+	Categories         []CategoryOption         `json:"categories,omitempty"`
+	Departments        []DepartmentOption       `json:"departments,omitempty"`
+	SeverityWeights    *SeverityWeightsInput    `json:"severity_weights,omitempty"`
+	SeverityThresholds *SeverityThresholdsInput `json:"severity_thresholds,omitempty"`
+	SafetyOverride     *bool                    `json:"safety_override,omitempty"`
 }
 
 type AnalyzeRequest struct {
@@ -178,15 +194,18 @@ type CurrentTicketInput struct {
 }
 
 type SummarizeTicketRequest struct {
-	Domain           string               `json:"domain"`
-	Language         string               `json:"language"`
-	LocationName     *string              `json:"location_name,omitempty"`
-	CategoryName     *string              `json:"category_name,omitempty"`
-	CurrentTicket    *CurrentTicketInput  `json:"current_ticket,omitempty"`
-	Reports          []TicketReportSource `json:"reports"`
-	Departments      []DepartmentOption   `json:"departments,omitempty"`
-	Categories       []CategoryOption     `json:"categories,omitempty"`
-	IncludeEmbedding bool                 `json:"include_embedding"`
+	Domain             string                   `json:"domain"`
+	Language           string                   `json:"language"`
+	LocationName       *string                  `json:"location_name,omitempty"`
+	CategoryName       *string                  `json:"category_name,omitempty"`
+	CurrentTicket      *CurrentTicketInput      `json:"current_ticket,omitempty"`
+	Reports            []TicketReportSource     `json:"reports"`
+	Departments        []DepartmentOption       `json:"departments,omitempty"`
+	Categories         []CategoryOption         `json:"categories,omitempty"`
+	SeverityWeights    *SeverityWeightsInput    `json:"severity_weights,omitempty"`
+	SeverityThresholds *SeverityThresholdsInput `json:"severity_thresholds,omitempty"`
+	SafetyOverride     *bool                    `json:"safety_override,omitempty"`
+	IncludeEmbedding   bool                     `json:"include_embedding"`
 }
 
 type SummarizeTicketResponse struct {
@@ -213,12 +232,15 @@ type MergeTicketSource struct {
 }
 
 type MergeTicketsRequest struct {
-	Domain       string             `json:"domain"`
-	Language     string             `json:"language"`
-	TargetTicket MergeTicketSource  `json:"target_ticket"`
-	SourceTicket MergeTicketSource  `json:"source_ticket"`
-	Categories   []CategoryOption   `json:"categories,omitempty"`
-	Departments  []DepartmentOption `json:"departments,omitempty"`
+	Domain             string                   `json:"domain"`
+	Language           string                   `json:"language"`
+	TargetTicket       MergeTicketSource        `json:"target_ticket"`
+	SourceTicket       MergeTicketSource        `json:"source_ticket"`
+	Categories         []CategoryOption         `json:"categories,omitempty"`
+	Departments        []DepartmentOption       `json:"departments,omitempty"`
+	SeverityWeights    *SeverityWeightsInput    `json:"severity_weights,omitempty"`
+	SeverityThresholds *SeverityThresholdsInput `json:"severity_thresholds,omitempty"`
+	SafetyOverride     *bool                    `json:"safety_override,omitempty"`
 }
 
 type MergeTicketsResponse = SummarizeTicketResponse

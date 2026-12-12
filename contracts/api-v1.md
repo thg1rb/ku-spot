@@ -202,6 +202,8 @@ All require exclusive `ADMINISTRATOR` role (`BR-ROLE-002`).
 | `GET /api/v1/admin/locations`, `POST /api/v1/admin/locations`, `PATCH /api/v1/admin/locations/:id` | Create, update, soft-disable KU Bangkhen Campus Locations. |
 | `GET /api/v1/admin/analytics` | `UC-ADM-005`. System-wide KPIs (distinct Tickets, Reports, Affected Users), breakdowns, time metrics (`Review`, `Resolution`, `Total Lead`, `Aging`), satisfaction, and Department Performance table. |
 | `GET /api/v1/admin/audit-logs` | Paginated read-only audit log explorer for compliance verification (`BR-AUD-008`..`009`). |
+| `GET /api/v1/admin/ai-policies`, `POST /api/v1/admin/ai-policies`, `POST /api/v1/admin/ai-policies/:id/activate` | View active AI severity policy & version history, apply a new active policy version, or roll back to a previous version (ADR 0028). |
+| `POST /api/v1/admin/ai-policies/simulate`, `POST /api/v1/admin/ai-policies/optimize` | Dry-run historical simulation (confusion matrix & accuracy) and chronological 70/30 auto-optimization of severity weights/thresholds over confirmed Tickets (ADR 0028). |
 
 ### Phase 1 admin responses
 
