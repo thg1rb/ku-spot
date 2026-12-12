@@ -3,7 +3,9 @@ package domain
 import (
 	"errors"
 	"math"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 )
@@ -101,7 +103,30 @@ func ValidatePolicy(policy ticket.SeverityPolicy) error {
 	if !(0 < t.Medium && t.Medium < t.High && t.High < t.Critical && t.Critical <= 3.0) {
 		return ErrInvalidPolicy
 	}
+	if policy.Rubric != nil {
+		for _, text := range [4]string{policy.Rubric.Low, policy.Rubric.Medium, policy.Rubric.High, policy.Rubric.Critical} {
+			if utf8.RuneCountInString(strings.TrimSpace(text)) > 400 {
+				return ErrInvalidPolicy
+			}
+		}
+	}
 	return nil
+}
+
+func NormalizeRubric(r *ticket.SeverityRubric) *ticket.SeverityRubric {
+	if r == nil {
+		return nil
+	}
+	clean := ticket.SeverityRubric{
+		Low:      strings.TrimSpace(r.Low),
+		Medium:   strings.TrimSpace(r.Medium),
+		High:     strings.TrimSpace(r.High),
+		Critical: strings.TrimSpace(r.Critical),
+	}
+	if clean.Low == "" && clean.Medium == "" && clean.High == "" && clean.Critical == "" {
+		return nil
+	}
+	return &clean
 }
 
 func ResolvePenalty(penalty float64) (float64, error) {

@@ -48,7 +48,20 @@ export function validateDraft(policy: SeverityPolicy): string | null {
   ) {
     return "เกณฑ์คะแนนต้องเรียงลำดับ 0 < Medium < High < Critical ≤ 3.0";
   }
+  const r = policy.rubric;
+  if (r) {
+    const tooLong = [r.low, r.medium, r.high, r.critical].some(
+      (v) => v !== undefined && v.trim().length > 400,
+    );
+    if (tooLong) {
+      return "คำอธิบายเกณฑ์ความรุนแรง (Rubric) ต้องไม่เกิน 400 ตัวอักษร";
+    }
+  }
   return null;
+}
+
+function normalizeRubricField(value?: string): string {
+  return (value ?? "").trim();
 }
 
 export function policiesEqual(a: SeverityPolicy, b: SeverityPolicy): boolean {
@@ -61,6 +74,10 @@ export function policiesEqual(a: SeverityPolicy, b: SeverityPolicy): boolean {
     eq(a.thresholds.medium, b.thresholds.medium) &&
     eq(a.thresholds.high, b.thresholds.high) &&
     eq(a.thresholds.critical, b.thresholds.critical) &&
-    a.safetyOverride === b.safetyOverride
+    a.safetyOverride === b.safetyOverride &&
+    normalizeRubricField(a.rubric?.low) === normalizeRubricField(b.rubric?.low) &&
+    normalizeRubricField(a.rubric?.medium) === normalizeRubricField(b.rubric?.medium) &&
+    normalizeRubricField(a.rubric?.high) === normalizeRubricField(b.rubric?.high) &&
+    normalizeRubricField(a.rubric?.critical) === normalizeRubricField(b.rubric?.critical)
   );
 }

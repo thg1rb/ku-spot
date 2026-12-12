@@ -46,6 +46,10 @@ func TestReportAIInjectsActiveSeverityPolicy(t *testing.T) {
 		Weights:        ticketDomain.SeverityWeights{SafetyRisk: 0.55, OperationalImpact: 0.20, AffectedScope: 0.15, Urgency: 0.10},
 		Thresholds:     ticketDomain.SeverityThresholds{Medium: 0.70, High: 1.45, Critical: 2.25},
 		SafetyOverride: false,
+		Rubric: &ticketDomain.SeverityRubric{
+			High:     "Affects main academic buildings",
+			Critical: "Immediate hazard to life or fire risk",
+		},
 	}
 	adapter := reportAI{
 		client: ai.NewClient(server.URL, ""),
@@ -95,6 +99,10 @@ func TestReportAIInjectsActiveSeverityPolicy(t *testing.T) {
 		}
 		if body["safety_override"] != false {
 			t.Fatalf("call %d expected safety_override=false, got %#v", i, body["safety_override"])
+		}
+		rubric, ok := body["severity_rubric"].(map[string]any)
+		if !ok || rubric["CRITICAL"] != "Immediate hazard to life or fire risk" {
+			t.Fatalf("call %d missing custom severity_rubric: %#v", i, body["severity_rubric"])
 		}
 	}
 }
@@ -229,10 +237,12 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 		"weights":{"safetyRisk":0.20,"operationalImpact":0.40,"affectedScope":0.25,"urgency":0.15},
 		"thresholds":{"medium":0.75,"high":1.50,"critical":2.25},
 		"safetyOverride":true,
+		"rubric":{"critical":"  Exposed live electrical wire  "},
 		"note":"Calibrated from December tickets"
 	}`, admin)
 	applied.want(t, 201, `"version":2`)
 	applied.want(t, 201, `"isActive":true`)
+	applied.want(t, 201, `"critical":"Exposed live electrical wire"`)
 
 	// Audit log recorded APPLY_AI_SEVERITY_POLICY
 	send(t, app, "GET", "/api/v1/admin/audit-logs?entityType=AI_POLICY&action=APPLY_AI_SEVERITY_POLICY", "", admin).

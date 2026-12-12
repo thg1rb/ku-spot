@@ -18,6 +18,7 @@ type simulateBody struct {
 	Weights            ticket.SeverityWeights    `json:"weights"`
 	Thresholds         ticket.SeverityThresholds `json:"thresholds"`
 	SafetyOverride     *bool                     `json:"safetyOverride"`
+	Rubric             *ticket.SeverityRubric    `json:"rubric,omitempty"`
 	FromDate           *time.Time                `json:"fromDate,omitempty"`
 	ToDate             *time.Time                `json:"toDate,omitempty"`
 	UnderTriagePenalty *float64                  `json:"underTriagePenalty,omitempty"`
@@ -27,6 +28,7 @@ type applyBody struct {
 	Weights         ticket.SeverityWeights    `json:"weights"`
 	Thresholds      ticket.SeverityThresholds `json:"thresholds"`
 	SafetyOverride  *bool                     `json:"safetyOverride"`
+	Rubric          *ticket.SeverityRubric    `json:"rubric,omitempty"`
 	Note            string                    `json:"note,omitempty"`
 	MetricsSnapshot *domain.EvaluationMetrics `json:"metricsSnapshot,omitempty"`
 }
@@ -71,6 +73,7 @@ func simulateHandler(service *application.Service) fiber.Handler {
 				Weights:        body.Weights,
 				Thresholds:     body.Thresholds,
 				SafetyOverride: *body.SafetyOverride,
+				Rubric:         body.Rubric,
 			},
 			FromDate:           body.FromDate,
 			ToDate:             body.ToDate,
@@ -98,6 +101,7 @@ func applyHandler(service *application.Service) fiber.Handler {
 				Weights:        body.Weights,
 				Thresholds:     body.Thresholds,
 				SafetyOverride: *body.SafetyOverride,
+				Rubric:         body.Rubric,
 			},
 			Note:            body.Note,
 			MetricsSnapshot: body.MetricsSnapshot,

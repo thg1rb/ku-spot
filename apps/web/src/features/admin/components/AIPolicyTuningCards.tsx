@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ActionLabel } from "@/components/shared/ActionFeedback";
 import { ErrorNotice } from "@/components/shared/Controls";
+import { AIPolicyRubricSection } from "@/features/admin/components/AIPolicyRubricSection";
 import { POLICY_PRESETS, policiesEqual } from "@/features/admin/components/aiPolicyUtils";
 import type { AIPolicyState, SeverityPolicy } from "@/lib/api/aiPolicy";
 
@@ -71,6 +72,7 @@ export function ManualTuningCard({
       <CardContent className="grid gap-6">
         <WeightSlidersGrid draft={draft} onDraftChange={onDraftChange} />
         <ThresholdSection draft={draft} onDraftChange={onDraftChange} />
+        <AIPolicyRubricSection draft={draft} onDraftChange={onDraftChange} />
         <ManualTuningActions
           activeVersion={state.activePolicy.version}
           activePolicy={state.activePolicy.policy}

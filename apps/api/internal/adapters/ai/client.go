@@ -81,12 +81,20 @@ type SeverityThresholdsInput struct {
 	Critical float64 `json:"critical"`
 }
 
+type SeverityRubricInput struct {
+	Low      string `json:"LOW,omitempty"`
+	Medium   string `json:"MEDIUM,omitempty"`
+	High     string `json:"HIGH,omitempty"`
+	Critical string `json:"CRITICAL,omitempty"`
+}
+
 type AnalyzeTaxonomyInput struct {
 	Categories         []CategoryOption         `json:"categories,omitempty"`
 	Departments        []DepartmentOption       `json:"departments,omitempty"`
 	SeverityWeights    *SeverityWeightsInput    `json:"severity_weights,omitempty"`
 	SeverityThresholds *SeverityThresholdsInput `json:"severity_thresholds,omitempty"`
 	SafetyOverride     *bool                    `json:"safety_override,omitempty"`
+	SeverityRubric     *SeverityRubricInput     `json:"severity_rubric,omitempty"`
 }
 
 type AnalyzeRequest struct {
@@ -205,6 +213,7 @@ type SummarizeTicketRequest struct {
 	SeverityWeights    *SeverityWeightsInput    `json:"severity_weights,omitempty"`
 	SeverityThresholds *SeverityThresholdsInput `json:"severity_thresholds,omitempty"`
 	SafetyOverride     *bool                    `json:"safety_override,omitempty"`
+	SeverityRubric     *SeverityRubricInput     `json:"severity_rubric,omitempty"`
 	IncludeEmbedding   bool                     `json:"include_embedding"`
 }
 
@@ -241,6 +250,7 @@ type MergeTicketsRequest struct {
 	SeverityWeights    *SeverityWeightsInput    `json:"severity_weights,omitempty"`
 	SeverityThresholds *SeverityThresholdsInput `json:"severity_thresholds,omitempty"`
 	SafetyOverride     *bool                    `json:"safety_override,omitempty"`
+	SeverityRubric     *SeverityRubricInput     `json:"severity_rubric,omitempty"`
 }
 
 type MergeTicketsResponse = SummarizeTicketResponse

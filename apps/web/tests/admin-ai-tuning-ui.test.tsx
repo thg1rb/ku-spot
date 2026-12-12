@@ -182,3 +182,31 @@ it("clears stale comparison and omits metricsSnapshot when draft is edited after
     ),
   );
 });
+
+it("allows editing severity rubric and sends rubric on apply", async () => {
+  mockedApi.getAIPolicyState.mockResolvedValue({
+    activePolicy: v1Record,
+    history: [v1Record],
+  });
+  mockedApi.applyAIPolicy.mockResolvedValue({
+    ...v1Record,
+    version: 2,
+    policy: { ...v1Record.policy, rubric: { critical: "Live electrical hazard" } },
+  });
+
+  render(<AdminAITuningScreen />);
+  const criticalInput = await screen.findByLabelText(/เกณฑ์ระดับ CRITICAL/);
+  fireEvent.change(criticalInput, { target: { value: "Live electrical hazard" } });
+
+  const applyBtn = screen.getByRole("button", { name: /บันทึกและใช้งานจริง/ }) as HTMLButtonElement;
+  expect(applyBtn.disabled).toBe(false);
+  fireEvent.click(applyBtn);
+
+  await waitFor(() =>
+    expect(mockedApi.applyAIPolicy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rubric: expect.objectContaining({ critical: "Live electrical hazard" }),
+      }),
+    ),
+  );
+});

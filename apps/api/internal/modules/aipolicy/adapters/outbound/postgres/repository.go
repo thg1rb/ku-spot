@@ -32,6 +32,10 @@ type policyRow struct {
 	ThresholdHigh           float64   `gorm:"column:threshold_high"`
 	ThresholdCritical       float64   `gorm:"column:threshold_critical"`
 	SafetyOverride          bool      `gorm:"column:safety_override"`
+	RubricLow               *string   `gorm:"column:rubric_low"`
+	RubricMedium            *string   `gorm:"column:rubric_medium"`
+	RubricHigh              *string   `gorm:"column:rubric_high"`
+	RubricCritical          *string   `gorm:"column:rubric_critical"`
 	Note                    *string   `gorm:"column:note"`
 	MetricsSnapshot         []byte    `gorm:"column:metrics_snapshot"`
 	CreatedBy               *string   `gorm:"column:created_by"`
@@ -67,6 +71,7 @@ func (r policyRow) toDomain() domain.PolicyRecord {
 				Critical: r.ThresholdCritical,
 			},
 			SafetyOverride: r.SafetyOverride,
+			Rubric:         rowRubric(r.RubricLow, r.RubricMedium, r.RubricHigh, r.RubricCritical),
 		},
 		Note:            note,
 		MetricsSnapshot: snapshot,
@@ -134,17 +139,20 @@ func (r *Repository) CreateAndActivate(ctx context.Context, record domain.Policy
 		notePtr = &record.Note
 	}
 
+	lowPtr, medPtr, highPtr, critPtr := rubricPtrs(record.Policy.Rubric)
 	var row policyRow
 	err := tx.Raw(`
 		INSERT INTO ai_triage_policies (
 			version, is_active,
 			weight_safety_risk, weight_operational_impact, weight_affected_scope, weight_urgency,
 			threshold_medium, threshold_high, threshold_critical, safety_override,
+			rubric_low, rubric_medium, rubric_high, rubric_critical,
 			note, metrics_snapshot, created_by, created_at
-		) VALUES (?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		RETURNING id, version, is_active,
 			weight_safety_risk, weight_operational_impact, weight_affected_scope, weight_urgency,
 			threshold_medium, threshold_high, threshold_critical, safety_override,
+			rubric_low, rubric_medium, rubric_high, rubric_critical,
 			note, metrics_snapshot, created_by, created_at
 	`,
 		maxVersion+1,
@@ -156,6 +164,7 @@ func (r *Repository) CreateAndActivate(ctx context.Context, record domain.Policy
 		record.Policy.Thresholds.High,
 		record.Policy.Thresholds.Critical,
 		record.Policy.SafetyOverride,
+		lowPtr, medPtr, highPtr, critPtr,
 		notePtr,
 		snapshotBytes,
 		record.CreatedBy,
@@ -191,12 +200,46 @@ func (r *Repository) ActivateByID(ctx context.Context, id string) (domain.Policy
 		RETURNING id, version, is_active,
 			weight_safety_risk, weight_operational_impact, weight_affected_scope, weight_urgency,
 			threshold_medium, threshold_high, threshold_critical, safety_override,
+			rubric_low, rubric_medium, rubric_high, rubric_critical,
 			note, metrics_snapshot, created_by, created_at
 	`, id).Scan(&updated).Error
 	if err != nil {
 		return domain.PolicyRecord{}, err
 	}
 	return updated.toDomain(), nil
+}
+
+func rowRubric(low, med, high, crit *string) *ticket.SeverityRubric {
+	if low == nil && med == nil && high == nil && crit == nil {
+		return nil
+	}
+	var out ticket.SeverityRubric
+	if low != nil {
+		out.Low = *low
+	}
+	if med != nil {
+		out.Medium = *med
+	}
+	if high != nil {
+		out.High = *high
+	}
+	if crit != nil {
+		out.Critical = *crit
+	}
+	return &out
+}
+
+func rubricPtrs(r *ticket.SeverityRubric) (low, med, high, crit *string) {
+	if r == nil {
+		return nil, nil, nil, nil
+	}
+	opt := func(s string) *string {
+		if s == "" {
+			return nil
+		}
+		return &s
+	}
+	return opt(r.Low), opt(r.Medium), opt(r.High), opt(r.Critical)
 }
 
 type sampleRow struct {

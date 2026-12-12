@@ -14,10 +14,18 @@ type SeverityThresholds = {
   critical: number;
 };
 
+type SeverityRubric = {
+  low?: string;
+  medium?: string;
+  high?: string;
+  critical?: string;
+};
+
 export type SeverityPolicy = {
   weights: SeverityWeights;
   thresholds: SeverityThresholds;
   safetyOverride: boolean;
+  rubric?: SeverityRubric;
 };
 
 type ConfusionRow = {

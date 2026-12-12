@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
@@ -32,6 +33,9 @@ func TestValidatePolicy(t *testing.T) {
 		{"weight_over_max", func(p *ticket.SeverityPolicy) {
 			p.Weights.SafetyRisk = 1_000_001
 		}},
+		{"rubric_over_400_runes", func(p *ticket.SeverityPolicy) {
+			p.Rubric = &ticket.SeverityRubric{Critical: strings.Repeat("ก", 401)}
+		}},
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -47,5 +51,15 @@ func TestValidatePolicy(t *testing.T) {
 func TestEvaluatePenaltyBounds(t *testing.T) {
 	if _, err := Evaluate(nil, ticket.DefaultSeverityPolicy(), 0.5); !errors.Is(err, ErrInvalidPenalty) {
 		t.Fatalf("expected ErrInvalidPenalty for <1 penalty, got %v", err)
+	}
+}
+
+func TestNormalizeRubric(t *testing.T) {
+	if got := NormalizeRubric(&ticket.SeverityRubric{Low: "  ", Medium: "\t"}); got != nil {
+		t.Fatalf("expected nil for empty rubric, got %#v", got)
+	}
+	got := NormalizeRubric(&ticket.SeverityRubric{High: "  Main building  "})
+	if got == nil || got.High != "Main building" {
+		t.Fatalf("expected trimmed rubric, got %#v", got)
 	}
 }

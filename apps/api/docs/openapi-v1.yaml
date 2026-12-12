@@ -5431,6 +5431,14 @@ components:
         medium: {type: number, format: double, exclusiveMinimum: true, minimum: 0, maximum: 3}
         high: {type: number, format: double, exclusiveMinimum: true, minimum: 0, maximum: 3}
         critical: {type: number, format: double, exclusiveMinimum: true, minimum: 0, maximum: 3}
+    SeverityRubric:
+      type: object
+      additionalProperties: false
+      properties:
+        low: {type: string, maxLength: 400}
+        medium: {type: string, maxLength: 400}
+        high: {type: string, maxLength: 400}
+        critical: {type: string, maxLength: 400}
     SeverityPolicy:
       type: object
       required: [weights, thresholds, safetyOverride]
@@ -5438,6 +5446,7 @@ components:
         weights: {$ref: '#/components/schemas/SeverityWeights'}
         thresholds: {$ref: '#/components/schemas/SeverityThresholds'}
         safetyOverride: {type: boolean}
+        rubric: {$ref: '#/components/schemas/SeverityRubric'}
     ConfusionRow:
       type: object
       required: [actual, predicted]
@@ -5512,6 +5521,7 @@ components:
         weights: {$ref: '#/components/schemas/SeverityWeights'}
         thresholds: {$ref: '#/components/schemas/SeverityThresholds'}
         safetyOverride: {type: boolean}
+        rubric: {$ref: '#/components/schemas/SeverityRubric'}
         fromDate: {type: string, format: date-time, nullable: true}
         toDate: {type: string, format: date-time, nullable: true}
         underTriagePenalty: {type: number, format: double, minimum: 1, maximum: 10}
@@ -5523,5 +5533,6 @@ components:
         weights: {$ref: '#/components/schemas/SeverityWeights'}
         thresholds: {$ref: '#/components/schemas/SeverityThresholds'}
         safetyOverride: {type: boolean}
+        rubric: {$ref: '#/components/schemas/SeverityRubric'}
         note: {type: string, maxLength: 500}
         metricsSnapshot: {$ref: '#/components/schemas/EvaluationMetrics'}

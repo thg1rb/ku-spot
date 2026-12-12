@@ -25,10 +25,18 @@ type SeverityThresholds struct {
 	Critical float64 `json:"critical"`
 }
 
+type SeverityRubric struct {
+	Low      string `json:"low,omitempty"`
+	Medium   string `json:"medium,omitempty"`
+	High     string `json:"high,omitempty"`
+	Critical string `json:"critical,omitempty"`
+}
+
 type SeverityPolicy struct {
 	Weights        SeverityWeights    `json:"weights"`
 	Thresholds     SeverityThresholds `json:"thresholds"`
 	SafetyOverride bool               `json:"safetyOverride"`
+	Rubric         *SeverityRubric    `json:"rubric,omitempty"`
 }
 
 type SeverityDetails struct {
