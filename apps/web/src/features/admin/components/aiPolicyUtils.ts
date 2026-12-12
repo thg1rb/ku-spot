@@ -86,24 +86,32 @@ function rubricsEqual(a?: SeverityPolicy["rubric"], b?: SeverityPolicy["rubric"]
   return keys.every((k) => (a?.[k] ?? "").trim() === (b?.[k] ?? "").trim());
 }
 
-export function policiesEqual(a: SeverityPolicy, b: SeverityPolicy): boolean {
-  const weightsEq =
-    eqNum(a.weights.safetyRisk, b.weights.safetyRisk) &&
-    eqNum(a.weights.operationalImpact, b.weights.operationalImpact) &&
-    eqNum(a.weights.affectedScope, b.weights.affectedScope) &&
-    eqNum(a.weights.urgency, b.weights.urgency);
-  const thresholdsEq =
-    eqNum(a.thresholds.medium, b.thresholds.medium) &&
-    eqNum(a.thresholds.high, b.thresholds.high) &&
-    eqNum(a.thresholds.critical, b.thresholds.critical);
-  const deptEq =
-    eqNum(a.departmentMinConfidence ?? 0.45, b.departmentMinConfidence ?? 0.45) &&
-    (a.maxRecommendedDepartments ?? 3) === (b.maxRecommendedDepartments ?? 3);
+function weightsEqual(a: SeverityPolicy["weights"], b: SeverityPolicy["weights"]): boolean {
+  const keys = ["safetyRisk", "operationalImpact", "affectedScope", "urgency"] as const;
+  return keys.every((k) => eqNum(a[k], b[k]));
+}
+
+function thresholdsEqual(
+  a: SeverityPolicy["thresholds"],
+  b: SeverityPolicy["thresholds"],
+): boolean {
+  const keys = ["medium", "high", "critical"] as const;
+  return keys.every((k) => eqNum(a[k], b[k]));
+}
+
+function deptRecEqual(a: SeverityPolicy, b: SeverityPolicy): boolean {
   return (
-    weightsEq &&
-    thresholdsEq &&
-    a.safetyOverride === b.safetyOverride &&
-    rubricsEqual(a.rubric, b.rubric) &&
-    deptEq
+    eqNum(a.departmentMinConfidence ?? 0.45, b.departmentMinConfidence ?? 0.45) &&
+    (a.maxRecommendedDepartments ?? 3) === (b.maxRecommendedDepartments ?? 3)
   );
+}
+
+export function policiesEqual(a: SeverityPolicy, b: SeverityPolicy): boolean {
+  return [
+    weightsEqual(a.weights, b.weights),
+    thresholdsEqual(a.thresholds, b.thresholds),
+    a.safetyOverride === b.safetyOverride,
+    rubricsEqual(a.rubric, b.rubric),
+    deptRecEqual(a, b),
+  ].every(Boolean);
 }
