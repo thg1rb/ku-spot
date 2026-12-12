@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -209,10 +210,18 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 		}
 	}
 
-	// CSRF Origin & Content-Type checks
-	noOrigin := send(t, app, "POST", "/api/v1/admin/ai-policies/simulate", `{}`, admin)
-	if noOrigin.StatusCode != 403 && noOrigin.StatusCode != 415 {
-		t.Fatalf("expected 403/415 without valid origin or content-type, got %d", noOrigin.StatusCode)
+	// CSRF Origin check
+	badOriginReq := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/admin/ai-policies/simulate", strings.NewReader(`{}`))
+	badOriginReq.Header.Set("Origin", "https://evil.example")
+	badOriginReq.Header.Set("Content-Type", "application/json")
+	badOriginReq.AddCookie(admin)
+	badOriginRes, err := app.Test(badOriginReq)
+	if err != nil {
+		t.Fatalf("bad origin request: %v", err)
+	}
+	_ = badOriginRes.Body.Close()
+	if badOriginRes.StatusCode != 403 {
+		t.Fatalf("expected 403 for untrusted origin, got %d", badOriginRes.StatusCode)
 	}
 
 	// Simulate candidate policy (omitted safetyOverride -> 400, invalid penalty -> 422)
