@@ -1,35 +1,26 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Play, RotateCcw, SlidersHorizontal, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { ActionLabel, useActionFeedback } from "@/components/shared/ActionFeedback";
+import { useActionFeedback } from "@/components/shared/ActionFeedback";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { AdminPageHeader } from "@/features/admin/components/AdminPageHeader";
 import { AIPolicyResults } from "@/features/admin/components/AIPolicyResults";
+import {
+  OptimizePolicyCard,
+  PolicyHistoryCard,
+} from "@/features/admin/components/AIPolicyOverviewCards";
+import { ManualTuningCard } from "@/features/admin/components/AIPolicyTuningCards";
+import { POLICY_PRESETS, validateDraft } from "@/features/admin/components/aiPolicyUtils";
 import {
   activateAIPolicy,
   applyAIPolicy,
   getAIPolicyState,
   optimizeAIPolicy,
   simulateAIPolicy,
-  type AIPolicyRecord,
   type AIPolicyState,
   type OptimizationResult,
   type SeverityPolicy,
@@ -37,82 +28,11 @@ import {
 } from "@/lib/api/aiPolicy";
 import { ApiError } from "@/lib/api/client";
 
-const PRESETS: { id: string; label: string; policy: SeverityPolicy }[] = [
-  {
-    id: "balanced",
-    label: "สมดุล (ค่าเริ่มต้น)",
-    policy: {
-      weights: { safetyRisk: 0.4, operationalImpact: 0.25, affectedScope: 0.2, urgency: 0.15 },
-      thresholds: { medium: 0.8, high: 1.6, critical: 2.35 },
-      safetyOverride: true,
-    },
-  },
-  {
-    id: "safety-first",
-    label: "เน้นความปลอดภัยสูง",
-    policy: {
-      weights: { safetyRisk: 0.55, operationalImpact: 0.2, affectedScope: 0.15, urgency: 0.1 },
-      thresholds: { medium: 0.7, high: 1.45, critical: 2.15 },
-      safetyOverride: true,
-    },
-  },
-  {
-    id: "operational",
-    label: "เน้นผลกระทบการใช้งาน",
-    policy: {
-      weights: { safetyRisk: 0.25, operationalImpact: 0.4, affectedScope: 0.2, urgency: 0.15 },
-      thresholds: { medium: 0.75, high: 1.55, critical: 2.3 },
-      safetyOverride: true,
-    },
-  },
-];
-
-const PENALTY_MODES = [
-  { label: "สมดุล (2x)", value: 2 },
-  { label: "เข้มงวด (แนะนำ · 3x)", value: 3 },
-  { label: "เข้มงวดมาก (4x)", value: 4 },
-];
-
-function validateDraft(policy: SeverityPolicy): string | null {
-  const w = policy.weights;
-  const values = [w.safetyRisk, w.operationalImpact, w.affectedScope, w.urgency];
-  if (values.some((v) => !Number.isFinite(v) || v < 0)) {
-    return "น้ำหนักปัจจัยต้องเป็นตัวเลขที่ไม่ติดลบ";
-  }
-  if (values.reduce((acc, v) => acc + v, 0) <= 0) {
-    return "ผลรวมน้ำหนักปัจจัยต้องมากกว่า 0";
-  }
-  const t = policy.thresholds;
-  if (
-    !Number.isFinite(t.medium) ||
-    !Number.isFinite(t.high) ||
-    !Number.isFinite(t.critical) ||
-    !(0 < t.medium && t.medium < t.high && t.high < t.critical && t.critical <= 3.0)
-  ) {
-    return "เกณฑ์คะแนนต้องเรียงลำดับ 0 < Medium < High < Critical ≤ 3.0";
-  }
-  return null;
-}
-
-function policiesEqual(a: SeverityPolicy, b: SeverityPolicy): boolean {
-  const eq = (x: number, y: number) => Math.abs(x - y) < 0.0001;
-  return (
-    eq(a.weights.safetyRisk, b.weights.safetyRisk) &&
-    eq(a.weights.operationalImpact, b.weights.operationalImpact) &&
-    eq(a.weights.affectedScope, b.weights.affectedScope) &&
-    eq(a.weights.urgency, b.weights.urgency) &&
-    eq(a.thresholds.medium, b.thresholds.medium) &&
-    eq(a.thresholds.high, b.thresholds.high) &&
-    eq(a.thresholds.critical, b.thresholds.critical) &&
-    a.safetyOverride === b.safetyOverride
-  );
-}
-
-export default function AdminAITuningScreen() {
+function useAITuningState() {
   const [state, setState] = useState<AIPolicyState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
-  const [draft, setDraft] = useState<SeverityPolicy>(PRESETS[0].policy);
+  const [draft, setDraft] = useState<SeverityPolicy>(POLICY_PRESETS[0].policy);
   const [note, setNote] = useState("");
   const [penalty, setPenalty] = useState(3);
   const [comparison, setComparison] = useState<SimulationComparison | null>(null);
@@ -135,16 +55,16 @@ export default function AdminAITuningScreen() {
     return () => controller.abort();
   }, [reloadTick]);
 
-  function reload() {
+  const reload = () => {
     setLoadError(null);
     setReloadTick((t) => t + 1);
-  }
+  };
 
-  function runPolicyAction<T>(
+  const runPolicyAction = <T,>(
     fallbackMsg: string,
     task: () => Promise<T>,
     onSuccess: (result: T) => void,
-  ) {
+  ) => {
     setFormError(null);
     void action.run(
       () =>
@@ -156,24 +76,48 @@ export default function AdminAITuningScreen() {
         if (res) onSuccess(res);
       },
     );
-  }
+  };
 
-  if (loadError) {
+  return {
+    state,
+    loadError,
+    draft,
+    setDraft,
+    note,
+    setNote,
+    penalty,
+    setPenalty,
+    comparison,
+    setComparison,
+    optimization,
+    setOptimization,
+    formError,
+    setFormError,
+    pending: action.pending,
+    reload,
+    runPolicyAction,
+  };
+}
+
+export default function AdminAITuningScreen() {
+  const tuning = useAITuningState();
+
+  if (tuning.loadError) {
     return (
       <div className="grid gap-4">
         <AdminPageHeader
           title="ปรับแต่งนโยบาย AI"
           description="จำลองและค้นหาน้ำหนักคะแนนความรุนแรงที่สอดคล้องกับการตัดสินใจของผู้ตรวจสอบ"
         />
-        <ErrorNotice message={loadError} />
+        <ErrorNotice message={tuning.loadError} />
         <div>
-          <Button onClick={reload}>ลองอีกครั้ง</Button>
+          <Button onClick={tuning.reload}>ลองอีกครั้ง</Button>
         </div>
       </div>
     );
   }
 
-  if (!state) {
+  if (!tuning.state) {
     return (
       <div className="grid gap-6">
         <Skeleton className="h-28 w-full rounded-lg" />
@@ -182,8 +126,75 @@ export default function AdminAITuningScreen() {
     );
   }
 
-  const draftError = validateDraft(draft);
+  return (
+    <AITuningLoadedView
+      state={tuning.state}
+      draft={tuning.draft}
+      note={tuning.note}
+      penalty={tuning.penalty}
+      comparison={tuning.comparison}
+      optimization={tuning.optimization}
+      formError={tuning.formError}
+      pending={tuning.pending}
+      onPenaltyChange={tuning.setPenalty}
+      onDraftChange={(next) => {
+        tuning.setDraft(next);
+        tuning.setFormError(null);
+      }}
+      onNoteChange={tuning.setNote}
+      onRunAction={tuning.runPolicyAction}
+      onComparison={(comp, opt) => {
+        tuning.setComparison(comp);
+        tuning.setOptimization(opt);
+      }}
+      onApplied={() => {
+        tuning.setNote("");
+        tuning.reload();
+      }}
+      onActivated={tuning.reload}
+    />
+  );
+}
 
+type LoadedViewProps = {
+  state: AIPolicyState;
+  draft: SeverityPolicy;
+  note: string;
+  penalty: number;
+  comparison: SimulationComparison | null;
+  optimization: OptimizationResult | null;
+  formError: string | null;
+  pending: boolean;
+  onPenaltyChange: (value: number) => void;
+  onDraftChange: (next: SeverityPolicy) => void;
+  onNoteChange: (note: string) => void;
+  onRunAction: <T>(
+    fallbackMsg: string,
+    task: () => Promise<T>,
+    onSuccess: (result: T) => void,
+  ) => void;
+  onComparison: (comparison: SimulationComparison, optimization: OptimizationResult | null) => void;
+  onApplied: () => void;
+  onActivated: () => void;
+};
+
+function AITuningLoadedView({
+  state,
+  draft,
+  note,
+  penalty,
+  comparison,
+  optimization,
+  formError,
+  pending,
+  onPenaltyChange,
+  onDraftChange,
+  onNoteChange,
+  onRunAction,
+  onComparison,
+  onApplied,
+  onActivated,
+}: LoadedViewProps) {
   return (
     <div className="grid min-w-0 gap-6">
       <AdminPageHeader
@@ -201,16 +212,15 @@ export default function AdminAITuningScreen() {
       <OptimizePolicyCard
         state={state}
         penalty={penalty}
-        pending={action.pending}
-        onPenaltyChange={setPenalty}
+        pending={pending}
+        onPenaltyChange={onPenaltyChange}
         onOptimize={() =>
-          runPolicyAction(
+          onRunAction(
             "ค้นหาค่าไม่สำเร็จ",
             () => optimizeAIPolicy({ underTriagePenalty: penalty }),
             (res) => {
-              setDraft(res.recommendedPolicy);
-              setOptimization(res);
-              setComparison(res.allComparison);
+              onDraftChange(res.recommendedPolicy);
+              onComparison(res.allComparison, res);
               toast.success("พบค่าพารามิเตอร์ที่เหมาะสมที่สุดแล้ว — ตรวจสอบผลด้านล่างก่อนบันทึก");
             },
           )
@@ -221,26 +231,20 @@ export default function AdminAITuningScreen() {
         state={state}
         draft={draft}
         note={note}
-        draftError={draftError}
+        draftError={validateDraft(draft)}
         formError={formError}
-        pending={action.pending}
-        onDraftChange={(next) => {
-          setDraft(next);
-          setFormError(null);
-        }}
-        onNoteChange={setNote}
+        pending={pending}
+        onDraftChange={onDraftChange}
+        onNoteChange={onNoteChange}
         onSimulate={() =>
-          runPolicyAction(
+          onRunAction(
             "จำลองผลไม่สำเร็จ",
             () => simulateAIPolicy({ ...draft, underTriagePenalty: penalty }),
-            (res) => {
-              setOptimization(null);
-              setComparison(res);
-            },
+            (res) => onComparison(res, null),
           )
         }
         onApply={() =>
-          runPolicyAction(
+          onRunAction(
             "บันทึกนโยบายไม่สำเร็จ",
             () =>
               applyAIPolicy({
@@ -250,8 +254,7 @@ export default function AdminAITuningScreen() {
               }),
             (res) => {
               toast.success(`บันทึกและเปิดใช้งานนโยบาย v${res.version} แล้ว`);
-              setNote("");
-              reload();
+              onApplied();
             },
           )
         }
@@ -261,458 +264,18 @@ export default function AdminAITuningScreen() {
 
       <PolicyHistoryCard
         history={state.history}
-        pending={action.pending}
+        pending={pending}
         onActivate={(record) =>
-          runPolicyAction(
+          onRunAction(
             "สลับเวอร์ชันไม่สำเร็จ",
             () => activateAIPolicy(record.id),
             (res) => {
               toast.success(`สลับกลับไปใช้นโยบาย v${res.version} แล้ว`);
-              reload();
+              onActivated();
             },
           )
         }
       />
     </div>
-  );
-}
-
-function OptimizePolicyCard({
-  state,
-  penalty,
-  pending,
-  onPenaltyChange,
-  onOptimize,
-}: {
-  state: AIPolicyState;
-  penalty: number;
-  pending: boolean;
-  onPenaltyChange: (value: number) => void;
-  onOptimize: () => void;
-}) {
-  const canOptimize = state.confirmedSampleCount >= state.minOptimizeSamples;
-  return (
-    <Card className="min-w-0 border-l-4 border-l-primary">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Sparkles size={18} className="text-primary" aria-hidden="true" />
-          1. ค้นหาค่าที่เหมาะสมอัตโนมัติ (แนะนำ)
-        </CardTitle>
-        <CardDescription>
-          ระบบจะวิเคราะห์จากเรื่องที่ผู้ตรวจสอบยืนยันแล้ว
-          เพื่อแนะนำค่าน้ำหนักและเกณฑ์ที่ตรงกับการตัดสินใจจริงมากที่สุดโดยไม่แก้ไขข้อมูลเก่า
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="grid gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">
-              ระดับความเข้มงวดเมื่อทำนายต่ำกว่าความจริง (เช่น มองข้ามเรื่อง CRITICAL)
-            </span>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="ระดับความเข้มงวด">
-              {PENALTY_MODES.map((mode) => (
-                <Button
-                  key={mode.value}
-                  type="button"
-                  size="sm"
-                  variant={penalty === mode.value ? "default" : "outline"}
-                  onClick={() => onPenaltyChange(mode.value)}
-                >
-                  {mode.label}
-                </Button>
-              ))}
-            </div>
-          </div>
-
-          <Button type="button" disabled={pending || !canOptimize} onClick={onOptimize}>
-            <Sparkles size={16} aria-hidden="true" />
-            <ActionLabel pending={pending}>หาค่าที่เหมาะสมอัตโนมัติ</ActionLabel>
-          </Button>
-        </div>
-
-        {!canOptimize && (
-          <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-            ต้องมีเรื่องที่ผู้ตรวจสอบยืนยันแล้วอย่างน้อย {state.minOptimizeSamples} เรื่องเพื่อใช้โหมดค้นหาค่าอัตโนมัติ
-            (ปัจจุบันมี {state.confirmedSampleCount} เรื่อง — คุณยังสามารถทดลองปรับค่าและกดจำลองผลด้านล่างได้)
-          </p>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
-function ManualTuningCard({
-  state,
-  draft,
-  note,
-  draftError,
-  formError,
-  pending,
-  onDraftChange,
-  onNoteChange,
-  onSimulate,
-  onApply,
-}: {
-  state: AIPolicyState;
-  draft: SeverityPolicy;
-  note: string;
-  draftError: string | null;
-  formError: string | null;
-  pending: boolean;
-  onDraftChange: (next: SeverityPolicy) => void;
-  onNoteChange: (note: string) => void;
-  onSimulate: () => void;
-  onApply: () => void;
-}) {
-  const weightSum = useMemo(() => {
-    const w = draft.weights;
-    return w.safetyRisk + w.operationalImpact + w.affectedScope + w.urgency;
-  }, [draft.weights]);
-
-  const hasChanges = !policiesEqual(draft, state.activePolicy.policy);
-  const updateWeight = (key: keyof SeverityPolicy["weights"], val: number) =>
-    onDraftChange({ ...draft, weights: { ...draft.weights, [key]: val } });
-  const updateThreshold = (key: keyof SeverityPolicy["thresholds"], val: number) =>
-    onDraftChange({ ...draft, thresholds: { ...draft.thresholds, [key]: val } });
-
-  return (
-    <Card className="min-w-0">
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <SlidersHorizontal size={18} className="text-primary" aria-hidden="true" />
-              2. ปรับแต่งค่าน้ำหนักและเกณฑ์คะแนนด้วยตนเอง
-            </CardTitle>
-            <CardDescription>
-              เลือกชุดค่าตั้งต้นหรือเลื่อนปรับค่าทีละส่วน จากนั้นกด &ldquo;จำลองผล&rdquo; เพื่อดูผลเปรียบเทียบ
-            </CardDescription>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {PRESETS.map((preset) => (
-              <Button
-                key={preset.id}
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => onDraftChange(preset.policy)}
-              >
-                {preset.label}
-              </Button>
-            ))}
-          </div>
-        </div>
-      </CardHeader>
-
-      <CardContent className="grid gap-6">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <WeightSlider
-            id="w-safety"
-            label="ความปลอดภัย (Safety Risk)"
-            hint="ความเสี่ยงต่อชีวิต ร่างกาย ไฟฟ้า รั่วไหล"
-            value={draft.weights.safetyRisk}
-            weightSum={weightSum}
-            onChange={(val) => updateWeight("safetyRisk", val)}
-          />
-          <WeightSlider
-            id="w-impact"
-            label="ผลกระทบการดำเนินงาน"
-            hint="การหยุดชะงักของการเรียนการสอนหรือระบบอาคาร"
-            value={draft.weights.operationalImpact}
-            weightSum={weightSum}
-            onChange={(val) => updateWeight("operationalImpact", val)}
-          />
-          <WeightSlider
-            id="w-scope"
-            label="ขอบเขตผู้ได้รับผลกระทบ"
-            hint="จำนวนคน พื้นที่ หรืออาคารที่ได้รับผลกระทบ"
-            value={draft.weights.affectedScope}
-            weightSum={weightSum}
-            onChange={(val) => updateWeight("affectedScope", val)}
-          />
-          <WeightSlider
-            id="w-urgency"
-            label="ความเร่งด่วน (Urgency)"
-            hint="ความจำเป็นที่ต้องเข้าแก้ไขทันที"
-            value={draft.weights.urgency}
-            weightSum={weightSum}
-            onChange={(val) => updateWeight("urgency", val)}
-          />
-        </div>
-
-        <div className="grid gap-4 rounded-lg border border-border bg-muted/20 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="text-sm font-medium">แถบเกณฑ์แบ่งระดับความรุนแรง (คะแนน 0.00 – 3.00)</p>
-              <p className="text-xs text-muted-foreground">
-                คะแนนรวมที่คำนวณได้จะถูกเทียบกับเกณฑ์ทั้ง 3 จุดนี้
-              </p>
-            </div>
-            <ScoreScaleBar thresholds={draft.thresholds} />
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <ThresholdField
-              id="t-medium"
-              label="เกณฑ์ MEDIUM (มากกว่า 0)"
-              value={draft.thresholds.medium}
-              onChange={(val) => updateThreshold("medium", val)}
-            />
-            <ThresholdField
-              id="t-high"
-              label="เกณฑ์ HIGH"
-              value={draft.thresholds.high}
-              onChange={(val) => updateThreshold("high", val)}
-            />
-            <ThresholdField
-              id="t-critical"
-              label="เกณฑ์ CRITICAL (≤ 3.0)"
-              value={draft.thresholds.critical}
-              onChange={(val) => updateThreshold("critical", val)}
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border px-4 py-3">
-          <Label className="min-h-10 cursor-pointer">
-            <Switch
-              checked={draft.safetyOverride}
-              onCheckedChange={(checked) => onDraftChange({ ...draft, safetyOverride: checked })}
-            />
-            <span>Safety Override: หากปัจจัยความปลอดภัย = 3 ให้จัดเป็น CRITICAL ทันที</span>
-          </Label>
-          <div className="flex flex-wrap items-center gap-2">
-            {hasChanges && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => onDraftChange(state.activePolicy.policy)}
-              >
-                คืนค่าตามที่ใช้อยู่ (v{state.activePolicy.version})
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={pending || !!draftError}
-              onClick={onSimulate}
-            >
-              <Play size={16} aria-hidden="true" />
-              <ActionLabel pending={pending}>จำลองผล (Simulate)</ActionLabel>
-            </Button>
-          </div>
-        </div>
-
-        {(draftError || formError) && <ErrorNotice message={draftError ?? formError ?? ""} />}
-
-        <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-[1fr_auto] sm:items-end">
-          <Field>
-            <FieldLabel htmlFor="policy-note">
-              3. หมายเหตุก่อนบันทึกใช้งานจริง (ไม่บังคับ)
-              {!hasChanges && (
-                <span className="ml-2 text-xs font-normal text-muted-foreground">
-                  · ค่าตรงกับเวอร์ชันปัจจุบัน
-                </span>
-              )}
-            </FieldLabel>
-            <Input
-              id="policy-note"
-              placeholder="เช่น ปรับเพิ่มน้ำหนักความปลอดภัยตามสถิติเดือนธันวาคม"
-              value={note}
-              onChange={(e) => onNoteChange(e.target.value)}
-            />
-          </Field>
-          <Button type="button" disabled={pending || !!draftError} onClick={onApply}>
-            <CheckCircle2 size={16} aria-hidden="true" />
-            <ActionLabel pending={pending}>บันทึกและใช้งานจริง</ActionLabel>
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function WeightSlider({
-  id,
-  label,
-  hint,
-  value,
-  weightSum,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  hint: string;
-  value: number;
-  weightSum: number;
-  onChange: (value: number) => void;
-}) {
-  const share = weightSum > 0 ? `${((value / weightSum) * 100).toFixed(0)}%` : "0%";
-  return (
-    <div className="grid gap-2 rounded-lg border border-border p-3.5">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <FieldLabel htmlFor={id}>{label}</FieldLabel>
-          <p className="text-xs text-muted-foreground">{hint}</p>
-        </div>
-        <Badge variant="outline" data-tone="brand" className="shrink-0 tabular-nums">
-          {share}
-        </Badge>
-      </div>
-      <div className="flex items-center gap-3">
-        <input
-          type="range"
-          aria-label={`${label} slider`}
-          min={0}
-          max={1}
-          step={0.05}
-          value={Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="h-2 w-full cursor-pointer accent-primary"
-        />
-        <Input
-          id={id}
-          type="number"
-          min={0}
-          max={1}
-          step={0.05}
-          value={value}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="w-20 shrink-0 tabular-nums"
-        />
-      </div>
-    </div>
-  );
-}
-
-function ThresholdField({
-  id,
-  label,
-  value,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: number;
-  onChange: (value: number) => void;
-}) {
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        id={id}
-        type="number"
-        min={0.05}
-        max={3}
-        step={0.05}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="tabular-nums"
-      />
-    </Field>
-  );
-}
-
-function ScoreScaleBar({
-  thresholds,
-}: {
-  thresholds: { medium: number; high: number; critical: number };
-}) {
-  const m = Math.max(0, Math.min(3, thresholds.medium));
-  const h = Math.max(m, Math.min(3, thresholds.high));
-  const c = Math.max(h, Math.min(3, thresholds.critical));
-  const lowPct = (m / 3) * 100;
-  const medPct = ((h - m) / 3) * 100;
-  const highPct = ((c - h) / 3) * 100;
-  const critPct = ((3 - c) / 3) * 100;
-
-  return (
-    <div className="flex h-3 w-full max-w-xs overflow-hidden rounded-full border border-border bg-muted">
-      <div style={{ width: `${lowPct}%` }} className="bg-emerald-500/70" title="LOW" />
-      <div style={{ width: `${medPct}%` }} className="bg-amber-400/80" title="MEDIUM" />
-      <div style={{ width: `${highPct}%` }} className="bg-orange-500/80" title="HIGH" />
-      <div style={{ width: `${critPct}%` }} className="bg-rose-600/80" title="CRITICAL" />
-    </div>
-  );
-}
-
-function PolicyHistoryCard({
-  history,
-  pending,
-  onActivate,
-}: {
-  history: AIPolicyRecord[];
-  pending: boolean;
-  onActivate: (record: AIPolicyRecord) => void;
-}) {
-  return (
-    <Card className="min-w-0">
-      <CardHeader>
-        <CardTitle>ประวัติเวอร์ชันนโยบาย AI</CardTitle>
-        <CardDescription>
-          สามารถสลับกลับไปใช้เวอร์ชันก่อนหน้าได้ทันที (บันทึกใน Audit Log ทุกครั้ง)
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>เวอร์ชัน</TableHead>
-              <TableHead>ค่าน้ำหนัก (S / O / A / U)</TableHead>
-              <TableHead>เกณฑ์ (M / H / C)</TableHead>
-              <TableHead>หมายเหตุ</TableHead>
-              <TableHead>สถานะ</TableHead>
-              <TableHead>จัดการ</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {history.map((item) => {
-              const w = item.policy.weights;
-              const t = item.policy.thresholds;
-              return (
-                <TableRow key={item.id}>
-                  <TableCell className="font-medium tabular-nums">v{item.version}</TableCell>
-                  <TableCell className="whitespace-nowrap tabular-nums">
-                    {w.safetyRisk} / {w.operationalImpact} / {w.affectedScope} / {w.urgency}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap tabular-nums">
-                    {t.medium} / {t.high} / {t.critical}
-                  </TableCell>
-                  <TableCell className="min-w-40 text-sm text-muted-foreground">
-                    {item.note || "—"}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {item.isActive ? (
-                      <Badge variant="outline" data-tone="brand">
-                        ใช้งานอยู่
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" data-tone="neutral">
-                        ไม่ได้ใช้งาน
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    {!item.isActive && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={pending}
-                        onClick={() => onActivate(item)}
-                      >
-                        <RotateCcw size={14} aria-hidden="true" />
-                        สลับมาใช้นี้
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </CardContent>
-    </Card>
   );
 }
