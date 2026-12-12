@@ -98,7 +98,7 @@ export function PolicySubmitCard({
   const hasChanges = !policiesEqual(draft, activePolicy);
 
   return (
-    <Card className="min-w-0 border-primary/25 bg-muted/15">
+    <Card className="min-w-0 border-primary/25">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
