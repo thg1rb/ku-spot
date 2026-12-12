@@ -5,7 +5,7 @@ type SeverityFactor = "safetyRisk" | "operationalImpact" | "affectedScope" | "ur
 export type SeverityFactors = Record<SeverityFactor, SeverityFactorLevel>;
 export type PartialSeverityFactors = Partial<SeverityFactors>;
 
-type SeverityPolicy = {
+export type SeverityPolicy = {
   weights: Record<SeverityFactor, number>;
   thresholds: { medium: number; high: number; critical: number };
   safetyOverride: boolean;
@@ -19,7 +19,7 @@ export type SeverityDetails = {
 
 export type SeverityAssessment = SeverityDetails & { policy: SeverityPolicy };
 
-const DEFAULT_SEVERITY_POLICY: SeverityPolicy = {
+export const DEFAULT_SEVERITY_POLICY: SeverityPolicy = {
   weights: { safetyRisk: 0.4, operationalImpact: 0.25, affectedScope: 0.2, urgency: 0.15 },
   thresholds: { medium: 0.8, high: 1.6, critical: 2.35 },
   safetyOverride: true,

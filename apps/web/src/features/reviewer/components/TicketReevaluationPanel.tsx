@@ -1,12 +1,13 @@
 "use client";
 
-import { SeverityFactorSelector } from "./SeverityFactorSelector";
+import { SeverityFactorSelector, useActiveSeverityPolicy } from "./SeverityFactorSelector";
 import { SeverityBadge } from "@/components/shared/Badges";
 import { SeverityAssessmentBreakdown } from "@/components/shared/SeverityAssessmentBreakdown";
 import {
   completeSeverityFactors,
   computeSeverity,
   sameSeverityFactors,
+  type SeverityPolicy,
 } from "@/lib/domain/severity";
 import { Bot, Check, RefreshCw, X } from "lucide-react";
 import { ErrorNotice } from "@/components/shared/Controls";
@@ -158,6 +159,7 @@ function buildReevaluationRows(
   currentDeptList: string,
   suggestedDeptList: string,
   departmentsChanged: boolean,
+  policy: SeverityPolicy,
 ): ReevaluationRowData[] {
   const nextTitle = run.suggestedTitle ?? ticket.title;
   const nextSummary = run.suggestedSummary ?? ticket.summary;
@@ -165,7 +167,9 @@ function buildReevaluationRows(
   const suggestedSeverity = run.severityDetails;
   const nextSeverity =
     run.suggestedSeverity ??
-    (suggestedSeverity ? computeSeverity(suggestedSeverity.factors).level : ticket.severity);
+    (suggestedSeverity
+      ? computeSeverity(suggestedSeverity.factors, policy).level
+      : ticket.severity);
   const severityDetailsChanged =
     suggestedSeverity !== null &&
     (!sameSeverityFactors(currentSeverity.factors, suggestedSeverity.factors) ||
@@ -216,12 +220,14 @@ function ReevaluationComparison({
   suggestedDeptList: string;
   departmentsChanged: boolean;
 }) {
+  const policy = useActiveSeverityPolicy();
   const rows = buildReevaluationRows(
     ticket,
     run,
     currentDeptList,
     suggestedDeptList,
     departmentsChanged,
+    policy,
   );
 
   return (

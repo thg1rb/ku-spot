@@ -1,0 +1,205 @@
+"use client";
+
+import { ArrowRight } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { SeverityBadge } from "@/components/shared/Badges";
+import type { EvaluationMetrics, SimulationComparison } from "@/lib/api/aiPolicy";
+import type { Severity } from "@/types/domain";
+
+const LEVELS: Severity[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+
+function pct(value: number) {
+  return `${(value * 100).toFixed(1)}%`;
+}
+
+function deltaText(before: number, after: number, isPercent = true) {
+  const diff = after - before;
+  if (Math.abs(diff) < 0.0005) return "ไม่เปลี่ยนแปลง";
+  const sign = diff > 0 ? "+" : "";
+  return isPercent ? `${sign}${(diff * 100).toFixed(1)}%` : `${sign}${diff}`;
+}
+
+export function AIPolicyResults({ comparison }: { comparison: SimulationComparison }) {
+  const base = comparison.baselineMetrics;
+  const cand = comparison.candidateMetrics;
+
+  return (
+    <div className="grid min-w-0 gap-6">
+      <Card className="min-w-0">
+        <CardHeader>
+          <CardTitle>เปรียบเทียบผลลัพธ์ ({cand.totalSamples} เรื่องที่ยืนยันแล้ว)</CardTitle>
+          <CardDescription>
+            มีผลทำนายเปลี่ยนระดับความรุนแรง {comparison.changedCount} เรื่องจากทั้งหมด {cand.totalSamples}{" "}
+            เรื่อง
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <MetricCompareCard
+            label="คะแนนความเหมาะสมรวม (Safety)"
+            before={pct(base.safetyWeightedScore)}
+            after={pct(cand.safetyWeightedScore)}
+            delta={deltaText(base.safetyWeightedScore, cand.safetyWeightedScore)}
+          />
+          <MetricCompareCard
+            label="ตรงกับผู้ตรวจสอบ"
+            before={pct(base.accuracy)}
+            after={pct(cand.accuracy)}
+            delta={deltaText(base.accuracy, cand.accuracy)}
+          />
+          <MetricCompareCard
+            label="ความสมดุลทุกระดับ (Macro-F1)"
+            before={pct(base.macroF1)}
+            after={pct(cand.macroF1)}
+            delta={deltaText(base.macroF1, cand.macroF1)}
+          />
+          <MetricCompareCard
+            label="ประเมินต่ำกว่าจริง (Critical)"
+            before={`${base.underTriageCount} (${base.criticalUnderTriageCount})`}
+            after={`${cand.underTriageCount} (${cand.criticalUnderTriageCount})`}
+            delta={deltaText(base.underTriageCount, cand.underTriageCount, false)}
+          />
+        </CardContent>
+      </Card>
+
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+        <ConfusionMatrixCard title="ตารางเปรียบเทียบผลจริง vs ค่าที่ทำนาย" metrics={cand} />
+        <ChangedSamplesCard diffs={comparison.sampleDiffs} />
+      </div>
+    </div>
+  );
+}
+
+function ChangedSamplesCard({ diffs }: { diffs: SimulationComparison["sampleDiffs"] }) {
+  return (
+    <Card className="min-w-0">
+      <CardHeader>
+        <CardTitle>ตัวอย่างเรื่องที่ระดับความรุนแรงเปลี่ยน</CardTitle>
+        <CardDescription>แสดงสูงสุด 25 เรื่องแรกที่ผลทำนายเปลี่ยนเมื่อเทียบกับนโยบายปัจจุบัน</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {diffs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            ไม่มีเรื่องที่เปลี่ยนระดับความรุนแรงภายใต้ค่าพารามิเตอร์นี้
+          </p>
+        ) : (
+          <div className="max-h-72 overflow-y-auto rounded-md border border-border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>เลขเรื่อง</TableHead>
+                  <TableHead>ยืนยันจริง</TableHead>
+                  <TableHead>ผลทำนาย</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {diffs.map((diff) => (
+                  <TableRow key={diff.ticketNumber}>
+                    <TableCell className="font-medium tabular-nums">{diff.ticketNumber}</TableCell>
+                    <TableCell>
+                      <SeverityBadge level={diff.confirmedSeverity} />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <SeverityBadge level={diff.baselinePredicted} />
+                        <ArrowRight
+                          size={14}
+                          className="text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <SeverityBadge level={diff.candidatePredicted} />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function MetricCompareCard({
+  label,
+  before,
+  after,
+  delta,
+}: {
+  label: string;
+  before: string;
+  after: string;
+  delta: string;
+}) {
+  return (
+    <div className="rounded-lg border border-border bg-card p-4">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <div className="mt-2 flex items-baseline gap-2">
+        <span className="text-sm text-muted-foreground line-through tabular-nums">{before}</span>
+        <span className="text-xl font-semibold tabular-nums">{after}</span>
+      </div>
+      <Badge variant="outline" data-tone="neutral" className="mt-2 tabular-nums">
+        {delta}
+      </Badge>
+    </div>
+  );
+}
+
+function ConfusionMatrixCard({ title, metrics }: { title: string; metrics: EvaluationMetrics }) {
+  return (
+    <Card className="min-w-0">
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>
+          แถว = ระดับจริง · คอลัมน์ = ค่าที่ทำนาย (ตัวเลขสีเขียวในแนวทแยงคือทำนายตรง)
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>จริง \ ทำนาย</TableHead>
+              {LEVELS.map((lvl) => (
+                <TableHead key={lvl} className="text-right">
+                  {lvl}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {metrics.confusionMatrix.map((row) => (
+              <TableRow key={row.actual}>
+                <TableCell className="font-medium">
+                  <SeverityBadge level={row.actual} />
+                </TableCell>
+                {LEVELS.map((pred) => {
+                  const count = row.predicted[pred] ?? 0;
+                  const isDiag = row.actual === pred;
+                  return (
+                    <TableCell
+                      key={pred}
+                      className={`text-right tabular-nums ${
+                        isDiag ? "font-semibold text-primary" : "text-muted-foreground"
+                      }`}
+                    >
+                      {count}
+                    </TableCell>
+                  );
+                })}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </CardContent>
+    </Card>
+  );
+}

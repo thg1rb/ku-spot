@@ -52,7 +52,7 @@ func (s *Service) UpdateTicketMetadata(
 		if err != nil {
 			return err
 		}
-		after, err := normalizeTicketMetadata(input)
+		after, err := normalizeTicketMetadata(input, s.SeverityPolicy(ctx))
 		if err != nil {
 			return err
 		}
@@ -91,7 +91,7 @@ func (s *Service) UpdateTicketMetadata(
 	return result, nil
 }
 
-func normalizeTicketMetadata(value TicketMetadata) (savedTicketMetadata, error) {
+func normalizeTicketMetadata(value TicketMetadata, policy ticket.SeverityPolicy) (savedTicketMetadata, error) {
 	title, err := domain.RequiredText(value.Title, 200)
 	if err != nil {
 		return savedTicketMetadata{}, err
@@ -104,7 +104,7 @@ func normalizeTicketMetadata(value TicketMetadata) (savedTicketMetadata, error) 
 	if err != nil || len(value.CategoryID) != 36 || categoryID == uuid.Nil {
 		return savedTicketMetadata{}, domain.ErrInvalid
 	}
-	assessment, err := value.SeverityFactors.assessment()
+	assessment, err := value.SeverityFactors.assessmentWithPolicy(policy)
 	if err != nil {
 		return savedTicketMetadata{}, err
 	}

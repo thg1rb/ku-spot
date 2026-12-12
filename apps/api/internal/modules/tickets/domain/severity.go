@@ -25,10 +25,20 @@ type SeverityThresholds struct {
 	Critical float64 `json:"critical"`
 }
 
+type SeverityRubric struct {
+	Low      string `json:"low,omitempty"`
+	Medium   string `json:"medium,omitempty"`
+	High     string `json:"high,omitempty"`
+	Critical string `json:"critical,omitempty"`
+}
+
 type SeverityPolicy struct {
-	Weights        SeverityWeights    `json:"weights"`
-	Thresholds     SeverityThresholds `json:"thresholds"`
-	SafetyOverride bool               `json:"safetyOverride"`
+	Weights                   SeverityWeights    `json:"weights"`
+	Thresholds                SeverityThresholds `json:"thresholds"`
+	SafetyOverride            bool               `json:"safetyOverride"`
+	Rubric                    *SeverityRubric    `json:"rubric,omitempty"`
+	DepartmentMinConfidence   float64            `json:"departmentMinConfidence"`
+	MaxRecommendedDepartments int                `json:"maxRecommendedDepartments"`
 }
 
 type SeverityDetails struct {
@@ -45,9 +55,11 @@ type SeverityAssessment struct {
 
 func DefaultSeverityPolicy() SeverityPolicy {
 	return SeverityPolicy{
-		Weights:        SeverityWeights{SafetyRisk: .40, OperationalImpact: .25, AffectedScope: .20, Urgency: .15},
-		Thresholds:     SeverityThresholds{Medium: .80, High: 1.60, Critical: 2.35},
-		SafetyOverride: true,
+		Weights:                   SeverityWeights{SafetyRisk: .40, OperationalImpact: .25, AffectedScope: .20, Urgency: .15},
+		Thresholds:                SeverityThresholds{Medium: .80, High: 1.60, Critical: 2.35},
+		SafetyOverride:            true,
+		DepartmentMinConfidence:   0.45,
+		MaxRecommendedDepartments: 3,
 	}
 }
 

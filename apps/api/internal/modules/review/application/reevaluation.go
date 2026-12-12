@@ -163,7 +163,7 @@ func (s *Service) ApplyReevaluation(ctx context.Context, actor identity.User, ti
 		return DepartmentResult{}, domain.ErrInvalid
 	}
 	if in.SeverityFactors != (SeverityFactorInput{}) {
-		assessment, err := in.SeverityFactors.assessment()
+		assessment, err := in.SeverityFactors.assessmentWithPolicy(s.SeverityPolicy(ctx))
 		if err != nil {
 			return DepartmentResult{}, err
 		}
@@ -257,7 +257,7 @@ func (s *Service) resolveApplyFields(ctx context.Context, t *ticket.Ticket, reev
 		return "", "", ticket.SeverityAssessment{}, nil, err
 	}
 
-	assessment, err := reevaluationAssessment(reeval, in.assessment)
+	assessment, err := reevaluationAssessment(reeval, in.assessment, s.SeverityPolicy(ctx))
 	if err != nil {
 		return "", "", ticket.SeverityAssessment{}, nil, err
 	}

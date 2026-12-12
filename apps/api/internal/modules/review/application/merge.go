@@ -189,7 +189,7 @@ func (s *Service) MergeTickets(ctx context.Context, actor identity.User, in Merg
 	if err != nil {
 		return MergeTicketsResult{}, err
 	}
-	in.assessment, err = in.SeverityFactors.assessment()
+	in.assessment, err = in.SeverityFactors.assessmentWithPolicy(s.SeverityPolicy(ctx))
 	if err != nil || in.CategoryID == "" {
 		return MergeTicketsResult{}, domain.ErrInvalid
 	}

@@ -17,7 +17,7 @@ type Entry struct {
 
 func ValidEntityType(value string) bool {
 	switch value {
-	case "REPORT", "TICKET", "AI_RUN", "USER", "CATEGORY", "DEPARTMENT", "LOCATION", "RETENTION":
+	case "REPORT", "TICKET", "AI_RUN", "USER", "CATEGORY", "DEPARTMENT", "LOCATION", "RETENTION", "AI_POLICY":
 		return true
 	}
 	return false

@@ -5,6 +5,9 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/thg1rb/ku-spot/apps/api/internal/config"
+	aipolicyHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/aipolicy/adapters/inbound/http"
+	aipolicyDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/aipolicy/adapters/outbound/postgres"
+	aipolicy "github.com/thg1rb/ku-spot/apps/api/internal/modules/aipolicy/application"
 	auditHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/adapters/inbound/http"
 	auditDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/adapters/outbound/postgres"
 	audit "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/application"
@@ -44,6 +47,13 @@ func registerIdentity(app *fiber.App, db *database.Connection, settings config.A
 		return actor
 	}))
 	return handler, identityService, masterService, auditService
+}
+
+func registerAIPolicy(app *fiber.App, db *database.Connection, auth *identityHTTP.Handler, auditService *audit.Service, clock func() time.Time) *aipolicy.Service {
+	service := aipolicy.New(aipolicyDB.New(db), db, auditService, clock)
+	api := app.Group("/api/v1")
+	aipolicyHTTP.Register(api, service, auth)
+	return service
 }
 
 func registerReports(

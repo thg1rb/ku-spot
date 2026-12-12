@@ -78,6 +78,7 @@ type Service struct {
 	summarizer     TicketSummarizer
 	voidStore      VoidTicketStore
 	reassignment   ReassignmentStore
+	activePolicy   func(context.Context) ticket.SeverityPolicy
 	splitPreviewer SplitPreviewer
 	mergeStore     MergeStore
 	merger         TicketMerger
@@ -165,7 +166,7 @@ func (s *Service) confirmFields(ctx context.Context, input *Confirmation, fallba
 			return "", err
 		}
 	}
-	assessment, err := input.SeverityFactors.assessment()
+	assessment, err := input.SeverityFactors.assessmentWithPolicy(s.SeverityPolicy(ctx))
 	if err != nil || input.CategoryID == "" {
 		return "", domain.ErrInvalid
 	}
@@ -183,6 +184,17 @@ func (s *Service) confirmFields(ctx context.Context, input *Confirmation, fallba
 		return "", domain.ErrCategoryUnavailable
 	}
 	return title, s.validateDepartments(ctx, ids)
+}
+
+func (s *Service) SetActivePolicy(fn func(context.Context) ticket.SeverityPolicy) {
+	s.activePolicy = fn
+}
+
+func (s *Service) SeverityPolicy(ctx context.Context) ticket.SeverityPolicy {
+	if s == nil || s.activePolicy == nil {
+		return ticket.DefaultSeverityPolicy()
+	}
+	return s.activePolicy(ctx)
 }
 
 func (s *Service) validateDepartments(ctx context.Context, ids []string) error {

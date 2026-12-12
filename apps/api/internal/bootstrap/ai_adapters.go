@@ -15,7 +15,63 @@ import (
 )
 
 type reportAI struct {
-	client *ai.Client
+	client       *ai.Client
+	activePolicy func(context.Context) ticketDomain.SeverityPolicy
+}
+
+type aiPolicyParams struct {
+	weights                   *ai.SeverityWeightsInput
+	thresholds                *ai.SeverityThresholdsInput
+	safetyOverride            *bool
+	rubric                    *ai.SeverityRubricInput
+	departmentMinConfidence   *float64
+	maxRecommendedDepartments *int
+}
+
+func (a reportAI) severityPolicy(ctx context.Context) aiPolicyParams {
+	if a.activePolicy == nil {
+		return aiPolicyParams{}
+	}
+	p := a.activePolicy(ctx)
+	w := &ai.SeverityWeightsInput{
+		SafetyRisk:        p.Weights.SafetyRisk,
+		OperationalImpact: p.Weights.OperationalImpact,
+		AffectedScope:     p.Weights.AffectedScope,
+		Urgency:           p.Weights.Urgency,
+	}
+	t := &ai.SeverityThresholdsInput{
+		Medium:   p.Thresholds.Medium,
+		High:     p.Thresholds.High,
+		Critical: p.Thresholds.Critical,
+	}
+	ov := p.SafetyOverride
+	var r *ai.SeverityRubricInput
+	if p.Rubric != nil && (p.Rubric.Low != "" || p.Rubric.Medium != "" || p.Rubric.High != "" || p.Rubric.Critical != "") {
+		r = &ai.SeverityRubricInput{
+			Low:      p.Rubric.Low,
+			Medium:   p.Rubric.Medium,
+			High:     p.Rubric.High,
+			Critical: p.Rubric.Critical,
+		}
+	}
+	var deptMinConf *float64
+	if p.DepartmentMinConfidence >= 0 {
+		v := p.DepartmentMinConfidence
+		deptMinConf = &v
+	}
+	var maxRecDepts *int
+	if p.MaxRecommendedDepartments >= 1 {
+		v := p.MaxRecommendedDepartments
+		maxRecDepts = &v
+	}
+	return aiPolicyParams{
+		weights:                   w,
+		thresholds:                t,
+		safetyOverride:            &ov,
+		rubric:                    r,
+		departmentMinConfidence:   deptMinConf,
+		maxRecommendedDepartments: maxRecDepts,
+	}
 }
 
 func (a reportAI) Rephrase(ctx context.Context, input reportDomain.RephraseInput) (reportDomain.RephraseResult, error) {
@@ -50,7 +106,15 @@ func (a reportAI) Rephrase(ctx context.Context, input reportDomain.RephraseInput
 }
 
 func (a reportAI) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
-	res, err := a.client.Analyze(ctx, analyzeRequest(input))
+	req := analyzeRequest(input)
+	pol := a.severityPolicy(ctx)
+	req.Taxonomy.SeverityWeights = pol.weights
+	req.Taxonomy.SeverityThresholds = pol.thresholds
+	req.Taxonomy.SafetyOverride = pol.safetyOverride
+	req.Taxonomy.SeverityRubric = pol.rubric
+	req.Taxonomy.DepartmentMinConfidence = pol.departmentMinConfidence
+	req.Taxonomy.MaxRecommendedDepartments = pol.maxRecommendedDepartments
+	res, err := a.client.Analyze(ctx, req)
 	if err != nil {
 		return reports.AnalyzeOutput{}, err
 	}
@@ -238,15 +302,22 @@ func (a reportAI) SummarizeTicket(ctx context.Context, input review.Reevaluation
 			DepartmentCodes: input.AssignedDepartmentIDs,
 		}
 	}
+	pol := a.severityPolicy(ctx)
 	res, err := a.client.SummarizeTicket(ctx, ai.SummarizeTicketRequest{
-		Domain:           "campus_facilities",
-		Language:         "th",
-		LocationName:     input.LocationName,
-		CategoryName:     input.CategoryName,
-		CurrentTicket:    currentTicket,
-		Reports:          reportsIn,
-		Departments:      toAIDepartmentOptions(input.ActiveDepartments),
-		IncludeEmbedding: false,
+		Domain:                    "campus_facilities",
+		Language:                  "th",
+		LocationName:              input.LocationName,
+		CategoryName:              input.CategoryName,
+		CurrentTicket:             currentTicket,
+		Reports:                   reportsIn,
+		Departments:               toAIDepartmentOptions(input.ActiveDepartments),
+		DepartmentMinConfidence:   pol.departmentMinConfidence,
+		MaxRecommendedDepartments: pol.maxRecommendedDepartments,
+		SeverityWeights:           pol.weights,
+		SeverityThresholds:        pol.thresholds,
+		SafetyOverride:            pol.safetyOverride,
+		SeverityRubric:            pol.rubric,
+		IncludeEmbedding:          false,
 	})
 	if err != nil {
 		return review.ReevaluationOutput{}, err
@@ -288,13 +359,20 @@ func (a reportAI) MergeTickets(ctx context.Context, input review.MergePreviewInp
 	for _, cat := range input.ActiveCategories {
 		cats = append(cats, ai.CategoryOption{Code: cat.ID, Name: cat.Name, Description: cat.Description})
 	}
+	pol := a.severityPolicy(ctx)
 	res, err := a.client.MergeTickets(ctx, ai.MergeTicketsRequest{
-		Domain:       "campus_facilities",
-		Language:     "th",
-		TargetTicket: toSource(input.Target),
-		SourceTicket: toSource(input.Source),
-		Categories:   cats,
-		Departments:  toAIDepartmentOptions(input.ActiveDepts),
+		Domain:                    "campus_facilities",
+		Language:                  "th",
+		TargetTicket:              toSource(input.Target),
+		SourceTicket:              toSource(input.Source),
+		Categories:                cats,
+		Departments:               toAIDepartmentOptions(input.ActiveDepts),
+		DepartmentMinConfidence:   pol.departmentMinConfidence,
+		MaxRecommendedDepartments: pol.maxRecommendedDepartments,
+		SeverityWeights:           pol.weights,
+		SeverityThresholds:        pol.thresholds,
+		SafetyOverride:            pol.safetyOverride,
+		SeverityRubric:            pol.rubric,
 	})
 	if err != nil {
 		return review.MergeTicketsPreview{}, err
@@ -337,8 +415,11 @@ func (a reportAI) PreviewSplitTickets(ctx context.Context, input review.SplitPre
 	for _, category := range input.ActiveCategories {
 		categories = append(categories, ai.CategoryOption{Code: category.ID, Name: category.Name, Description: category.Description})
 	}
+	pol := a.severityPolicy(ctx)
 	res, confidence, err := a.client.PreviewSplitTickets(ctx, ai.SummarizeTicketRequest{
 		Reports: reports, Categories: categories, Departments: toAIDepartmentOptions(input.ActiveDepts),
+		DepartmentMinConfidence: pol.departmentMinConfidence, MaxRecommendedDepartments: pol.maxRecommendedDepartments,
+		SeverityWeights: pol.weights, SeverityThresholds: pol.thresholds, SafetyOverride: pol.safetyOverride, SeverityRubric: pol.rubric,
 	})
 	if err != nil {
 		return review.SplitPreview{}, err

@@ -83,11 +83,13 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	sender := email.NewSender(settings.Email)
 	notificationService := notifications.New(notificationDB.Repository{DB: db}, sender, strings.TrimRight(settings.Auth.AppBaseURL, "/"))
 	hook := emailHooks{notificationService}
-	aiAdapter := reportAI{aiClient}
+	aiPolicyService := registerAIPolicy(app, db, handler, auditService, time.Now) //nolint:contextcheck // Registered handlers run on the HTTP request context.
+	aiAdapter := reportAI{client: aiClient, activePolicy: aiPolicyService.ActivePolicy}
 	mediaService, reportService, reviewService, err := registerReports(app, db, handler, objects, masterService, auditService, aiAdapter, aiAdapter, reverseGeocoder, time.Now, hook) //nolint:contextcheck // Registered handlers run on the HTTP request context.
 	if err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
+	reviewService.SetActivePolicy(aiPolicyService.ActivePolicy)
 	ticketService, activityService := registerTicketOperations(app, db, handler, objects, auditService, hook, time.Now) //nolint:contextcheck // Registered handlers run on the HTTP request context.
 	notificationService.SetEvidenceReader(activityEvidenceReader{activityService})
 	repo := ticketDB.New(db)
