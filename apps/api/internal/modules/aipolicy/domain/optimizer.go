@@ -30,53 +30,10 @@ func Optimize(samples []Sample, baseline ticket.SeverityPolicy, underTriagePenal
 	if underTriagePenalty <= 0 {
 		underTriagePenalty = 3.0
 	}
-	ordered := make([]Sample, len(samples))
-	copy(ordered, samples)
-	sort.SliceStable(ordered, func(i, j int) bool {
-		if ordered[i].ConfirmedAt.Equal(ordered[j].ConfirmedAt) {
-			return ordered[i].TicketID < ordered[j].TicketID
-		}
-		return ordered[i].ConfirmedAt.Before(ordered[j].ConfirmedAt)
-	})
-
-	splitIdx := int(math.Round(float64(len(ordered)) * 0.7))
-	if splitIdx < 7 {
-		splitIdx = 7
-	}
-	if len(ordered)-splitIdx < 3 {
-		splitIdx = len(ordered) - 3
-	}
-	train := ordered[:splitIdx]
-	val := ordered[splitIdx:]
-
-	weightCandidates := buildWeightCandidates(baseline.Weights)
-	thresholdCandidates := buildThresholdCandidates(baseline.Thresholds)
-	overrideCandidates := [2]bool{true, false}
-
-	bestPolicy := baseline
-	bestEval, err := Evaluate(train, baseline, underTriagePenalty)
+	ordered, train, val := chronologicalSplit(samples)
+	bestPolicy, bestEval, err := searchBestPolicy(train, baseline, underTriagePenalty)
 	if err != nil {
 		return OptimizationResult{}, err
-	}
-
-	for _, w := range weightCandidates {
-		for _, t := range thresholdCandidates {
-			for _, ov := range overrideCandidates {
-				cand := ticket.SeverityPolicy{
-					Weights:        w,
-					Thresholds:     t,
-					SafetyOverride: ov,
-				}
-				ev, err := Evaluate(train, cand, underTriagePenalty)
-				if err != nil {
-					continue
-				}
-				if isBetterCandidate(ev, cand, bestEval, bestPolicy, baseline) {
-					bestPolicy = cand
-					bestEval = ev
-				}
-			}
-		}
 	}
 
 	trainBase, err := Evaluate(train, baseline, underTriagePenalty)
@@ -106,6 +63,48 @@ func Optimize(samples []Sample, baseline ticket.SeverityPolicy, underTriagePenal
 		ValRecommended:    valBest,
 		AllComparison:     allComp,
 	}, nil
+}
+
+func chronologicalSplit(samples []Sample) (ordered, train, val []Sample) {
+	ordered = make([]Sample, len(samples))
+	copy(ordered, samples)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].ConfirmedAt.Equal(ordered[j].ConfirmedAt) {
+			return ordered[i].TicketID < ordered[j].TicketID
+		}
+		return ordered[i].ConfirmedAt.Before(ordered[j].ConfirmedAt)
+	})
+	splitIdx := int(math.Round(float64(len(ordered)) * 0.7))
+	if splitIdx < 7 {
+		splitIdx = 7
+	}
+	if len(ordered)-splitIdx < 3 {
+		splitIdx = len(ordered) - 3
+	}
+	return ordered, ordered[:splitIdx], ordered[splitIdx:]
+}
+
+func searchBestPolicy(train []Sample, baseline ticket.SeverityPolicy, underTriagePenalty float64) (ticket.SeverityPolicy, EvaluationMetrics, error) {
+	weightCandidates := buildWeightCandidates(baseline.Weights)
+	thresholdCandidates := buildThresholdCandidates(baseline.Thresholds)
+	bestPolicy := baseline
+	bestEval, err := Evaluate(train, baseline, underTriagePenalty)
+	if err != nil {
+		return ticket.SeverityPolicy{}, EvaluationMetrics{}, err
+	}
+	for _, w := range weightCandidates {
+		for _, t := range thresholdCandidates {
+			for _, ov := range [2]bool{true, false} {
+				cand := ticket.SeverityPolicy{Weights: w, Thresholds: t, SafetyOverride: ov}
+				ev, err := Evaluate(train, cand, underTriagePenalty)
+				if err == nil && isBetterCandidate(ev, cand, bestEval, bestPolicy, baseline) {
+					bestPolicy = cand
+					bestEval = ev
+				}
+			}
+		}
+	}
+	return bestPolicy, bestEval, nil
 }
 
 func isBetterCandidate(ev EvaluationMetrics, cand EvaluationMetricsPolicy, bestEv EvaluationMetrics, bestCand, baseline ticket.SeverityPolicy) bool {

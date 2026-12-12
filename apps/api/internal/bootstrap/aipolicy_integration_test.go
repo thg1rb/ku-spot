@@ -125,10 +125,11 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 	for i := range 12 {
 		sev := "MEDIUM"
 		safety, impact, scope, urgency := 1, 2, 1, 1
-		if i%3 == 0 {
+		switch i % 3 {
+		case 0:
 			sev = "CRITICAL"
 			safety, impact, scope, urgency = 3, 2, 2, 2
-		} else if i%3 == 1 {
+		case 1:
 			sev = "HIGH"
 			safety, impact, scope, urgency = 1, 3, 2, 2
 		}

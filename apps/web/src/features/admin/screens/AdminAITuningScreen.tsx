@@ -111,6 +111,7 @@ function policiesEqual(a: SeverityPolicy, b: SeverityPolicy): boolean {
 export default function AdminAITuningScreen() {
   const [state, setState] = useState<AIPolicyState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [draft, setDraft] = useState<SeverityPolicy>(PRESETS[0].policy);
   const [note, setNote] = useState("");
   const [penalty, setPenalty] = useState(3);
@@ -119,29 +120,43 @@ export default function AdminAITuningScreen() {
   const [formError, setFormError] = useState<string | null>(null);
   const action = useActionFeedback();
 
-  async function load() {
+  useEffect(() => {
+    const controller = new AbortController();
+    getAIPolicyState(controller.signal)
+      .then((data) => {
+        setLoadError(null);
+        setState(data);
+        setDraft(data.activePolicy.policy);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setLoadError(err instanceof ApiError ? err.message : "ไม่สามารถโหลดข้อมูลนโยบาย AI ได้");
+      });
+    return () => controller.abort();
+  }, [reloadTick]);
+
+  function reload() {
     setLoadError(null);
-    try {
-      const data = await getAIPolicyState();
-      setState(data);
-      setDraft(data.activePolicy.policy);
-    } catch (err) {
-      setLoadError(err instanceof ApiError ? err.message : "ไม่สามารถโหลดข้อมูลนโยบาย AI ได้");
-    }
+    setReloadTick((t) => t + 1);
   }
 
-  useEffect(() => {
-    void load();
-  }, []);
-
-  const weightSum = useMemo(() => {
-    const w = draft.weights;
-    return w.safetyRisk + w.operationalImpact + w.affectedScope + w.urgency;
-  }, [draft.weights]);
-
-  const draftError = validateDraft(draft);
-  const canOptimize = (state?.confirmedSampleCount ?? 0) >= (state?.minOptimizeSamples ?? 10);
-  const hasChanges = state ? !policiesEqual(draft, state.activePolicy.policy) : false;
+  function runPolicyAction<T>(
+    fallbackMsg: string,
+    task: () => Promise<T>,
+    onSuccess: (result: T) => void,
+  ) {
+    setFormError(null);
+    void action.run(
+      () =>
+        task().catch((err) => {
+          setFormError(err instanceof ApiError ? err.message : fallbackMsg);
+          return null;
+        }),
+      (res) => {
+        if (res) onSuccess(res);
+      },
+    );
+  }
 
   if (loadError) {
     return (
@@ -152,7 +167,7 @@ export default function AdminAITuningScreen() {
         />
         <ErrorNotice message={loadError} />
         <div>
-          <Button onClick={() => void load()}>ลองอีกครั้ง</Button>
+          <Button onClick={reload}>ลองอีกครั้ง</Button>
         </div>
       </div>
     );
@@ -166,6 +181,8 @@ export default function AdminAITuningScreen() {
       </div>
     );
   }
+
+  const draftError = validateDraft(draft);
 
   return (
     <div className="grid min-w-0 gap-6">
@@ -181,315 +198,338 @@ export default function AdminAITuningScreen() {
         </Badge>
       </AdminPageHeader>
 
-      <Card className="min-w-0 border-l-4 border-l-primary">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Sparkles size={18} className="text-primary" aria-hidden="true" />
-            1. ค้นหาค่าที่เหมาะสมอัตโนมัติ (แนะนำ)
-          </CardTitle>
-          <CardDescription>
-            ระบบจะวิเคราะห์จากเรื่องที่ผู้ตรวจสอบยืนยันแล้ว
-            เพื่อแนะนำค่าน้ำหนักและเกณฑ์ที่ตรงกับการตัดสินใจจริงมากที่สุดโดยไม่แก้ไขข้อมูลเก่า
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="grid gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">
-                ระดับความเข้มงวดเมื่อทำนายต่ำกว่าความจริง (เช่น มองข้ามเรื่อง CRITICAL)
-              </span>
-              <div className="flex flex-wrap gap-2" role="group" aria-label="ระดับความเข้มงวด">
-                {PENALTY_MODES.map((mode) => (
-                  <Button
-                    key={mode.value}
-                    type="button"
-                    size="sm"
-                    variant={penalty === mode.value ? "default" : "outline"}
-                    onClick={() => setPenalty(mode.value)}
-                  >
-                    {mode.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
+      <OptimizePolicyCard
+        state={state}
+        penalty={penalty}
+        pending={action.pending}
+        onPenaltyChange={setPenalty}
+        onOptimize={() =>
+          runPolicyAction(
+            "ค้นหาค่าไม่สำเร็จ",
+            () => optimizeAIPolicy({ underTriagePenalty: penalty }),
+            (res) => {
+              setDraft(res.recommendedPolicy);
+              setOptimization(res);
+              setComparison(res.allComparison);
+              toast.success("พบค่าพารามิเตอร์ที่เหมาะสมที่สุดแล้ว — ตรวจสอบผลด้านล่างก่อนบันทึก");
+            },
+          )
+        }
+      />
 
-            <Button
-              type="button"
-              disabled={action.pending || !canOptimize}
-              onClick={() => {
-                setFormError(null);
-                void action.run(
-                  () =>
-                    optimizeAIPolicy({ underTriagePenalty: penalty }).catch((err) => {
-                      setFormError(err instanceof ApiError ? err.message : "ค้นหาค่าไม่สำเร็จ");
-                      return null;
-                    }),
-                  (res) => {
-                    if (!res) return;
-                    setDraft(res.recommendedPolicy);
-                    setOptimization(res);
-                    setComparison(res.allComparison);
-                    toast.success("พบค่าพารามิเตอร์ที่เหมาะสมที่สุดแล้ว — ตรวจสอบผลด้านล่างก่อนบันทึก");
-                  },
-                );
-              }}
-            >
-              <Sparkles size={16} aria-hidden="true" />
-              <ActionLabel pending={action.pending}>หาค่าที่เหมาะสมอัตโนมัติ</ActionLabel>
-            </Button>
-          </div>
-
-          {!canOptimize && (
-            <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
-              ต้องมีเรื่องที่ผู้ตรวจสอบยืนยันแล้วอย่างน้อย {state.minOptimizeSamples} เรื่องเพื่อใช้โหมดค้นหาค่าอัตโนมัติ
-              (ปัจจุบันมี {state.confirmedSampleCount} เรื่อง — คุณยังสามารถทดลองปรับค่าและกดจำลองผลด้านล่างได้)
-            </p>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card className="min-w-0">
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <CardTitle className="flex items-center gap-2">
-                <SlidersHorizontal size={18} className="text-primary" aria-hidden="true" />
-                2. ปรับแต่งค่าน้ำหนักและเกณฑ์คะแนนด้วยตนเอง
-              </CardTitle>
-              <CardDescription>
-                เลือกชุดค่าตั้งต้นหรือเลื่อนปรับค่าทีละส่วน จากนั้นกด &ldquo;จำลองผล&rdquo; เพื่อดูผลเปรียบเทียบ
-              </CardDescription>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {PRESETS.map((preset) => (
-                <Button
-                  key={preset.id}
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setDraft(preset.policy);
-                    setFormError(null);
-                  }}
-                >
-                  {preset.label}
-                </Button>
-              ))}
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="grid gap-6">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <WeightSlider
-              id="w-safety"
-              label="ความปลอดภัย (Safety Risk)"
-              hint="ความเสี่ยงต่อชีวิต ร่างกาย ไฟฟ้า รั่วไหล"
-              value={draft.weights.safetyRisk}
-              weightSum={weightSum}
-              onChange={(val) =>
-                setDraft((prev) => ({ ...prev, weights: { ...prev.weights, safetyRisk: val } }))
-              }
-            />
-            <WeightSlider
-              id="w-impact"
-              label="ผลกระทบการดำเนินงาน"
-              hint="การหยุดชะงักของการเรียนการสอนหรือระบบอาคาร"
-              value={draft.weights.operationalImpact}
-              weightSum={weightSum}
-              onChange={(val) =>
-                setDraft((prev) => ({
-                  ...prev,
-                  weights: { ...prev.weights, operationalImpact: val },
-                }))
-              }
-            />
-            <WeightSlider
-              id="w-scope"
-              label="ขอบเขตผู้ได้รับผลกระทบ"
-              hint="จำนวนคน พื้นที่ หรืออาคารที่ได้รับผลกระทบ"
-              value={draft.weights.affectedScope}
-              weightSum={weightSum}
-              onChange={(val) =>
-                setDraft((prev) => ({ ...prev, weights: { ...prev.weights, affectedScope: val } }))
-              }
-            />
-            <WeightSlider
-              id="w-urgency"
-              label="ความเร่งด่วน (Urgency)"
-              hint="ความจำเป็นที่ต้องเข้าแก้ไขทันที"
-              value={draft.weights.urgency}
-              weightSum={weightSum}
-              onChange={(val) =>
-                setDraft((prev) => ({ ...prev, weights: { ...prev.weights, urgency: val } }))
-              }
-            />
-          </div>
-
-          <div className="grid gap-4 rounded-lg border border-border bg-muted/20 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-sm font-medium">แถบเกณฑ์แบ่งระดับความรุนแรง (คะแนน 0.00 – 3.00)</p>
-                <p className="text-xs text-muted-foreground">
-                  คะแนนรวมที่คำนวณได้จะถูกเทียบกับเกณฑ์ทั้ง 3 จุดนี้
-                </p>
-              </div>
-              <ScoreScaleBar thresholds={draft.thresholds} />
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-3">
-              <ThresholdField
-                id="t-medium"
-                label="เกณฑ์ MEDIUM (มากกว่า 0)"
-                value={draft.thresholds.medium}
-                onChange={(val) =>
-                  setDraft((prev) => ({ ...prev, thresholds: { ...prev.thresholds, medium: val } }))
-                }
-              />
-              <ThresholdField
-                id="t-high"
-                label="เกณฑ์ HIGH"
-                value={draft.thresholds.high}
-                onChange={(val) =>
-                  setDraft((prev) => ({ ...prev, thresholds: { ...prev.thresholds, high: val } }))
-                }
-              />
-              <ThresholdField
-                id="t-critical"
-                label="เกณฑ์ CRITICAL (≤ 3.0)"
-                value={draft.thresholds.critical}
-                onChange={(val) =>
-                  setDraft((prev) => ({
-                    ...prev,
-                    thresholds: { ...prev.thresholds, critical: val },
-                  }))
-                }
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border px-4 py-3">
-            <Label className="min-h-10 cursor-pointer">
-              <Switch
-                checked={draft.safetyOverride}
-                onCheckedChange={(checked) =>
-                  setDraft((prev) => ({ ...prev, safetyOverride: checked }))
-                }
-              />
-              <span>Safety Override: หากปัจจัยความปลอดภัย = 3 ให้จัดเป็น CRITICAL ทันที</span>
-            </Label>
-            <div className="flex flex-wrap items-center gap-2">
-              {hasChanges && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setDraft(state.activePolicy.policy);
-                    setFormError(null);
-                  }}
-                >
-                  คืนค่าตามที่ใช้อยู่ (v{state.activePolicy.version})
-                </Button>
-              )}
-              <Button
-                type="button"
-                variant="outline"
-                disabled={action.pending || !!draftError}
-                onClick={() => {
-                  setFormError(null);
-                  void action.run(
-                    () =>
-                      simulateAIPolicy({ ...draft, underTriagePenalty: penalty }).catch((err) => {
-                        setFormError(err instanceof ApiError ? err.message : "จำลองผลไม่สำเร็จ");
-                        return null;
-                      }),
-                    (res) => {
-                      if (!res) return;
-                      setOptimization(null);
-                      setComparison(res);
-                    },
-                  );
-                }}
-              >
-                <Play size={16} aria-hidden="true" />
-                <ActionLabel pending={action.pending}>จำลองผล (Simulate)</ActionLabel>
-              </Button>
-            </div>
-          </div>
-
-          {(draftError || formError) && <ErrorNotice message={draftError ?? formError ?? ""} />}
-
-          <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-[1fr_auto] sm:items-end">
-            <Field>
-              <FieldLabel htmlFor="policy-note">
-                3. หมายเหตุก่อนบันทึกใช้งานจริง (ไม่บังคับ)
-                {!hasChanges && (
-                  <span className="ml-2 text-xs font-normal text-muted-foreground">
-                    · ค่าตรงกับเวอร์ชันปัจจุบัน
-                  </span>
-                )}
-              </FieldLabel>
-              <Input
-                id="policy-note"
-                placeholder="เช่น ปรับเพิ่มน้ำหนักความปลอดภัยตามสถิติเดือนธันวาคม"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            </Field>
-            <Button
-              type="button"
-              disabled={action.pending || !!draftError}
-              onClick={() => {
-                setFormError(null);
-                void action.run(
-                  () =>
-                    applyAIPolicy({
-                      ...draft,
-                      note: note.trim() || undefined,
-                      metricsSnapshot: comparison?.candidateMetrics,
-                    }).catch((err) => {
-                      setFormError(err instanceof ApiError ? err.message : "บันทึกนโยบายไม่สำเร็จ");
-                      return null;
-                    }),
-                  (res) => {
-                    if (!res) return;
-                    toast.success(`บันทึกและเปิดใช้งานนโยบาย v${res.version} แล้ว`);
-                    setNote("");
-                    void load();
-                  },
-                );
-              }}
-            >
-              <CheckCircle2 size={16} aria-hidden="true" />
-              <ActionLabel pending={action.pending}>บันทึกและใช้งานจริง</ActionLabel>
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+      <ManualTuningCard
+        state={state}
+        draft={draft}
+        note={note}
+        draftError={draftError}
+        formError={formError}
+        pending={action.pending}
+        onDraftChange={(next) => {
+          setDraft(next);
+          setFormError(null);
+        }}
+        onNoteChange={setNote}
+        onSimulate={() =>
+          runPolicyAction(
+            "จำลองผลไม่สำเร็จ",
+            () => simulateAIPolicy({ ...draft, underTriagePenalty: penalty }),
+            (res) => {
+              setOptimization(null);
+              setComparison(res);
+            },
+          )
+        }
+        onApply={() =>
+          runPolicyAction(
+            "บันทึกนโยบายไม่สำเร็จ",
+            () =>
+              applyAIPolicy({
+                ...draft,
+                note: note.trim() || undefined,
+                metricsSnapshot: comparison?.candidateMetrics,
+              }),
+            (res) => {
+              toast.success(`บันทึกและเปิดใช้งานนโยบาย v${res.version} แล้ว`);
+              setNote("");
+              reload();
+            },
+          )
+        }
+      />
 
       {comparison && <AIPolicyResults comparison={comparison} optimization={optimization} />}
 
       <PolicyHistoryCard
         history={state.history}
         pending={action.pending}
-        onActivate={(record) => {
-          setFormError(null);
-          void action.run(
-            () =>
-              activateAIPolicy(record.id).catch((err) => {
-                setFormError(err instanceof ApiError ? err.message : "สลับเวอร์ชันไม่สำเร็จ");
-                return null;
-              }),
+        onActivate={(record) =>
+          runPolicyAction(
+            "สลับเวอร์ชันไม่สำเร็จ",
+            () => activateAIPolicy(record.id),
             (res) => {
-              if (!res) return;
               toast.success(`สลับกลับไปใช้นโยบาย v${res.version} แล้ว`);
-              void load();
+              reload();
             },
-          );
-        }}
+          )
+        }
       />
     </div>
+  );
+}
+
+function OptimizePolicyCard({
+  state,
+  penalty,
+  pending,
+  onPenaltyChange,
+  onOptimize,
+}: {
+  state: AIPolicyState;
+  penalty: number;
+  pending: boolean;
+  onPenaltyChange: (value: number) => void;
+  onOptimize: () => void;
+}) {
+  const canOptimize = state.confirmedSampleCount >= state.minOptimizeSamples;
+  return (
+    <Card className="min-w-0 border-l-4 border-l-primary">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Sparkles size={18} className="text-primary" aria-hidden="true" />
+          1. ค้นหาค่าที่เหมาะสมอัตโนมัติ (แนะนำ)
+        </CardTitle>
+        <CardDescription>
+          ระบบจะวิเคราะห์จากเรื่องที่ผู้ตรวจสอบยืนยันแล้ว
+          เพื่อแนะนำค่าน้ำหนักและเกณฑ์ที่ตรงกับการตัดสินใจจริงมากที่สุดโดยไม่แก้ไขข้อมูลเก่า
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="grid gap-1.5">
+            <span className="text-xs font-medium text-muted-foreground">
+              ระดับความเข้มงวดเมื่อทำนายต่ำกว่าความจริง (เช่น มองข้ามเรื่อง CRITICAL)
+            </span>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="ระดับความเข้มงวด">
+              {PENALTY_MODES.map((mode) => (
+                <Button
+                  key={mode.value}
+                  type="button"
+                  size="sm"
+                  variant={penalty === mode.value ? "default" : "outline"}
+                  onClick={() => onPenaltyChange(mode.value)}
+                >
+                  {mode.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+
+          <Button type="button" disabled={pending || !canOptimize} onClick={onOptimize}>
+            <Sparkles size={16} aria-hidden="true" />
+            <ActionLabel pending={pending}>หาค่าที่เหมาะสมอัตโนมัติ</ActionLabel>
+          </Button>
+        </div>
+
+        {!canOptimize && (
+          <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+            ต้องมีเรื่องที่ผู้ตรวจสอบยืนยันแล้วอย่างน้อย {state.minOptimizeSamples} เรื่องเพื่อใช้โหมดค้นหาค่าอัตโนมัติ
+            (ปัจจุบันมี {state.confirmedSampleCount} เรื่อง — คุณยังสามารถทดลองปรับค่าและกดจำลองผลด้านล่างได้)
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function ManualTuningCard({
+  state,
+  draft,
+  note,
+  draftError,
+  formError,
+  pending,
+  onDraftChange,
+  onNoteChange,
+  onSimulate,
+  onApply,
+}: {
+  state: AIPolicyState;
+  draft: SeverityPolicy;
+  note: string;
+  draftError: string | null;
+  formError: string | null;
+  pending: boolean;
+  onDraftChange: (next: SeverityPolicy) => void;
+  onNoteChange: (note: string) => void;
+  onSimulate: () => void;
+  onApply: () => void;
+}) {
+  const weightSum = useMemo(() => {
+    const w = draft.weights;
+    return w.safetyRisk + w.operationalImpact + w.affectedScope + w.urgency;
+  }, [draft.weights]);
+
+  const hasChanges = !policiesEqual(draft, state.activePolicy.policy);
+  const updateWeight = (key: keyof SeverityPolicy["weights"], val: number) =>
+    onDraftChange({ ...draft, weights: { ...draft.weights, [key]: val } });
+  const updateThreshold = (key: keyof SeverityPolicy["thresholds"], val: number) =>
+    onDraftChange({ ...draft, thresholds: { ...draft.thresholds, [key]: val } });
+
+  return (
+    <Card className="min-w-0">
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <SlidersHorizontal size={18} className="text-primary" aria-hidden="true" />
+              2. ปรับแต่งค่าน้ำหนักและเกณฑ์คะแนนด้วยตนเอง
+            </CardTitle>
+            <CardDescription>
+              เลือกชุดค่าตั้งต้นหรือเลื่อนปรับค่าทีละส่วน จากนั้นกด &ldquo;จำลองผล&rdquo; เพื่อดูผลเปรียบเทียบ
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {PRESETS.map((preset) => (
+              <Button
+                key={preset.id}
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onDraftChange(preset.policy)}
+              >
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="grid gap-6">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <WeightSlider
+            id="w-safety"
+            label="ความปลอดภัย (Safety Risk)"
+            hint="ความเสี่ยงต่อชีวิต ร่างกาย ไฟฟ้า รั่วไหล"
+            value={draft.weights.safetyRisk}
+            weightSum={weightSum}
+            onChange={(val) => updateWeight("safetyRisk", val)}
+          />
+          <WeightSlider
+            id="w-impact"
+            label="ผลกระทบการดำเนินงาน"
+            hint="การหยุดชะงักของการเรียนการสอนหรือระบบอาคาร"
+            value={draft.weights.operationalImpact}
+            weightSum={weightSum}
+            onChange={(val) => updateWeight("operationalImpact", val)}
+          />
+          <WeightSlider
+            id="w-scope"
+            label="ขอบเขตผู้ได้รับผลกระทบ"
+            hint="จำนวนคน พื้นที่ หรืออาคารที่ได้รับผลกระทบ"
+            value={draft.weights.affectedScope}
+            weightSum={weightSum}
+            onChange={(val) => updateWeight("affectedScope", val)}
+          />
+          <WeightSlider
+            id="w-urgency"
+            label="ความเร่งด่วน (Urgency)"
+            hint="ความจำเป็นที่ต้องเข้าแก้ไขทันที"
+            value={draft.weights.urgency}
+            weightSum={weightSum}
+            onChange={(val) => updateWeight("urgency", val)}
+          />
+        </div>
+
+        <div className="grid gap-4 rounded-lg border border-border bg-muted/20 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-medium">แถบเกณฑ์แบ่งระดับความรุนแรง (คะแนน 0.00 – 3.00)</p>
+              <p className="text-xs text-muted-foreground">
+                คะแนนรวมที่คำนวณได้จะถูกเทียบกับเกณฑ์ทั้ง 3 จุดนี้
+              </p>
+            </div>
+            <ScoreScaleBar thresholds={draft.thresholds} />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            <ThresholdField
+              id="t-medium"
+              label="เกณฑ์ MEDIUM (มากกว่า 0)"
+              value={draft.thresholds.medium}
+              onChange={(val) => updateThreshold("medium", val)}
+            />
+            <ThresholdField
+              id="t-high"
+              label="เกณฑ์ HIGH"
+              value={draft.thresholds.high}
+              onChange={(val) => updateThreshold("high", val)}
+            />
+            <ThresholdField
+              id="t-critical"
+              label="เกณฑ์ CRITICAL (≤ 3.0)"
+              value={draft.thresholds.critical}
+              onChange={(val) => updateThreshold("critical", val)}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border px-4 py-3">
+          <Label className="min-h-10 cursor-pointer">
+            <Switch
+              checked={draft.safetyOverride}
+              onCheckedChange={(checked) => onDraftChange({ ...draft, safetyOverride: checked })}
+            />
+            <span>Safety Override: หากปัจจัยความปลอดภัย = 3 ให้จัดเป็น CRITICAL ทันที</span>
+          </Label>
+          <div className="flex flex-wrap items-center gap-2">
+            {hasChanges && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => onDraftChange(state.activePolicy.policy)}
+              >
+                คืนค่าตามที่ใช้อยู่ (v{state.activePolicy.version})
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending || !!draftError}
+              onClick={onSimulate}
+            >
+              <Play size={16} aria-hidden="true" />
+              <ActionLabel pending={pending}>จำลองผล (Simulate)</ActionLabel>
+            </Button>
+          </div>
+        </div>
+
+        {(draftError || formError) && <ErrorNotice message={draftError ?? formError ?? ""} />}
+
+        <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-[1fr_auto] sm:items-end">
+          <Field>
+            <FieldLabel htmlFor="policy-note">
+              3. หมายเหตุก่อนบันทึกใช้งานจริง (ไม่บังคับ)
+              {!hasChanges && (
+                <span className="ml-2 text-xs font-normal text-muted-foreground">
+                  · ค่าตรงกับเวอร์ชันปัจจุบัน
+                </span>
+              )}
+            </FieldLabel>
+            <Input
+              id="policy-note"
+              placeholder="เช่น ปรับเพิ่มน้ำหนักความปลอดภัยตามสถิติเดือนธันวาคม"
+              value={note}
+              onChange={(e) => onNoteChange(e.target.value)}
+            />
+          </Field>
+          <Button type="button" disabled={pending || !!draftError} onClick={onApply}>
+            <CheckCircle2 size={16} aria-hidden="true" />
+            <ActionLabel pending={pending}>บันทึกและใช้งานจริง</ActionLabel>
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

@@ -73,7 +73,7 @@ func TestOptimizeImprovesAlignmentChronologically(t *testing.T) {
 		{SafetyRisk: 1, OperationalImpact: 1, AffectedScope: 1, Urgency: 1},
 	}
 
-	var samples []Sample
+	samples := make([]Sample, 0, 20)
 	for i := range 20 {
 		f := factorsList[i%len(factorsList)]
 		assessed, err := ticket.ComputeSeverity(f, targetPolicy)

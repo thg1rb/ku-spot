@@ -40,17 +40,26 @@ type applyBody struct {
 
 func Register(api fiber.Router, service *application.Service, auth *identity.Handler) {
 	group := api.Group("/admin/ai-policies", auth.OptionalAuth, identity.RequireExclusiveAdmin)
+	group.Get("", getStateHandler(service))
+	group.Post("/simulate", simulateHandler(service))
+	group.Post("/optimize", optimizeHandler(service))
+	group.Post("", applyHandler(service))
+	group.Post("/:id/activate", activateHandler(service))
+}
 
-	group.Get("", func(c fiber.Ctx) error {
+func getStateHandler(service *application.Service) fiber.Handler {
+	return func(c fiber.Ctx) error {
 		user, _ := identity.Actor(c)
 		state, err := service.GetState(c.Context(), toAdminActor(user))
 		if err != nil {
 			return err
 		}
 		return c.JSON(state)
-	})
+	}
+}
 
-	group.Post("/simulate", func(c fiber.Ctx) error {
+func simulateHandler(service *application.Service) fiber.Handler {
+	return func(c fiber.Ctx) error {
 		user, _ := identity.Actor(c)
 		var body simulateBody
 		if err := decodeJSON(c.Body(), &body); err != nil {
@@ -70,9 +79,11 @@ func Register(api fiber.Router, service *application.Service, auth *identity.Han
 			return err
 		}
 		return c.JSON(res)
-	})
+	}
+}
 
-	group.Post("/optimize", func(c fiber.Ctx) error {
+func optimizeHandler(service *application.Service) fiber.Handler {
+	return func(c fiber.Ctx) error {
 		user, _ := identity.Actor(c)
 		var body optimizeBody
 		if len(bytes.TrimSpace(c.Body())) > 0 {
@@ -89,9 +100,11 @@ func Register(api fiber.Router, service *application.Service, auth *identity.Han
 			return err
 		}
 		return c.JSON(res)
-	})
+	}
+}
 
-	group.Post("", func(c fiber.Ctx) error {
+func applyHandler(service *application.Service) fiber.Handler {
+	return func(c fiber.Ctx) error {
 		user, _ := identity.Actor(c)
 		var body applyBody
 		if err := decodeJSON(c.Body(), &body); err != nil {
@@ -110,9 +123,11 @@ func Register(api fiber.Router, service *application.Service, auth *identity.Han
 			return err
 		}
 		return c.Status(fiber.StatusCreated).JSON(saved)
-	})
+	}
+}
 
-	group.Post("/:id/activate", func(c fiber.Ctx) error {
+func activateHandler(service *application.Service) fiber.Handler {
+	return func(c fiber.Ctx) error {
 		user, _ := identity.Actor(c)
 		id, err := uuid.Parse(c.Params("id"))
 		if err != nil {
@@ -123,7 +138,7 @@ func Register(api fiber.Router, service *application.Service, auth *identity.Han
 			return err
 		}
 		return c.JSON(activated)
-	})
+	}
 }
 
 func toAdminActor(user identityDomain.User) application.AdminActor {

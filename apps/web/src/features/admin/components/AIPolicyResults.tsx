@@ -105,57 +105,61 @@ export function AIPolicyResults({
       </Card>
 
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
-        <ConfusionMatrixCard title="Confusion Matrix — นโยบายที่ทดลอง" metrics={cand} />
-        <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle>ตัวอย่างเรื่องที่ระดับความรุนแรงเปลี่ยน</CardTitle>
-            <CardDescription>แสดงสูงสุด 25 เรื่องแรกที่ผลทำนายเปลี่ยนเมื่อเทียบกับนโยบายปัจจุบัน</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {comparison.sampleDiffs.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                ไม่มีเรื่องที่เปลี่ยนระดับความรุนแรงภายใต้ค่าพารามิเตอร์นี้
-              </p>
-            ) : (
-              <div className="max-h-72 overflow-y-auto rounded-md border border-border">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>เลขเรื่อง</TableHead>
-                      <TableHead>ยืนยันจริง</TableHead>
-                      <TableHead>ผลทำนาย</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {comparison.sampleDiffs.map((diff) => (
-                      <TableRow key={diff.ticketNumber}>
-                        <TableCell className="font-medium tabular-nums">
-                          {diff.ticketNumber}
-                        </TableCell>
-                        <TableCell>
-                          <SeverityBadge level={diff.confirmedSeverity} />
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <SeverityBadge level={diff.baselinePredicted} />
-                            <ArrowRight
-                              size={14}
-                              className="text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                            <SeverityBadge level={diff.candidatePredicted} />
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+        <ConfusionMatrixCard title="ตารางเปรียบเทียบผลจริง vs ค่าที่ทำนาย" metrics={cand} />
+        <ChangedSamplesCard diffs={comparison.sampleDiffs} />
       </div>
     </div>
+  );
+}
+
+function ChangedSamplesCard({ diffs }: { diffs: SimulationComparison["sampleDiffs"] }) {
+  return (
+    <Card className="min-w-0">
+      <CardHeader>
+        <CardTitle>ตัวอย่างเรื่องที่ระดับความรุนแรงเปลี่ยน</CardTitle>
+        <CardDescription>แสดงสูงสุด 25 เรื่องแรกที่ผลทำนายเปลี่ยนเมื่อเทียบกับนโยบายปัจจุบัน</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {diffs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            ไม่มีเรื่องที่เปลี่ยนระดับความรุนแรงภายใต้ค่าพารามิเตอร์นี้
+          </p>
+        ) : (
+          <div className="max-h-72 overflow-y-auto rounded-md border border-border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>เลขเรื่อง</TableHead>
+                  <TableHead>ยืนยันจริง</TableHead>
+                  <TableHead>ผลทำนาย</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {diffs.map((diff) => (
+                  <TableRow key={diff.ticketNumber}>
+                    <TableCell className="font-medium tabular-nums">{diff.ticketNumber}</TableCell>
+                    <TableCell>
+                      <SeverityBadge level={diff.confirmedSeverity} />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <SeverityBadge level={diff.baselinePredicted} />
+                        <ArrowRight
+                          size={14}
+                          className="text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                        <SeverityBadge level={diff.candidatePredicted} />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

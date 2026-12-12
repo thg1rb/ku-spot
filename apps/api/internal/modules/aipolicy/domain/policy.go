@@ -137,12 +137,8 @@ func Evaluate(samples []Sample, policy ticket.SeverityPolicy, underTriagePenalty
 		underTriagePenalty = 3.0
 	}
 	var matrix [4][4]int
-	exact := 0
-	under := 0
-	criticalUnder := 0
-	over := 0
-	weightedScoreSum := 0.0
-	maxPossibleScore := 0.0
+	var exact, under, criticalUnder, over int
+	var weightedScoreSum, maxPossibleScore float64
 
 	for _, s := range samples {
 		res, err := ticket.ComputeSeverity(s.Factors, policy)
@@ -153,50 +149,24 @@ func Evaluate(samples []Sample, policy ticket.SeverityPolicy, underTriagePenalty
 		predIdx := severityRank(res.Level)
 		matrix[actualIdx][predIdx]++
 
-		itemWeight := 1.0
-		if actualIdx == 3 {
-			itemWeight = underTriagePenalty
-		} else if actualIdx == 2 {
-			itemWeight = 1.0 + (underTriagePenalty-1.0)*0.5
-		}
+		itemWeight, earned, outcome := scoreOutcome(actualIdx, predIdx, underTriagePenalty)
 		maxPossibleScore += itemWeight
-
-		switch {
-		case predIdx == actualIdx:
+		weightedScoreSum += earned
+		switch outcome {
+		case 0:
 			exact++
-			weightedScoreSum += itemWeight
-		case predIdx > actualIdx:
+		case 1:
 			over++
-			// Over-predicting by 1 tier is a mild penalty; by 2+ tiers is stronger.
-			if predIdx-actualIdx == 1 {
-				weightedScoreSum += itemWeight * 0.65
-			} else {
-				weightedScoreSum += itemWeight * 0.25
-			}
-		default:
+		case -1:
 			under++
 			if actualIdx == 3 {
 				criticalUnder++
 			}
-			// Under-predicting by 1 tier gets a small partial credit; >=2 tiers gets 0.
-			if actualIdx-predIdx == 1 {
-				weightedScoreSum += 0.2
-			}
 		}
-	}
-
-	confusion := make([]ConfusionRow, 4)
-	for i, actual := range SeverityLevels {
-		predMap := make(map[string]int, 4)
-		for j, pred := range SeverityLevels {
-			predMap[string(pred)] = matrix[i][j]
-		}
-		confusion[i] = ConfusionRow{Actual: actual, Predicted: predMap}
 	}
 
 	n := len(samples)
-	acc := 0.0
-	weighted := 0.0
+	acc, weighted := 0.0, 0.0
 	if n > 0 {
 		acc = round4(float64(exact) / float64(n))
 	}
@@ -213,8 +183,44 @@ func Evaluate(samples []Sample, policy ticket.SeverityPolicy, underTriagePenalty
 		UnderTriageCount:         under,
 		CriticalUnderTriageCount: criticalUnder,
 		OverTriageCount:          over,
-		ConfusionMatrix:          confusion,
+		ConfusionMatrix:          buildConfusionMatrix(matrix),
 	}, nil
+}
+
+func scoreOutcome(actualIdx, predIdx int, underTriagePenalty float64) (itemWeight, earned float64, outcome int) {
+	itemWeight = 1.0
+	switch actualIdx {
+	case 3:
+		itemWeight = underTriagePenalty
+	case 2:
+		itemWeight = 1.0 + (underTriagePenalty-1.0)*0.5
+	}
+	switch {
+	case predIdx == actualIdx:
+		return itemWeight, itemWeight, 0
+	case predIdx > actualIdx:
+		if predIdx-actualIdx == 1 {
+			return itemWeight, itemWeight * 0.65, 1
+		}
+		return itemWeight, itemWeight * 0.25, 1
+	default:
+		if actualIdx-predIdx == 1 {
+			return itemWeight, 0.2, -1
+		}
+		return itemWeight, 0, -1
+	}
+}
+
+func buildConfusionMatrix(matrix [4][4]int) []ConfusionRow {
+	confusion := make([]ConfusionRow, 4)
+	for i, actual := range SeverityLevels {
+		predMap := make(map[string]int, 4)
+		for j, pred := range SeverityLevels {
+			predMap[string(pred)] = matrix[i][j]
+		}
+		confusion[i] = ConfusionRow{Actual: actual, Predicted: predMap}
+	}
+	return confusion
 }
 
 func computeMacroF1(matrix [4][4]int) float64 {
