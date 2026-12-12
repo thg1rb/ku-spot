@@ -5441,12 +5441,14 @@ components:
         critical: {type: string, maxLength: 400}
     SeverityPolicy:
       type: object
-      required: [weights, thresholds, safetyOverride]
+      required: [weights, thresholds, safetyOverride, departmentMinConfidence, maxRecommendedDepartments]
       properties:
         weights: {$ref: '#/components/schemas/SeverityWeights'}
         thresholds: {$ref: '#/components/schemas/SeverityThresholds'}
         safetyOverride: {type: boolean}
         rubric: {$ref: '#/components/schemas/SeverityRubric'}
+        departmentMinConfidence: {type: number, format: double, minimum: 0, maximum: 1}
+        maxRecommendedDepartments: {type: integer, minimum: 1, maximum: 10}
     ConfusionRow:
       type: object
       required: [actual, predicted]
@@ -5522,6 +5524,8 @@ components:
         thresholds: {$ref: '#/components/schemas/SeverityThresholds'}
         safetyOverride: {type: boolean}
         rubric: {$ref: '#/components/schemas/SeverityRubric'}
+        departmentMinConfidence: {type: number, format: double, minimum: 0, maximum: 1}
+        maxRecommendedDepartments: {type: integer, minimum: 1, maximum: 10}
         fromDate: {type: string, format: date-time, nullable: true}
         toDate: {type: string, format: date-time, nullable: true}
         underTriagePenalty: {type: number, format: double, minimum: 1, maximum: 10}
@@ -5534,5 +5538,7 @@ components:
         thresholds: {$ref: '#/components/schemas/SeverityThresholds'}
         safetyOverride: {type: boolean}
         rubric: {$ref: '#/components/schemas/SeverityRubric'}
+        departmentMinConfidence: {type: number, format: double, minimum: 0, maximum: 1}
+        maxRecommendedDepartments: {type: integer, minimum: 1, maximum: 10}
         note: {type: string, maxLength: 500}
         metricsSnapshot: {$ref: '#/components/schemas/EvaluationMetrics'}

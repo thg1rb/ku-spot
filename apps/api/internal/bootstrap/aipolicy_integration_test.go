@@ -43,9 +43,11 @@ func TestReportAIInjectsActiveSeverityPolicy(t *testing.T) {
 	defer server.Close()
 
 	custom := ticketDomain.SeverityPolicy{
-		Weights:        ticketDomain.SeverityWeights{SafetyRisk: 0.55, OperationalImpact: 0.20, AffectedScope: 0.15, Urgency: 0.10},
-		Thresholds:     ticketDomain.SeverityThresholds{Medium: 0.70, High: 1.45, Critical: 2.25},
-		SafetyOverride: false,
+		Weights:                   ticketDomain.SeverityWeights{SafetyRisk: 0.55, OperationalImpact: 0.20, AffectedScope: 0.15, Urgency: 0.10},
+		Thresholds:                ticketDomain.SeverityThresholds{Medium: 0.70, High: 1.45, Critical: 2.25},
+		SafetyOverride:            false,
+		DepartmentMinConfidence:   0.60,
+		MaxRecommendedDepartments: 2,
 		Rubric: &ticketDomain.SeverityRubric{
 			High:     "Affects main academic buildings",
 			Critical: "Immediate hazard to life or fire risk",
@@ -103,6 +105,12 @@ func TestReportAIInjectsActiveSeverityPolicy(t *testing.T) {
 		rubric, ok := body["severity_rubric"].(map[string]any)
 		if !ok || rubric["CRITICAL"] != "Immediate hazard to life or fire risk" {
 			t.Fatalf("call %d missing custom severity_rubric: %#v", i, body["severity_rubric"])
+		}
+		if body["department_min_confidence"] != 0.60 {
+			t.Fatalf("call %d expected department_min_confidence=0.60, got %#v", i, body["department_min_confidence"])
+		}
+		if body["max_recommended_departments"] != float64(2) {
+			t.Fatalf("call %d expected max_recommended_departments=2, got %#v", i, body["max_recommended_departments"])
 		}
 	}
 }
@@ -238,11 +246,15 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 		"thresholds":{"medium":0.75,"high":1.50,"critical":2.25},
 		"safetyOverride":true,
 		"rubric":{"critical":"  Exposed live electrical wire  "},
+		"departmentMinConfidence":0.55,
+		"maxRecommendedDepartments":4,
 		"note":"Calibrated from December tickets"
 	}`, admin)
 	applied.want(t, 201, `"version":2`)
 	applied.want(t, 201, `"isActive":true`)
 	applied.want(t, 201, `"critical":"Exposed live electrical wire"`)
+	applied.want(t, 201, `"departmentMinConfidence":0.55`)
+	applied.want(t, 201, `"maxRecommendedDepartments":4`)
 
 	// Audit log recorded APPLY_AI_SEVERITY_POLICY
 	send(t, app, "GET", "/api/v1/admin/audit-logs?entityType=AI_POLICY&action=APPLY_AI_SEVERITY_POLICY", "", admin).

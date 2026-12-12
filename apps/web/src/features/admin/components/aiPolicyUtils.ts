@@ -57,6 +57,14 @@ export function validateDraft(policy: SeverityPolicy): string | null {
       return "คำอธิบายเกณฑ์ความรุนแรง (Rubric) ต้องไม่เกิน 400 ตัวอักษร";
     }
   }
+  const minConf = policy.departmentMinConfidence ?? 0.45;
+  if (!Number.isFinite(minConf) || minConf < 0 || minConf > 1) {
+    return "เกณฑ์ความมั่นใจขั้นต่ำของหน่วยงานรองต้องอยู่ระหว่าง 0.00 ถึง 1.00";
+  }
+  const maxDepts = policy.maxRecommendedDepartments ?? 3;
+  if (!Number.isInteger(maxDepts) || maxDepts < 1 || maxDepts > 10) {
+    return "จำนวนหน่วยงานที่แนะนำสูงสุดต้องเป็นจำนวนเต็มระหว่าง 1 ถึง 10";
+  }
   return null;
 }
 
@@ -78,6 +86,8 @@ export function policiesEqual(a: SeverityPolicy, b: SeverityPolicy): boolean {
     normalizeRubricField(a.rubric?.low) === normalizeRubricField(b.rubric?.low) &&
     normalizeRubricField(a.rubric?.medium) === normalizeRubricField(b.rubric?.medium) &&
     normalizeRubricField(a.rubric?.high) === normalizeRubricField(b.rubric?.high) &&
-    normalizeRubricField(a.rubric?.critical) === normalizeRubricField(b.rubric?.critical)
+    normalizeRubricField(a.rubric?.critical) === normalizeRubricField(b.rubric?.critical) &&
+    eq(a.departmentMinConfidence ?? 0.45, b.departmentMinConfidence ?? 0.45) &&
+    (a.maxRecommendedDepartments ?? 3) === (b.maxRecommendedDepartments ?? 3)
   );
 }

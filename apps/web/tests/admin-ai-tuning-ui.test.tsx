@@ -210,3 +210,42 @@ it("allows editing severity rubric and sends rubric on apply", async () => {
     ),
   );
 });
+
+it("allows editing department recommendation policy fields and validates bounds", async () => {
+  mockedApi.getAIPolicyState.mockResolvedValue({
+    activePolicy: v1Record,
+    history: [v1Record],
+  });
+  mockedApi.applyAIPolicy.mockResolvedValue({
+    ...v1Record,
+    version: 2,
+    policy: {
+      ...v1Record.policy,
+      departmentMinConfidence: 0.65,
+      maxRecommendedDepartments: 5,
+    },
+  });
+
+  render(<AdminAITuningScreen />);
+  const confInput = await screen.findByLabelText(/ความมั่นใจขั้นต่ำของหน่วยงานรอง \(Min Confidence\)/);
+  const maxDeptsInput = screen.getByLabelText(/จำนวนหน่วยงานที่แนะนำสูงสุด \(Max Departments\)/);
+
+  fireEvent.change(maxDeptsInput, { target: { value: "12" } });
+  expect(screen.getByText(/จำนวนหน่วยงานที่แนะนำสูงสุดต้องเป็นจำนวนเต็มระหว่าง 1 ถึง 10/)).toBeTruthy();
+
+  fireEvent.change(confInput, { target: { value: "0.65" } });
+  fireEvent.change(maxDeptsInput, { target: { value: "5" } });
+
+  const applyBtn = screen.getByRole("button", { name: /บันทึกและใช้งานจริง/ }) as HTMLButtonElement;
+  expect(applyBtn.disabled).toBe(false);
+  fireEvent.click(applyBtn);
+
+  await waitFor(() =>
+    expect(mockedApi.applyAIPolicy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        departmentMinConfidence: 0.65,
+        maxRecommendedDepartments: 5,
+      }),
+    ),
+  );
+});

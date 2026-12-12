@@ -83,9 +83,11 @@ func TestServiceWorkflowAndAudit(t *testing.T) {
 	// Apply v2
 	applied, err := svc.Apply(t.Context(), admin, ApplyInput{
 		Policy: ticket.SeverityPolicy{
-			Weights:        ticket.SeverityWeights{SafetyRisk: 0.5, OperationalImpact: 0.25, AffectedScope: 0.15, Urgency: 0.10},
-			Thresholds:     ticket.SeverityThresholds{Medium: 0.75, High: 1.5, Critical: 2.25},
-			SafetyOverride: true,
+			Weights:                   ticket.SeverityWeights{SafetyRisk: 0.5, OperationalImpact: 0.25, AffectedScope: 0.15, Urgency: 0.10},
+			Thresholds:                ticket.SeverityThresholds{Medium: 0.75, High: 1.5, Critical: 2.25},
+			SafetyOverride:            true,
+			DepartmentMinConfidence:   0.45,
+			MaxRecommendedDepartments: 3,
 		},
 		Note: "Test calibration",
 	})

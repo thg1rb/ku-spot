@@ -26,6 +26,8 @@ export type SeverityPolicy = {
   thresholds: SeverityThresholds;
   safetyOverride: boolean;
   rubric?: SeverityRubric;
+  departmentMinConfidence?: number;
+  maxRecommendedDepartments?: number;
 };
 
 type ConfusionRow = {

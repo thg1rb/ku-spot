@@ -21,25 +21,27 @@ func New(db *database.Connection) *Repository {
 }
 
 type policyRow struct {
-	ID                      string    `gorm:"column:id"`
-	Version                 int       `gorm:"column:version"`
-	IsActive                bool      `gorm:"column:is_active"`
-	WeightSafetyRisk        float64   `gorm:"column:weight_safety_risk"`
-	WeightOperationalImpact float64   `gorm:"column:weight_operational_impact"`
-	WeightAffectedScope     float64   `gorm:"column:weight_affected_scope"`
-	WeightUrgency           float64   `gorm:"column:weight_urgency"`
-	ThresholdMedium         float64   `gorm:"column:threshold_medium"`
-	ThresholdHigh           float64   `gorm:"column:threshold_high"`
-	ThresholdCritical       float64   `gorm:"column:threshold_critical"`
-	SafetyOverride          bool      `gorm:"column:safety_override"`
-	RubricLow               *string   `gorm:"column:rubric_low"`
-	RubricMedium            *string   `gorm:"column:rubric_medium"`
-	RubricHigh              *string   `gorm:"column:rubric_high"`
-	RubricCritical          *string   `gorm:"column:rubric_critical"`
-	Note                    *string   `gorm:"column:note"`
-	MetricsSnapshot         []byte    `gorm:"column:metrics_snapshot"`
-	CreatedBy               *string   `gorm:"column:created_by"`
-	CreatedAt               time.Time `gorm:"column:created_at"`
+	ID                        string    `gorm:"column:id"`
+	Version                   int       `gorm:"column:version"`
+	IsActive                  bool      `gorm:"column:is_active"`
+	WeightSafetyRisk          float64   `gorm:"column:weight_safety_risk"`
+	WeightOperationalImpact   float64   `gorm:"column:weight_operational_impact"`
+	WeightAffectedScope       float64   `gorm:"column:weight_affected_scope"`
+	WeightUrgency             float64   `gorm:"column:weight_urgency"`
+	ThresholdMedium           float64   `gorm:"column:threshold_medium"`
+	ThresholdHigh             float64   `gorm:"column:threshold_high"`
+	ThresholdCritical         float64   `gorm:"column:threshold_critical"`
+	SafetyOverride            bool      `gorm:"column:safety_override"`
+	RubricLow                 *string   `gorm:"column:rubric_low"`
+	RubricMedium              *string   `gorm:"column:rubric_medium"`
+	RubricHigh                *string   `gorm:"column:rubric_high"`
+	RubricCritical            *string   `gorm:"column:rubric_critical"`
+	DepartmentMinConfidence   float64   `gorm:"column:department_min_confidence"`
+	MaxRecommendedDepartments int       `gorm:"column:max_recommended_departments"`
+	Note                      *string   `gorm:"column:note"`
+	MetricsSnapshot           []byte    `gorm:"column:metrics_snapshot"`
+	CreatedBy                 *string   `gorm:"column:created_by"`
+	CreatedAt                 time.Time `gorm:"column:created_at"`
 }
 
 func (r policyRow) toDomain() domain.PolicyRecord {
@@ -70,8 +72,10 @@ func (r policyRow) toDomain() domain.PolicyRecord {
 				High:     r.ThresholdHigh,
 				Critical: r.ThresholdCritical,
 			},
-			SafetyOverride: r.SafetyOverride,
-			Rubric:         rowRubric(r.RubricLow, r.RubricMedium, r.RubricHigh, r.RubricCritical),
+			SafetyOverride:            r.SafetyOverride,
+			Rubric:                    rowRubric(r.RubricLow, r.RubricMedium, r.RubricHigh, r.RubricCritical),
+			DepartmentMinConfidence:   r.DepartmentMinConfidence,
+			MaxRecommendedDepartments: r.MaxRecommendedDepartments,
 		},
 		Note:            note,
 		MetricsSnapshot: snapshot,
@@ -147,12 +151,14 @@ func (r *Repository) CreateAndActivate(ctx context.Context, record domain.Policy
 			weight_safety_risk, weight_operational_impact, weight_affected_scope, weight_urgency,
 			threshold_medium, threshold_high, threshold_critical, safety_override,
 			rubric_low, rubric_medium, rubric_high, rubric_critical,
+			department_min_confidence, max_recommended_departments,
 			note, metrics_snapshot, created_by, created_at
-		) VALUES (?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		RETURNING id, version, is_active,
 			weight_safety_risk, weight_operational_impact, weight_affected_scope, weight_urgency,
 			threshold_medium, threshold_high, threshold_critical, safety_override,
 			rubric_low, rubric_medium, rubric_high, rubric_critical,
+			department_min_confidence, max_recommended_departments,
 			note, metrics_snapshot, created_by, created_at
 	`,
 		maxVersion+1,
@@ -165,6 +171,8 @@ func (r *Repository) CreateAndActivate(ctx context.Context, record domain.Policy
 		record.Policy.Thresholds.Critical,
 		record.Policy.SafetyOverride,
 		lowPtr, medPtr, highPtr, critPtr,
+		record.Policy.DepartmentMinConfidence,
+		record.Policy.MaxRecommendedDepartments,
 		notePtr,
 		snapshotBytes,
 		record.CreatedBy,
@@ -201,6 +209,7 @@ func (r *Repository) ActivateByID(ctx context.Context, id string) (domain.Policy
 			weight_safety_risk, weight_operational_impact, weight_affected_scope, weight_urgency,
 			threshold_medium, threshold_high, threshold_critical, safety_override,
 			rubric_low, rubric_medium, rubric_high, rubric_critical,
+			department_min_confidence, max_recommended_departments,
 			note, metrics_snapshot, created_by, created_at
 	`, id).Scan(&updated).Error
 	if err != nil {

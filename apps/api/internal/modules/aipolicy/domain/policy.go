@@ -110,6 +110,13 @@ func ValidatePolicy(policy ticket.SeverityPolicy) error {
 			}
 		}
 	}
+	if math.IsNaN(policy.DepartmentMinConfidence) || math.IsInf(policy.DepartmentMinConfidence, 0) ||
+		policy.DepartmentMinConfidence < 0 || policy.DepartmentMinConfidence > 1 {
+		return ErrInvalidPolicy
+	}
+	if policy.MaxRecommendedDepartments < 1 || policy.MaxRecommendedDepartments > 10 {
+		return ErrInvalidPolicy
+	}
 	return nil
 }
 

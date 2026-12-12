@@ -36,6 +36,18 @@ func TestValidatePolicy(t *testing.T) {
 		{"rubric_over_400_runes", func(p *ticket.SeverityPolicy) {
 			p.Rubric = &ticket.SeverityRubric{Critical: strings.Repeat("ก", 401)}
 		}},
+		{"dept_confidence_over_1", func(p *ticket.SeverityPolicy) {
+			p.DepartmentMinConfidence = 1.05
+		}},
+		{"dept_confidence_negative", func(p *ticket.SeverityPolicy) {
+			p.DepartmentMinConfidence = -0.1
+		}},
+		{"max_depts_zero", func(p *ticket.SeverityPolicy) {
+			p.MaxRecommendedDepartments = 0
+		}},
+		{"max_depts_over_10", func(p *ticket.SeverityPolicy) {
+			p.MaxRecommendedDepartments = 11
+		}},
 	}
 	for _, tc := range invalidCases {
 		t.Run(tc.name, func(t *testing.T) {

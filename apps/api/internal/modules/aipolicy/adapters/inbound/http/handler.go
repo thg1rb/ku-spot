@@ -15,22 +15,39 @@ import (
 )
 
 type simulateBody struct {
-	Weights            ticket.SeverityWeights    `json:"weights"`
-	Thresholds         ticket.SeverityThresholds `json:"thresholds"`
-	SafetyOverride     *bool                     `json:"safetyOverride"`
-	Rubric             *ticket.SeverityRubric    `json:"rubric,omitempty"`
-	FromDate           *time.Time                `json:"fromDate,omitempty"`
-	ToDate             *time.Time                `json:"toDate,omitempty"`
-	UnderTriagePenalty *float64                  `json:"underTriagePenalty,omitempty"`
+	Weights                   ticket.SeverityWeights    `json:"weights"`
+	Thresholds                ticket.SeverityThresholds `json:"thresholds"`
+	SafetyOverride            *bool                     `json:"safetyOverride"`
+	Rubric                    *ticket.SeverityRubric    `json:"rubric,omitempty"`
+	DepartmentMinConfidence   *float64                  `json:"departmentMinConfidence,omitempty"`
+	MaxRecommendedDepartments *int                      `json:"maxRecommendedDepartments,omitempty"`
+	FromDate                  *time.Time                `json:"fromDate,omitempty"`
+	ToDate                    *time.Time                `json:"toDate,omitempty"`
+	UnderTriagePenalty        *float64                  `json:"underTriagePenalty,omitempty"`
 }
 
 type applyBody struct {
-	Weights         ticket.SeverityWeights    `json:"weights"`
-	Thresholds      ticket.SeverityThresholds `json:"thresholds"`
-	SafetyOverride  *bool                     `json:"safetyOverride"`
-	Rubric          *ticket.SeverityRubric    `json:"rubric,omitempty"`
-	Note            string                    `json:"note,omitempty"`
-	MetricsSnapshot *domain.EvaluationMetrics `json:"metricsSnapshot,omitempty"`
+	Weights                   ticket.SeverityWeights    `json:"weights"`
+	Thresholds                ticket.SeverityThresholds `json:"thresholds"`
+	SafetyOverride            *bool                     `json:"safetyOverride"`
+	Rubric                    *ticket.SeverityRubric    `json:"rubric,omitempty"`
+	DepartmentMinConfidence   *float64                  `json:"departmentMinConfidence,omitempty"`
+	MaxRecommendedDepartments *int                      `json:"maxRecommendedDepartments,omitempty"`
+	Note                      string                    `json:"note,omitempty"`
+	MetricsSnapshot           *domain.EvaluationMetrics `json:"metricsSnapshot,omitempty"`
+}
+
+func resolveDeptRecPolicy(minConf *float64, maxDepts *int) (float64, int) {
+	defaults := ticket.DefaultSeverityPolicy()
+	conf := defaults.DepartmentMinConfidence
+	if minConf != nil {
+		conf = *minConf
+	}
+	maxD := defaults.MaxRecommendedDepartments
+	if maxDepts != nil {
+		maxD = *maxDepts
+	}
+	return conf, maxD
 }
 
 func Register(api fiber.Router, service *application.Service, auth *identity.Handler) {
@@ -68,12 +85,15 @@ func simulateHandler(service *application.Service) fiber.Handler {
 		if err != nil {
 			return err
 		}
+		deptMinConf, maxRecDepts := resolveDeptRecPolicy(body.DepartmentMinConfidence, body.MaxRecommendedDepartments)
 		res, err := service.Simulate(c.Context(), toAdminActor(user), application.SimulateInput{
 			Policy: ticket.SeverityPolicy{
-				Weights:        body.Weights,
-				Thresholds:     body.Thresholds,
-				SafetyOverride: *body.SafetyOverride,
-				Rubric:         body.Rubric,
+				Weights:                   body.Weights,
+				Thresholds:                body.Thresholds,
+				SafetyOverride:            *body.SafetyOverride,
+				Rubric:                    body.Rubric,
+				DepartmentMinConfidence:   deptMinConf,
+				MaxRecommendedDepartments: maxRecDepts,
 			},
 			FromDate:           body.FromDate,
 			ToDate:             body.ToDate,
@@ -96,12 +116,15 @@ func applyHandler(service *application.Service) fiber.Handler {
 		if body.SafetyOverride == nil {
 			return apperror.Invalid
 		}
+		deptMinConf, maxRecDepts := resolveDeptRecPolicy(body.DepartmentMinConfidence, body.MaxRecommendedDepartments)
 		saved, err := service.Apply(c.Context(), toAdminActor(user), application.ApplyInput{
 			Policy: ticket.SeverityPolicy{
-				Weights:        body.Weights,
-				Thresholds:     body.Thresholds,
-				SafetyOverride: *body.SafetyOverride,
-				Rubric:         body.Rubric,
+				Weights:                   body.Weights,
+				Thresholds:                body.Thresholds,
+				SafetyOverride:            *body.SafetyOverride,
+				Rubric:                    body.Rubric,
+				DepartmentMinConfidence:   deptMinConf,
+				MaxRecommendedDepartments: maxRecDepts,
 			},
 			Note:            body.Note,
 			MetricsSnapshot: body.MetricsSnapshot,
