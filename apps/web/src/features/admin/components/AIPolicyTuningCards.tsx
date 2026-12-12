@@ -104,7 +104,7 @@ export function PolicySubmitCard({
           <div>
             <CardTitle className="flex items-center gap-2">
               <CheckCircle2 size={18} className="text-primary" aria-hidden="true" />
-              4. ทดลองจำลองผลและบันทึกใช้งานจริง
+              4. ทดลองจำลองผลและบันทึกใช้งานจริง (Simulate &amp; Apply)
             </CardTitle>
             <CardDescription>
               กด &ldquo;จำลองผล (Simulate)&rdquo; เพื่อทดสอบค่าน้ำหนักและเกณฑ์คะแนนกับข้อมูลจริงย้อนหลังก่อนบันทึก
@@ -199,7 +199,7 @@ function WeightSlidersGrid({
         />
         <WeightSlider
           id="w-impact"
-          label="ผลกระทบการดำเนินงาน"
+          label="ผลกระทบการดำเนินงาน (Operational Impact)"
           hint="การหยุดชะงักของการเรียนการสอนหรือระบบอาคาร"
           value={draft.weights.operationalImpact}
           weightSum={weightSum}
@@ -207,7 +207,7 @@ function WeightSlidersGrid({
         />
         <WeightSlider
           id="w-scope"
-          label="ขอบเขตผู้ได้รับผลกระทบ"
+          label="ขอบเขตผู้ได้รับผลกระทบ (Affected Scope)"
           hint="จำนวนคน พื้นที่ หรืออาคารที่ได้รับผลกระทบ"
           value={draft.weights.affectedScope}
           weightSum={weightSum}
