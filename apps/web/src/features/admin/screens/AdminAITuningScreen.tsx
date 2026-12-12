@@ -189,7 +189,7 @@ function AITuningLoadedView({
   return (
     <div className="grid min-w-0 gap-6">
       <AdminPageHeader
-        title="ปรับแต่งนโยบาย AI (Severity Policy)"
+        title="ปรับแต่งนโยบาย AI"
         description="กำหนดค่าน้ำหนักและเกณฑ์คะแนนความรุนแรงกลางของระบบ ทดลองจำลองผล และสลับเวอร์ชันย้อนหลังได้"
       >
         <Badge variant="outline" data-tone="brand" className="tabular-nums">
