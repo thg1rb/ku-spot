@@ -82,7 +82,19 @@ type SimulationComparison struct {
 }
 
 func ValidatePolicy(policy ticket.SeverityPolicy) error {
-	w := policy.Weights
+	if err := validateWeights(policy.Weights); err != nil {
+		return err
+	}
+	if err := validateThresholds(policy.Thresholds); err != nil {
+		return err
+	}
+	if err := validateRubric(policy.Rubric); err != nil {
+		return err
+	}
+	return validateDepartmentRec(policy.DepartmentMinConfidence, policy.MaxRecommendedDepartments)
+}
+
+func validateWeights(w ticket.SeverityWeights) error {
 	weights := [4]float64{w.SafetyRisk, w.OperationalImpact, w.AffectedScope, w.Urgency}
 	sum := 0.0
 	for _, v := range weights {
@@ -94,7 +106,10 @@ func ValidatePolicy(policy ticket.SeverityPolicy) error {
 	if math.IsNaN(sum) || math.IsInf(sum, 0) || sum <= 0 {
 		return ErrInvalidPolicy
 	}
-	t := policy.Thresholds
+	return nil
+}
+
+func validateThresholds(t ticket.SeverityThresholds) error {
 	for _, v := range [3]float64{t.Medium, t.High, t.Critical} {
 		if math.IsNaN(v) || math.IsInf(v, 0) {
 			return ErrInvalidPolicy
@@ -103,18 +118,26 @@ func ValidatePolicy(policy ticket.SeverityPolicy) error {
 	if !(0 < t.Medium && t.Medium < t.High && t.High < t.Critical && t.Critical <= 3.0) {
 		return ErrInvalidPolicy
 	}
-	if policy.Rubric != nil {
-		for _, text := range [4]string{policy.Rubric.Low, policy.Rubric.Medium, policy.Rubric.High, policy.Rubric.Critical} {
-			if utf8.RuneCountInString(strings.TrimSpace(text)) > 400 {
-				return ErrInvalidPolicy
-			}
+	return nil
+}
+
+func validateRubric(r *ticket.SeverityRubric) error {
+	if r == nil {
+		return nil
+	}
+	for _, text := range [4]string{r.Low, r.Medium, r.High, r.Critical} {
+		if utf8.RuneCountInString(strings.TrimSpace(text)) > 400 {
+			return ErrInvalidPolicy
 		}
 	}
-	if math.IsNaN(policy.DepartmentMinConfidence) || math.IsInf(policy.DepartmentMinConfidence, 0) ||
-		policy.DepartmentMinConfidence < 0 || policy.DepartmentMinConfidence > 1 {
+	return nil
+}
+
+func validateDepartmentRec(minConf float64, maxDepts int) error {
+	if math.IsNaN(minConf) || math.IsInf(minConf, 0) || minConf < 0 || minConf > 1 {
 		return ErrInvalidPolicy
 	}
-	if policy.MaxRecommendedDepartments < 1 || policy.MaxRecommendedDepartments > 10 {
+	if maxDepts < 1 || maxDepts > 10 {
 		return ErrInvalidPolicy
 	}
 	return nil

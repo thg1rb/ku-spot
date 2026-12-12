@@ -38,76 +38,96 @@ export function AIPolicyDepartmentSection({
       </CardHeader>
 
       <CardContent className="grid gap-4 sm:grid-cols-2">
-        <Field className="rounded-lg border border-border p-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <FieldLabel htmlFor="dept-min-confidence">
-              ความมั่นใจขั้นต่ำของหน่วยงานรอง (Min Confidence)
-            </FieldLabel>
-            <Badge variant="outline" data-tone="brand" className="tabular-nums">
-              {minConf.toFixed(2)}
-            </Badge>
-          </div>
-          <div className="flex items-center gap-3">
-            <input
-              aria-label="แถบปรับความมั่นใจขั้นต่ำของหน่วยงานรอง"
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={minConf}
-              onChange={(e) =>
-                onDraftChange({ ...draft, departmentMinConfidence: Number(e.target.value) })
-              }
-              className="h-2 w-full cursor-pointer accent-primary"
-            />
-            <Input
-              id="dept-min-confidence"
-              type="number"
-              min={0}
-              max={1}
-              step={0.05}
-              value={minConf}
-              onChange={(e) =>
-                onDraftChange({ ...draft, departmentMinConfidence: Number(e.target.value) })
-              }
-              className="w-20 shrink-0 tabular-nums"
-            />
-          </div>
-          <p className="text-xs text-muted-foreground">
-            ช่วง 0.00–1.00 (ค่าเริ่มต้น 0.45): คัดกรองหน่วยงานอันดับ 2 เป็นต้นไปที่มีความมั่นใจต่ำกว่าเกณฑ์
-            โดยระบบจะเก็บหน่วยงานอันดับ 1 ไว้เสมอ
-          </p>
-        </Field>
-
-        <Field className="rounded-lg border border-border p-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <FieldLabel htmlFor="max-recommended-depts">
-              จำนวนหน่วยงานที่แนะนำสูงสุด (Max Departments)
-            </FieldLabel>
-            <Badge variant="outline" data-tone="brand" className="tabular-nums">
-              {maxDepts} หน่วยงาน
-            </Badge>
-          </div>
-          <Input
-            id="max-recommended-depts"
-            type="number"
-            min={1}
-            max={10}
-            step={1}
-            value={maxDepts}
-            onChange={(e) =>
-              onDraftChange({
-                ...draft,
-                maxRecommendedDepartments: Math.trunc(Number(e.target.value)),
-              })
-            }
-            className="w-28 tabular-nums"
-          />
-          <p className="text-xs text-muted-foreground">
-            กำหนดได้ 1–10 หน่วยงาน (ค่าเริ่มต้น 3): จำกัดจำนวนหน่วยงานสูงสุดที่ AI แนะนำต่อ 1 รายงานหรือเรื่อง
-          </p>
-        </Field>
+        <MinConfidenceField
+          value={minConf}
+          onChange={(val) => onDraftChange({ ...draft, departmentMinConfidence: val })}
+        />
+        <MaxDepartmentsField
+          value={maxDepts}
+          onChange={(val) => onDraftChange({ ...draft, maxRecommendedDepartments: val })}
+        />
       </CardContent>
     </Card>
+  );
+}
+
+function MinConfidenceField({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <Field className="rounded-lg border border-border p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <FieldLabel htmlFor="dept-min-confidence">
+          ความมั่นใจขั้นต่ำของหน่วยงานรอง (Min Confidence)
+        </FieldLabel>
+        <Badge variant="outline" data-tone="brand" className="tabular-nums">
+          {value.toFixed(2)}
+        </Badge>
+      </div>
+      <div className="flex items-center gap-3">
+        <input
+          aria-label="แถบปรับความมั่นใจขั้นต่ำของหน่วยงานรอง"
+          type="range"
+          min={0}
+          max={1}
+          step={0.05}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="h-2 w-full cursor-pointer accent-primary"
+        />
+        <Input
+          id="dept-min-confidence"
+          type="number"
+          min={0}
+          max={1}
+          step={0.05}
+          value={value}
+          onChange={(e) => onChange(Number(e.target.value))}
+          className="w-20 shrink-0 tabular-nums"
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        ช่วง 0.00–1.00 (ค่าเริ่มต้น 0.45): คัดกรองหน่วยงานอันดับ 2 เป็นต้นไปที่มีความมั่นใจต่ำกว่าเกณฑ์
+        โดยระบบจะเก็บหน่วยงานอันดับ 1 ไว้เสมอ
+      </p>
+    </Field>
+  );
+}
+
+function MaxDepartmentsField({
+  value,
+  onChange,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <Field className="rounded-lg border border-border p-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <FieldLabel htmlFor="max-recommended-depts">
+          จำนวนหน่วยงานที่แนะนำสูงสุด (Max Departments)
+        </FieldLabel>
+        <Badge variant="outline" data-tone="brand" className="tabular-nums">
+          {value} หน่วยงาน
+        </Badge>
+      </div>
+      <Input
+        id="max-recommended-depts"
+        type="number"
+        min={1}
+        max={10}
+        step={1}
+        value={value}
+        onChange={(e) => onChange(Math.trunc(Number(e.target.value)))}
+        className="w-28 tabular-nums"
+      />
+      <p className="text-xs text-muted-foreground">
+        กำหนดได้ 1–10 หน่วยงาน (ค่าเริ่มต้น 3): จำกัดจำนวนหน่วยงานสูงสุดที่ AI แนะนำต่อ 1 รายงานหรือเรื่อง
+      </p>
+    </Field>
   );
 }
