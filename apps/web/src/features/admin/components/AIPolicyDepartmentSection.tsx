@@ -76,6 +76,11 @@ function MinConfidenceField({
           max={1}
           step={0.05}
           value={value}
+          style={
+            {
+              "--range-progress": `${(Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0) * 100}%`,
+            } as React.CSSProperties
+          }
           onChange={(e) => onChange(Number(e.target.value))}
           className="h-2 w-full cursor-pointer accent-primary"
         />
