@@ -8,9 +8,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useActionFeedback } from "@/components/shared/ActionFeedback";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { AdminPageHeader } from "@/features/admin/components/AdminPageHeader";
+import { AIPolicyDepartmentSection } from "@/features/admin/components/AIPolicyDepartmentSection";
 import { PolicyHistoryCard } from "@/features/admin/components/AIPolicyOverviewCards";
 import { AIPolicyResults } from "@/features/admin/components/AIPolicyResults";
-import { ManualTuningCard } from "@/features/admin/components/AIPolicyTuningCards";
+import { AIPolicyRubricSection } from "@/features/admin/components/AIPolicyRubricSection";
+import {
+  ManualTuningCard,
+  PolicySubmitCard,
+} from "@/features/admin/components/AIPolicyTuningCards";
 import {
   POLICY_PRESETS,
   policiesEqual,
@@ -192,7 +197,13 @@ function AITuningLoadedView({
         </Badge>
       </AdminPageHeader>
 
-      <ManualTuningCard
+      <ManualTuningCard draft={draft} onDraftChange={onDraftChange} />
+
+      <AIPolicyRubricSection draft={draft} onDraftChange={onDraftChange} />
+
+      <AIPolicyDepartmentSection draft={draft} onDraftChange={onDraftChange} />
+
+      <PolicySubmitCard
         state={state}
         draft={draft}
         note={note}

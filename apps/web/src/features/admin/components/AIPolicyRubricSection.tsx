@@ -1,6 +1,8 @@
 "use client";
 
+import { FileText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
 import type { SeverityPolicy } from "@/lib/api/aiPolicy";
@@ -50,20 +52,24 @@ export function AIPolicyRubricSection({
   };
 
   return (
-    <div className="grid gap-3 border-t border-border/70 pt-4">
-      <div className="grid gap-1">
+    <Card className="min-w-0">
+      <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
-            คำอธิบายเกณฑ์ระดับความรุนแรงสำหรับ AI (Severity Rubric)
-            <Badge variant="outline">ไม่บังคับ (Optional)</Badge>
-          </p>
-          <span className="text-xs text-muted-foreground">สูงสุด 400 ตัวอักษรต่อระดับ</span>
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <FileText size={18} className="text-primary" aria-hidden="true" />
+              2. คำอธิบายเกณฑ์ระดับความรุนแรงสำหรับ AI (Severity Rubric)
+            </CardTitle>
+            <CardDescription>
+              ระบุคำอธิบายเพิ่มเติมเพื่อให้ AI เข้าใจบริบทของมหาวิทยาลัย (หากเว้นว่าง ระบบจะใช้เกณฑ์มาตรฐานของ AI ·
+              สูงสุด 400 ตัวอักษรต่อระดับ)
+            </CardDescription>
+          </div>
+          <Badge variant="outline">ไม่บังคับ (Optional)</Badge>
         </div>
-        <p className="text-xs text-muted-foreground">
-          หากเว้นว่างไว้ ระบบจะไม่ส่งคำอธิบายเพิ่มเติมและให้ AI ใช้เกณฑ์มาตรฐานตามค่าเริ่มต้น
-        </p>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
+      </CardHeader>
+
+      <CardContent className="grid gap-4 sm:grid-cols-2">
         {RUBRIC_FIELDS.map(({ key, label, placeholder }) => {
           const val = rubric[key] ?? "";
           return (
@@ -85,7 +91,7 @@ export function AIPolicyRubricSection({
             </Field>
           );
         })}
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   );
 }

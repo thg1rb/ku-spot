@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { CheckCircle2, Play, SlidersHorizontal } from "lucide-react";
+import { CheckCircle2, Play, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,12 +11,66 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ActionLabel } from "@/components/shared/ActionFeedback";
 import { ErrorNotice } from "@/components/shared/Controls";
-import { AIPolicyDepartmentSection } from "@/features/admin/components/AIPolicyDepartmentSection";
-import { AIPolicyRubricSection } from "@/features/admin/components/AIPolicyRubricSection";
 import { POLICY_PRESETS, policiesEqual } from "@/features/admin/components/aiPolicyUtils";
 import type { AIPolicyState, SeverityPolicy } from "@/lib/api/aiPolicy";
 
 export function ManualTuningCard({
+  draft,
+  onDraftChange,
+}: {
+  draft: SeverityPolicy;
+  onDraftChange: (next: SeverityPolicy) => void;
+}) {
+  return (
+    <Card className="min-w-0">
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <SlidersHorizontal size={18} className="text-primary" aria-hidden="true" />
+              1. การคำนวณระดับความรุนแรง (Severity Scoring)
+            </CardTitle>
+            <CardDescription>
+              เลือกชุดค่าตั้งต้นหรือปรับค่าน้ำหนักและเกณฑ์คะแนนทั้ง 3 จุด เพื่อใช้คำนวณระดับความรุนแรงของเรื่อง
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {POLICY_PRESETS.map((preset) => (
+              <Button
+                key={preset.id}
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => onDraftChange({ ...draft, ...preset.policy })}
+              >
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent className="grid gap-5">
+        <WeightSlidersGrid draft={draft} onDraftChange={onDraftChange} />
+        <ThresholdSection draft={draft} onDraftChange={onDraftChange} />
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-4 py-3">
+          <Label className="min-h-10 cursor-pointer">
+            <Switch
+              checked={draft.safetyOverride}
+              onCheckedChange={(checked) => onDraftChange({ ...draft, safetyOverride: checked })}
+            />
+            <span>Safety Override: หากปัจจัยความปลอดภัย = 3 ให้จัดเป็น CRITICAL ทันที</span>
+          </Label>
+          <Badge variant="outline" data-tone="brand">
+            บังคับ
+          </Badge>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function PolicySubmitCard({
   state,
   draft,
   note,
@@ -39,146 +93,75 @@ export function ManualTuningCard({
   onSimulate: () => void;
   onApply: () => void;
 }) {
-  const hasChanges = !policiesEqual(draft, state.activePolicy.policy);
+  const activeVersion = state.activePolicy.version;
+  const activePolicy = state.activePolicy.policy;
+  const hasChanges = !policiesEqual(draft, activePolicy);
 
   return (
-    <Card className="min-w-0">
+    <Card className="min-w-0 border-primary/25 bg-muted/15">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <CardTitle className="flex items-center gap-2">
-              <SlidersHorizontal size={18} className="text-primary" aria-hidden="true" />
-              1. ปรับแต่งค่าน้ำหนักและเกณฑ์คะแนน
+              <CheckCircle2 size={18} className="text-primary" aria-hidden="true" />
+              4. ทดลองจำลองผลและบันทึกใช้งานจริง
             </CardTitle>
             <CardDescription>
-              เลือกชุดค่าตั้งต้นหรือเลื่อนปรับค่าทีละส่วน จากนั้นกด &ldquo;จำลองผล&rdquo; เพื่อดูผลเปรียบเทียบ
+              กด &ldquo;จำลองผล (Simulate)&rdquo; เพื่อทดสอบค่าน้ำหนักและเกณฑ์คะแนนกับข้อมูลจริงย้อนหลังก่อนบันทึก
             </CardDescription>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {POLICY_PRESETS.map((preset) => (
+          <div className="flex flex-wrap items-center gap-2">
+            {hasChanges && (
               <Button
-                key={preset.id}
                 type="button"
+                variant="ghost"
                 size="sm"
-                variant="outline"
-                onClick={() => onDraftChange(preset.policy)}
+                onClick={() => onDraftChange(activePolicy)}
               >
-                {preset.label}
+                <RotateCcw size={14} aria-hidden="true" />
+                คืนค่าตามที่ใช้อยู่ (v{activeVersion})
               </Button>
-            ))}
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending || !!draftError}
+              onClick={onSimulate}
+            >
+              <Play size={16} aria-hidden="true" />
+              <ActionLabel pending={pending}>จำลองผล (Simulate)</ActionLabel>
+            </Button>
           </div>
         </div>
       </CardHeader>
 
-      <CardContent className="grid gap-6">
-        <WeightSlidersGrid draft={draft} onDraftChange={onDraftChange} />
-        <ThresholdSection draft={draft} onDraftChange={onDraftChange} />
-        <AIPolicyRubricSection draft={draft} onDraftChange={onDraftChange} />
-        <AIPolicyDepartmentSection draft={draft} onDraftChange={onDraftChange} />
-        <ManualTuningActions
-          activeVersion={state.activePolicy.version}
-          activePolicy={state.activePolicy.policy}
-          draft={draft}
-          note={note}
-          hasChanges={hasChanges}
-          draftError={draftError}
-          formError={formError}
-          pending={pending}
-          onDraftChange={onDraftChange}
-          onNoteChange={onNoteChange}
-          onSimulate={onSimulate}
-          onApply={onApply}
-        />
-      </CardContent>
-    </Card>
-  );
-}
+      <CardContent className="grid gap-4">
+        {(draftError || formError) && <ErrorNotice message={draftError ?? formError ?? ""} />}
 
-function ManualTuningActions({
-  activeVersion,
-  activePolicy,
-  draft,
-  note,
-  hasChanges,
-  draftError,
-  formError,
-  pending,
-  onDraftChange,
-  onNoteChange,
-  onSimulate,
-  onApply,
-}: {
-  activeVersion: number;
-  activePolicy: SeverityPolicy;
-  draft: SeverityPolicy;
-  note: string;
-  hasChanges: boolean;
-  draftError: string | null;
-  formError: string | null;
-  pending: boolean;
-  onDraftChange: (next: SeverityPolicy) => void;
-  onNoteChange: (note: string) => void;
-  onSimulate: () => void;
-  onApply: () => void;
-}) {
-  return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border px-4 py-3">
-        <Label className="min-h-10 cursor-pointer">
-          <Switch
-            checked={draft.safetyOverride}
-            onCheckedChange={(checked) => onDraftChange({ ...draft, safetyOverride: checked })}
-          />
-          <span>Safety Override: หากปัจจัยความปลอดภัย = 3 ให้จัดเป็น CRITICAL ทันที</span>
-        </Label>
-        <div className="flex flex-wrap items-center gap-2">
-          {hasChanges && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => onDraftChange(activePolicy)}
-            >
-              คืนค่าตามที่ใช้อยู่ (v{activeVersion})
-            </Button>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            disabled={pending || !!draftError}
-            onClick={onSimulate}
-          >
-            <Play size={16} aria-hidden="true" />
-            <ActionLabel pending={pending}>จำลองผล (Simulate)</ActionLabel>
+        <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+          <Field>
+            <FieldLabel htmlFor="policy-note">
+              หมายเหตุก่อนบันทึกใช้งานจริง (ไม่บังคับ)
+              {!hasChanges && (
+                <span className="ml-2 text-xs font-normal text-muted-foreground">
+                  · ค่าตรงกับเวอร์ชันปัจจุบัน
+                </span>
+              )}
+            </FieldLabel>
+            <Input
+              id="policy-note"
+              placeholder="เช่น ปรับเพิ่มน้ำหนักความปลอดภัยตามสถิติเดือนธันวาคม"
+              value={note}
+              onChange={(e) => onNoteChange(e.target.value)}
+            />
+          </Field>
+          <Button type="button" disabled={pending || !!draftError} onClick={onApply}>
+            <CheckCircle2 size={16} aria-hidden="true" />
+            <ActionLabel pending={pending}>บันทึกและใช้งานจริง</ActionLabel>
           </Button>
         </div>
-      </div>
-
-      {(draftError || formError) && <ErrorNotice message={draftError ?? formError ?? ""} />}
-
-      <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-[1fr_auto] sm:items-end">
-        <Field>
-          <FieldLabel htmlFor="policy-note">
-            2. หมายเหตุก่อนบันทึกใช้งานจริง (ไม่บังคับ)
-            {!hasChanges && (
-              <span className="ml-2 text-xs font-normal text-muted-foreground">
-                · ค่าตรงกับเวอร์ชันปัจจุบัน
-              </span>
-            )}
-          </FieldLabel>
-          <Input
-            id="policy-note"
-            placeholder="เช่น ปรับเพิ่มน้ำหนักความปลอดภัยตามสถิติเดือนธันวาคม"
-            value={note}
-            onChange={(e) => onNoteChange(e.target.value)}
-          />
-        </Field>
-        <Button type="button" disabled={pending || !!draftError} onClick={onApply}>
-          <CheckCircle2 size={16} aria-hidden="true" />
-          <ActionLabel pending={pending}>บันทึกและใช้งานจริง</ActionLabel>
-        </Button>
-      </div>
-    </>
+      </CardContent>
+    </Card>
   );
 }
 

@@ -2,6 +2,7 @@
 
 import { Building2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import type { SeverityPolicy } from "@/lib/api/aiPolicy";
@@ -17,32 +18,34 @@ export function AIPolicyDepartmentSection({
   const maxDepts = draft.maxRecommendedDepartments ?? 3;
 
   return (
-    <div className="grid gap-3 border-t border-border/70 pt-4">
-      <div className="grid gap-1">
+    <Card className="min-w-0">
+      <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="flex items-center gap-2 text-sm font-medium text-foreground">
-            <Building2 size={16} className="text-primary" aria-hidden="true" />
-            การแนะนำหน่วยงานรับผิดชอบโดย AI (Department Recommendation)
-          </p>
+          <div>
+            <CardTitle className="flex items-center gap-2">
+              <Building2 size={18} className="text-primary" aria-hidden="true" />
+              3. การแนะนำหน่วยงานรับผิดชอบโดย AI (Department Recommendation)
+            </CardTitle>
+            <CardDescription>
+              กำหนดเกณฑ์การคัดเลือกหน่วยงานรับผิดชอบในขั้นตอนวิเคราะห์และสรุปเรื่อง
+              (ไม่มีผลต่อการคำนวณคะแนนความรุนแรง)
+            </CardDescription>
+          </div>
           <Badge variant="outline" data-tone="brand">
             บังคับ · มีค่าเริ่มต้น
           </Badge>
         </div>
-        <p className="text-xs text-muted-foreground">
-          กำหนดเกณฑ์เมื่อ AI แนะนำหน่วยงานรับผิดชอบในขั้นตอนวิเคราะห์และสรุปเรื่อง
-          (ไม่มีผลต่อการคำนวณคะแนนความรุนแรง)
-        </p>
-      </div>
+      </CardHeader>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field>
+      <CardContent className="grid gap-4 sm:grid-cols-2">
+        <Field className="rounded-lg border border-border p-3.5">
           <div className="flex items-center justify-between gap-2">
             <FieldLabel htmlFor="dept-min-confidence">
               ความมั่นใจขั้นต่ำของหน่วยงานรอง (Min Confidence)
             </FieldLabel>
-            <span className="text-xs font-medium tabular-nums text-muted-foreground">
+            <Badge variant="outline" data-tone="brand" className="tabular-nums">
               {minConf.toFixed(2)}
-            </span>
+            </Badge>
           </div>
           <div className="flex items-center gap-3">
             <input
@@ -55,7 +58,7 @@ export function AIPolicyDepartmentSection({
               onChange={(e) =>
                 onDraftChange({ ...draft, departmentMinConfidence: Number(e.target.value) })
               }
-              className="w-full accent-primary"
+              className="h-2 w-full cursor-pointer accent-primary"
             />
             <Input
               id="dept-min-confidence"
@@ -67,23 +70,23 @@ export function AIPolicyDepartmentSection({
               onChange={(e) =>
                 onDraftChange({ ...draft, departmentMinConfidence: Number(e.target.value) })
               }
-              className="w-20 tabular-nums"
+              className="w-20 shrink-0 tabular-nums"
             />
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            ค่า 0.00–1.00 (ค่าเริ่มต้น 0.45): คัดกรองหน่วยงานอันดับ 2 เป็นต้นไปที่มีความมั่นใจต่ำกว่าเกณฑ์
+          <p className="text-xs text-muted-foreground">
+            ช่วง 0.00–1.00 (ค่าเริ่มต้น 0.45): คัดกรองหน่วยงานอันดับ 2 เป็นต้นไปที่มีความมั่นใจต่ำกว่าเกณฑ์
             โดยระบบจะเก็บหน่วยงานอันดับ 1 ไว้เสมอ
           </p>
         </Field>
 
-        <Field>
+        <Field className="rounded-lg border border-border p-3.5">
           <div className="flex items-center justify-between gap-2">
             <FieldLabel htmlFor="max-recommended-depts">
               จำนวนหน่วยงานที่แนะนำสูงสุด (Max Departments)
             </FieldLabel>
-            <span className="text-xs font-medium tabular-nums text-muted-foreground">
+            <Badge variant="outline" data-tone="brand" className="tabular-nums">
               {maxDepts} หน่วยงาน
-            </span>
+            </Badge>
           </div>
           <Input
             id="max-recommended-depts"
@@ -100,11 +103,11 @@ export function AIPolicyDepartmentSection({
             }
             className="w-28 tabular-nums"
           />
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             กำหนดได้ 1–10 หน่วยงาน (ค่าเริ่มต้น 3): จำกัดจำนวนหน่วยงานสูงสุดที่ AI แนะนำต่อ 1 รายงานหรือเรื่อง
           </p>
         </Field>
-      </div>
-    </div>
+      </CardContent>
+    </Card>
   );
 }
