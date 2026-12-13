@@ -17,6 +17,14 @@ import (
 type reportAI struct {
 	client       *ai.Client
 	activePolicy func(context.Context) ticketDomain.SeverityPolicy
+	activeModel  func(context.Context) string
+}
+
+func (a reportAI) triageModel(ctx context.Context) string {
+	if a.activeModel == nil {
+		return ""
+	}
+	return strings.TrimSpace(a.activeModel(ctx))
 }
 
 type aiPolicyParams struct {
@@ -95,6 +103,7 @@ func (a reportAI) Rephrase(ctx context.Context, input reportDomain.RephraseInput
 	res, err := a.client.Rephrase(ctx, ai.RephraseRequest{
 		Domain:      "campus_facilities",
 		Language:    "th",
+		Model:       a.triageModel(ctx),
 		Title:       input.Title,
 		Description: input.Description,
 		Location:    loc,
@@ -107,6 +116,7 @@ func (a reportAI) Rephrase(ctx context.Context, input reportDomain.RephraseInput
 
 func (a reportAI) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
 	req := analyzeRequest(input)
+	req.Model = a.triageModel(ctx)
 	pol := a.severityPolicy(ctx)
 	req.Taxonomy.SeverityWeights = pol.weights
 	req.Taxonomy.SeverityThresholds = pol.thresholds
@@ -306,6 +316,7 @@ func (a reportAI) SummarizeTicket(ctx context.Context, input review.Reevaluation
 	res, err := a.client.SummarizeTicket(ctx, ai.SummarizeTicketRequest{
 		Domain:                    "campus_facilities",
 		Language:                  "th",
+		Model:                     a.triageModel(ctx),
 		LocationName:              input.LocationName,
 		CategoryName:              input.CategoryName,
 		CurrentTicket:             currentTicket,
@@ -363,6 +374,7 @@ func (a reportAI) MergeTickets(ctx context.Context, input review.MergePreviewInp
 	res, err := a.client.MergeTickets(ctx, ai.MergeTicketsRequest{
 		Domain:                    "campus_facilities",
 		Language:                  "th",
+		Model:                     a.triageModel(ctx),
 		TargetTicket:              toSource(input.Target),
 		SourceTicket:              toSource(input.Source),
 		Categories:                cats,
@@ -417,6 +429,7 @@ func (a reportAI) PreviewSplitTickets(ctx context.Context, input review.SplitPre
 	}
 	pol := a.severityPolicy(ctx)
 	res, confidence, err := a.client.PreviewSplitTickets(ctx, ai.SummarizeTicketRequest{
+		Model:   a.triageModel(ctx),
 		Reports: reports, Categories: categories, Departments: toAIDepartmentOptions(input.ActiveDepts),
 		DepartmentMinConfidence: pol.departmentMinConfidence, MaxRecommendedDepartments: pol.maxRecommendedDepartments,
 		SeverityWeights: pol.weights, SeverityThresholds: pol.thresholds, SafetyOverride: pol.safetyOverride, SeverityRubric: pol.rubric,

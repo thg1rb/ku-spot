@@ -318,3 +318,54 @@ func (r *Repository) ListConfirmedSamples(ctx context.Context, from, to *time.Ti
 	}
 	return out, nil
 }
+
+type modelSettingsRow struct {
+	TriageModel string    `gorm:"column:triage_model"`
+	UpdatedBy   *string   `gorm:"column:updated_by"`
+	UpdatedAt   time.Time `gorm:"column:updated_at"`
+}
+
+func (r *Repository) LockModelSettings(ctx context.Context) error {
+	return r.db.DB(ctx).Exec("SELECT pg_advisory_xact_lock(hashtext('ai_model_settings'))").Error
+}
+
+func (r *Repository) GetModelSettings(ctx context.Context) (domain.ModelSettings, error) {
+	var row modelSettingsRow
+	err := r.db.DB(ctx).Raw(`
+		SELECT triage_model, updated_by::text, updated_at
+		FROM ai_model_settings
+		WHERE id = 1
+	`).Take(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return domain.ModelSettings{}, nil
+		}
+		return domain.ModelSettings{}, err
+	}
+	return domain.ModelSettings{
+		TriageModel: row.TriageModel,
+		UpdatedBy:   row.UpdatedBy,
+		UpdatedAt:   row.UpdatedAt,
+	}, nil
+}
+
+func (r *Repository) UpdateModelSettings(ctx context.Context, model, updatedBy string, updatedAt time.Time) (domain.ModelSettings, error) {
+	var row modelSettingsRow
+	err := r.db.DB(ctx).Raw(`
+		INSERT INTO ai_model_settings (id, triage_model, updated_by, updated_at)
+		VALUES (1, ?, ?::uuid, ?)
+		ON CONFLICT (id) DO UPDATE
+		SET triage_model = EXCLUDED.triage_model,
+		    updated_by = EXCLUDED.updated_by,
+		    updated_at = EXCLUDED.updated_at
+		RETURNING triage_model, updated_by::text, updated_at
+	`, model, updatedBy, updatedAt).Take(&row).Error
+	if err != nil {
+		return domain.ModelSettings{}, err
+	}
+	return domain.ModelSettings{
+		TriageModel: row.TriageModel,
+		UpdatedBy:   row.UpdatedBy,
+		UpdatedAt:   row.UpdatedAt,
+	}, nil
+}

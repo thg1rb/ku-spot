@@ -10,6 +10,8 @@ vi.mock("@/lib/api/aiPolicy", () => ({
   simulateAIPolicy: vi.fn(),
   applyAIPolicy: vi.fn(),
   activateAIPolicy: vi.fn(),
+  getAIModelSettings: vi.fn(),
+  updateAIModelSettings: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
@@ -61,8 +63,32 @@ const v1Record: aiPolicyApi.AIPolicyRecord = {
   createdAt: "2026-12-01T00:00:00Z",
 };
 
+const defaultModelSettings: aiPolicyApi.AIModelSettings = {
+  triageModel: "gemini-3.5-flash-lite",
+  embeddingModel: "gemini-embedding-2",
+  allowedModels: [
+    {
+      id: "gemini-3.5-flash-lite",
+      label: "Gemini 3.5 Flash-Lite",
+      description: "เร็วที่สุด",
+    },
+    {
+      id: "gemini-3.5-flash",
+      label: "Gemini 3.5 Flash",
+      description: "สมดุล",
+    },
+    {
+      id: "gemini-3.5-pro",
+      label: "Gemini 3.5 Pro",
+      description: "ความละเอียดสูง",
+    },
+  ],
+  updatedAt: "2026-12-13T00:00:00Z",
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
+  mockedApi.getAIModelSettings.mockResolvedValue(defaultModelSettings);
 });
 
 afterEach(cleanup);
@@ -248,4 +274,61 @@ it("allows editing department recommendation policy fields and validates bounds"
       }),
     ),
   );
+});
+
+it("updates allowlisted triage LLM model, disables controls while pending, and renders inline error on failure", async () => {
+  mockedApi.getAIPolicyState.mockResolvedValue({
+    activePolicy: v1Record,
+    history: [v1Record],
+  });
+  let resolvePatch!: (value: aiPolicyApi.AIModelSettings) => void;
+  mockedApi.updateAIModelSettings.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolvePatch = resolve;
+      }),
+  );
+
+  const scrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  try {
+    render(<AdminAITuningScreen />);
+    const trigger = await screen.findByRole("combobox", { name: /โมเดล Triage LLM/ });
+    expect(trigger.textContent).toContain("Gemini 3.5 Flash-Lite (gemini-3.5-flash-lite)");
+    expect(screen.queryByText("gemini-embedding-2")).toBeNull();
+
+    const saveModelBtn = screen.getByRole("button", { name: /บันทึกโมเดล/ }) as HTMLButtonElement;
+    expect(saveModelBtn.disabled).toBe(true);
+
+    fireEvent.click(trigger);
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Gemini 3\.5 Pro \(gemini-3\.5-pro\)/ }),
+    );
+    expect(saveModelBtn.disabled).toBe(false);
+    fireEvent.click(saveModelBtn);
+
+    await waitFor(() => expect(saveModelBtn.disabled).toBe(true));
+    expect(screen.getByRole("status").textContent).toContain("กำลังบันทึก");
+
+    resolvePatch({
+      ...defaultModelSettings,
+      triageModel: "gemini-3.5-pro",
+      updatedAt: "2026-12-13T09:00:00Z",
+    });
+
+    await waitFor(() =>
+      expect(mockedApi.updateAIModelSettings).toHaveBeenCalledWith("gemini-3.5-pro"),
+    );
+    expect(await screen.findByText(/ใช้งานอยู่: gemini-3.5-pro/)).toBeTruthy();
+
+    mockedApi.updateAIModelSettings.mockRejectedValueOnce(new Error("อัปเดตไม่สำเร็จ"));
+    fireEvent.click(trigger);
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Gemini 3\.5 Flash \(gemini-3\.5-flash\)/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /บันทึกโมเดล/ }));
+    expect(await screen.findByText("บันทึกโมเดล AI ไม่สำเร็จ")).toBeTruthy();
+  } finally {
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+  }
 });

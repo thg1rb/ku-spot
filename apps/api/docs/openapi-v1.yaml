@@ -1431,6 +1431,86 @@ paths:
           $ref: '#/components/responses/Forbidden'
       security:
       - cookieAuth: []
+  /api/v1/admin/ai-settings/model:
+    get:
+      operationId: getAdminAIModelSettings
+      tags:
+      - Admin AI Policies
+      summary: Get active Triage LLM model and allowlisted options
+      description: Requires an active exclusive ADMINISTRATOR.
+      security:
+      - cookieAuth: []
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: Active Triage LLM model settings and locked embedding model info.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AIModelSettings'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    patch:
+      operationId: updateAdminAIModelSettings
+      tags:
+      - Admin AI Policies
+      summary: Update active Triage LLM model
+      description: Requires an active exclusive ADMINISTRATOR and same-origin write proof.
+      security:
+      - cookieAuth: []
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Origin'
+      - $ref: '#/components/parameters/Referer'
+      - $ref: '#/components/parameters/SecFetchSite'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AIModelSettingsUpdateRequest'
+      responses:
+        '200':
+          description: Updated Triage LLM model settings.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AIModelSettings'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminWriteForbidden'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/InvalidAIModel'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/admin/ai-policies:
     get:
       operationId: getAdminAIPolicies
@@ -3765,6 +3845,16 @@ components:
           schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
           examples:
             INVALID_SEVERITY_POLICY: {"value": {"error": {"code": "INVALID_SEVERITY_POLICY", "message": "invalid severity policy", "details": {}, "requestId": "ai-policy-example"}}}
+    InvalidAIModel:
+      description: The requested triage LLM model is not in the server allowlist.
+      headers:
+        X-Request-Id: {"$ref": "#/components/headers/X-Request-Id"}
+        Cache-Control: {"$ref": "#/components/headers/Cache-Control"}
+      content:
+        application/json:
+          schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
+          examples:
+            INVALID_AI_MODEL: {"value": {"error": {"code": "INVALID_AI_MODEL", "message": "unsupported triage LLM model", "details": {}, "requestId": "ai-model-example"}}}
   schemas:
     ThreadMessage: {"type": "object", "additionalProperties": false, "required": ["id", "ticketId", "authorId", "authorRole", "authorUsername", "authorDepartmentId", "authorDepartmentName", "body", "createdAt", "messageType", "images"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketId": {"type": "string", "format": "uuid"}, "authorId": {"type": "string", "format": "uuid"}, "authorRole": {"type": "string", "enum": ["REPORTER", "REVIEWER", "DEPARTMENT_STAFF"]}, "authorUsername": {"type": "string"}, "authorDepartmentId": {"type": "string", "format": "uuid", "nullable": true}, "authorDepartmentName": {"type": "string", "nullable": true}, "body": {"type": "string", "maxLength": 5000}, "createdAt": {"type": "string", "format": "date-time"}, "messageType": {"type": "string", "enum": ["USER_MESSAGE", "SESSION_OPENED", "SESSION_CLOSED"]}, "images": {"type": "array", "maxItems": 5, "items": {"$ref": "#/components/schemas/ThreadImage"}}}}
     ThreadImage: {"type": "object", "additionalProperties": false, "required": ["id", "fileName", "mimeType", "sizeBytes", "previewUrl", "sortOrder"], "properties": {"id": {"type": "string", "format": "uuid"}, "fileName": {"type": "string"}, "mimeType": {"type": "string", "enum": ["image/png", "image/jpeg"]}, "sizeBytes": {"type": "integer", "minimum": 1, "maximum": 5242880}, "previewUrl": {"type": "string"}, "sortOrder": {"type": "integer", "minimum": 0}}}
@@ -5542,3 +5632,29 @@ components:
         maxRecommendedDepartments: {type: integer, minimum: 1, maximum: 10}
         note: {type: string, maxLength: 500}
         metricsSnapshot: {$ref: '#/components/schemas/EvaluationMetrics'}
+    AIModelOption:
+      type: object
+      additionalProperties: false
+      required: [id, label, description]
+      properties:
+        id: {type: string}
+        label: {type: string}
+        description: {type: string}
+    AIModelSettings:
+      type: object
+      additionalProperties: false
+      required: [triageModel, embeddingModel, allowedModels, updatedAt]
+      properties:
+        triageModel: {type: string}
+        embeddingModel: {type: string}
+        allowedModels:
+          type: array
+          items: {$ref: '#/components/schemas/AIModelOption'}
+        updatedBy: {type: string, format: uuid}
+        updatedAt: {type: string, format: date-time}
+    AIModelSettingsUpdateRequest:
+      type: object
+      additionalProperties: false
+      required: [triageModel]
+      properties:
+        triageModel: {type: string, minLength: 1, maxLength: 120}

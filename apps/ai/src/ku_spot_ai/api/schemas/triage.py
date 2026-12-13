@@ -111,6 +111,7 @@ class TriageAnalyzeRequest(BaseModel):
             "example": {
                 "domain": "campus_facilities",
                 "language": "th",
+                "model": "gemini-3.5-flash-lite",
                 "tasks": ["classify", "severity", "departments", "keywords", "embed"],
                 "item": {
                     "title": "ตู้ควบคุมไฟฟ้ามีกลิ่นไหม้และเสียงช็อต ชั้น 2 ศร.3",
@@ -143,6 +144,7 @@ class TriageAnalyzeRequest(BaseModel):
         max_length=16,
         pattern=LANGUAGE_PATTERN,
     )
+    model: str | None = Field(default=None, min_length=1, max_length=120)
     tasks: list[AnalyzeTask] = Field(
         default_factory=lambda: ["classify", "severity", "keywords", "embed"],
         min_length=1,

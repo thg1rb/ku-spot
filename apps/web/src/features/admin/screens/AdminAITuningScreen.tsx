@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useActionFeedback } from "@/components/shared/ActionFeedback";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { AdminPageHeader } from "@/features/admin/components/AdminPageHeader";
+import { AIModelSettingsCard } from "@/features/admin/components/AIModelSettingsCard";
 import { AIPolicyDepartmentSection } from "@/features/admin/components/AIPolicyDepartmentSection";
 import { PolicyHistoryCard } from "@/features/admin/components/AIPolicyOverviewCards";
 import { AIPolicyResults } from "@/features/admin/components/AIPolicyResults";
@@ -24,8 +25,11 @@ import {
 import {
   activateAIPolicy,
   applyAIPolicy,
+  getAIModelSettings,
   getAIPolicyState,
   simulateAIPolicy,
+  updateAIModelSettings,
+  type AIModelSettings,
   type AIPolicyState,
   type SeverityPolicy,
   type SimulationComparison,
@@ -34,6 +38,9 @@ import { ApiError } from "@/lib/api/client";
 
 function useAITuningState() {
   const [state, setState] = useState<AIPolicyState | null>(null);
+  const [modelSettings, setModelSettings] = useState<AIModelSettings | null>(null);
+  const [selectedModel, setSelectedModel] = useState("");
+  const [modelError, setModelError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [draft, setDraft] = useState<SeverityPolicy>(POLICY_PRESETS[0].policy);
@@ -41,14 +48,17 @@ function useAITuningState() {
   const [comparison, setComparison] = useState<SimulationComparison | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const action = useActionFeedback();
+  const modelAction = useActionFeedback();
 
   useEffect(() => {
     const controller = new AbortController();
-    getAIPolicyState(controller.signal)
-      .then((data) => {
+    Promise.all([getAIPolicyState(controller.signal), getAIModelSettings(controller.signal)])
+      .then(([data, modelData]) => {
         setLoadError(null);
         setState(data);
         setDraft(data.activePolicy.policy);
+        setModelSettings(modelData);
+        setSelectedModel(modelData.triageModel);
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
@@ -82,6 +92,12 @@ function useAITuningState() {
 
   return {
     state,
+    modelSettings,
+    setModelSettings,
+    selectedModel,
+    setSelectedModel,
+    modelError,
+    setModelError,
     loadError,
     draft,
     setDraft,
@@ -92,6 +108,8 @@ function useAITuningState() {
     formError,
     setFormError,
     pending: action.pending,
+    modelPending: modelAction.pending,
+    runModelAction: modelAction.run,
     reload,
     runPolicyAction,
   };
@@ -124,14 +142,40 @@ export default function AdminAITuningScreen() {
     );
   }
 
+  const saveModel = () => {
+    tuning.setModelError(null);
+    void tuning.runModelAction(
+      () =>
+        updateAIModelSettings(tuning.selectedModel).catch((err) => {
+          tuning.setModelError(err instanceof ApiError ? err.message : "บันทึกโมเดล AI ไม่สำเร็จ");
+          return null;
+        }),
+      (updated) => {
+        if (!updated) return;
+        tuning.setModelSettings(updated);
+        tuning.setSelectedModel(updated.triageModel);
+        toast.success(`เปลี่ยนโมเดล Triage LLM เป็น ${updated.triageModel} แล้ว`);
+      },
+    );
+  };
+
   return (
     <AITuningLoadedView
       state={tuning.state}
+      modelSettings={tuning.modelSettings}
+      selectedModel={tuning.selectedModel}
+      modelError={tuning.modelError}
       draft={tuning.draft}
       note={tuning.note}
       comparison={tuning.comparison}
       formError={tuning.formError}
       pending={tuning.pending}
+      modelPending={tuning.modelPending}
+      onSelectModel={(model) => {
+        tuning.setSelectedModel(model);
+        tuning.setModelError(null);
+      }}
+      onSaveModel={saveModel}
       onDraftChange={(next) => {
         tuning.setDraft(next);
         tuning.setComparison(null);
@@ -155,11 +199,17 @@ export default function AdminAITuningScreen() {
 
 type LoadedViewProps = {
   state: AIPolicyState;
+  modelSettings: AIModelSettings | null;
+  selectedModel: string;
+  modelError: string | null;
   draft: SeverityPolicy;
   note: string;
   comparison: SimulationComparison | null;
   formError: string | null;
   pending: boolean;
+  modelPending: boolean;
+  onSelectModel: (model: string) => void;
+  onSaveModel: () => void;
   onDraftChange: (next: SeverityPolicy) => void;
   onNoteChange: (note: string) => void;
   onRunAction: <T>(
@@ -174,11 +224,17 @@ type LoadedViewProps = {
 
 function AITuningLoadedView({
   state,
+  modelSettings,
+  selectedModel,
+  modelError,
   draft,
   note,
   comparison,
   formError,
   pending,
+  modelPending,
+  onSelectModel,
+  onSaveModel,
   onDraftChange,
   onNoteChange,
   onRunAction,
@@ -196,6 +252,17 @@ function AITuningLoadedView({
           ใช้งานอยู่: v{state.activePolicy.version}
         </Badge>
       </AdminPageHeader>
+
+      {modelSettings && (
+        <AIModelSettingsCard
+          settings={modelSettings}
+          selectedModel={selectedModel}
+          pending={modelPending}
+          error={modelError}
+          onSelectModel={onSelectModel}
+          onSave={onSaveModel}
+        />
+      )}
 
       <ManualTuningCard draft={draft} onDraftChange={onDraftChange} />
 

@@ -79,6 +79,7 @@ class SummarizeTicketRequest(BaseModel):
             "example": {
                 "domain": "campus_facilities",
                 "language": "th",
+                "model": "gemini-3.5-flash-lite",
                 "location_name": "อาคารศูนย์เรียนรวม 3 (ศร.3)",
                 "category_name": "ไฟฟ้าและแสงสว่าง",
                 "current_ticket": {
@@ -130,6 +131,7 @@ class SummarizeTicketRequest(BaseModel):
         max_length=16,
         pattern=LANGUAGE_PATTERN,
     )
+    model: str | None = Field(default=None, min_length=1, max_length=120)
     location_name: str | None = Field(default=None, max_length=200)
     category_name: str | None = Field(default=None, max_length=120)
     current_ticket: CurrentTicketInput | None = None

@@ -62,6 +62,7 @@ class TriageProvider(Protocol):
         user_text: str,
         response_schema: type[SchemaT],
         images: list[ImageInput] | None = None,
+        model: str | None = None,
     ) -> StructuredProviderResult[SchemaT]: ...
 
     async def embed(

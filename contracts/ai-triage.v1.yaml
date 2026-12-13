@@ -348,6 +348,10 @@ components:
           maxLength: 16
           pattern: "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"
           default: th
+        model:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 120
         title:
           type: string
           minLength: 1
@@ -573,6 +577,10 @@ components:
           maxLength: 16
           pattern: "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"
           default: th
+        model:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 120
         tasks:
           type: array
           minItems: 1
@@ -839,6 +847,10 @@ components:
           maxLength: 16
           pattern: "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"
           default: th
+        model:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 120
         location_name:
           type: [string, "null"]
           maxLength: 200
@@ -1018,6 +1030,10 @@ components:
           maxLength: 16
           pattern: "^[a-zA-Z]{2,3}(-[a-zA-Z0-9]{2,8})*$"
           default: th
+        model:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 120
         target_ticket:
           $ref: "#/components/schemas/MergeTicketSource"
         source_ticket:

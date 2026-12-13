@@ -47,8 +47,27 @@ ANALYZE_LLM_TASKS = frozenset({"classify", "severity", "keywords", "departments"
 
 
 class TriageService:
-    def __init__(self, provider: TriageProvider) -> None:
+    def __init__(
+        self,
+        provider: TriageProvider,
+        *,
+        allowed_triage_models: tuple[str, ...] | None = None,
+    ) -> None:
         self._provider = provider
+        raw_allowed = list(allowed_triage_models or ())
+        if provider.model not in raw_allowed:
+            raw_allowed.insert(0, provider.model)
+        self._allowed_triage_models = frozenset(m.strip() for m in raw_allowed if m.strip())
+
+    def _resolve_triage_model(self, requested: str | None) -> str | None:
+        if requested is None:
+            return None
+        normalized = requested.strip()
+        if not normalized:
+            raise ValueError("model must not be blank")
+        if normalized not in self._allowed_triage_models:
+            raise ValueError(f"Unsupported triage model: {normalized}")
+        return normalized
 
     def _normalize_upstream_embedding(
         self, embed_result: EmbeddingProviderResult
@@ -71,6 +90,7 @@ class TriageService:
 
     async def rephrase(self, request: RephraseRequest) -> RephraseResponse:
         request_id = f"rephrase_{uuid.uuid4().hex[:12]}"
+        target_model = self._resolve_triage_model(request.model)
         built = build_rephrase_prompts(request)
 
         started = time.perf_counter()
@@ -78,6 +98,7 @@ class TriageService:
             system_instruction=built.system_instruction,
             user_text=built.user_text,
             response_schema=ProviderRephraseOutput,
+            model=target_model,
         )
         latency_ms = int((time.perf_counter() - started) * 1000)
 
@@ -97,6 +118,7 @@ class TriageService:
 
     async def analyze(self, request: TriageAnalyzeRequest) -> TriageAnalyzeResponse:
         request_id = f"triage_{uuid.uuid4().hex[:12]}"
+        target_model = self._resolve_triage_model(request.model)
         requested = set(request.tasks)
         needs_llm = bool(requested & ANALYZE_LLM_TASKS)
         needs_embed = "embed" in requested
@@ -115,6 +137,7 @@ class TriageService:
                     user_text=built.user_text,
                     response_schema=ProviderAnalyzeOutput,
                     images=request.item.images,
+                    model=target_model,
                 )
             )
             embed_task = asyncio.create_task(
@@ -148,6 +171,7 @@ class TriageService:
                 user_text=built.user_text,
                 response_schema=ProviderAnalyzeOutput,
                 images=request.item.images,
+                model=target_model,
             )
         elif needs_embed:
             embed_text = build_report_embedding_text(request)
@@ -174,6 +198,7 @@ class TriageService:
         request: SummarizeTicketRequest,
     ) -> SummarizeTicketResponse:
         request_id = f"ticket_{uuid.uuid4().hex[:12]}"
+        target_model = self._resolve_triage_model(request.model)
         if request.include_embedding:
             self._validate_report_embedding_space(
                 request.report_embeddings,
@@ -186,6 +211,7 @@ class TriageService:
             system_instruction=built.system_instruction,
             user_text=built.user_text,
             response_schema=ProviderSummarizeTicketOutput,
+            model=target_model,
         )
         (
             ticket_title,
@@ -246,6 +272,7 @@ class TriageService:
         request: MergeTicketsRequest,
     ) -> MergeTicketsResponse:
         request_id = f"merge_{uuid.uuid4().hex[:12]}"
+        target_model = self._resolve_triage_model(request.model)
         built = build_merge_tickets_prompts(request)
 
         started = time.perf_counter()
@@ -253,6 +280,7 @@ class TriageService:
             system_instruction=built.system_instruction,
             user_text=built.user_text,
             response_schema=ProviderSummarizeTicketOutput,
+            model=target_model,
         )
         (
             ticket_title,

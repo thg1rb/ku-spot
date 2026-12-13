@@ -69,6 +69,7 @@
 | `UC-ADM-003` | Manage Departments | Administrator | `BR-ROLE-003` |
 | `UC-ADM-004` | Manage Campus Locations | Administrator | `BR-GEN-003` |
 | `UC-ADM-005` | View System Analytics | Administrator | `BR-ANL-001`..`006`, `BR-ANL-008` |
+| `UC-ADM-006` | Configure Triage LLM Model | Administrator | `BR-ROLE-002`, [ADR 0029](decisions/0029-admin-triage-llm-model-selector.md) |
 | `UC-DEP-004` | View Department Analytics | Department Staff | `BR-ANL-001`..`007` |
 
 ---
@@ -277,6 +278,7 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 * **`UC-ADM-003` — Manage Departments:** Add, edit, or soft-disable Departments; define responsibility scope; manage staff assignment (max 1 department per user).
 * **`UC-ADM-004` — Manage Campus Locations:** Add, edit, or soft-disable KU Bangkhen master locations (Buildings, Common Areas, Roads, Activity Plazas, Service Points, Landmarks) with coordinates.
 * **`UC-ADM-005` — View System Analytics:** System-wide dashboard separating Tickets, Reports, Affected Users, Review Time, Resolution Time, Total Lead Time, Overall Satisfaction with sample counts, anonymous dissatisfaction reasons for the selected period, and per-Department Performance.
+* **`UC-ADM-006` — Configure Triage LLM Model:** Exclusive Administrator selects the active Triage LLM model from the server-configured Gemini allowlist (`GET`/`PATCH /api/v1/admin/ai-settings/model`), audited via `audit_logs`, while the embedding model remains locked (`ADR 0029`).
 * **`UC-DEP-004` — View Department Analytics:** Department Staff view Ticket Count, Active/Resolved breakdown, Average Resolution Time, Overall Satisfaction with sample counts, anonymous dissatisfaction reasons, and linked Report Count scoped strictly to their own Department.
 
 ---
