@@ -367,5 +367,5 @@ func TestAdminAIModelSettingsIntegration(t *testing.T) {
 		t.Fatalf("expected no-op PATCH to preserve updatedAt %q, got %q", firstUpdated.UpdatedAt, noopUpdated.UpdatedAt)
 	}
 	auditAfterNoop := send(t, app, "GET", "/api/v1/admin/audit-logs?entityType=AI_POLICY&action=UPDATE_AI_MODEL_SETTING", "", admin)
-	auditAfterNoop.want(t, 200, `"total":1`)
+	auditAfterNoop.want(t, 200, `"totalItems":1`)
 }
