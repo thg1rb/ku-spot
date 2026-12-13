@@ -12,6 +12,7 @@ class RephraseRequest(BaseModel):
             "example": {
                 "domain": "campus_facilities",
                 "language": "th",
+                "model": "gemini-3.5-flash-lite",
                 "title": "ตู้ไฟ ศร3 ชั้น2 เหม็นไหม้",
                 "description": "เดินผ่านหน้าลิฟต์ชั้น 2 ตึก ศร.3 ได้กลิ่นเหม็นไหม้ออกมาจากตู้ควบคุมไฟ มีเสียงช็อตเป็นระยะ",
                 "location": {
@@ -35,6 +36,7 @@ class RephraseRequest(BaseModel):
         max_length=16,
         pattern=LANGUAGE_PATTERN,
     )
+    model: str | None = Field(default=None, min_length=1, max_length=120)
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(min_length=1, max_length=4000)
     location: LocationInput | None = None

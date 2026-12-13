@@ -50,6 +50,10 @@ func resolveDeptRecPolicy(minConf *float64, maxDepts *int) (float64, int) {
 	return conf, maxD
 }
 
+type updateModelBody struct {
+	TriageModel string `json:"triageModel"`
+}
+
 func Register(api fiber.Router, service *application.Service, auth *identity.Handler) {
 	reads := api.Group("/admin/ai-policies", auth.OptionalAuth, identity.RequireExclusiveAdmin)
 	reads.Get("", getStateHandler(service))
@@ -58,6 +62,38 @@ func Register(api fiber.Router, service *application.Service, auth *identity.Han
 	writes.Post("/simulate", simulateHandler(service))
 	writes.Post("", applyHandler(service))
 	writes.Post("/:id/activate", activateHandler(service))
+
+	modelReads := api.Group("/admin/ai-settings", auth.OptionalAuth, identity.RequireExclusiveAdmin)
+	modelReads.Get("/model", getModelSettingsHandler(service))
+
+	modelWrites := api.Group("/admin/ai-settings", auth.CheckWriteOrigin, auth.OptionalAuth, identity.RequireExclusiveAdmin)
+	modelWrites.Patch("/model", updateModelSettingsHandler(service))
+}
+
+func getModelSettingsHandler(service *application.Service) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		user, _ := identity.Actor(c)
+		settings, err := service.GetModelSettings(c.Context(), toAdminActor(user))
+		if err != nil {
+			return err
+		}
+		return c.JSON(settings)
+	}
+}
+
+func updateModelSettingsHandler(service *application.Service) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		user, _ := identity.Actor(c)
+		var body updateModelBody
+		if err := platform.DecodeJSON(c, &body); err != nil {
+			return err
+		}
+		updated, err := service.UpdateModelSettings(c.Context(), toAdminActor(user), body.TriageModel)
+		if err != nil {
+			return err
+		}
+		return c.JSON(updated)
+	}
 }
 
 func getStateHandler(service *application.Service) fiber.Handler {

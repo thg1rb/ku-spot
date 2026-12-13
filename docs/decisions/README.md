@@ -38,6 +38,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0026-code-quality-sonarqube-and-audit-pipeline.md](0026-code-quality-sonarqube-and-audit-pipeline.md) | Code Quality and SonarQube Audit Pipeline | Accepted. Wave 5 static checks enforced. |
 | [0027-factor-based-severity-assessment.md](0027-factor-based-severity-assessment.md) | Factor-Based Severity Assessment | Accepted. |
 | [0028-admin-ai-severity-policy-calibration.md](0028-admin-ai-severity-policy-calibration.md) | Admin AI Severity Policy Calibration and Optimization | Accepted. |
+| [0029-admin-triage-llm-model-selector.md](0029-admin-triage-llm-model-selector.md) | Admin Triage LLM Model Selector (Allowlisted Gemini Models) | Accepted. |
 
 ## Template
 

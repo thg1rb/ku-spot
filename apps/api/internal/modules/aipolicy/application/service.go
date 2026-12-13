@@ -19,6 +19,8 @@ type Repository interface {
 	CreateAndActivate(ctx context.Context, record domain.PolicyRecord) (domain.PolicyRecord, error)
 	ActivateByID(ctx context.Context, id string) (domain.PolicyRecord, error)
 	ListConfirmedSamples(ctx context.Context, from, to *time.Time) ([]domain.Sample, error)
+	GetModelSettings(ctx context.Context) (domain.ModelSettings, error)
+	UpdateModelSettings(ctx context.Context, model, updatedBy string, updatedAt time.Time) (domain.ModelSettings, error)
 }
 
 type Transactions interface {
@@ -217,6 +219,66 @@ func (s *Service) Activate(ctx context.Context, actor AdminActor, id string) (do
 		})
 	})
 	return activated, err
+}
+
+func (s *Service) ActiveTriageModel(ctx context.Context) string {
+	if s == nil || s.repo == nil {
+		return domain.DefaultTriageModel
+	}
+	settings, err := s.repo.GetModelSettings(ctx)
+	if err != nil || !domain.IsAllowedTriageModel(settings.TriageModel) {
+		return domain.DefaultTriageModel
+	}
+	return strings.TrimSpace(settings.TriageModel)
+}
+
+func (s *Service) GetModelSettings(ctx context.Context, actor AdminActor) (domain.ModelSettings, error) {
+	if err := requireAdmin(actor); err != nil {
+		return domain.ModelSettings{}, err
+	}
+	return s.repo.GetModelSettings(ctx)
+}
+
+func (s *Service) UpdateModelSettings(ctx context.Context, actor AdminActor, triageModel string) (domain.ModelSettings, error) {
+	if err := requireAdmin(actor); err != nil {
+		return domain.ModelSettings{}, err
+	}
+	trimmed := strings.TrimSpace(triageModel)
+	if !domain.IsAllowedTriageModel(trimmed) {
+		return domain.ModelSettings{}, apperror.New(422, "INVALID_AI_MODEL", domain.ErrInvalidTriageModel.Error())
+	}
+	actorID := actor.ID
+	now := s.now().UTC()
+	var updated domain.ModelSettings
+	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		prev, err := s.repo.GetModelSettings(txCtx)
+		if err != nil {
+			return err
+		}
+		res, err := s.repo.UpdateModelSettings(txCtx, trimmed, actorID, now)
+		if err != nil {
+			return err
+		}
+		updated = res
+		if s.audit == nil {
+			return nil
+		}
+		return s.audit.Record(txCtx, audit.Entry{
+			EntityType:  "AI_POLICY",
+			EntityID:    domain.ModelSettingsRowID,
+			Action:      "UPDATE_AI_MODEL_SETTING",
+			ActorType:   "USER",
+			ActorUserID: &actorID,
+			ActorRoles:  actor.Roles,
+			Details: map[string]any{
+				"previousTriageModel": prev.TriageModel,
+				"triageModel":         res.TriageModel,
+				"embeddingModel":      res.EmbeddingModel,
+			},
+			CreatedAt: now,
+		})
+	})
+	return updated, err
 }
 
 func requireAdmin(actor AdminActor) error {

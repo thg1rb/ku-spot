@@ -128,3 +128,47 @@ func TestReportAdapterGatewayResults(t *testing.T) {
 		t.Fatalf("split severity details = %+v, %v", got.SeverityDetails, err)
 	}
 }
+
+func TestReportAdapterInjectsActiveTriageModel(t *testing.T) {
+	seen := map[string]string{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		seen[r.URL.Path] = payload.Model
+		switch r.URL.Path {
+		case "/v1/triage/rephrase":
+			_, _ = io.WriteString(w, `{"rephrased_title":"Better title","rephrased_description":"Better description"}`)
+		case "/v1/triage/analyze":
+			_, _ = io.WriteString(w, `{"request_id":"req-1"}`)
+		case "/v1/triage/summarize-ticket", "/v1/triage/merge-tickets":
+			_, _ = io.WriteString(w, `{"ticket_title":"New title","ticket_description":"New summary","model":"gemini-3.5-pro","severity":{"level":"LOW","risk_score":0,"factors":{"safety_risk":0,"operational_impact":0,"affected_scope":0,"urgency":0},"confidence":0.8}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	adapter := reportAI{
+		client:      ai.NewClient(server.URL, ""),
+		activeModel: func(context.Context) string { return "gemini-3.5-pro" },
+	}
+	ctx := t.Context()
+	if _, err := adapter.Rephrase(ctx, report.RephraseInput{Title: "t", Description: "d"}); err != nil {
+		t.Fatalf("rephrase err = %v", err)
+	}
+	if _, err := adapter.Analyze(ctx, reports.AnalyzeInput{}); err != nil {
+		t.Fatalf("analyze err = %v", err)
+	}
+	if _, err := adapter.SummarizeTicket(ctx, review.ReevaluationInput{}); err != nil {
+		t.Fatalf("summarize err = %v", err)
+	}
+	if _, err := adapter.MergeTickets(ctx, review.MergePreviewInput{}); err != nil {
+		t.Fatalf("merge err = %v", err)
+	}
+	for _, path := range []string{"/v1/triage/rephrase", "/v1/triage/analyze", "/v1/triage/summarize-ticket", "/v1/triage/merge-tickets"} {
+		if seen[path] != "gemini-3.5-pro" {
+			t.Fatalf("%s model = %q, want gemini-3.5-pro", path, seen[path])
+		}
+	}
+}

@@ -100,8 +100,10 @@ class GeminiTriageProvider:
         user_text: str,
         response_schema: type[SchemaT],
         images: list[ImageInput] | None = None,
+        model: str | None = None,
     ) -> StructuredProviderResult[SchemaT]:
         client = self._get_client()
+        target_model = model.strip() if model and model.strip() else self._model
 
         contents: list[Any] = [user_text]
         contents.extend(
@@ -122,7 +124,7 @@ class GeminiTriageProvider:
         try:
             response = await asyncio.wait_for(
                 client.aio.models.generate_content(
-                    model=self._model,
+                    model=target_model,
                     contents=contents,
                     config=config,
                 ),
@@ -131,19 +133,19 @@ class GeminiTriageProvider:
         except TimeoutError as exc:
             logger.warning(
                 "Gemini generate_content timed out",
-                extra={"model": self._model, "timeout_seconds": self._timeout_seconds},
+                extra={"model": target_model, "timeout_seconds": self._timeout_seconds},
             )
             raise ProviderTimeoutError("AI provider request timed out") from exc
         except genai_errors.APIError as exc:
             logger.warning(
                 "Gemini generate_content API error",
-                extra={"model": self._model, "upstream_code": exc.code},
+                extra={"model": target_model, "upstream_code": exc.code},
             )
             raise ProviderUpstreamError("AI provider is temporarily unavailable") from exc
         except Exception as exc:
             logger.warning(
                 "Gemini generate_content failed",
-                extra={"model": self._model, "error_type": type(exc).__name__},
+                extra={"model": target_model, "error_type": type(exc).__name__},
             )
             raise ProviderUpstreamError("AI provider is temporarily unavailable") from exc
 
@@ -170,7 +172,7 @@ class GeminiTriageProvider:
 
         return StructuredProviderResult(
             provider=self.name,
-            model=self._model,
+            model=target_model,
             output=output,
         )
 

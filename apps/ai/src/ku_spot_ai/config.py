@@ -7,6 +7,13 @@ from dataclasses import dataclass
 DEFAULT_MAX_REQUEST_BODY_BYTES = 24 * 1024 * 1024  # 24 MiB
 
 
+DEFAULT_ALLOWED_GEMINI_MODELS = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.5-pro",
+)
+
+
 def _parse_bool(raw: str, default: bool) -> bool:
     value = raw.strip().lower()
     if not value:
@@ -24,6 +31,7 @@ class Settings:
     provider: str = "gemini"
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    allowed_triage_models: tuple[str, ...] = DEFAULT_ALLOWED_GEMINI_MODELS
     gemini_embedding_model: str = "gemini-embedding-2"
     gemini_embedding_dimensions: int = 768
     timeout_seconds: float = 20.0
@@ -33,6 +41,12 @@ class Settings:
     enable_docs: bool = True
 
     def __post_init__(self) -> None:
+        if self.gemini_model and self.gemini_model not in self.allowed_triage_models:
+            object.__setattr__(
+                self,
+                "allowed_triage_models",
+                (self.gemini_model, *self.allowed_triage_models),
+            )
         if not 1 <= self.port <= 65535:
             raise ValueError("AI_PORT must be a valid TCP port")
         if not math.isfinite(self.timeout_seconds) or self.timeout_seconds <= 0:
@@ -80,6 +94,11 @@ class Settings:
             os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
             or "gemini-3.5-flash-lite"
         )
+        raw_allowed = _parse_csv(os.environ.get("AI_ALLOWED_MODELS", ""))
+        allowed_list = list(raw_allowed or DEFAULT_ALLOWED_GEMINI_MODELS)
+        if gemini_model not in allowed_list:
+            allowed_list.insert(0, gemini_model)
+        allowed_triage_models = tuple(dict.fromkeys(allowed_list))
         gemini_embedding_model = (
             os.environ.get("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2").strip()
             or "gemini-embedding-2"
@@ -93,6 +112,7 @@ class Settings:
             provider=provider,
             gemini_api_key=gemini_api_key,
             gemini_model=gemini_model,
+            allowed_triage_models=allowed_triage_models,
             gemini_embedding_model=gemini_embedding_model,
             gemini_embedding_dimensions=embedding_dimensions,
             timeout_seconds=timeout_seconds,

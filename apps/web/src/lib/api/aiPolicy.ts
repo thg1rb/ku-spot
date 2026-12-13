@@ -114,3 +114,29 @@ export function activateAIPolicy(id: string, signal?: AbortSignal) {
     signal,
   });
 }
+
+export type AIModelOption = {
+  id: string;
+  label: string;
+  description: string;
+};
+
+export type AIModelSettings = {
+  triageModel: string;
+  embeddingModel: string;
+  allowedModels: AIModelOption[];
+  updatedBy?: string | null;
+  updatedAt: string;
+};
+
+export function getAIModelSettings(signal?: AbortSignal) {
+  return apiFetch<AIModelSettings>("/admin/ai-settings/model", { signal });
+}
+
+export function updateAIModelSettings(triageModel: string, signal?: AbortSignal) {
+  return apiFetch<AIModelSettings>("/admin/ai-settings/model", {
+    method: "PATCH",
+    body: JSON.stringify({ triageModel }),
+    signal,
+  });
+}

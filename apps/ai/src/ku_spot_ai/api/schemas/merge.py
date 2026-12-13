@@ -63,6 +63,7 @@ class MergeTicketsRequest(BaseModel):
             "example": {
                 "domain": "campus_facilities",
                 "language": "th",
+                "model": "gemini-3.5-flash-lite",
                 "target_ticket": {
                     "ticket_id": "TKT-2026-0041",
                     "title": "ตู้ไฟหน้าลิฟต์ ศร.3 ชั้น 2 มีกลิ่นไหม้",
@@ -99,6 +100,7 @@ class MergeTicketsRequest(BaseModel):
         max_length=16,
         pattern=LANGUAGE_PATTERN,
     )
+    model: str | None = Field(default=None, min_length=1, max_length=120)
     target_ticket: MergeTicketSource
     source_ticket: MergeTicketSource
     categories: list[CategoryOption] = Field(default_factory=list, max_length=50)

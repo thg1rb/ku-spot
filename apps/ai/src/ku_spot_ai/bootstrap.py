@@ -154,7 +154,10 @@ def create_app(
     )
     app.state.settings = settings
     app.state.provider = active_provider
-    app.state.triage_service = TriageService(active_provider)
+    app.state.triage_service = TriageService(
+        active_provider,
+        allowed_triage_models=settings.allowed_triage_models,
+    )
 
     register_error_handlers(app)
     app.include_router(triage_router)

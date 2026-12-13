@@ -30,6 +30,7 @@ type RephraseLocation struct {
 type RephraseRequest struct {
 	Domain      string            `json:"domain"`
 	Language    string            `json:"language"`
+	Model       string            `json:"model,omitempty"`
 	Title       string            `json:"title"`
 	Description string            `json:"description"`
 	Location    *RephraseLocation `json:"location,omitempty"`
@@ -102,6 +103,7 @@ type AnalyzeTaxonomyInput struct {
 type AnalyzeRequest struct {
 	Domain   string               `json:"domain"`
 	Language string               `json:"language"`
+	Model    string               `json:"model,omitempty"`
 	Tasks    []string             `json:"tasks"`
 	Item     AnalyzeItemInput     `json:"item"`
 	Taxonomy AnalyzeTaxonomyInput `json:"taxonomy"`
@@ -206,6 +208,7 @@ type CurrentTicketInput struct {
 type SummarizeTicketRequest struct {
 	Domain                    string                   `json:"domain"`
 	Language                  string                   `json:"language"`
+	Model                     string                   `json:"model,omitempty"`
 	LocationName              *string                  `json:"location_name,omitempty"`
 	CategoryName              *string                  `json:"category_name,omitempty"`
 	CurrentTicket             *CurrentTicketInput      `json:"current_ticket,omitempty"`
@@ -247,6 +250,7 @@ type MergeTicketSource struct {
 type MergeTicketsRequest struct {
 	Domain                    string                   `json:"domain"`
 	Language                  string                   `json:"language"`
+	Model                     string                   `json:"model,omitempty"`
 	TargetTicket              MergeTicketSource        `json:"target_ticket"`
 	SourceTicket              MergeTicketSource        `json:"source_ticket"`
 	Categories                []CategoryOption         `json:"categories,omitempty"`
