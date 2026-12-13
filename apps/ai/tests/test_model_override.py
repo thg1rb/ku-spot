@@ -52,6 +52,29 @@ class _RecordingProvider:
                     "rephrased_description": "รายละเอียดที่ปรับแล้ว",
                 }
             )
+        elif response_schema.__name__ == "ProviderSummarizeTicketOutput":
+            output = response_schema.model_validate(
+                {
+                    "ticket_title": "สรุปปัญหาไฟฟ้า",
+                    "ticket_description": "รายละเอียดสรุปปัญหาไฟฟ้า",
+                    "classification": {
+                        "category_code": "ELECTRICAL",
+                        "confidence": 0.9,
+                        "reason": "เกี่ยวข้องกับระบบไฟฟ้า",
+                        "alternatives": [],
+                    },
+                    "severity": {
+                        "safety_risk": 2,
+                        "operational_impact": 2,
+                        "affected_scope": 1,
+                        "urgency": 2,
+                        "confidence": 0.9,
+                        "reason": "มีความเสี่ยงด้านไฟฟ้า",
+                    },
+                    "recommended_departments": [],
+                    "keywords": ["ไฟฟ้า"],
+                }
+            )
         else:
             output = response_schema.model_validate(
                 {
@@ -167,3 +190,85 @@ def test_analyze_forwards_model_override_while_embedding_stays_fixed() -> None:
     assert body["model"] == "gemini-3.5-flash"
     assert body["embedding"]["model"] == "gemini-embedding-2"
     assert provider.recorded_models == ["gemini-3.5-flash"]
+
+
+def test_summarize_ticket_forwards_and_validates_model_override() -> None:
+    client, provider = _make_client()
+    ok = client.post(
+        "/v1/triage/summarize-ticket",
+        json={
+            "model": "gemini-3.5-pro",
+            "include_embedding": False,
+            "reports": [
+                {
+                    "report_id": "R-001",
+                    "title": "ไฟดับชั้น 2",
+                    "description": "ไฟดับทั้งโถงทางเดินชั้น 2 ศร.3",
+                }
+            ],
+            "categories": [{"code": "ELECTRICAL", "name": "ไฟฟ้าและแสงสว่าง"}],
+        },
+    )
+    assert ok.status_code == 200, ok.json()
+    assert ok.json()["model"] == "gemini-3.5-pro"
+    assert provider.recorded_models == ["gemini-3.5-pro"]
+
+    bad = client.post(
+        "/v1/triage/summarize-ticket",
+        json={
+            "model": "gpt-4o",
+            "include_embedding": False,
+            "reports": [
+                {
+                    "report_id": "R-001",
+                    "title": "ไฟดับชั้น 2",
+                    "description": "ไฟดับทั้งโถงทางเดินชั้น 2 ศร.3",
+                }
+            ],
+        },
+    )
+    assert bad.status_code == 422
+    assert bad.json()["error"]["code"] == "invalid_request"
+
+
+def test_merge_tickets_forwards_and_validates_model_override() -> None:
+    client, provider = _make_client()
+    ok = client.post(
+        "/v1/triage/merge-tickets",
+        json={
+            "model": "gemini-3.5-flash",
+            "target_ticket": {
+                "ticket_id": "T-1",
+                "title": "ไฟดับชั้น 2",
+                "description": "ไฟดับทั้งโถงทางเดิน",
+            },
+            "source_ticket": {
+                "ticket_id": "T-2",
+                "title": "ไฟกระพริบชั้น 2",
+                "description": "ไฟกระพริบหน้าลิฟต์",
+            },
+            "categories": [{"code": "ELECTRICAL", "name": "ไฟฟ้าและแสงสว่าง"}],
+        },
+    )
+    assert ok.status_code == 200, ok.json()
+    assert ok.json()["model"] == "gemini-3.5-flash"
+    assert provider.recorded_models == ["gemini-3.5-flash"]
+
+    bad = client.post(
+        "/v1/triage/merge-tickets",
+        json={
+            "model": "claude-sonnet",
+            "target_ticket": {
+                "ticket_id": "T-1",
+                "title": "ไฟดับชั้น 2",
+                "description": "ไฟดับทั้งโถงทางเดิน",
+            },
+            "source_ticket": {
+                "ticket_id": "T-2",
+                "title": "ไฟกระพริบชั้น 2",
+                "description": "ไฟกระพริบหน้าลิฟต์",
+            },
+        },
+    )
+    assert bad.status_code == 422
+    assert bad.json()["error"]["code"] == "invalid_request"

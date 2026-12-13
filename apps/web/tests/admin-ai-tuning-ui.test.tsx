@@ -276,16 +276,18 @@ it("allows editing department recommendation policy fields and validates bounds"
   );
 });
 
-it("displays locked embedding model and updates allowlisted triage LLM model", async () => {
+it("updates allowlisted triage LLM model, disables controls while pending, and renders inline error on failure", async () => {
   mockedApi.getAIPolicyState.mockResolvedValue({
     activePolicy: v1Record,
     history: [v1Record],
   });
-  mockedApi.updateAIModelSettings.mockResolvedValue({
-    ...defaultModelSettings,
-    triageModel: "gemini-3.5-pro",
-    updatedAt: "2026-12-13T09:00:00Z",
-  });
+  let resolvePatch!: (value: aiPolicyApi.AIModelSettings) => void;
+  mockedApi.updateAIModelSettings.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolvePatch = resolve;
+      }),
+  );
 
   const scrollIntoView = HTMLElement.prototype.scrollIntoView;
   HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -305,10 +307,27 @@ it("displays locked embedding model and updates allowlisted triage LLM model", a
     expect(saveModelBtn.disabled).toBe(false);
     fireEvent.click(saveModelBtn);
 
+    await waitFor(() => expect(saveModelBtn.disabled).toBe(true));
+    expect(screen.getByRole("status").textContent).toContain("กำลังบันทึก");
+
+    resolvePatch({
+      ...defaultModelSettings,
+      triageModel: "gemini-3.5-pro",
+      updatedAt: "2026-12-13T09:00:00Z",
+    });
+
     await waitFor(() =>
       expect(mockedApi.updateAIModelSettings).toHaveBeenCalledWith("gemini-3.5-pro"),
     );
     expect(await screen.findByText(/ใช้งานอยู่: gemini-3.5-pro/)).toBeTruthy();
+
+    mockedApi.updateAIModelSettings.mockRejectedValueOnce(new Error("อัปเดตไม่สำเร็จ"));
+    fireEvent.click(trigger);
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Gemini 3\.5 Flash \(gemini-3\.5-flash\)/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /บันทึกโมเดล/ }));
+    expect(await screen.findByText("บันทึกโมเดล AI ไม่สำเร็จ")).toBeTruthy();
   } finally {
     HTMLElement.prototype.scrollIntoView = scrollIntoView;
   }

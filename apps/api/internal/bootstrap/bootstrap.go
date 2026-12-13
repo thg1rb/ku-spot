@@ -15,6 +15,7 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/geocoder"
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/storage"
 	"github.com/thg1rb/ku-spot/apps/api/internal/config"
+	aipolicyDomain "github.com/thg1rb/ku-spot/apps/api/internal/modules/aipolicy/domain"
 	analyticsHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/analytics/adapters/inbound/http"
 	analyticsDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/analytics/adapters/outbound/postgres"
 	analytics "github.com/thg1rb/ku-spot/apps/api/internal/modules/analytics/application"
@@ -83,7 +84,12 @@ func New(ctx context.Context, settings config.Config) (*Application, error) {
 	sender := email.NewSender(settings.Email)
 	notificationService := notifications.New(notificationDB.Repository{DB: db}, sender, strings.TrimRight(settings.Auth.AppBaseURL, "/"))
 	hook := emailHooks{notificationService}
-	aiPolicyService := registerAIPolicy(app, db, handler, auditService, time.Now) //nolint:contextcheck // Registered handlers run on the HTTP request context.
+	aiPolicyService := registerAIPolicy(app, db, handler, auditService, time.Now)
+	aiPolicyService.SetModelCatalog(aipolicyDomain.NewModelCatalog(
+		settings.AIModels.DefaultTriageModel,
+		settings.AIModels.EmbeddingModel,
+		settings.AIModels.AllowedTriageModels,
+	)) //nolint:contextcheck // Registered handlers run on the HTTP request context.
 	aiAdapter := reportAI{
 		client:       aiClient,
 		activePolicy: aiPolicyService.ActivePolicy,

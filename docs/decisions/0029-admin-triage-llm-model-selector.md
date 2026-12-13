@@ -16,7 +16,7 @@ Administrators needed a safe way to switch the generative/vision Triage LLM mode
    - `GET /api/v1/admin/ai-settings/model` and `PATCH /api/v1/admin/ai-settings/model` require an exclusive `ADMINISTRATOR` (`BR-ROLE-002`) and record `UPDATE_AI_MODEL_SETTING` in `audit_logs`.
    - `apps/api` injects the active `triage_model` into outbound `/v1/triage/*` requests (`rephrase`, `analyze`, `summarize-ticket`, `merge-tickets`).
 3. **Admin UI Integration:**
-   - Surface the Triage LLM Model selector card (dropdown of allowed models + read-only locked Embedding model display) inside `/admin/ai-tuning`.
+   - Surface the Triage LLM Model selector card (dropdown of allowed models) inside `/admin/ai-tuning`, keeping the locked embedding model strictly internal and out of the UI.
 
 ## Consequences
 - Zero SSRF risk and no external API keys stored in PostgreSQL or sent from the browser.

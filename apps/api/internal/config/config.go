@@ -9,12 +9,19 @@ import (
 	"strings"
 )
 
+type AIModels struct {
+	DefaultTriageModel  string
+	EmbeddingModel      string
+	AllowedTriageModels []string
+}
+
 type Config struct {
 	Address         string
 	DatabaseURL     string
 	AIURL           string
 	AIBaseURL       string
 	AIAPIKey        string
+	AIModels        AIModels
 	GeocoderEnabled bool
 	GeocoderBaseURL string
 	Auth            Auth
@@ -63,6 +70,7 @@ func Load() (Config, error) {
 		AIURL:           aiURL.JoinPath("healthz").String(),
 		AIBaseURL:       strings.TrimRight(aiURL.String(), "/"),
 		AIAPIKey:        strings.TrimSpace(os.Getenv("AI_API_KEY")),
+		AIModels:        loadAIModels(),
 		GeocoderEnabled: geocoderEnabled,
 		GeocoderBaseURL: geocoderBaseURL,
 		Auth:            auth,
@@ -87,6 +95,44 @@ func loadSwaggerEnabled(origin string) (bool, error) {
 		return false, fmt.Errorf("SWAGGER_ENABLED must be true or false")
 	}
 	return swaggerEnabled, nil
+}
+
+func loadAIModels() AIModels {
+	defaultModel := strings.TrimSpace(os.Getenv("GEMINI_MODEL"))
+	if defaultModel == "" {
+		defaultModel = "gemini-3.5-flash-lite"
+	}
+	embeddingModel := strings.TrimSpace(os.Getenv("GEMINI_EMBEDDING_MODEL"))
+	if embeddingModel == "" {
+		embeddingModel = "gemini-embedding-2"
+	}
+	rawAllowed := os.Getenv("AI_ALLOWED_MODELS")
+	var parsed []string
+	for _, part := range strings.Split(rawAllowed, ",") {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			parsed = append(parsed, trimmed)
+		}
+	}
+	if len(parsed) == 0 {
+		parsed = []string{"gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-pro"}
+	}
+	seen := make(map[string]bool, len(parsed)+1)
+	allowed := make([]string, 0, len(parsed)+1)
+	appendUnique := func(id string) {
+		if !seen[id] {
+			seen[id] = true
+			allowed = append(allowed, id)
+		}
+	}
+	appendUnique(defaultModel)
+	for _, id := range parsed {
+		appendUnique(id)
+	}
+	return AIModels{
+		DefaultTriageModel:  defaultModel,
+		EmbeddingModel:      embeddingModel,
+		AllowedTriageModels: allowed,
+	}
 }
 
 func loadGeocoder() (bool, string, error) {

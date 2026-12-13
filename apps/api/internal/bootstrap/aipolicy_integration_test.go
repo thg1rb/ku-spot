@@ -297,3 +297,75 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 	send(t, app, "GET", "/api/v1/admin/audit-logs?entityType=AI_POLICY&action=ACTIVATE_AI_SEVERITY_POLICY", "", admin).
 		want(t, 200, `"action":"ACTIVATE_AI_SEVERITY_POLICY"`)
 }
+
+func TestAdminAIModelSettingsIntegration(t *testing.T) {
+	db := testDatabase(t)
+	app := platform.NewServer(nil, nil)
+	settings := config.Auth{AppBaseURL: "http://localhost:3000", BootstrapAdminEmails: []string{"admin@ku.th"}}
+	auth, _, _, auditSvc := registerIdentity(app, db, settings, provider{accounts: map[string]identity.ExternalIdentity{
+		"admin": account("admin@ku.th", "admin"),
+		"user":  account("user@ku.th", "user"),
+	}}, time.Now)
+	registerAIPolicy(app, db, auth, auditSvc, time.Now)
+
+	_, admin := login(t, app, "admin", "")
+	_, reporter := login(t, app, "user", "")
+
+	// Unauthenticated & non-admin RBAC checks
+	send(t, app, "GET", "/api/v1/admin/ai-settings/model", "").want(t, 401, "UNAUTHENTICATED")
+	send(t, app, "PATCH", "/api/v1/admin/ai-settings/model", `{"triageModel":"gemini-3.5-pro"}`).want(t, 401, "UNAUTHENTICATED")
+	send(t, app, "GET", "/api/v1/admin/ai-settings/model", "", reporter).want(t, 403, "FORBIDDEN")
+	send(t, app, "PATCH", "/api/v1/admin/ai-settings/model", `{"triageModel":"gemini-3.5-pro"}`, reporter).want(t, 403, "FORBIDDEN")
+
+	// CSRF Origin check
+	badOriginReq := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/api/v1/admin/ai-settings/model", strings.NewReader(`{"triageModel":"gemini-3.5-pro"}`))
+	badOriginReq.Header.Set("Origin", "https://evil.example")
+	badOriginReq.Header.Set("Content-Type", "application/json")
+	badOriginReq.AddCookie(admin)
+	badOriginRes, err := app.Test(badOriginReq)
+	if err != nil {
+		t.Fatalf("bad origin request: %v", err)
+	}
+	_ = badOriginRes.Body.Close()
+	if badOriginRes.StatusCode != 403 {
+		t.Fatalf("expected 403 for untrusted origin, got %d", badOriginRes.StatusCode)
+	}
+
+	// Initial GET returns seeded default
+	send(t, app, "GET", "/api/v1/admin/ai-settings/model", "", admin).
+		want(t, 200, `"triageModel":"gemini-3.5-flash-lite"`)
+
+	// Unallowlisted model -> 422 INVALID_AI_MODEL
+	send(t, app, "PATCH", "/api/v1/admin/ai-settings/model", `{"triageModel":"gpt-4o"}`, admin).
+		want(t, 422, "INVALID_AI_MODEL")
+
+	// Valid update persists and writes audit log
+	updated := send(t, app, "PATCH", "/api/v1/admin/ai-settings/model", `{"triageModel":"gemini-3.5-pro"}`, admin)
+	updated.want(t, 200, `"triageModel":"gemini-3.5-pro"`)
+	var firstUpdated struct {
+		UpdatedAt string `json:"updatedAt"`
+	}
+	if err := json.Unmarshal([]byte(updated.body), &firstUpdated); err != nil {
+		t.Fatalf("unmarshal updated settings: %v", err)
+	}
+
+	send(t, app, "GET", "/api/v1/admin/ai-settings/model", "", admin).
+		want(t, 200, `"triageModel":"gemini-3.5-pro"`)
+	auditResp := send(t, app, "GET", "/api/v1/admin/audit-logs?entityType=AI_POLICY&action=UPDATE_AI_MODEL_SETTING", "", admin)
+	auditResp.want(t, 200, `"triageModel":"gemini-3.5-pro"`)
+
+	// No-op PATCH with same model preserves updatedAt and does not add duplicate audit log
+	noop := send(t, app, "PATCH", "/api/v1/admin/ai-settings/model", `{"triageModel":"gemini-3.5-pro"}`, admin)
+	noop.want(t, 200, `"triageModel":"gemini-3.5-pro"`)
+	var noopUpdated struct {
+		UpdatedAt string `json:"updatedAt"`
+	}
+	if err := json.Unmarshal([]byte(noop.body), &noopUpdated); err != nil {
+		t.Fatalf("unmarshal noop settings: %v", err)
+	}
+	if noopUpdated.UpdatedAt != firstUpdated.UpdatedAt {
+		t.Fatalf("expected no-op PATCH to preserve updatedAt %q, got %q", firstUpdated.UpdatedAt, noopUpdated.UpdatedAt)
+	}
+	auditAfterNoop := send(t, app, "GET", "/api/v1/admin/audit-logs?entityType=AI_POLICY&action=UPDATE_AI_MODEL_SETTING", "", admin)
+	auditAfterNoop.want(t, 200, `"total":1`)
+}

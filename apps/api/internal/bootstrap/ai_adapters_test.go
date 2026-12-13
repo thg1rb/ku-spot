@@ -130,13 +130,15 @@ func TestReportAdapterGatewayResults(t *testing.T) {
 }
 
 func TestReportAdapterInjectsActiveTriageModel(t *testing.T) {
-	seen := map[string]string{}
+	seen := map[string]int{}
+	models := map[string]string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload struct {
 			Model string `json:"model"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&payload)
-		seen[r.URL.Path] = payload.Model
+		seen[r.URL.Path]++
+		models[r.URL.Path] = payload.Model
 		switch r.URL.Path {
 		case "/v1/triage/rephrase":
 			_, _ = io.WriteString(w, `{"rephrased_title":"Better title","rephrased_description":"Better description"}`)
@@ -166,9 +168,15 @@ func TestReportAdapterInjectsActiveTriageModel(t *testing.T) {
 	if _, err := adapter.MergeTickets(ctx, review.MergePreviewInput{}); err != nil {
 		t.Fatalf("merge err = %v", err)
 	}
+	if _, err := adapter.PreviewSplitTickets(ctx, review.SplitPreviewInput{}); err != nil {
+		t.Fatalf("split preview err = %v", err)
+	}
 	for _, path := range []string{"/v1/triage/rephrase", "/v1/triage/analyze", "/v1/triage/summarize-ticket", "/v1/triage/merge-tickets"} {
-		if seen[path] != "gemini-3.5-pro" {
-			t.Fatalf("%s model = %q, want gemini-3.5-pro", path, seen[path])
+		if models[path] != "gemini-3.5-pro" {
+			t.Fatalf("%s model = %q, want gemini-3.5-pro", path, models[path])
 		}
+	}
+	if seen["/v1/triage/summarize-ticket"] != 2 {
+		t.Fatalf("expected summarize-ticket called twice (SummarizeTicket + PreviewSplitTickets), got %d", seen["/v1/triage/summarize-ticket"])
 	}
 }

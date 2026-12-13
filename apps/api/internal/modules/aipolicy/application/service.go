@@ -19,6 +19,7 @@ type Repository interface {
 	CreateAndActivate(ctx context.Context, record domain.PolicyRecord) (domain.PolicyRecord, error)
 	ActivateByID(ctx context.Context, id string) (domain.PolicyRecord, error)
 	ListConfirmedSamples(ctx context.Context, from, to *time.Time) ([]domain.Sample, error)
+	LockModelSettings(ctx context.Context) error
 	GetModelSettings(ctx context.Context) (domain.ModelSettings, error)
 	UpdateModelSettings(ctx context.Context, model, updatedBy string, updatedAt time.Time) (domain.ModelSettings, error)
 }
@@ -38,17 +39,31 @@ type AdminActor struct {
 }
 
 type Service struct {
-	repo  Repository
-	tx    Transactions
-	audit AuditRecorder
-	now   func() time.Time
+	repo    Repository
+	tx      Transactions
+	audit   AuditRecorder
+	now     func() time.Time
+	catalog domain.ModelCatalog
 }
 
 func New(repo Repository, tx Transactions, auditRecorder AuditRecorder, clock func() time.Time) *Service {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &Service{repo: repo, tx: tx, audit: auditRecorder, now: clock}
+	return &Service{
+		repo:    repo,
+		tx:      tx,
+		audit:   auditRecorder,
+		now:     clock,
+		catalog: domain.DefaultModelCatalog(),
+	}
+}
+
+func (s *Service) SetModelCatalog(catalog domain.ModelCatalog) {
+	if s == nil {
+		return
+	}
+	s.catalog = catalog
 }
 
 type State struct {
@@ -221,22 +236,46 @@ func (s *Service) Activate(ctx context.Context, actor AdminActor, id string) (do
 	return activated, err
 }
 
+func (s *Service) resolveEffectiveModelSettings(raw domain.ModelSettings) domain.ModelSettings {
+	effectiveModel := strings.TrimSpace(raw.TriageModel)
+	if raw.UpdatedBy == nil || !s.catalog.IsAllowed(effectiveModel) {
+		effectiveModel = s.catalog.DefaultTriageModel
+	}
+	allowed := make([]domain.ModelOption, len(s.catalog.AllowedModels))
+	copy(allowed, s.catalog.AllowedModels)
+	return domain.ModelSettings{
+		TriageModel:    effectiveModel,
+		EmbeddingModel: s.catalog.LockedEmbeddingModel,
+		AllowedModels:  allowed,
+		UpdatedBy:      raw.UpdatedBy,
+		UpdatedAt:      raw.UpdatedAt,
+	}
+}
+
 func (s *Service) ActiveTriageModel(ctx context.Context) string {
 	if s == nil || s.repo == nil {
-		return domain.DefaultTriageModel
+		return ""
 	}
-	settings, err := s.repo.GetModelSettings(ctx)
-	if err != nil || !domain.IsAllowedTriageModel(settings.TriageModel) {
-		return domain.DefaultTriageModel
+	raw, err := s.repo.GetModelSettings(ctx)
+	if err != nil || raw.UpdatedBy == nil {
+		return ""
 	}
-	return strings.TrimSpace(settings.TriageModel)
+	trimmed := strings.TrimSpace(raw.TriageModel)
+	if !s.catalog.IsAllowed(trimmed) {
+		return ""
+	}
+	return trimmed
 }
 
 func (s *Service) GetModelSettings(ctx context.Context, actor AdminActor) (domain.ModelSettings, error) {
 	if err := requireAdmin(actor); err != nil {
 		return domain.ModelSettings{}, err
 	}
-	return s.repo.GetModelSettings(ctx)
+	raw, err := s.repo.GetModelSettings(ctx)
+	if err != nil {
+		return domain.ModelSettings{}, err
+	}
+	return s.resolveEffectiveModelSettings(raw), nil
 }
 
 func (s *Service) UpdateModelSettings(ctx context.Context, actor AdminActor, triageModel string) (domain.ModelSettings, error) {
@@ -244,22 +283,30 @@ func (s *Service) UpdateModelSettings(ctx context.Context, actor AdminActor, tri
 		return domain.ModelSettings{}, err
 	}
 	trimmed := strings.TrimSpace(triageModel)
-	if !domain.IsAllowedTriageModel(trimmed) {
+	if !s.catalog.IsAllowed(trimmed) {
 		return domain.ModelSettings{}, apperror.New(422, "INVALID_AI_MODEL", domain.ErrInvalidTriageModel.Error())
 	}
 	actorID := actor.ID
 	now := s.now().UTC()
 	var updated domain.ModelSettings
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
-		prev, err := s.repo.GetModelSettings(txCtx)
+		if err := s.repo.LockModelSettings(txCtx); err != nil {
+			return err
+		}
+		rawPrev, err := s.repo.GetModelSettings(txCtx)
 		if err != nil {
 			return err
+		}
+		prev := s.resolveEffectiveModelSettings(rawPrev)
+		if !rawPrev.UpdatedAt.IsZero() && prev.TriageModel == trimmed {
+			updated = prev
+			return nil
 		}
 		res, err := s.repo.UpdateModelSettings(txCtx, trimmed, actorID, now)
 		if err != nil {
 			return err
 		}
-		updated = res
+		updated = s.resolveEffectiveModelSettings(res)
 		if s.audit == nil {
 			return nil
 		}
@@ -272,8 +319,8 @@ func (s *Service) UpdateModelSettings(ctx context.Context, actor AdminActor, tri
 			ActorRoles:  actor.Roles,
 			Details: map[string]any{
 				"previousTriageModel": prev.TriageModel,
-				"triageModel":         res.TriageModel,
-				"embeddingModel":      res.EmbeddingModel,
+				"triageModel":         updated.TriageModel,
+				"embeddingModel":      updated.EmbeddingModel,
 			},
 			CreatedAt: now,
 		})

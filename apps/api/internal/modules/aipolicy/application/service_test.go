@@ -51,24 +51,25 @@ func (r *stubRepo) ListConfirmedSamples(context.Context, *time.Time, *time.Time)
 	return r.samples, nil
 }
 
+func (r *stubRepo) LockModelSettings(context.Context) error {
+	return nil
+}
+
 func (r *stubRepo) GetModelSettings(context.Context) (domain.ModelSettings, error) {
 	if r.modelSettings != nil {
 		return *r.modelSettings, nil
 	}
 	return domain.ModelSettings{
-		TriageModel:    domain.DefaultTriageModel,
-		EmbeddingModel: domain.LockedEmbeddingModel,
-		AllowedModels:  domain.AllowedTriageModels(),
+		TriageModel: domain.DefaultTriageModel,
+		UpdatedAt:   time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC),
 	}, nil
 }
 
 func (r *stubRepo) UpdateModelSettings(_ context.Context, model, updatedBy string, updatedAt time.Time) (domain.ModelSettings, error) {
 	s := domain.ModelSettings{
-		TriageModel:    model,
-		EmbeddingModel: domain.LockedEmbeddingModel,
-		AllowedModels:  domain.AllowedTriageModels(),
-		UpdatedBy:      &updatedBy,
-		UpdatedAt:      updatedAt,
+		TriageModel: model,
+		UpdatedBy:   &updatedBy,
+		UpdatedAt:   updatedAt,
 	}
 	r.modelSettings = &s
 	return s, nil
@@ -157,5 +158,27 @@ func TestModelSettingsWorkflowAndAudit(t *testing.T) {
 	}
 	if got := svc.ActiveTriageModel(t.Context()); got != "gemini-3.5-pro" {
 		t.Fatalf("ActiveTriageModel = %q, want gemini-3.5-pro", got)
+	}
+
+	// No-op update with same model preserves timestamp and avoids duplicate audit row
+	noop, err := svc.UpdateModelSettings(t.Context(), admin, "gemini-3.5-pro")
+	if err != nil || noop.TriageModel != "gemini-3.5-pro" || len(auditor.entries) != 1 {
+		t.Fatalf("unexpected no-op result: %+v, audit=%+v, err=%v", noop, auditor.entries, err)
+	}
+}
+
+func TestModelCatalogSyncWithEnvDefaults(t *testing.T) {
+	t.Parallel()
+	repo := &stubRepo{}
+	svc := New(repo, stubTx{}, &stubAudit{}, time.Now)
+	svc.SetModelCatalog(domain.NewModelCatalog("gemini-2.5-flash", "gemini-embedding-2", []string{"gemini-2.5-flash"}))
+
+	admin := AdminActor{ID: "admin-1", Roles: []string{"ADMINISTRATOR"}, ExclusiveAdmin: true}
+	settings, err := svc.GetModelSettings(t.Context(), admin)
+	if err != nil || settings.TriageModel != "gemini-2.5-flash" {
+		t.Fatalf("expected custom default gemini-2.5-flash when seed is untouched, got %+v, err=%v", settings, err)
+	}
+	if got := svc.ActiveTriageModel(t.Context()); got != "" {
+		t.Fatalf("expected empty ActiveTriageModel before explicit admin override, got %q", got)
 	}
 }

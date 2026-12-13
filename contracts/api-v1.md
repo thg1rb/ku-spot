@@ -190,7 +190,7 @@ Department list uses standard pagination and supports `group=active|resolved` (d
 
 ---
 
-## 9. Administrator Endpoints (`UC-ADM-001`..`005`)
+## 9. Administrator Endpoints (`UC-ADM-001`..`006`)
 
 All require exclusive `ADMINISTRATOR` role (`BR-ROLE-002`).
 
@@ -204,6 +204,7 @@ All require exclusive `ADMINISTRATOR` role (`BR-ROLE-002`).
 | `GET /api/v1/admin/audit-logs` | Paginated read-only audit log explorer for compliance verification (`BR-AUD-008`..`009`). |
 | `GET /api/v1/admin/ai-policies`, `POST /api/v1/admin/ai-policies`, `POST /api/v1/admin/ai-policies/:id/activate` | View active AI severity policy & version history, apply a new active policy version, or roll back to a previous version (ADR 0028). |
 | `POST /api/v1/admin/ai-policies/simulate` | Dry-run historical impact simulation (confusion matrix & changed predictions) of severity weights/thresholds over confirmed Tickets (ADR 0028). |
+| `GET /api/v1/admin/ai-settings/model`, `PATCH /api/v1/admin/ai-settings/model` | `UC-ADM-006`. View and update the active allowlisted Triage LLM model (`422 INVALID_AI_MODEL` on unsupported model, audited via `UPDATE_AI_MODEL_SETTING`), while embeddings remain locked (`ADR 0029`). |
 
 ### Phase 1 admin responses
 

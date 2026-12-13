@@ -48,6 +48,7 @@ function useAITuningState() {
   const [comparison, setComparison] = useState<SimulationComparison | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const action = useActionFeedback();
+  const modelAction = useActionFeedback();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -107,6 +108,8 @@ function useAITuningState() {
     formError,
     setFormError,
     pending: action.pending,
+    modelPending: modelAction.pending,
+    runModelAction: modelAction.run,
     reload,
     runPolicyAction,
   };
@@ -141,15 +144,19 @@ export default function AdminAITuningScreen() {
 
   const saveModel = () => {
     tuning.setModelError(null);
-    void updateAIModelSettings(tuning.selectedModel)
-      .then((updated) => {
+    void tuning.runModelAction(
+      () =>
+        updateAIModelSettings(tuning.selectedModel).catch((err) => {
+          tuning.setModelError(err instanceof ApiError ? err.message : "บันทึกโมเดล AI ไม่สำเร็จ");
+          return null;
+        }),
+      (updated) => {
+        if (!updated) return;
         tuning.setModelSettings(updated);
         tuning.setSelectedModel(updated.triageModel);
         toast.success(`เปลี่ยนโมเดล Triage LLM เป็น ${updated.triageModel} แล้ว`);
-      })
-      .catch((err) => {
-        tuning.setModelError(err instanceof ApiError ? err.message : "บันทึกโมเดล AI ไม่สำเร็จ");
-      });
+      },
+    );
   };
 
   return (
@@ -163,6 +170,7 @@ export default function AdminAITuningScreen() {
       comparison={tuning.comparison}
       formError={tuning.formError}
       pending={tuning.pending}
+      modelPending={tuning.modelPending}
       onSelectModel={(model) => {
         tuning.setSelectedModel(model);
         tuning.setModelError(null);
@@ -199,6 +207,7 @@ type LoadedViewProps = {
   comparison: SimulationComparison | null;
   formError: string | null;
   pending: boolean;
+  modelPending: boolean;
   onSelectModel: (model: string) => void;
   onSaveModel: () => void;
   onDraftChange: (next: SeverityPolicy) => void;
@@ -223,6 +232,7 @@ function AITuningLoadedView({
   comparison,
   formError,
   pending,
+  modelPending,
   onSelectModel,
   onSaveModel,
   onDraftChange,
@@ -247,7 +257,7 @@ function AITuningLoadedView({
         <AIModelSettingsCard
           settings={modelSettings}
           selectedModel={selectedModel}
-          pending={pending}
+          pending={modelPending}
           error={modelError}
           onSelectModel={onSelectModel}
           onSave={onSaveModel}

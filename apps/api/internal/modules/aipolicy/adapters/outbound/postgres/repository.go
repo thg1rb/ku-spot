@@ -325,6 +325,10 @@ type modelSettingsRow struct {
 	UpdatedAt   time.Time `gorm:"column:updated_at"`
 }
 
+func (r *Repository) LockModelSettings(ctx context.Context) error {
+	return r.db.DB(ctx).Exec("SELECT pg_advisory_xact_lock(hashtext('ai_model_settings'))").Error
+}
+
 func (r *Repository) GetModelSettings(ctx context.Context) (domain.ModelSettings, error) {
 	var row modelSettingsRow
 	err := r.db.DB(ctx).Raw(`
@@ -334,20 +338,14 @@ func (r *Repository) GetModelSettings(ctx context.Context) (domain.ModelSettings
 	`).Take(&row).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return domain.ModelSettings{
-				TriageModel:    domain.DefaultTriageModel,
-				EmbeddingModel: domain.LockedEmbeddingModel,
-				AllowedModels:  domain.AllowedTriageModels(),
-			}, nil
+			return domain.ModelSettings{}, nil
 		}
 		return domain.ModelSettings{}, err
 	}
 	return domain.ModelSettings{
-		TriageModel:    row.TriageModel,
-		EmbeddingModel: domain.LockedEmbeddingModel,
-		AllowedModels:  domain.AllowedTriageModels(),
-		UpdatedBy:      row.UpdatedBy,
-		UpdatedAt:      row.UpdatedAt,
+		TriageModel: row.TriageModel,
+		UpdatedBy:   row.UpdatedBy,
+		UpdatedAt:   row.UpdatedAt,
 	}, nil
 }
 
@@ -366,10 +364,8 @@ func (r *Repository) UpdateModelSettings(ctx context.Context, model, updatedBy s
 		return domain.ModelSettings{}, err
 	}
 	return domain.ModelSettings{
-		TriageModel:    row.TriageModel,
-		EmbeddingModel: domain.LockedEmbeddingModel,
-		AllowedModels:  domain.AllowedTriageModels(),
-		UpdatedBy:      row.UpdatedBy,
-		UpdatedAt:      row.UpdatedAt,
+		TriageModel: row.TriageModel,
+		UpdatedBy:   row.UpdatedBy,
+		UpdatedAt:   row.UpdatedAt,
 	}, nil
 }
