@@ -107,7 +107,9 @@ class FakeProvider:
         user_text: str,
         response_schema: type[SchemaT],
         images: list[ImageInput] | None = None,
+        model: str | None = None,
     ) -> StructuredProviderResult[SchemaT]:
+        del model
         self.generate_calls += 1
         self.last_system = system_instruction
         self.last_user = user_text

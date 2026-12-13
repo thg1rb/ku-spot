@@ -115,7 +115,7 @@ export function activateAIPolicy(id: string, signal?: AbortSignal) {
   });
 }
 
-export type AIModelOption = {
+type AIModelOption = {
   id: string;
   label: string;
   description: string;

@@ -61,6 +61,7 @@ class _StubMergeProvider:
         user_text: str,
         response_schema: type[SchemaT],
         images: list[ImageInput] | None = None,  # noqa: ARG002 — provider keyword
+        model: str | None = None,  # noqa: ARG002 — provider keyword
     ) -> StructuredProviderResult[SchemaT]:
         self.generate_calls += 1
         self.last_system = system_instruction
