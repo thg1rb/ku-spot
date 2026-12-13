@@ -129,6 +129,8 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 	registerTicketOperations(app, db, auth, objects, audit, nil, time.Now)
 	threadStore := threadsDB.Repository{Repository: ticketDB.New(db), Connection: db}
 	threadsHTTP.Register(app.Group("/api/v1"), threads.Service{Store: threadStore, Audit: audit, Now: time.Now}, auth)
+	address := reviewLiveListener(t, app, auth, service, db)
+
 	wait := func(t *testing.T) {
 		t.Helper()
 		limit, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -247,7 +249,9 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 		for _, id := range pending {
 			count(t, 1, "SELECT count(*) FROM email_notification_logs WHERE id=? AND status='PENDING'", id)
 		}
+		stream := reviewLiveStream(ctx, t, address, ticketID, owner)
 		detach(t, ticketID, reportID, "  Private reason  ", false, reviewer).want(t, 200, `"ticketVoided":false`)
+		wantLiveTerminal(t, stream, "event: access.revoked")
 		for _, id := range pending {
 			assertIneligible(id)
 		}
@@ -339,7 +343,13 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 
 			detach(t, ticketID, reportID, "Private reason", false, reviewer).want(t, 409, "CONFIRM_VOID_REQUIRED")
 			count(t, 1, "SELECT count(*) FROM tickets WHERE id=?", ticketID)
-			detach(t, ticketID, reportID, "Private reason", true, reviewer).want(t, 200, `"ticketVoided":true`)
+			if status == "WAITING_INFORMATION" {
+				stream := openLive(ctx, t, address+"/api/v1/tickets/"+ticketID+"/thread/events", reviewer, threadID)
+				detach(t, ticketID, reportID, "Private reason", true, reviewer).want(t, 200, `"ticketVoided":true`)
+				wantLiveTerminal(t, stream, `"ticketStatus":"VOIDED"`)
+			} else {
+				detach(t, ticketID, reportID, "Private reason", true, reviewer).want(t, 200, `"ticketVoided":true`)
+			}
 			for _, key := range []string{evidence, private} {
 				if _, err := objects.Get(ctx, key); !errors.Is(err, storage.ErrObjectNotFound) {
 					t.Fatalf("cascaded object exists or read failed: %s: %v", key, err)

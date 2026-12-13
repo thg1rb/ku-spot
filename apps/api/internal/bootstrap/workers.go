@@ -33,3 +33,10 @@ type emailHooks struct{ *notifications.Service }
 func (h emailHooks) OnMajorEvent(context.Context, review.MajorEvent) {
 	h.Wake() //nolint:contextcheck // Outbox delivery is owned by the service lifecycle.
 }
+
+func closeThreadHub(hub interface{ Close() }) func() error {
+	return func() error {
+		hub.Close()
+		return nil
+	}
+}

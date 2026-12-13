@@ -173,7 +173,11 @@ function LoadedReviewerTicket({
             <DepartmentAssignmentProgress departments={ticket.departments} />
           )}
 
-          <LivePrivateThread ticketId={ticket.id} status={ticket.status} />
+          <LivePrivateThread
+            ticketId={ticket.id}
+            status={ticket.status}
+            onTicketStateChange={reload}
+          />
 
           <PublicActivityTimeline
             events={ticket.publicActivities}

@@ -210,6 +210,7 @@ func (s *Service) MergeTickets(ctx context.Context, actor identity.User, in Merg
 		return MergeTicketsResult{}, err
 	}
 
+	s.publishThreadChanges(in.SourceTicketID, result.TargetTicketID)
 	if result.TargetStatus == ticket.Resolved {
 		s.wakeThreadPurger()
 	}

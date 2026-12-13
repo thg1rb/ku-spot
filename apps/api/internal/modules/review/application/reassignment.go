@@ -166,6 +166,7 @@ func (s *Service) MoveReport(ctx context.Context, actor identity.User, sourceID,
 	if err != nil {
 		return MoveReportResult{}, err
 	}
+	s.publishThreadChanges(sourceID, outcome.result.TargetTicketID)
 	s.dispatchReassignmentRun(ctx, outcome.sourceRun)
 	s.dispatchReassignmentRun(ctx, outcome.targetRun)
 	s.dispatchTicketEmbed(ctx, outcome.result.SourceTicketID, reportID)
@@ -285,6 +286,7 @@ func (s *Service) SplitTicket(ctx context.Context, actor identity.User, sourceID
 	if err != nil {
 		return SplitTicketResult{}, err
 	}
+	s.publishThreadChanges(sourceID, outcome.result.NewTicketID)
 	s.dispatchReassignmentRun(ctx, outcome.run)
 	s.dispatchTicketEmbed(ctx, sourceID, in.PrimaryLocationReportID)
 	s.dispatchTicketEmbed(ctx, outcome.result.NewTicketID, in.PrimaryLocationReportID)

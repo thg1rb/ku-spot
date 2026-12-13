@@ -80,6 +80,8 @@ Track resolution of the remaining open points from [docs/business-rules.md](busi
 
 ADR 0020 adds private image attachments, session markers, metadata-only opening mail, and storage-first thread retention after resolution.
 
+Live private threads add on-demand SSE and a visible-tab polling fallback for authorized viewers in `WAITING_INFORMATION`. See [ADR 0030](decisions/0030-live-private-thread-sse.md).
+
 ### Group 1 Phase 3
 
 Reviewer Move and Batch Split support recovery from misassigned Confirmed Reports, with last-Report Merge handoff, optional AI Preview, refreshed AI context, and owner reassignment notifications. Move and Split Preview enforce Separation of Duties before checking final status. Reassignments supersede unsent owner emails transactionally, and reviewers can refresh stale membership and inspect suggested categories and departments before applying AI advice. See [ADR 0023](decisions/0023-reviewer-move-and-batch-split-reports.md).

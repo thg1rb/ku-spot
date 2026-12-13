@@ -171,7 +171,7 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
         />
       )}
 
-      <DepartmentTicketDetails ticket={ticket} locationText={locationText} />
+      <DepartmentTicketDetails ticket={ticket} locationText={locationText} reload={reload} />
     </PageFrame>
   );
 }
@@ -259,9 +259,11 @@ function DepartmentActions({
 function DepartmentTicketDetails({
   ticket,
   locationText,
+  reload,
 }: {
   ticket: DepartmentTicket;
   locationText: string;
+  reload: () => void;
 }) {
   return (
     <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
@@ -295,7 +297,11 @@ function DepartmentTicketDetails({
       </div>
 
       <div className="grid min-w-0 content-start gap-5">
-        <LivePrivateThread ticketId={ticket.id} status={ticket.status} />
+        <LivePrivateThread
+          ticketId={ticket.id}
+          status={ticket.status}
+          onTicketStateChange={reload}
+        />
         <PublicActivityTimeline events={ticket.publicActivities} />
       </div>
     </div>

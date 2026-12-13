@@ -180,6 +180,7 @@ Department list uses standard pagination and supports `group=active|resolved` (d
 | Method & Path | Auth / Role | Behavior & Rules |
 | --- | --- | --- |
 | `GET /api/v1/tickets/:ticketId/thread` | Authorized Thread Participant | Returns `{ "ticketStatus": "...", "canView": true, "canPost": true, "messages": [...] }` according to the status lifecycle above (`canView: true` in `WAITING_INFORMATION`, or in `IN_PROGRESS` when `messages.length > 0`; `canPost: true` only in `WAITING_INFORMATION`). Returns `403 THREAD_ACCESS_DENIED` to unauthorized callers. |
+| `GET /api/v1/tickets/:ticketId/thread/events` | Authorized Thread Participant | Streams private updates only in `WAITING_INFORMATION`. See the event contract below. |
 | `POST /api/v1/tickets/:ticketId/thread/request-info` | Active Reviewer or assigned Department Staff subject to SoD | Accepts no body or `{}`. Returns `201` with `{ ticketStatus, message }` containing a `SESSION_OPENED` marker. Only `CONFIRMED` and `IN_PROGRESS` can enter `WAITING_INFORMATION`. Notifies distinct active Confirmed Reporters. |
 | `POST /api/v1/tickets/:ticketId/thread/messages` | Authorized Thread Participant | Accepts `{ body?, imageIds? }` and returns the created `USER_MESSAGE` with ordered images. Requires text or one to five eligible staged images. Invalid content or IDs return `422 VALIDATION_ERROR`. Posts only in `WAITING_INFORMATION`. Attachment posts return `503 SERVICE_UNAVAILABLE` if the image service is unavailable. |
 | `POST /api/v1/tickets/:ticketId/thread/images` | Authorized Thread Participant | Stages one multipart `file` in `WAITING_INFORMATION`, returning `201` with the image metadata and 24-hour expiry. PNG/JPEG, at most 5 MiB, with a filename suffix matching the detected MIME type (`.png`, `.jpg`, or `.jpeg`). Invalid format or size returns `400 INVALID_MEDIA_FORMAT` or `400 MEDIA_TOO_LARGE`. |
@@ -187,6 +188,20 @@ Department list uses standard pagination and supports `group=active|resolved` (d
 | `PUT /api/v1/tickets/:ticketId/affected` | Auth non-Admin | `UC-AFF-001`. Marks caller affected on an **Active Ticket** (idempotent). Returns `409 TICKET_IS_FINAL` on Final Tickets. |
 | `DELETE /api/v1/tickets/:ticketId/affected` | Auth non-Admin | `UC-AFF-001`. Idempotently unmarks caller affected while Ticket is Active. Both methods return `{ ticketId, marked, affectedCount }`. |
 | `POST /api/v1/tickets/:ticketId/feedback` | Confirmed Reporter of Ticket | `UC-FBK-001`. Creates the caller’s immutable feedback once (binary verdicts and dissatisfaction reasons) on a **`RESOLVED` Ticket only**. Recalculates aggregates. |
+
+### Private Thread Events
+
+The cookie-authenticated GET accepts an optional UUID cursor. A non-empty `Last-Event-ID` header takes precedence over `afterId`. A missing cursor replays the authorized history. Catch-up delivers rows strictly after the cursor in `(created_at, id)` order. An unknown or foreign cursor produces `resync` with `{ ticketId }` and closes the stream. The client then reloads the thread.
+
+A successful response uses `Content-Type: text/event-stream; charset=utf-8`, `Cache-Control: no-cache, no-transform`, `X-Accel-Buffering: no`, and `X-Request-Id`. The server writes keepalive comments every 25 seconds and closes the connection after ten minutes.
+
+| Event | Data |
+| --- | --- |
+| `message.created` | An existing private Thread message DTO with hydrated images. The SSE `id` is the message UUID. |
+| `thread.state_changed` | `{ ticketId, ticketStatus, canView, canPost: false, message? }`. `IN_PROGRESS` includes the `SESSION_CLOSED` marker when present. `RESOLVED` or `VOIDED` sends `canView: false` and no history. `VOIDED` denotes a deleted merge source or voided Ticket on an existing stream. The stream closes after the event. |
+| `access.revoked` | `{ ticketId, reason: "ACCESS_REVOKED" }`. The stream closes after the event. |
+
+Admission failures use the JSON error envelope and `Cache-Control: no-store`. Responses include `400 INVALID_REQUEST`, `401 UNAUTHENTICATED`, `403 THREAD_ACCESS_DENIED`, `404 NOT_FOUND`, `409 THREAD_READ_ONLY`, `429 RATE_LIMITED` at five concurrent streams per user, `500 INTERNAL_ERROR`, and `503 SERVICE_UNAVAILABLE`.
 
 ---
 
