@@ -22,8 +22,8 @@ const message = {
   images: [],
   ticketId: "id",
   authorId: "other",
-  authorRole: "REVIEWER",
-  authorUsername: "reviewer",
+  authorRole: "DEPARTMENT_STAFF",
+  authorUsername: "maintenance",
   authorDepartmentId: null,
   authorDepartmentName: null,
   body: "Private question",
@@ -36,7 +36,7 @@ it("appends the saved private reply and hides a denied thread", async () => {
     if (path.endsWith("/messages")) {
       expect(options.body).toBe('{"body":"Private reply","imageIds":[]}');
       return Response.json(
-        { ...message, id: "reply", authorId: "me", body: "Private reply" },
+        { ...message, id: "reply", authorId: "me", authorRole: "REPORTER", body: "Private reply" },
         { status: 201 },
       );
     }
@@ -85,7 +85,13 @@ it("shows read-only history and submits a request through the workspace dialog",
         canView: true,
         canPost: false,
         messages: [
-          { ...message, id: "open", messageType: "SESSION_OPENED", body: "" },
+          {
+            ...message,
+            id: "open",
+            authorDepartmentName: "Facilities",
+            messageType: "SESSION_OPENED",
+            body: "",
+          },
           {
             ...message,
             id: "department-open",
@@ -139,8 +145,10 @@ it("shows read-only history and submits a request through the workspace dialog",
   expect(await screen.findByText("Private question")).toBeTruthy();
   expect(screen.queryByLabelText("ข้อความตอบกลับ")).toBeNull();
   expect(screen.getByText(/อ่านอย่างเดียว/)).toBeTruthy();
+  expect(screen.getByText(/แชทส่วนตัวระหว่างผู้แจ้งและหน่วยงานที่รับผิดชอบ/)).toBeTruthy();
+  expect(screen.queryByText(/และผู้ตรวจสอบ/)).toBeNull();
   expect(screen.getByText(/จะลบบทสนทนาและรูปภาพทั้งหมดอย่างถาวร/)).toBeTruthy();
-  for (const label of [`${roleLabels.REVIEWER} เปิดการสนทนา`, "Maintenance ปิดการสนทนา"]) {
+  for (const label of [`Facilities เปิดการสนทนา`, "Maintenance ปิดการสนทนา"]) {
     const description = screen.getByText(label);
     const divider = description.parentElement!;
     expect([...divider.classList]).toEqual(
@@ -152,7 +160,8 @@ it("shows read-only history and submits a request through the workspace dialog",
   expect(screen.getByText(`${roleLabels.DEPARTMENT_STAFF} เปิดการสนทนา`)).toBeTruthy();
   expect(screen.getByText(`${roleLabels.REPORTER} เปิดการสนทนา`)).toBeTruthy();
   const readerMessage = screen.getByText("Private question").closest("li")!;
-  const readerMetadata = within(readerMessage).getAllByText(roleLabels.REVIEWER)[0].parentElement!;
+  const readerMetadata = within(readerMessage).getAllByText(roleLabels.DEPARTMENT_STAFF)[0]
+    .parentElement!;
   expect([...readerMetadata.classList]).toEqual(
     expect.arrayContaining(["items-baseline", "text-xs", "leading-normal"]),
   );
@@ -196,7 +205,14 @@ it.each([1, 2, 3, 4, 5])(
           canPost: true,
           messages: [
             { ...message, images },
-            { ...message, id: "reply", authorId: "me", body: "Private reply", images },
+            {
+              ...message,
+              id: "reply",
+              authorId: "me",
+              authorRole: "REPORTER",
+              body: "Private reply",
+              images,
+            },
           ],
         });
       }),

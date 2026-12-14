@@ -173,7 +173,7 @@ Department list uses standard pagination and supports `group=active|resolved` (d
 
 ## 8. Private Thread, Affected & Feedback Endpoints
 
-> **Thread Participant Eligibility (`BR-THR-001`..`005`):** Active non-Admin user who is (a) a Confirmed Reporter of the Ticket, (b) **any active `REVIEWER`** (shared central pool), or (c) an assigned `DEPARTMENT_STAFF` member of the Ticket's Responsible Department(s). All other callers (including `ADMINISTRATOR`, unrelated Reporters, unassigned Department Staff, and inactive users) receive `403 THREAD_ACCESS_DENIED`.
+> **Thread Participant Eligibility (`BR-THR-001`..`005`):** Active non-Admin users who own a Confirmed Report on the Ticket or belong to an assigned Responsible Department as `DEPARTMENT_STAFF`. Confirmed ownership takes precedence for participation and records `authorRole` as `REPORTER`. Other eligible participants use `DEPARTMENT_STAFF`. A Reviewer role alone grants no access. Ineligible authenticated callers receive `403 THREAD_ACCESS_DENIED` on thread routes and `404 NOT_FOUND` on image reads.
 > Messages include `messageType` and `images`. The Resume operation writes a private `SESSION_CLOSED` marker in the same transaction.
 > **Thread Status Lifecycle:** Posting is allowed **only** in `WAITING_INFORMATION` (`409 THREAD_READ_ONLY` in all other states). `IN_PROGRESS` allows read-only access to history **only when messages already exist**. `CONFIRMED` and `RESOLVED` keep the Thread hidden/closed (`canView: false`, `canPost: false`).
 
@@ -181,7 +181,7 @@ Department list uses standard pagination and supports `group=active|resolved` (d
 | --- | --- | --- |
 | `GET /api/v1/tickets/:ticketId/thread` | Authorized Thread Participant | Returns `{ "ticketStatus": "...", "canView": true, "canPost": true, "messages": [...] }` according to the status lifecycle above (`canView: true` in `WAITING_INFORMATION`, or in `IN_PROGRESS` when `messages.length > 0`; `canPost: true` only in `WAITING_INFORMATION`). Returns `403 THREAD_ACCESS_DENIED` to unauthorized callers. |
 | `GET /api/v1/tickets/:ticketId/thread/events` | Authorized Thread Participant | Streams private updates only in `WAITING_INFORMATION`. See the event contract below. |
-| `POST /api/v1/tickets/:ticketId/thread/request-info` | Active Reviewer or assigned Department Staff subject to SoD | Accepts no body or `{}`. Returns `201` with `{ ticketStatus, message }` containing a `SESSION_OPENED` marker. Only `CONFIRMED` and `IN_PROGRESS` can enter `WAITING_INFORMATION`. Notifies distinct active Confirmed Reporters. |
+| `POST /api/v1/tickets/:ticketId/thread/request-info` | Active non-Admin assigned Department Staff | Accepts no body or `{}`. Returns `201` with `{ ticketStatus, message }` containing a `SESSION_OPENED` marker. Only `CONFIRMED` and `IN_PROGRESS` can enter `WAITING_INFORMATION`. Notifies distinct active Confirmed Reporters. Assigned staff with a Confirmed Report on the Ticket receive `403 SEPARATION_OF_DUTIES_VIOLATION`. |
 | `POST /api/v1/tickets/:ticketId/thread/messages` | Authorized Thread Participant | Accepts `{ body?, imageIds? }` and returns the created `USER_MESSAGE` with ordered images. Requires text or one to five eligible staged images. Invalid content or IDs return `422 VALIDATION_ERROR`. Posts only in `WAITING_INFORMATION`. Attachment posts return `503 SERVICE_UNAVAILABLE` if the image service is unavailable. |
 | `POST /api/v1/tickets/:ticketId/thread/images` | Authorized Thread Participant | Stages one multipart `file` in `WAITING_INFORMATION`, returning `201` with the image metadata and 24-hour expiry. PNG/JPEG, at most 5 MiB, with a filename suffix matching the detected MIME type (`.png`, `.jpg`, or `.jpeg`). Invalid format or size returns `400 INVALID_MEDIA_FORMAT` or `400 MEDIA_TOO_LARGE`. |
 | `GET /api/v1/media/thread-images/:imageId` | Authorized Thread Participant | Private, no-store binary response with nosniff. Bound images follow thread history access. Staged images require the uploader, unexpired staging and `WAITING_INFORMATION`. Inaccessible images return `404`. |
@@ -239,7 +239,7 @@ All require exclusive `ADMINISTRATOR` role (`BR-ROLE-002`).
 Private thread routes use cookie authentication. Missing or invalid sessions return
 `401 UNAUTHENTICATED`. Recognized inactive accounts and non-participants return
 `403 THREAD_ACCESS_DENIED`. Request-info also enforces Ticket-level Separation of
-Duties. Thread writes accept `{ body }` (trimmed, 1–5000 characters). Messages
+Duties. Message posts accept `{ body?, imageIds? }` with trimmed text up to 5000 characters, one to five images, or both. Messages
 contain the author ID, role, current username, nullable author department ID and
 name, body, Ticket ID and creation time. Request-info returns
 `{ ticketStatus, message }` with status 201; a reply returns the message with 201.

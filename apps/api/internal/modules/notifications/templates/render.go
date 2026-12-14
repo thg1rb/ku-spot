@@ -26,7 +26,6 @@ var bangkok, _ = time.LoadLocation("Asia/Bangkok")
 
 var threadRoleLabels = map[string]string{
 	"REPORTER":         "ผู้แจ้งปัญหา",
-	"REVIEWER":         "ผู้ตรวจสอบ",
 	"DEPARTMENT_STAFF": "หน่วยงานที่รับผิดชอบ",
 }
 

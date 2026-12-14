@@ -50,11 +50,11 @@
 | `UC-PUB-004` | View Public Report Detail | Public Visitor | `BR-PUB-009`, `BR-RLC-008` |
 | `UC-PUB-005` | View Reporter Public Profile | Public Visitor | `BR-AUTH-009`, `BR-AUTH-010` |
 | `UC-MAP-001` | View Tickets on Campus Map | Public Visitor | `BR-PUB-001`, `BR-AUTH-003` |
-| `UC-THR-001` | Request Additional Information | Reviewer / Department | `BR-THR-001`..`006`, `BR-STA-002`, `BR-STA-004` |
-| `UC-THR-002` | Respond in Ticket Thread | Reporter | `BR-THR-001`..`005` |
+| `UC-THR-001` | Request Additional Information | Assigned Department Staff | `BR-THR-001`..`006`, `BR-STA-002`, `BR-STA-004` |
+| `UC-THR-002` | Respond in Ticket Thread | Confirmed Reporter / Assigned Department Staff | `BR-THR-001`..`005` |
 | `UC-DEP-001` | View Department Work Dashboard | Department Staff | `BR-ROLE-003`, `BR-ROLE-005` |
 | `UC-TKT-001` | Start Ticket Work | Department Staff | `BR-STA-001`, `BR-ROLE-005` |
-| `UC-TKT-002` | Request Information During Work | Reviewer / Department | `BR-STA-002`, `BR-STA-004` |
+| `UC-TKT-002` | Request Information During Work | Assigned Department Staff | `BR-STA-002`, `BR-STA-004` |
 | `UC-TKT-003` | Resume Work | Department Staff | `BR-STA-006` |
 | `UC-DEP-002` | Record Department Action | Department Staff | `BR-AUD-001`, `BR-ROLE-005` |
 | `UC-DEP-003` | Confirm Department Completion | Department Staff | `BR-DEP-001`..`003`, `BR-DEP-009` |
@@ -238,12 +238,12 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 ## 8. Additional Information Thread Use Cases
 
 ### `UC-THR-001` — Request Additional Information
-* **Primary Actor:** Any active `REVIEWER` or Assigned `DEPARTMENT_STAFF` (must not be a Confirmed Reporter of the Ticket).
+* **Primary Actor:** Active non-Admin assigned `DEPARTMENT_STAFF`. An eligible staff member who owns a Confirmed Report on the Ticket receives `403 SEPARATION_OF_DUTIES_VIOLATION`. Other ineligible callers receive `403 THREAD_ACCESS_DENIED`.
 * **Preconditions:** Ticket status MUST be **`CONFIRMED` or `IN_PROGRESS`** (`409 TRANSITION_FORBIDDEN` if already `WAITING_INFORMATION` or `RESOLVED`; follow-up questions while already `WAITING_INFORMATION` use `UC-THR-002` instead).
 * **Main Flow:** Actor confirms opening without entering text → Ticket becomes `WAITING_INFORMATION` and records a `SESSION_OPENED` marker, audit entry, and public status event → distinct active Confirmed Reporters receive a link without private content. Resume records `SESSION_CLOSED` in the same transaction.
 
 ### `UC-THR-002` — Respond or Follow Up in Ticket Thread
-* **Primary Actor:** Authorized Thread Participant (Confirmed Reporter of the Ticket, any active `REVIEWER`, or assigned `DEPARTMENT_STAFF`; never `ADMINISTRATOR`, inactive users, or outsiders).
+* **Primary Actor:** Authorized Thread Participant (Confirmed Reporter of the Ticket or assigned `DEPARTMENT_STAFF`; never `ADMINISTRATOR`, inactive users, or outsiders).
 * **Preconditions:** Ticket status MUST be **`WAITING_INFORMATION`** to post new messages (`409 THREAD_READ_ONLY` in any other state). In `IN_PROGRESS`, authorized participants have read-only access to prior messages when message history exists; in `CONFIRMED` and `RESOLVED`, the Thread is hidden/closed.
 * **Main Flow:** Participant reads private Thread → posts text, up to five images, or both (if author has a Confirmed Report on the Ticket, `authorRole` is recorded as `REPORTER`) → Message saved privately + Audit Log written (no email or additional `STATUS_CHANGED` activity) → Other authorized participants can read and reply while Ticket remains `WAITING_INFORMATION`. Participants see the retention notice in chat and read-only history. Resolution hides the thread immediately and schedules deletion. Unauthorized users receive `403 THREAD_ACCESS_DENIED` and anonymous visitors receive `401 UNAUTHENTICATED`. Inaccessible image reads return `404`.
 
@@ -253,7 +253,7 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 
 * **`UC-DEP-001` — View Department Work Dashboard:** Authenticated `DEPARTMENT_STAFF` (single Department) sees searchable, filterable Active and Resolved Tickets assigned to their Department. The Active tab offers “ทั้งหมด”, “รอหน่วยงานเราทำ”, and “หน่วยงานเราเสร็จสิ้นแล้ว (รอหน่วยงานอื่น)”. Lists and all four summary counters omit Tickets where the caller is a Confirmed Reporter. The counters cover the entire eligible queue independently of search, filters, and pagination. Direct workspace URLs for those assigned Tickets return `403 SEPARATION_OF_DUTIES_VIOLATION` (`BR-ROLE-005`). The caller can use public Ticket detail and access the private thread as an eligible Reporter.
 * **`UC-TKT-001` — Start Ticket Work:** Ticket is `CONFIRMED`; Responsible Department Staff (not Reporter) starts work → Ticket transitions to `IN_PROGRESS` → Public Activity + Audit recorded.
-* **`UC-TKT-002` — Request Information During Work:** Reviewer or Responsible Department Staff requests clarification from `CONFIRMED` or `IN_PROGRESS` → creates Thread request (`UC-THR-001`), transitions Ticket to `WAITING_INFORMATION`, emails Reporters.
+* **`UC-TKT-002` — Request Information During Work:** Eligible assigned Department Staff requests clarification from `CONFIRMED` or `IN_PROGRESS` → creates Thread request (`UC-THR-001`), transitions Ticket to `WAITING_INFORMATION`, emails Reporters.
 * **`UC-TKT-003` — Resume Work:** Ticket is `WAITING_INFORMATION`; Responsible Department Staff (not Reporter) resumes work → Ticket transitions to `IN_PROGRESS` → private closing marker, public activity, and audit committed together.
 * **`UC-DEP-002` — Record Department Action:** Responsible Department Staff (not Reporter) records operational updates, notes, and permitted evidence images → recorded on Public Activity Timeline + Audit Log → Queue `DEPARTMENT_ACTION` email with the progress description and bound evidence for distinct active Confirmed Reporters.
 * **`UC-DEP-003` — Confirm Department Completion:** Ticket is `IN_PROGRESS`; Responsible Department Staff (not Reporter) confirms their Department's completion (with optional note) → System marks that department `is_completed = true` → Logs `DEPARTMENT_COMPLETED` → Checks all Responsible Departments: if incomplete remain, Ticket stays `IN_PROGRESS`; if all complete, immediately invokes `UC-TKT-004`.

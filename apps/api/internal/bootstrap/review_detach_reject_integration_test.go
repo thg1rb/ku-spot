@@ -344,7 +344,7 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 			detach(t, ticketID, reportID, "Private reason", false, reviewer).want(t, 409, "CONFIRM_VOID_REQUIRED")
 			count(t, 1, "SELECT count(*) FROM tickets WHERE id=?", ticketID)
 			if status == "WAITING_INFORMATION" {
-				stream := openLive(ctx, t, address+"/api/v1/tickets/"+ticketID+"/thread/events", reviewer, threadID)
+				stream := openLive(ctx, t, address+"/api/v1/tickets/"+ticketID+"/thread/events", owner, threadID)
 				detach(t, ticketID, reportID, "Private reason", true, reviewer).want(t, 200, `"ticketVoided":true`)
 				wantLiveTerminal(t, stream, `"ticketStatus":"VOIDED"`)
 			} else {

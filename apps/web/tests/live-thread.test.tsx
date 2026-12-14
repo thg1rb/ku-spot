@@ -29,7 +29,7 @@ const message: PrivateMessage = {
   id: "first",
   ticketId: "id",
   authorId: "other",
-  authorRole: "REVIEWER",
+  authorRole: "DEPARTMENT_STAFF",
   authorUsername: "reviewer",
   authorDepartmentId: null,
   authorDepartmentName: null,

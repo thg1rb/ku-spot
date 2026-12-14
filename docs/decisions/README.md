@@ -40,6 +40,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0028-admin-ai-severity-policy-calibration.md](0028-admin-ai-severity-policy-calibration.md) | Admin AI Severity Policy Calibration and Optimization | Accepted. |
 | [0029-admin-triage-llm-model-selector.md](0029-admin-triage-llm-model-selector.md) | Admin Triage LLM Model Selector (Allowlisted Gemini Models) | Accepted. |
 | [0030-live-private-thread-sse.md](0030-live-private-thread-sse.md) | On-demand live private threads | Accepted. |
+| [0031-department-only-additional-info-thread.md](0031-department-only-additional-info-thread.md) | Department-only thread requests and participant access | Accepted. |
 
 ## Template
 
