@@ -148,7 +148,11 @@ function TicketContent({
           />
           {(ticket.status === "WAITING_INFORMATION" || ticket.status === "IN_PROGRESS") && (
             <EmailTarget id="thread" ticketNumber={ticket.ticketNumber} signedIn={!!user}>
-              <LivePrivateThread ticketId={ticket.id} status={ticket.status} />
+              <LivePrivateThread
+                ticketId={ticket.id}
+                status={ticket.status}
+                onTicketStateChange={reload}
+              />
             </EmailTarget>
           )}
           <PublicActivityTimeline events={ticket.publicActivities} />

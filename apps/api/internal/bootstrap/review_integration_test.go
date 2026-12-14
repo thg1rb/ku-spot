@@ -93,6 +93,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	auth, _, master, audit := registerIdentity(app, db, settings, provider{accounts: map[string]identity.ExternalIdentity{
 		"owner": account("owner@ku.th", "owner"), "dual": account("dual@ku.th", "dual"),
 		"reviewer": account("reviewer@ku.th", "reviewer"), "admin": account("admin@ku.th", "admin"),
+		"staff": account("staff@ku.th", "staff"),
 	}}, clock)
 	recorder := &reviewAuditGate{failingReportAudit: &failingReportAudit{recorder: audit}}
 	notify := notifications.New(notificationDB.Repository{DB: db}, failingEmail{}, origin)
@@ -439,6 +440,19 @@ func TestReviewerTriagePostgres(t *testing.T) {
 
 	execute("UPDATE ticket_department_assignments SET completion_note='Repaired entrance' WHERE ticket_id=? AND department_id=?", target.TicketID, departments[0])
 	execute("UPDATE tickets SET status='WAITING_INFORMATION' WHERE id=?", target.TicketID)
+	address := reviewLiveListener(t, app, auth, reviewService, db)
+	_, staffSession := login(t, app, "staff", "/")
+	staffID, _ := me(t, app, staffSession)
+	if err := db.WithTx(ctx, func(tx context.Context) error {
+		if err := db.DB(tx).Exec("UPDATE users SET department_id=? WHERE id=?", departments[2], staffID).Error; err != nil {
+			return err
+		}
+		return db.DB(tx).Exec("INSERT INTO user_roles(user_id,role) VALUES (?,'DEPARTMENT_STAFF')", staffID).Error
+	}); err != nil {
+		t.Fatal(err)
+	}
+	view := reviewLiveStream(ctx, t, address, target.TicketID, reviewer)
+	staffView := reviewLiveStream(ctx, t, address, target.TicketID, staffSession)
 	targetKeys := seedThreadRetention(t, db, objects, target.TicketID, reviewerID)
 	start := make(chan struct{})
 	results := make(chan response, 2)
@@ -454,6 +468,8 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		a, b = b, a
 	}
 	a.want(t, 200, "RESOLVED")
+	wantLiveTerminal(t, view, `"ticketStatus":"RESOLVED"`)
+	wantLiveTerminal(t, staffView, "event: access.revoked")
 	assertThreadRetention(t, db, purger, objects, target.TicketID, targetKeys, true)
 	b.want(t, 409, "TICKET_IS_FINAL")
 	if reviewJSON[review.DepartmentResult](t, a).ResolvedAt == nil {
@@ -1294,8 +1310,19 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 	purger := testThreadPurger(t, db, objects, audit)
 	reviewSvc.SetThreadPurger(purger)
 	keys := seedThreadRetention(t, db, objects, t1.TicketID, reviewerID)
+	if err := db.DB(ctx).Exec("UPDATE tickets SET status='WAITING_INFORMATION' WHERE id=?", t1.TicketID).Error; err != nil {
+		t.Fatal(err)
+	}
+	var cursor string
+	if err := db.DB(ctx).Raw("SELECT id FROM thread_messages WHERE ticket_id=? ORDER BY created_at DESC,id DESC LIMIT 1", t1.TicketID).Scan(&cursor).Error; err != nil {
+		t.Fatal(err)
+	}
+	address := reviewLiveListener(t, app, auth, reviewSvc, db)
+	stream := openLive(ctx, t, address+"/api/v1/tickets/"+t1.TicketID+"/thread/events", reviewer, cursor)
+
 	applyRes := send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluations/"+detail2.PendingReevaluation.ID+"/apply", `{"action":"apply"}`, reviewer)
 	applyRes.want(t, 200, "RESOLVED")
+	wantLiveTerminal(t, stream, `"ticketStatus":"RESOLVED"`)
 	assertThreadRetention(t, db, purger, objects, t1.TicketID, keys, true)
 
 	detailFinal := reviewJSON[review.TicketDetail](t, send(t, app, "GET", "/api/v1/reviewer/tickets/"+t1.TicketNumber, "", reviewer))
@@ -1460,7 +1487,14 @@ func TestMergeTicketsPostgres(t *testing.T) {
 		srcTkt.TicketID, tgtTkt.TicketID, categories[0], departments[0], departments[1])
 	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, repACookie).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 
+	if err := db.DB(ctx).Exec("UPDATE tickets SET status='WAITING_INFORMATION' WHERE id=?", srcTkt.TicketID).Error; err != nil {
+		t.Fatal(err)
+	}
+	address := reviewLiveListener(t, app, auth, reviewSvc, db)
+	sourceView := reviewLiveStream(ctx, t, address, srcTkt.TicketID, reviewerCookie)
+
 	res := reviewJSON[review.MergeTicketsResult](t, send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, reviewerCookie))
+	wantLiveTerminal(t, sourceView, `"ticketStatus":"VOIDED"`)
 	if res.SourceTicketID != srcTkt.TicketID || res.TargetTicketID != tgtTkt.TicketID || res.TargetStatus != "CONFIRMED" || res.MovedReportCount != 1 || res.MovedAffectedCount != 1 {
 		t.Fatalf("unexpected postgres merge result: %+v", res)
 	}

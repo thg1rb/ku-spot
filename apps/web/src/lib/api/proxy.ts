@@ -32,7 +32,7 @@ function proxyError(status: number, code: string, message: string, requestId: st
   );
 }
 
-export async function proxyAPI(request: Request, path: string[]) {
+export async function proxyAPI(request: Request, path: string[], stream = false) {
   const supplied = request.headers.get("x-request-id");
   const requestId =
     supplied && /^[A-Za-z0-9._-]{1,64}$/.test(supplied) ? supplied : crypto.randomUUID();
@@ -47,23 +47,7 @@ export async function proxyAPI(request: Request, path: string[]) {
   try {
     const target = apiURL("api/v1/" + path.map(encodeURIComponent).join("/"));
     target.search = new URL(request.url).search;
-    const headers = new Headers({ "X-Request-Id": requestId });
-    for (const name of requestHeaders) {
-      const value = request.headers.get(name);
-      if (value !== null) headers.set(name, value);
-    }
-
-    const options: RequestInit & { duplex?: "half" } = {
-      method: request.method,
-      headers,
-      redirect: "manual",
-      cache: "no-store",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
-    };
-    if (request.body && request.method !== "GET" && request.method !== "HEAD") {
-      options.body = request.body;
-      options.duplex = "half";
-    }
+    const options = proxyRequestOptions(request, requestId, stream);
     const upstream = await fetch(target, options);
     const responseHeaders = proxyResponseHeaders(upstream);
     return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
@@ -94,4 +78,26 @@ function proxyResponseHeaders(upstream: Response) {
     responseHeaders.append("Set-Cookie", cookie);
   if (!responseHeaders.has("Cache-Control")) responseHeaders.set("Cache-Control", "no-store");
   return responseHeaders;
+}
+
+function proxyRequestOptions(request: Request, requestId: string, stream: boolean) {
+  const headers = new Headers({ "X-Request-Id": requestId });
+  for (const name of stream ? [...requestHeaders, "last-event-id"] : requestHeaders) {
+    const value = request.headers.get(name);
+    if (value !== null) headers.set(name, value);
+  }
+  const options: RequestInit & { duplex?: "half" } = {
+    method: request.method,
+    headers,
+    redirect: "manual",
+    cache: "no-store",
+    signal: stream
+      ? request.signal
+      : AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
+  };
+  if (request.body && request.method !== "GET" && request.method !== "HEAD") {
+    options.body = request.body;
+    options.duplex = "half";
+  }
+  return options;
 }
