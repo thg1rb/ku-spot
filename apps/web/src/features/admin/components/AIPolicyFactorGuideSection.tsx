@@ -70,6 +70,95 @@ function countCustomScores(guide?: FactorScoreGuide): number {
   return SCORE_LEVELS.filter(({ key }) => (guide[key] ?? "").trim().length > 0).length;
 }
 
+function FactorTabList({
+  activeFactor,
+  factorGuide,
+  onSelect,
+}: {
+  activeFactor: FactorKey;
+  factorGuide: SeverityFactorGuide;
+  onSelect: (key: FactorKey) => void;
+}) {
+  return (
+    <div className="flex flex-wrap gap-2" role="tablist" aria-label="เลือกปัจจัยความรุนแรง">
+      {FACTOR_CONFIG.map(({ key, label }) => {
+        const customCount = countCustomScores(factorGuide[key]);
+        const isSelected = key === activeFactor;
+        return (
+          <button
+            key={key}
+            id={`factor-tab-${key}`}
+            type="button"
+            role="tab"
+            aria-selected={isSelected}
+            aria-controls="factor-guide-tabpanel"
+            onClick={() => onSelect(key)}
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
+              isSelected
+                ? "border-primary bg-primary text-primary-foreground"
+                : "border-border bg-muted/40 text-foreground hover:bg-muted"
+            }`}
+          >
+            <span>{label}</span>
+            {customCount > 0 && (
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                  isSelected
+                    ? "bg-primary-foreground/20 text-primary-foreground"
+                    : "bg-primary/10 text-primary"
+                }`}
+              >
+                {customCount}/4
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function FactorScoreFields({
+  selected,
+  scores,
+  onChange,
+}: {
+  selected: (typeof FACTOR_CONFIG)[number];
+  scores: FactorScoreGuide;
+  onChange: (scoreKey: ScoreKey, value: string) => void;
+}) {
+  return (
+    <div
+      id="factor-guide-tabpanel"
+      className="grid gap-4 sm:grid-cols-2"
+      role="tabpanel"
+      aria-labelledby={`factor-tab-${selected.key}`}
+    >
+      {SCORE_LEVELS.map(({ key, label }) => {
+        const val = scores[key] ?? "";
+        return (
+          <Field key={`${selected.key}-${key}`}>
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel htmlFor={`factor-${selected.key}-${key}`}>{label}</FieldLabel>
+              <span className="text-[11px] tabular-nums text-muted-foreground">
+                {val.length}/400
+              </span>
+            </div>
+            <Textarea
+              id={`factor-${selected.key}-${key}`}
+              rows={2}
+              maxLength={400}
+              value={val}
+              placeholder={selected.placeholders[key]}
+              onChange={(e) => onChange(key, e.target.value)}
+            />
+          </Field>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AIPolicyFactorGuideSection({
   draft,
   onDraftChange,
@@ -116,70 +205,16 @@ export function AIPolicyFactorGuideSection({
       </CardHeader>
 
       <CardContent className="space-y-4">
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="เลือกปัจจัยความรุนแรง">
-          {FACTOR_CONFIG.map(({ key, label }) => {
-            const customCount = countCustomScores(factorGuide[key]);
-            const isSelected = key === activeFactor;
-            return (
-              <button
-                key={key}
-                id={`factor-tab-${key}`}
-                type="button"
-                role="tab"
-                aria-selected={isSelected}
-                aria-controls="factor-guide-tabpanel"
-                onClick={() => setActiveFactor(key)}
-                className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors ${
-                  isSelected
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-border bg-muted/40 text-foreground hover:bg-muted"
-                }`}
-              >
-                <span>{label}</span>
-                {customCount > 0 && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
-                      isSelected
-                        ? "bg-primary-foreground/20 text-primary-foreground"
-                        : "bg-primary/10 text-primary"
-                    }`}
-                  >
-                    {customCount}/4
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <div
-          id="factor-guide-tabpanel"
-          className="grid gap-4 sm:grid-cols-2"
-          role="tabpanel"
-          aria-labelledby={`factor-tab-${selected.key}`}
-        >
-          {SCORE_LEVELS.map(({ key, label }) => {
-            const val = currentScores[key] ?? "";
-            return (
-              <Field key={`${selected.key}-${key}`}>
-                <div className="flex items-center justify-between gap-2">
-                  <FieldLabel htmlFor={`factor-${selected.key}-${key}`}>{label}</FieldLabel>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
-                    {val.length}/400
-                  </span>
-                </div>
-                <Textarea
-                  id={`factor-${selected.key}-${key}`}
-                  rows={2}
-                  maxLength={400}
-                  value={val}
-                  placeholder={selected.placeholders[key]}
-                  onChange={(e) => updateScore(selected.key, key, e.target.value)}
-                />
-              </Field>
-            );
-          })}
-        </div>
+        <FactorTabList
+          activeFactor={activeFactor}
+          factorGuide={factorGuide}
+          onSelect={setActiveFactor}
+        />
+        <FactorScoreFields
+          selected={selected}
+          scores={currentScores}
+          onChange={(scoreKey, value) => updateScore(selected.key, scoreKey, value)}
+        />
       </CardContent>
     </Card>
   );
