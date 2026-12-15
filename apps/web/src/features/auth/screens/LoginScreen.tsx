@@ -1,12 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import {
   ArrowRight,
   Bot,
   Building2,
   ClipboardCheck,
-  LayoutGrid,
   LockKeyhole,
   MapPinned,
   ShieldCheck,
@@ -14,12 +12,11 @@ import {
 import { ErrorNotice } from "@/components/shared/Controls";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import { getBrowserLoginUrl } from "@/lib/api/identity";
 import { platformName, platformTagline } from "@/lib/brand";
 import { useLiveSession } from "../LiveSession";
 import { oauthErrorMessage } from "../authErrors";
-import { googleSignInLabel, publicFeedPath, safeReturnPath } from "../authRoutes";
+import { googleSignInLabel, safeReturnPath } from "../authRoutes";
 import { GoogleMark } from "../components/GoogleMark";
 import { LoginTicketPreview } from "../components/LoginTicketPreview";
 import { useAuthRedirect } from "../useAuthRedirect";
@@ -105,22 +102,9 @@ export default function LoginScreen({ next, error }: { next?: string; error?: st
                 </li>
                 <li className="flex items-center gap-2">
                   <LockKeyhole size={14} className="shrink-0 text-primary" aria-hidden="true" />
-                  <span>แสดงเฉพาะชื่อผู้ใช้ต่อสาธารณะ ไม่เปิดเผยชื่อจริงหรืออีเมล</span>
+                  <span>แสดงเฉพาะชื่อผู้ใช้แก่ผู้ใช้ในระบบ มก. ไม่เปิดเผยชื่อจริงหรืออีเมล</span>
                 </li>
               </ul>
-
-              <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                <Separator className="flex-1" />
-                <span>หรือเข้าดูข้อมูลสาธารณะ</span>
-                <Separator className="flex-1" />
-              </div>
-
-              <Button asChild variant="outline" className="min-h-11 w-full justify-center">
-                <Link href={publicFeedPath} prefetch={false}>
-                  <LayoutGrid aria-hidden="true" />
-                  <span>เข้าชมรายการปัญหาสาธารณะ (ไม่ต้องเข้าสู่ระบบ)</span>
-                </Link>
-              </Button>
             </div>
           </div>
         </section>

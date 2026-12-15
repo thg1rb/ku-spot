@@ -6,7 +6,7 @@ Repository-wide rules and context map for AI coding agents working in `ku-spot`.
 
 ## 1. Project Overview & Sources of Truth
 
-**KU Spot** is an AI-assisted physical-issue reporting, triage, multi-department resolution tracking, and public transparency platform for **Kasetsart University (Bangkhen Campus)**.
+**KU Spot** is an AI-assisted physical-issue reporting, triage, multi-department resolution tracking, and campus transparency platform for **Kasetsart University (Bangkhen Campus)**.
 
 Read only the relevant source-of-truth docs before implementing a slice:
 
@@ -51,8 +51,8 @@ Never violate these rules (see `docs/business-rules.md` for full IDs):
 6. **Multi-Department resolution (`BR-DEP-001`..`007`):** Multiple departments may own a Ticket with **no Primary Department** and **no Individual Staff Assignment**. Completion is tracked per department; once all assigned departments are complete (including when removing an incomplete department leaves all remaining departments complete), the system **auto-transitions the Ticket to `RESOLVED` immediately**.
 7. **Authentication, Visibility, Privacy & EXIF (`BR-AUTH-001`..`010`, `BR-THR-001`..`006`):**
    - MVP authentication uses **Google OAuth 2.0 (`@ku.th`)** behind a **pluggable Auth Provider boundary** so additional providers (e.g., KU-ALL SSO) can be added without changing domain code.
-   - Public Read requires no login; all write/interactive actions require authentication.
-   - Public identity is a unique, mutable `Username` (reflected retroactively on old reports). Never expose real name, email, student ID, or academic department publicly.
+   - Campus reads and writes require an active `@ku.th` session. Login, health probes, and loopback-only development Swagger are unauthenticated.
+   - Campus-visible identity is a unique, mutable `Username` (reflected retroactively on old reports). Never expose real name, email, student ID, or academic department to other campus users.
    - Strip all **EXIF metadata** from uploaded images (1–5 images, ≤10 MB, `.png`/`.jpg`/`.jpeg`) before storage/serving.
    - Additional Information Thread is **strictly private** to active non-Admin users who are assigned `DEPARTMENT_STAFF` or who own a Confirmed Report on that Ticket (posting only in `WAITING_INFORMATION`; read-only history in `IN_PROGRESS` when messages exist) — never exposed on Public Feed or Public Activity Timeline.
 8. **Metrics & Notifications (`BR-AI-013`, `BR-AFF-006`..`007`, `BR-NOT-001`..`005`, `BR-ANL-001`):**

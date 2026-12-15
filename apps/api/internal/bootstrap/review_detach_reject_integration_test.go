@@ -220,10 +220,10 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 		run(t, "INSERT INTO ticket_ai_reevaluations (ticket_id, triggered_by_report_id, ticket_revision) VALUES (?, ?, 2)", ticketID, reportID)
 		imagePath := "/api/v1/media/report-images/" + imageID
 		threadPath := "/api/v1/tickets/" + ticketID + "/thread"
-		publicReport := "/api/v1/public/reports/" + reportNumber
+		publicReport := "/api/v1/campus/reports/" + reportNumber
 		send(t, app, "GET", threadPath, "", owner).want(t, 200, "")
-		send(t, app, "GET", publicReport, "").want(t, 200, reportNumber)
-		image := send(t, app, "GET", imagePath, "")
+		send(t, app, "GET", publicReport, "", other).want(t, 200, reportNumber)
+		image := send(t, app, "GET", imagePath, "", other)
 		image.want(t, 200, "proof")
 		if image.Header.Get("Cache-Control") != "private, no-store" {
 			t.Fatal("public image must be fetched with fresh authorization")
@@ -285,14 +285,14 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 
 		detach(t, ticketID, remaining, "reason", false, reviewer).want(t, 409, "CONFIRM_VOID_REQUIRED")
 		assertRejected(t, ticketID, reportID, "DETACH_AND_REJECT_REPORT")
-		send(t, app, "GET", publicReport, "").want(t, 404, "")
-		send(t, app, "GET", imagePath, "").want(t, 404, "")
+		send(t, app, "GET", publicReport, "", other).want(t, 404, "")
 		send(t, app, "GET", imagePath, "", other).want(t, 404, "")
+		send(t, app, "GET", imagePath, "").want(t, 401, "UNAUTHENTICATED")
 		send(t, app, "GET", imagePath, "", owner).want(t, 200, "proof")
 		send(t, app, "GET", imagePath, "", reviewer).want(t, 200, "proof")
 		send(t, app, "GET", threadPath, "", owner).want(t, 403, "THREAD_ACCESS_DENIED")
 		send(t, app, "GET", threadPath, "", other).want(t, 200, "")
-		public := send(t, app, "GET", "/api/v1/public/tickets/TKT-2026-90001", "")
+		public := send(t, app, "GET", "/api/v1/campus/tickets/TKT-2026-90001", "", other)
 		public.want(t, 200, "REPORT_DETACHED")
 		if strings.Contains(string(public.body), "Private reason") || strings.Contains(string(public.body), reportNumber) {
 			t.Fatalf("public Ticket leaked rejected Report data: %s", public.body)
@@ -357,7 +357,7 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 			}
 			wait(t)
 			assertRejected(t, ticketID, reportID, "VOID_TICKET_AND_REJECT_REPORT")
-			send(t, app, "GET", "/api/v1/public/tickets/"+number, "").want(t, 404, "")
+			send(t, app, "GET", "/api/v1/campus/tickets/"+number, "", other).want(t, 404, "")
 			count(t, 0, "SELECT count(*) FROM tickets WHERE id=?", ticketID)
 			for _, table := range []string{"ticket_department_assignments", "ticket_affected_users", "ticket_ai_reevaluations",
 				"public_activity_events", "thread_messages", "thread_message_images"} {

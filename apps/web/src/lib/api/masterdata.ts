@@ -17,7 +17,7 @@ export type PublicMasterData = {
 };
 
 export function getPublicMasterData(signal?: AbortSignal) {
-  return apiFetch<PublicMasterData>("/public/master-data", { signal });
+  return apiFetch<PublicMasterData>("/campus/master-data", { signal });
 }
 
 export function listAdminCategories(filters: MasterDataQuery, signal?: AbortSignal) {

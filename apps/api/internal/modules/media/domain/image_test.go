@@ -25,7 +25,7 @@ func TestVisibility(t *testing.T) {
 		{Cancelled, &reportID, []bool{false, true, false, false, false}},
 		{PendingReview, &reportID, []bool{false, true, true, false, false}},
 		{Rejected, &reportID, []bool{false, true, true, false, false}},
-		{Confirmed, &reportID, []bool{true, true, true, true, true}},
+		{Confirmed, &reportID, []bool{false, true, true, false, true}},
 	} {
 		for i, viewer := range viewers {
 			img := ReportImage{ReportID: tc.reportID, UploadedBy: uploader.ID}

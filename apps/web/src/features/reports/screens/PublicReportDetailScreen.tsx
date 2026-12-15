@@ -60,7 +60,7 @@ export default function PublicReportDetailScreen({ reportNumber }: { reportNumbe
     return (
       <PageFrame>
         <BackButton href={publicFeedPath} label="กลับรายการปัญหา" />
-        <EmptyState title="ไม่พบรายงานสาธารณะนี้" />
+        <EmptyState title="ไม่พบรายงานที่ยืนยันแล้วนี้" />
       </PageFrame>
     );
   }

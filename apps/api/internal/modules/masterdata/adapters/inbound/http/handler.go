@@ -142,7 +142,7 @@ func Register(router fiber.Router, service *application.Service, auth actorMiddl
 		return department{ID: d.ID, Name: d.Name, ResponsibilityScope: d.ResponsibilityScope, IsActive: d.IsActive}
 	}
 	asLocation := func(l domain.CampusLocation) location { return location(l) }
-	router.Get("/public/master-data", func(c fiber.Ctx) error {
+	router.Get("/campus/master-data", auth.OptionalAuth, identity.RequireAuth, func(c fiber.Ctx) error {
 		result, err := service.GetPublicMasterData(c.Context())
 		if err != nil {
 			return err

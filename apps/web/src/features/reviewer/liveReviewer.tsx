@@ -109,7 +109,7 @@ export function ReviewerSelfReportedAccessDenied({ ticketNumber }: { ticketNumbe
       >
         <Button asChild variant="outline">
           <Link href={ticketNumber ? `/tickets/${ticketNumber}` : "/my-reports"}>
-            {ticketNumber ? "เปิดรายละเอียดสาธารณะ" : "ไปที่รายงานของฉัน"}
+            {ticketNumber ? "เปิดรายละเอียดเรื่อง" : "ไปที่รายงานของฉัน"}
           </Link>
         </Button>
       </EmptyState>

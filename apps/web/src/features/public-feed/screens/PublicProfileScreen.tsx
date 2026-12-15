@@ -39,7 +39,7 @@ export default function PublicProfileScreen({ username }: { username: string }) 
     return (
       <PageFrame>
         <BackButton href={publicFeedPath} label="กลับรายการปัญหา" />
-        <EmptyState title="ไม่พบโปรไฟล์สาธารณะนี้" />
+        <EmptyState title="ไม่พบโปรไฟล์ผู้ใช้งานนี้" />
       </PageFrame>
     );
   }
@@ -52,7 +52,7 @@ export default function PublicProfileScreen({ username }: { username: string }) 
         label="กลับรายการปัญหา"
         breadcrumb={{ parent: "รายการปัญหา", current: `@${person.username}` }}
       />
-      <CampusHeading title={`@${person.username}`} context="โปรไฟล์สาธารณะ" icon={UserRound} />
+      <CampusHeading title={`@${person.username}`} context="โปรไฟล์ผู้ใช้งาน" icon={UserRound} />
       <h2>รายงานที่ยืนยันแล้ว ({person.confirmedReportCount})</h2>
       {reports.length ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -61,7 +61,7 @@ export default function PublicProfileScreen({ username }: { username: string }) 
           ))}
         </div>
       ) : (
-        <EmptyState title="ยังไม่มีรายงานสาธารณะ" />
+        <EmptyState title="ยังไม่มีรายงานที่ยืนยันแล้ว" />
       )}
       <PaginationBar
         page={page}

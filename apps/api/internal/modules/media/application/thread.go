@@ -148,6 +148,7 @@ func (s *ThreadImageService) visibleImage(ctx context.Context, viewer identity.U
 }
 
 func (s *ThreadImageService) GetThreadImage(ctx context.Context, viewer *identity.User, id string) (ImageContent, error) {
+	// Intentionally returns 404 (not 401 like report/activity media) to preserve private-thread non-disclosure (ADR 0020 / ADR 0031 / BR-THR-005).
 	if viewer == nil || !viewer.IsActive {
 		return ImageContent{}, domain.ErrNotFound
 	}

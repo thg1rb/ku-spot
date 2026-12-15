@@ -115,7 +115,7 @@ export function EditTicketMetadataDialog({
       >
         <DialogHeader className="pe-0!">
           <DialogTitle>แก้ไขข้อมูลเรื่อง</DialogTitle>
-          <DialogDescription>ข้อมูลที่บันทึกจะแสดงในหน้ารายละเอียดสาธารณะ</DialogDescription>
+          <DialogDescription>ข้อมูลที่บันทึกจะแสดงในหน้ารายละเอียดเรื่อง</DialogDescription>
         </DialogHeader>
         <form className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto_auto]" onSubmit={submit}>
           <MetadataFields

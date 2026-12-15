@@ -81,10 +81,15 @@ func TestAttachedPublicPreviewUsesGeneratedFilename(t *testing.T) {
 			return domain.Visibility{OwnerID: "owner", Status: status}, nil
 		})
 		service := application.New(&imageRepository{image: img}, objects, nil, resolver, time.Now)
-		got, err := service.GetReportImage(ctx, nil, img.ID)
+		for _, denied := range []*identity.User{nil, {ID: "inactive", IsActive: false}} {
+			if _, err := service.GetReportImage(ctx, denied, img.ID); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("unauthenticated %s read (%+v): %v", status, denied, err)
+			}
+		}
+		got, err := service.GetReportImage(ctx, &identity.User{ID: "reader", IsActive: true}, img.ID)
 		if status == domain.Draft {
 			if !errors.Is(err, domain.ErrNotFound) {
-				t.Fatalf("anonymous Draft read: %v", err)
+				t.Fatalf("unrelated Draft read: %v", err)
 			}
 			continue
 		}
@@ -138,5 +143,77 @@ func TestCloneReportImagesRefusesUnsafeOrMissingBytes(t *testing.T) {
 				t.Fatalf("clone returned %v, %v", keys, err)
 			}
 		})
+	}
+}
+
+type activityRepository struct {
+	application.ActivityRepository
+	image application.ActivityImage
+	err   error
+}
+
+func (r *activityRepository) ActivityByID(context.Context, string) (application.ActivityImage, error) {
+	return r.image, r.err
+}
+
+func TestGetActivityImageAuthAndVisibility(t *testing.T) {
+	ctx := t.Context()
+	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	objects := storage.NewMemory()
+	data := []byte{0x89, 'P', 'N', 'G'}
+	const storageKey = "activities/act-img.png"
+	if err := objects.Put(ctx, storageKey, domain.MIMEPNG, data); err != nil {
+		t.Fatal(err)
+	}
+	future := now.Add(time.Hour)
+	past := now.Add(-time.Minute)
+	eventID := "event-1"
+	uploader := &identity.User{ID: "uploader", IsActive: true}
+	other := &identity.User{ID: "other", IsActive: true}
+	inactive := &identity.User{ID: "inactive", IsActive: false}
+
+	staged := application.ActivityImage{
+		ReportImage: domain.ReportImage{
+			ID: "act-img", UploadedBy: uploader.ID, FileName: "evidence.png",
+			MIMEType: domain.MIMEPNG, StorageKey: storageKey, ExpiresAt: &future,
+		},
+	}
+	expired := staged
+	expired.ExpiresAt = &past
+	bound := staged
+	bound.ExpiresAt = nil
+	bound.ActivityEventID = &eventID
+
+	for _, tc := range []struct {
+		name  string
+		image application.ActivityImage
+	}{
+		{"staged", staged},
+		{"bound", bound},
+	} {
+		svc := application.NewActivity(&activityRepository{image: tc.image}, objects, nil, func() time.Time { return now })
+		for _, denied := range []*identity.User{nil, inactive} {
+			if _, err := svc.GetActivityImage(ctx, denied, tc.image.ID); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Fatalf("%s unauthenticated read (%+v): got %v, want ErrUnauthenticated", tc.name, denied, err)
+			}
+		}
+	}
+
+	stagedSvc := application.NewActivity(&activityRepository{image: staged}, objects, nil, func() time.Time { return now })
+	if _, err := stagedSvc.GetActivityImage(ctx, other, staged.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("staged non-uploader read: got %v, want ErrNotFound", err)
+	}
+	if got, err := stagedSvc.GetActivityImage(ctx, uploader, staged.ID); err != nil || got.IsPublic || got.FileName != "evidence.png" || !bytes.Equal(got.Data, data) {
+		t.Fatalf("staged uploader read: %+v %v", got, err)
+	}
+
+	expiredSvc := application.NewActivity(&activityRepository{image: expired}, objects, nil, func() time.Time { return now })
+	if _, err := expiredSvc.GetActivityImage(ctx, uploader, expired.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expired staged read: got %v, want ErrNotFound", err)
+	}
+
+	boundSvc := application.NewActivity(&activityRepository{image: bound}, objects, nil, func() time.Time { return now })
+	if got, err := boundSvc.GetActivityImage(ctx, other, bound.ID); err != nil || !got.IsPublic || got.FileName != "act-img.png" || !bytes.Equal(got.Data, data) {
+		t.Fatalf("bound campus read: %+v %v", got, err)
 	}
 }

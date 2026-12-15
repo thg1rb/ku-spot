@@ -38,6 +38,8 @@ grep -q 'KU Spot' "$body"
 printf '%s/ → 200 KU Spot\n' "$web"
 check "$ai/healthz" 200 "$live"
 check "$api/healthz" 200 "$live"
+check "$api/api/v1/campus/tickets" 401 '.error.code == "UNAUTHENTICATED"'
+check "$api/api/v1/public/tickets" 404 '.error.code == "NOT_FOUND"'
 
 case "${1:-}" in
   --ai-outage)

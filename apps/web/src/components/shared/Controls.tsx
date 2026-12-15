@@ -116,7 +116,7 @@ export function PageFrame({ children, wide = false }: { children: ReactNode; wid
   );
 }
 
-export const loginLink = (path: string) => authLink(signInPath, path);
+const loginLink = (path: string) => authLink(signInPath, path);
 
 export function AccessNotice({ loggedIn, path }: { loggedIn: boolean; path: string }) {
   return (

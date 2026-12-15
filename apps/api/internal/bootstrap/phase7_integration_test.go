@@ -166,7 +166,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	}
 	execute("INSERT INTO ticket_affected_users(ticket_id,user_id) VALUES (?,?)", id, ids["affected"])
 	path := "/api/v1/tickets/" + id
-	public := "/api/v1/public/tickets/TKT-2026-00001"
+	public := "/api/v1/campus/tickets/TKT-2026-00001"
 	thread := path + "/thread"
 	body := `{"body":"PRIVATE_QUESTION"}`
 	testLiveAdmission(t, app, thread, cookies)
@@ -307,7 +307,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	send(t, app, "GET", "/api/v1/media/thread-images/"+stagedID, "", cookies["reporter"]).want(t, 404, "NOT_FOUND")
 	send(t, app, "GET", thread, "", cookies["reporter"]).want(t, 200, `"canPost":false`)
 	send(t, app, "POST", thread+"/messages", body, cookies["staff"]).want(t, 409, "THREAD_READ_ONLY")
-	detail := send(t, app, "GET", public, "")
+	detail := send(t, app, "GET", public, "", cookies["outsider"])
 	detail.want(t, 200, "ขอข้อมูลเพิ่มเติมจากผู้แจ้งปัญหา")
 	if strings.Count(string(detail.body), "ขอข้อมูลเพิ่มเติมจากผู้แจ้งปัญหา") != 1 {
 		t.Fatal("expected one public request activity")
@@ -393,7 +393,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	if _, err := feedbackService.Store.Create(ctx, id, ids["reporter"], feedbackDomain.Input{}); !errors.Is(err, feedbackDomain.ErrAlreadySubmitted) {
 		t.Fatalf("duplicate insert should return the feedback-specific conflict, got %v", err)
 	}
-	for _, cookie := range [][]*http.Cookie{nil, {cookies["staff"]}, {cookies["second"]}} {
+	for _, cookie := range [][]*http.Cookie{{cookies["outsider"]}, {cookies["staff"]}, {cookies["second"]}} {
 		detail = send(t, app, "GET", public, "", cookie...)
 		detail.want(t, 200, `"viewerFeedback":null`)
 		detail.want(t, 200, `"viewerCanSubmitFeedback":false`)

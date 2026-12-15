@@ -34,6 +34,7 @@ var (
 	ErrImageDimensionsExceeded = errors.New("image dimensions exceed the limit")
 	ErrNotFound                = errors.New("image not found")
 	ErrForbidden               = errors.New("image access denied")
+	ErrUnauthenticated         = errors.New("authentication required")
 	ErrInvalidBinding          = errors.New("image IDs must be unique and fit the report image limit")
 )
 
@@ -66,12 +67,15 @@ type Visibility struct {
 	Status  ReportStatus
 }
 
+// CanRead is a pure visibility predicate for report images. Callers distinguish
+// missing or inactive authentication (ErrUnauthenticated -> 401) from
+// authenticated access denial (ErrNotFound -> 404).
 func CanRead(img ReportImage, parent Visibility, viewer *identity.User) bool {
-	if img.ReportID != nil && parent.Status == Confirmed {
-		return true
-	}
 	if viewer == nil || !viewer.IsActive {
 		return false
+	}
+	if img.ReportID != nil && parent.Status == Confirmed {
+		return true
 	}
 	if img.ReportID == nil {
 		return viewer.ID == img.UploadedBy

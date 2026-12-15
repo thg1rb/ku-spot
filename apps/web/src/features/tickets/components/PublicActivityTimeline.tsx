@@ -64,7 +64,7 @@ function activityStyle(event: Pick<PublicActivityEvent, "type" | "newStatus">) {
 
 export function PublicActivityTimeline({
   events,
-  title = "ไทม์ไลน์การดำเนินงาน (สาธารณะ)",
+  title = "ไทม์ไลน์การดำเนินงาน",
   emptyMessage = "ยังไม่มีประวัติการดำเนินงาน",
   showRoleWithDepartment = false,
 }: {

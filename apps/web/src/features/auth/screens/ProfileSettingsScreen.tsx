@@ -51,10 +51,10 @@ function PublicIdentity({ user }: { user: Profile }) {
           data-tone="success"
           className="h-auto w-fit max-w-full whitespace-normal"
         >
-          <Globe aria-hidden="true" /> ข้อมูลนี้แสดงต่อสาธารณะ
+          <Globe aria-hidden="true" /> ข้อมูลนี้แสดงแก่ผู้ใช้ในระบบ มก.
         </Badge>
         <h2 id="public-identity-heading" className="font-semibold">
-          ชื่อผู้ใช้สาธารณะ
+          ชื่อผู้ใช้ในระบบ มก.
         </h2>
       </div>
       <div className="flex min-w-0 items-center gap-3 rounded-xl border border-[var(--color-brand-border)] bg-[var(--color-brand-soft)] p-3.5">
@@ -93,7 +93,7 @@ function PublicIdentity({ user }: { user: Profile }) {
         }}
       >
         <Field data-invalid={!!validation}>
-          <FieldLabel htmlFor="username">ชื่อผู้ใช้สาธารณะ</FieldLabel>
+          <FieldLabel htmlFor="username">ชื่อผู้ใช้ในระบบ มก.</FieldLabel>
           <Input
             id="username"
             name="username"
@@ -110,8 +110,8 @@ function PublicIdentity({ user }: { user: Profile }) {
             }}
           />
           <FieldDescription id="username-hint">
-            ใช้ตัวอักษรอังกฤษ ตัวเลข หรือขีดล่าง 3–30 ตัว เมื่อบันทึกแล้ว
-            ชื่อใหม่จะแสดงในรายงานสาธารณะที่ยืนยันแล้วทั้งหมดของคุณ รวมถึงรายงานเดิม
+            ใช้ตัวอักษรอังกฤษ ตัวเลข หรือขีดล่าง 3–30 ตัว เมื่อบันทึกแล้ว ชื่อใหม่จะแสดงในรายงานที่ยืนยันแล้วทั้งหมดของคุณ
+            รวมถึงรายงานเดิม
           </FieldDescription>
           <div aria-live="polite">
             {validation && <FieldError id="username-error">{validation}</FieldError>}
@@ -158,7 +158,7 @@ function PrivateAccount({ user, department }: { user: Profile; department?: stri
           data-tone="indigo"
           className="h-auto w-fit max-w-full whitespace-normal"
         >
-          <LockKeyhole aria-hidden="true" /> ไม่เปิดเผยต่อสาธารณะ
+          <LockKeyhole aria-hidden="true" /> ข้อมูลบัญชีส่วนตัว
         </Badge>
         <h2 id="private-account-heading" className="font-semibold">
           ข้อมูลส่วนตัวจากบัญชี @ku.th
@@ -233,7 +233,7 @@ export default function ProfileSettingsScreen() {
         {!admin && (
           <Button asChild variant="outline">
             <Link href={`/u/${encodeURIComponent(user.username)}`}>
-              <Eye aria-hidden="true" /> ดูโปรไฟล์สาธารณะ
+              <Eye aria-hidden="true" /> ดูโปรไฟล์ผู้ใช้งาน
             </Link>
           </Button>
         )}

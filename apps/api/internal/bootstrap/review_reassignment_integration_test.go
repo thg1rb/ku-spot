@@ -225,7 +225,7 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 	wantLiveTerminal(t, moveStream, "event: access.revoked")
 	thread(source, owner).want(t, 403, "THREAD_ACCESS_DENIED")
 	thread(target, owner).want(t, 200, `"canPost":true`)
-	send(t, app, "GET", "/api/v1/public/tickets/TKT-2026-90001", "").want(t, 200, "REPORT_DETACHED")
+	send(t, app, "GET", "/api/v1/campus/tickets/TKT-2026-90001", "", other).want(t, 200, "REPORT_DETACHED")
 
 	wait := func() {
 		t.Helper()

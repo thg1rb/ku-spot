@@ -115,8 +115,8 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 	staffID, staffName := me(t, app, staff)
 	inactiveID, inactiveName := me(t, app, inactive)
 	adminID, _ := me(t, app, admin)
-	publicPath := "/api/v1/public/master-data"
-	request := send(t, app, "GET", publicPath, "")
+	publicPath := "/api/v1/campus/master-data"
+	request := send(t, app, "GET", publicPath, "", staff)
 	request.want(t, 200, "อาคารเรียนรวม 1 (ศร.1)")
 	if request.Header.Get("Cache-Control") != "no-store" {
 		t.Fatal(request.Header)
@@ -253,7 +253,7 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 				t.Fatal("public master data leaked disabled records or staff identity")
 			}
 			send(t, app, "PATCH", target, `{"isActive":true}`, admin).want(t, 200, `"isActive":true`)
-			send(t, app, "GET", publicPath, "").want(t, 200, item.ID)
+			send(t, app, "GET", publicPath, "", staff).want(t, 200, item.ID)
 			if tc.collection == "categories" {
 				statuses := make(chan int, 2)
 				for _, body := range []string{`{"name":"Renamed Facility"}`, `{"description":"Concurrent description"}`} {

@@ -16,7 +16,6 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { UndoCompletionDialog } from "../components/UndoCompletionDialog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useLiveSession } from "@/features/auth/LiveSession";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
 import { TicketLifecycle } from "@/features/tickets/components/TicketLifecycle";
@@ -77,7 +76,7 @@ function Workspace({ ticketNumber }: { ticketNumber: string }) {
           {selfReported ? (
             <EmptyState title="คุณไม่สามารถเข้าดูหรือดำเนินงานในเรื่องที่คุณเป็นผู้แจ้งได้">
               <Button asChild variant="outline">
-                <Link href={`/tickets/${ticketNumber}`}>เปิดรายละเอียดสาธารณะ</Link>
+                <Link href={`/tickets/${ticketNumber}`}>เปิดรายละเอียดเรื่อง</Link>
               </Button>
             </EmptyState>
           ) : (
@@ -103,7 +102,6 @@ function Workspace({ ticketNumber }: { ticketNumber: string }) {
 function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reload: () => void }) {
   const [ticket, setTicket] = useState(initial);
   const [error, setError] = useState("");
-  const { refresh } = useLiveSession();
   const action = useActionFeedback();
   const canTransition = ticket.status === "CONFIRMED" || ticket.status === "WAITING_INFORMATION";
   const active = ticket.status !== "RESOLVED";
@@ -119,13 +117,7 @@ function TicketWorkspace({ initial, reload }: { initial: DepartmentTicket; reloa
       setTicket(await change(ticket.id));
     } catch (failure) {
       setError(departmentError(failure));
-      if (
-        failure instanceof ApiError &&
-        failure.status === 401 &&
-        failure.code === "UNAUTHENTICATED"
-      ) {
-        await refresh();
-      } else if (failure instanceof ApiError && failure.status === 409) {
+      if (failure instanceof ApiError && failure.status === 409) {
         toast.error(departmentError(failure));
         reload();
       }

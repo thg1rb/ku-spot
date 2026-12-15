@@ -218,7 +218,7 @@ func TestMediaHTTPPostgres(t *testing.T) {
 	if _, err := png.Decode(bytes.NewReader(res.body)); err != nil {
 		t.Fatal(err)
 	}
-	send(t, app, http.MethodGet, preview, "").want(t, 404, "NOT_FOUND")
+	send(t, app, http.MethodGet, preview, "").want(t, 401, "UNAUTHENTICATED")
 	send(t, app, http.MethodGet, preview, "", other).want(t, 404, "NOT_FOUND")
 	send(t, app, http.MethodGet, preview, "", admin).want(t, 404, "NOT_FOUND")
 	send(t, app, http.MethodGet, imagePath+"/invalid", "", owner).want(t, 400, "INVALID_REQUEST")

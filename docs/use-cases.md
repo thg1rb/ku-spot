@@ -6,7 +6,7 @@
 
 ## 1. Actors
 
-* **Public Visitor** — Unauthenticated reader browsing Public Feed, Ticket Detail, Public Report Detail, Campus Map, Public Activity Timeline, and Public Reporter Profiles.
+* **Authenticated User (@ku.th)** — Campus member accessing the feed, Ticket and Confirmed Report details, map, activity, or reporter profiles.
 * **Reporter** — Authenticated campus user who creates/edits/cancels Reports, participates in private Threads for their confirmed Tickets, toggles Mark Affected, and submits Feedback and views their receipt.
 * **Reviewer** — Central triage officer who verifies Reports, overrides AI recommendations, controls Ticket matching and Responsible Department assignments, views linked Confirmed Reports, and requests additional information.
 * **Department Staff** — Staff belonging to at most one Department who operates on assigned Active Tickets, records actions/evidence, confirms department completion, and views Department Analytics.
@@ -22,7 +22,7 @@
 
 | ID | Use Case | Primary Actor | Rule Group |
 | --- | --- | --- | --- |
-| `UC-AUTH-001` | Login with Google OAuth 2.0 (`@ku.th`) via Pluggable Auth Provider | Authenticated User | `BR-AUTH-001`..`004`, `BR-ROLE-001`..`003` |
+| `UC-AUTH-001` | Login with Google OAuth 2.0 (`@ku.th`) via Pluggable Auth Provider | KU account holder | `BR-AUTH-001`..`004`, `BR-ROLE-001`..`003` |
 | `UC-USR-001` | Set or Change Username | Authenticated User | `BR-AUTH-005`..`010` |
 | `UC-RPT-001` | Save / Resume Draft Report | Reporter | `BR-RLC-001`, `BR-RET-001`, `BR-RET-003` |
 | `UC-RPT-002` | Submit Report | Reporter | `BR-RPT-001`..`007`, `BR-AI-001`..`020` |
@@ -44,12 +44,12 @@
 | `UC-REV-009` | Move Confirmed Report | Reviewer | `BR-REV-016`, `BR-REV-019` |
 | `UC-REV-010` | Split Confirmed Reports into New Ticket | Reviewer | `BR-REV-017`..`019` |
 | `UC-REV-011` | Detach and Reject Confirmed Report | Reviewer | `BR-REV-020`..`022` |
-| `UC-PUB-001` | Browse Public Feed | Public Visitor | `BR-PUB-001`..`003` |
-| `UC-PUB-002` | Search / Filter / Paginate Tickets | Public Visitor | `BR-PUB-004`..`007` |
-| `UC-PUB-003` | View Ticket Detail | Public Visitor | `BR-PUB-008`, `BR-PUB-010` |
-| `UC-PUB-004` | View Public Report Detail | Public Visitor | `BR-PUB-009`, `BR-RLC-008` |
-| `UC-PUB-005` | View Reporter Public Profile | Public Visitor | `BR-AUTH-009`, `BR-AUTH-010` |
-| `UC-MAP-001` | View Tickets on Campus Map | Public Visitor | `BR-PUB-001`, `BR-AUTH-003` |
+| `UC-PUB-001` | Browse Public Feed | Authenticated User (@ku.th) | `BR-PUB-001`..`003` |
+| `UC-PUB-002` | Search / Filter / Paginate Tickets | Authenticated User (@ku.th) | `BR-PUB-004`..`007` |
+| `UC-PUB-003` | View Ticket Detail | Authenticated User (@ku.th) | `BR-PUB-008`, `BR-PUB-010` |
+| `UC-PUB-004` | View Public Report Detail | Authenticated User (@ku.th) | `BR-PUB-009`, `BR-RLC-008` |
+| `UC-PUB-005` | View Reporter Public Profile | Authenticated User (@ku.th) | `BR-AUTH-009`, `BR-AUTH-010` |
+| `UC-MAP-001` | View Tickets on Campus Map | Authenticated User (@ku.th) | `BR-PUB-001`, `BR-AUTH-003` |
 | `UC-THR-001` | Request Additional Information | Assigned Department Staff | `BR-THR-001`..`006`, `BR-STA-002`, `BR-STA-004` |
 | `UC-THR-002` | Respond in Ticket Thread | Confirmed Reporter / Assigned Department Staff | `BR-THR-001`..`005` |
 | `UC-DEP-001` | View Department Work Dashboard | Department Staff | `BR-ROLE-003`, `BR-ROLE-005` |
@@ -84,7 +84,7 @@
   3. Provider authenticates the identity and returns verified claims (`provider_subject_id`, verified `@ku.th` email, hosted domain, real name).
   4. System loads or provisions the user account, roles, and single department membership.
   5. System grants actions according to active roles.
-* **Alternative:** Authentication failure or disallowed domain denies write/interactive actions while Public Read remains accessible.
+* **Alternative:** Authentication failure or a disallowed domain denies campus reads and writes.
 
 ### `UC-USR-001` — Set or Change Username
 * **Main Flow:** User submits a new `username` → System validates uniqueness (`BR-AUTH-006`) → Saves change → All historical public Reports immediately reflect the updated `username` (`BR-AUTH-008`).
@@ -224,9 +224,11 @@ Retired by [ADR 0012](decisions/0012-retire-confirmed-report-correction.md). Con
 
 ---
 
-## 7. Public Access & Map Use Cases
+## 7. Campus Access & Map Use Cases
 
-* **`UC-PUB-001` — Browse Public Feed:** Unauthenticated access displays Active Tickets by default, sorted `confirmed_at DESC`.
+Every use case in this section has actor **Authenticated User (@ku.th)** and requires an active session. A signed-out visitor goes to login, with query and fragment preserved on non-root return links.
+
+* **`UC-PUB-001` — Browse Public Feed:** The campus feed displays Active Tickets by default, sorted `confirmed_at DESC`.
 * **`UC-PUB-002` — Search / Filter / Paginate Tickets:** Search across Ticket ID, Title, Description, Location, Category, Department; filter by Status, Severity, Category, Department, Date, Location; page size `25`/`50`/`100`; desktop 5 cards/row.
 * **`UC-PUB-003` — View Ticket Detail:** Shows core Ticket fields, Responsible Departments, linked Confirmed Reports (thumbnail + AI Report Title), Report Count, Affected Count, Public Activity Timeline, Resolution Info, and Aggregate Feedback Rating. Excludes Additional Information Thread (`BR-PUB-010`).
 * **`UC-PUB-004` — View Public Report Detail:** For `CONFIRMED` Reports only — shows Reporter's current Username, Description, EXIF-stripped Images, and Location.

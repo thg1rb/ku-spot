@@ -15,7 +15,7 @@ import { Clock, FileText, MapPin, Plus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
-import { loginLink, PageFrame } from "@/components/shared/Controls";
+import { PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { CampusMap } from "@/features/map";
 import { CategoryBadge } from "@/features/public-feed";
@@ -147,7 +147,7 @@ function TicketContent({
             departments={ticket.departments.map((item) => ({ ...item, name: item.departmentName }))}
           />
           {(ticket.status === "WAITING_INFORMATION" || ticket.status === "IN_PROGRESS") && (
-            <EmailTarget id="thread" ticketNumber={ticket.ticketNumber} signedIn={!!user}>
+            <EmailTarget id="thread">
               <LivePrivateThread
                 ticketId={ticket.id}
                 status={ticket.status}
@@ -157,7 +157,7 @@ function TicketContent({
           )}
           <PublicActivityTimeline events={ticket.publicActivities} />
           {ticket.status === "RESOLVED" && (
-            <EmailTarget id="feedback" ticketNumber={ticket.ticketNumber} signedIn={!!user}>
+            <EmailTarget id="feedback">
               <LiveFeedbackPanel key={ticket.id} ticket={ticket} />
             </EmailTarget>
           )}
@@ -180,17 +180,7 @@ function subscribeToHash(callback: () => void) {
   return () => window.removeEventListener("hashchange", callback);
 }
 
-function EmailTarget({
-  id,
-  ticketNumber,
-  signedIn,
-  children,
-}: {
-  id: "thread" | "feedback";
-  ticketNumber: string;
-  signedIn: boolean;
-  children: ReactNode;
-}) {
+function EmailTarget({ id, children }: { id: "thread" | "feedback"; children: ReactNode }) {
   const hash = useSyncExternalStore(
     subscribeToHash,
     () => window.location.hash,
@@ -214,18 +204,9 @@ function EmailTarget({
     });
     observer.observe(anchor, { childList: true });
     return () => observer.disconnect();
-  }, [selected, signedIn]);
+  }, [selected]);
   return (
     <div id={id} ref={ref} className="grid gap-3 scroll-mt-20 empty:hidden">
-      {selected && !signedIn && (
-        <div>
-          <Button asChild variant="outline">
-            <Link href={loginLink(`/tickets/${ticketNumber}#${id}`)}>
-              {id === "thread" ? "เข้าสู่ระบบเพื่ออ่านข้อความ" : "เข้าสู่ระบบเพื่อประเมินผลการแก้ไข"}
-            </Link>
-          </Button>
-        </div>
-      )}
       {children}
     </div>
   );
@@ -283,15 +264,13 @@ function TicketOverview({
                 marked={marked}
                 count={count}
                 ticketId={ticket.id}
-                ticketNumber={ticket.ticketNumber}
-                signedIn={!!user}
                 onChange={setAffected}
                 onConflict={reload}
                 className="w-full justify-center"
               />
               {active && (
                 <Button asChild variant="outline" className="w-full justify-center">
-                  <Link href={user ? addReport : loginLink(addReport)}>
+                  <Link href={addReport}>
                     <Plus aria-hidden="true" /> รายงานปัญหานี้เพิ่มเติม
                   </Link>
                 </Button>

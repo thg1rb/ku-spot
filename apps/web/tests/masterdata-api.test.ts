@@ -24,7 +24,7 @@ it("reads public and admin master data with same-origin requests, abort signals,
   await listAdminDepartmentsPage({ q: "Lighting" }, signal);
   await listAdminLocations({ type: "COMMON_AREA", isActive: true }, signal);
   const paths = [
-    "/api/v1/public/master-data",
+    "/api/v1/campus/master-data",
     "/api/v1/admin/categories?q=%E0%B8%97%E0%B8%B2%E0%B8%87+%E0%B9%80%E0%B8%94%E0%B8%B4%E0%B8%99&page=2&pageSize=50&isActive=false",
     "/api/v1/admin/departments?q=Lighting",
     "/api/v1/admin/locations?type=COMMON_AREA&isActive=true",

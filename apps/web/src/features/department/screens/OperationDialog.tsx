@@ -14,7 +14,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useLiveSession } from "@/features/auth/LiveSession";
 import { ImageUploader } from "@/features/reports";
 import { ApiError } from "@/lib/api/client";
 import {
@@ -39,7 +38,6 @@ export function OperationDialog({
   onUpdated: (ticket: DepartmentTicket) => void;
   onConflict: () => void;
 }) {
-  const { refresh } = useLiveSession();
   const action = useActionFeedback();
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -80,13 +78,7 @@ export function OperationDialog({
       close();
     } catch (failure) {
       setError(departmentError(failure));
-      if (
-        failure instanceof ApiError &&
-        failure.status === 401 &&
-        failure.code === "UNAUTHENTICATED"
-      ) {
-        await refresh();
-      } else if (failure instanceof ApiError && failure.status === 409) {
+      if (failure instanceof ApiError && failure.status === 409) {
         toast.error(departmentError(failure));
         onConflict();
       }
@@ -177,7 +169,7 @@ function OperationDialogContent({
         <DialogDescription>
           {complete && ticket.isLastIncompleteDepartment
             ? "เมื่อยืนยัน หน่วยงานที่รับผิดชอบจะเสร็จสิ้นครบและระบบจะเปลี่ยนสถานะเป็นแก้ไขเสร็จแล้วทันที"
-            : "ข้อมูลการดำเนินงานและภาพหลักฐานจะแสดงในไทม์ไลน์สาธารณะ"}
+            : "ข้อมูลการดำเนินงานและภาพหลักฐานจะแสดงในไทม์ไลน์การดำเนินงาน"}
         </DialogDescription>
       </DialogHeader>
       <TextField

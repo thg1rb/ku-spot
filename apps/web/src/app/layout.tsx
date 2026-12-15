@@ -15,6 +15,7 @@ const notoSansThai = Noto_Sans_Thai({
 });
 
 export const metadata: Metadata = {
+  robots: { index: false, follow: false },
   title: `${platformName} | มก. บางเขน`,
   description: `${platformName} — ${platformTagline} สำหรับมหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน`,
 };

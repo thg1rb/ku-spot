@@ -96,6 +96,16 @@ func TestOpenAPIContract(t *testing.T) {
 			ids[operation.OperationID] = key
 			t.Run(key, func(t *testing.T) {
 				checkOpenAPIOperation(t, path, operation, doc.Security)
+				if method == "GET" && (strings.HasPrefix(path, "/api/v1/campus/") ||
+					path == "/api/v1/media/report-images/{imageId}" || path == "/api/v1/media/activity-images/{imageId}") {
+					if operation.Security == nil || len(*operation.Security) != 1 {
+						t.Fatal("campus reads must require cookieAuth")
+					}
+					requirement := (*operation.Security)[0]
+					if scopes, ok := requirement["cookieAuth"]; !ok || len(scopes) != 0 || len(requirement) != 1 {
+						t.Fatal("campus reads must require cookieAuth without scopes")
+					}
+				}
 			})
 		}
 	}

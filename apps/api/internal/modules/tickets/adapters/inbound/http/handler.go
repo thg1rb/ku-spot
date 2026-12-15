@@ -38,7 +38,7 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 	if err != nil {
 		panic(err)
 	} // Zone data is embedded above.
-	router.Get("/public/tickets", h.OptionalAuth, func(c fiber.Ctx) error {
+	router.Get("/campus/tickets", h.OptionalAuth, auth.RequireAuth, func(c fiber.Ctx) error {
 		filter, page, err := parseList(c, bangkok)
 		if err != nil {
 			return err
@@ -46,7 +46,7 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 		result, err := read.ListPublic(c.Context(), filter, page)
 		return respond(c, 200, result, err)
 	})
-	router.Get("/public/tickets/map", h.OptionalAuth, func(c fiber.Ctx) error {
+	router.Get("/campus/tickets/map", h.OptionalAuth, auth.RequireAuth, func(c fiber.Ctx) error {
 		filter, page, err := parseList(c, bangkok)
 		if err != nil {
 			return err
@@ -75,7 +75,7 @@ func Register(router fiber.Router, s *app.Service, h *auth.Handler) {
 
 func registerPublicDetails(router fiber.Router, s *app.Service, h *auth.Handler) {
 	read := s.Readers()
-	router.Get("/public/tickets/:ticketNumber", h.OptionalAuth, func(c fiber.Ctx) error {
+	router.Get("/campus/tickets/:ticketNumber", h.OptionalAuth, auth.RequireAuth, func(c fiber.Ctx) error {
 		number := c.Params("ticketNumber")
 		if !ticketNumber.MatchString(number) {
 			return apperror.NotFound
@@ -87,7 +87,7 @@ func registerPublicDetails(router fiber.Router, s *app.Service, h *auth.Handler)
 		result, err := s.PublicDetail(c.Context(), viewer, number)
 		return respond(c, 200, result, err)
 	})
-	router.Get("/public/reports/:reportNumber", h.OptionalAuth, func(c fiber.Ctx) error {
+	router.Get("/campus/reports/:reportNumber", h.OptionalAuth, auth.RequireAuth, func(c fiber.Ctx) error {
 		number := c.Params("reportNumber")
 		if !reportNumber.MatchString(number) {
 			return apperror.NotFound
@@ -95,7 +95,7 @@ func registerPublicDetails(router fiber.Router, s *app.Service, h *auth.Handler)
 		result, err := read.PublicReport(c.Context(), number)
 		return respond(c, 200, result, err)
 	})
-	router.Get("/public/users/:username", h.OptionalAuth, func(c fiber.Ctx) error {
+	router.Get("/campus/users/:username", h.OptionalAuth, auth.RequireAuth, func(c fiber.Ctx) error {
 		name := c.Params("username")
 		if !username.MatchString(name) {
 			return apperror.NotFound

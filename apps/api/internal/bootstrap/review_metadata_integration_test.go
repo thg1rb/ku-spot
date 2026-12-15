@@ -260,7 +260,7 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 				event.Summary == "" || strings.Contains(event.Summary, patched.Title) || strings.Contains(event.Summary, original.Summary) {
 				t.Fatalf("invalid public activity: %+v", event)
 			}
-			public := send(t, app, "GET", "/api/v1/public/tickets/"+number, "")
+			public := send(t, app, "GET", "/api/v1/campus/tickets/"+number, "", reporterCookie)
 			public.want(t, 200, "TICKET_UPDATED")
 			for _, private := range []string{reviewerID, "reviewer@ku.th", original.Title, original.Summary, "changedFields"} {
 				if strings.Contains(string(public.body), private) {

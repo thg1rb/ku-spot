@@ -47,7 +47,7 @@ BR-<DOMAIN>-<NUMBER>
 | --- | --- |
 | `BR-AUTH-001` | MVP uses **Google OAuth 2.0 (`@ku.th`)** as the initial Authentication Provider (`hosted_domain == "ku.th"`). |
 | `BR-AUTH-002` | All write and interactive actions require authentication. |
-| `BR-AUTH-003` | Public Feed, Ticket Detail, Public Report Detail, Campus Map, Public Activity Timeline, and Public Profile are readable without login. |
+| `BR-AUTH-003` | Campus Feed, Ticket Detail, Confirmed Report Detail, Campus Map, Activity Timeline, Reporter Profile, master data, and campus evidence require an active `@ku.th` session. |
 | `BR-AUTH-004` | The authentication boundary must be pluggable so additional providers (e.g., KU-ALL SSO) can be added in the future without changing domain logic. |
 | `BR-AUTH-005` | Every user must have a `Username` as their public identity. |
 | `BR-AUTH-006` | `Username` must be unique across the system. |
@@ -159,7 +159,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | `BR-TKT-010` | A Ticket may be assigned to **multiple** Responsible Departments (`≥ 1`). |
 | `BR-TKT-011` | Tickets have **no Primary Department**; all assigned departments share responsibility equally. |
 | `BR-TKT-012` | Tickets have **no Individual Staff Assignment**; any eligible staff member in an assigned department may act. |
-| `BR-TKT-013` | Every confirmed operational Ticket is public. |
+| `BR-TKT-013` | Every confirmed operational Ticket is visible to authenticated campus users, including exclusive administrators. |
 
 ---
 
@@ -234,7 +234,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | `BR-THR-002` | The Reviewer role grants no thread permissions. Multi-role users can participate as Confirmed Reporters or assigned Department Staff when eligible. Confirmed Report ownership takes precedence when recording an author role. |
 | `BR-THR-003` | Any active non-Admin `DEPARTMENT_STAFF` user belonging to a Responsible Department assigned to the Ticket can read and participate in the Thread (subject to Separation of Duties for `request-info`). |
 | `BR-THR-004` | Every active Reporter who has a `CONFIRMED` Report linked to the Ticket can read and participate in the Thread. |
-| `BR-THR-005` | Ineligible Reviewers, unrelated users, unassigned Department Staff, `ADMINISTRATOR`, and inactive users cannot read or post in the Thread (`403 THREAD_ACCESS_DENIED`). Public visitors receive `401 UNAUTHENTICATED`. Inaccessible thread images return `404 NOT_FOUND`. |
+| `BR-THR-005` | Ineligible Reviewers, unrelated users, unassigned Department Staff, `ADMINISTRATOR`, and inactive users cannot read or post in the Thread (`403 THREAD_ACCESS_DENIED`). Requests without a valid session receive `401 UNAUTHENTICATED` on thread operations. The thread image GET returns `404 NOT_FOUND` for inaccessible images, including unauthenticated requests. |
 | `BR-THR-006` | There is no General Public Comment discussion feature in MVP. |
 | `BR-THR-007` | Opening and resuming append private session markers in their state transition transactions. |
 | `BR-THR-008` | A private message contains text, one to five images, or both. PNG and JPEG images are limited to 5 MiB each and sanitized before storage. Unbound uploads expire after 24 hours. |
@@ -251,7 +251,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 
 | Rule ID | Business Rule |
 | --- | --- |
-| `BR-PUB-001` | Public Feed is readable without login. |
+| `BR-PUB-001` | Campus Feed is readable by authenticated campus users. |
 | `BR-PUB-002` | Default Public Feed displays **Active Tickets**. |
 | `BR-PUB-003` | Default sort order is `confirmed_at DESC`. |
 | `BR-PUB-004` | Search covers: Ticket ID, Title, Description, Location, Category, and Department. |
@@ -260,7 +260,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | `BR-PUB-007` | Desktop grid displays **5 Ticket Cards per row**. |
 | `BR-PUB-008` | Public Ticket Detail shows each linked Report as a Thumbnail + AI-generated Report Title. |
 | `BR-PUB-009` | Public Report Detail shows Reporter current Username, Description, Images, and Location. |
-| `BR-PUB-010` | Additional Information Thread is excluded from all Public Read endpoints and views. |
+| `BR-PUB-010` | Additional Information Thread is excluded from all Campus Read endpoints and views. |
 
 ---
 
@@ -344,7 +344,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 
 | Action | Public | Reporter | Reviewer | Dept Staff | Admin | Extra Guard |
 | --- | :---: | :---: | :---: | :---: | :---: | --- |
-| Read Public Feed / Map / Ticket / Confirmed Report / Public Profile | Yes | Yes | Yes | Yes | Yes | Public DTO only (`BR-AUTH-010`) |
+| Read Campus Feed / Map / Ticket / Confirmed Report / Profile / Master Data / Campus Evidence | No | Yes | Yes | Yes | Yes | Public DTO only (`BR-AUTH-010`) |
 | Set / Change own Username | No | Yes | Yes | Yes | Yes | Unique check (`BR-AUTH-006`) |
 | Save/Edit/Submit/Cancel own Draft or Pending Report | No | Yes | — | — | No | Owner only; before Confirm/Reject |
 | Duplicate own Rejected or Cancelled Report to Draft | No | Yes | — | — | No | Owner only (`BR-RPT-016`) |
@@ -369,7 +369,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 
 ### 20.2 Field Visibility Matrix
 
-| Data / Field | Public Read | Authenticated Owner | Reviewer | Assigned Dept Staff | Admin |
+| Data / Field | Authenticated Campus User | Authenticated Owner | Reviewer | Assigned Dept Staff | Admin |
 | --- | :---: | :---: | :---: | :---: | :---: |
 | `user.username` | Yes | Yes | Yes | Yes | Yes |
 | `user.real_name`, `email`, `provider_subject_id`, `avatar_url` | **NEVER** | Own only | **NEVER** | **NEVER** | Admin user mgmt only |

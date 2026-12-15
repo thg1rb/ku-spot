@@ -37,7 +37,7 @@ export function DepartmentTicketHeader({
             />
             <Button asChild variant="outline" className="w-full justify-center">
               <Link href={`/tickets/${ticket.ticketNumber}`}>
-                เปิดรายละเอียดสาธารณะ
+                เปิดรายละเอียดเรื่อง
                 <ExternalLink aria-hidden="true" />
               </Link>
             </Button>
