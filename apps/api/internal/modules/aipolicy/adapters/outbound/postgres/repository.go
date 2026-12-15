@@ -32,10 +32,7 @@ type policyRow struct {
 	ThresholdHigh             float64   `gorm:"column:threshold_high"`
 	ThresholdCritical         float64   `gorm:"column:threshold_critical"`
 	SafetyOverride            bool      `gorm:"column:safety_override"`
-	RubricLow                 *string   `gorm:"column:rubric_low"`
-	RubricMedium              *string   `gorm:"column:rubric_medium"`
-	RubricHigh                *string   `gorm:"column:rubric_high"`
-	RubricCritical            *string   `gorm:"column:rubric_critical"`
+	FactorGuide               []byte    `gorm:"column:factor_guide"`
 	DepartmentMinConfidence   float64   `gorm:"column:department_min_confidence"`
 	MaxRecommendedDepartments int       `gorm:"column:max_recommended_departments"`
 	Note                      *string   `gorm:"column:note"`
@@ -73,7 +70,7 @@ func (r policyRow) toDomain() domain.PolicyRecord {
 				Critical: r.ThresholdCritical,
 			},
 			SafetyOverride:            r.SafetyOverride,
-			Rubric:                    rowRubric(r.RubricLow, r.RubricMedium, r.RubricHigh, r.RubricCritical),
+			FactorGuide:               rowFactorGuide(r.FactorGuide),
 			DepartmentMinConfidence:   r.DepartmentMinConfidence,
 			MaxRecommendedDepartments: r.MaxRecommendedDepartments,
 		},
@@ -143,21 +140,28 @@ func (r *Repository) CreateAndActivate(ctx context.Context, record domain.Policy
 		notePtr = &record.Note
 	}
 
-	lowPtr, medPtr, highPtr, critPtr := rubricPtrs(record.Policy.Rubric)
+	var factorGuideBytes []byte
+	if record.Policy.FactorGuide != nil {
+		encoded, err := json.Marshal(record.Policy.FactorGuide)
+		if err != nil {
+			return domain.PolicyRecord{}, err
+		}
+		factorGuideBytes = encoded
+	}
 	var row policyRow
 	err := tx.Raw(`
 		INSERT INTO ai_triage_policies (
 			version, is_active,
 			weight_safety_risk, weight_operational_impact, weight_affected_scope, weight_urgency,
 			threshold_medium, threshold_high, threshold_critical, safety_override,
-			rubric_low, rubric_medium, rubric_high, rubric_critical,
+			factor_guide,
 			department_min_confidence, max_recommended_departments,
 			note, metrics_snapshot, created_by, created_at
-		) VALUES (?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, TRUE, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		RETURNING id, version, is_active,
 			weight_safety_risk, weight_operational_impact, weight_affected_scope, weight_urgency,
 			threshold_medium, threshold_high, threshold_critical, safety_override,
-			rubric_low, rubric_medium, rubric_high, rubric_critical,
+			factor_guide,
 			department_min_confidence, max_recommended_departments,
 			note, metrics_snapshot, created_by, created_at
 	`,
@@ -170,7 +174,7 @@ func (r *Repository) CreateAndActivate(ctx context.Context, record domain.Policy
 		record.Policy.Thresholds.High,
 		record.Policy.Thresholds.Critical,
 		record.Policy.SafetyOverride,
-		lowPtr, medPtr, highPtr, critPtr,
+		factorGuideBytes,
 		record.Policy.DepartmentMinConfidence,
 		record.Policy.MaxRecommendedDepartments,
 		notePtr,
@@ -208,7 +212,7 @@ func (r *Repository) ActivateByID(ctx context.Context, id string) (domain.Policy
 		RETURNING id, version, is_active,
 			weight_safety_risk, weight_operational_impact, weight_affected_scope, weight_urgency,
 			threshold_medium, threshold_high, threshold_critical, safety_override,
-			rubric_low, rubric_medium, rubric_high, rubric_critical,
+			factor_guide,
 			department_min_confidence, max_recommended_departments,
 			note, metrics_snapshot, created_by, created_at
 	`, id).Scan(&updated).Error
@@ -218,37 +222,15 @@ func (r *Repository) ActivateByID(ctx context.Context, id string) (domain.Policy
 	return updated.toDomain(), nil
 }
 
-func rowRubric(low, med, high, crit *string) *ticket.SeverityRubric {
-	if low == nil && med == nil && high == nil && crit == nil {
+func rowFactorGuide(raw []byte) *ticket.SeverityFactorGuide {
+	if len(raw) == 0 {
 		return nil
 	}
-	var out ticket.SeverityRubric
-	if low != nil {
-		out.Low = *low
+	var parsed ticket.SeverityFactorGuide
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return nil
 	}
-	if med != nil {
-		out.Medium = *med
-	}
-	if high != nil {
-		out.High = *high
-	}
-	if crit != nil {
-		out.Critical = *crit
-	}
-	return &out
-}
-
-func rubricPtrs(r *ticket.SeverityRubric) (low, med, high, crit *string) {
-	if r == nil {
-		return nil, nil, nil, nil
-	}
-	opt := func(s string) *string {
-		if s == "" {
-			return nil
-		}
-		return &s
-	}
-	return opt(r.Low), opt(r.Medium), opt(r.High), opt(r.Critical)
+	return domain.NormalizeFactorGuide(&parsed)
 }
 
 type sampleRow struct {

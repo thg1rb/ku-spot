@@ -88,7 +88,7 @@ func ValidatePolicy(policy ticket.SeverityPolicy) error {
 	if err := validateThresholds(policy.Thresholds); err != nil {
 		return err
 	}
-	if err := validateRubric(policy.Rubric); err != nil {
+	if err := validateFactorGuide(policy.FactorGuide); err != nil {
 		return err
 	}
 	return validateDepartmentRec(policy.DepartmentMinConfidence, policy.MaxRecommendedDepartments)
@@ -121,13 +121,18 @@ func validateThresholds(t ticket.SeverityThresholds) error {
 	return nil
 }
 
-func validateRubric(r *ticket.SeverityRubric) error {
-	if r == nil {
+func validateFactorGuide(g *ticket.SeverityFactorGuide) error {
+	if g == nil {
 		return nil
 	}
-	for _, text := range [4]string{r.Low, r.Medium, r.High, r.Critical} {
-		if utf8.RuneCountInString(strings.TrimSpace(text)) > 400 {
-			return ErrInvalidPolicy
+	for _, factor := range [4]*ticket.FactorScoreGuide{g.SafetyRisk, g.OperationalImpact, g.AffectedScope, g.Urgency} {
+		if factor == nil {
+			continue
+		}
+		for _, text := range [4]string{factor.Score0, factor.Score1, factor.Score2, factor.Score3} {
+			if utf8.RuneCountInString(strings.TrimSpace(text)) > 400 {
+				return ErrInvalidPolicy
+			}
 		}
 	}
 	return nil
@@ -143,17 +148,33 @@ func validateDepartmentRec(minConf float64, maxDepts int) error {
 	return nil
 }
 
-func NormalizeRubric(r *ticket.SeverityRubric) *ticket.SeverityRubric {
-	if r == nil {
+func normalizeFactorScoreGuide(f *ticket.FactorScoreGuide) *ticket.FactorScoreGuide {
+	if f == nil {
 		return nil
 	}
-	clean := ticket.SeverityRubric{
-		Low:      strings.TrimSpace(r.Low),
-		Medium:   strings.TrimSpace(r.Medium),
-		High:     strings.TrimSpace(r.High),
-		Critical: strings.TrimSpace(r.Critical),
+	clean := ticket.FactorScoreGuide{
+		Score0: strings.TrimSpace(f.Score0),
+		Score1: strings.TrimSpace(f.Score1),
+		Score2: strings.TrimSpace(f.Score2),
+		Score3: strings.TrimSpace(f.Score3),
 	}
-	if clean.Low == "" && clean.Medium == "" && clean.High == "" && clean.Critical == "" {
+	if clean.Score0 == "" && clean.Score1 == "" && clean.Score2 == "" && clean.Score3 == "" {
+		return nil
+	}
+	return &clean
+}
+
+func NormalizeFactorGuide(g *ticket.SeverityFactorGuide) *ticket.SeverityFactorGuide {
+	if g == nil {
+		return nil
+	}
+	clean := ticket.SeverityFactorGuide{
+		SafetyRisk:        normalizeFactorScoreGuide(g.SafetyRisk),
+		OperationalImpact: normalizeFactorScoreGuide(g.OperationalImpact),
+		AffectedScope:     normalizeFactorScoreGuide(g.AffectedScope),
+		Urgency:           normalizeFactorScoreGuide(g.Urgency),
+	}
+	if clean.SafetyRisk == nil && clean.OperationalImpact == nil && clean.AffectedScope == nil && clean.Urgency == nil {
 		return nil
 	}
 	return &clean

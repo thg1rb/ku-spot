@@ -33,8 +33,10 @@ func TestValidatePolicy(t *testing.T) {
 		{"weight_over_max", func(p *ticket.SeverityPolicy) {
 			p.Weights.SafetyRisk = 1_000_001
 		}},
-		{"rubric_over_400_runes", func(p *ticket.SeverityPolicy) {
-			p.Rubric = &ticket.SeverityRubric{Critical: strings.Repeat("ก", 401)}
+		{"factor_guide_over_400_runes", func(p *ticket.SeverityPolicy) {
+			p.FactorGuide = &ticket.SeverityFactorGuide{
+				SafetyRisk: &ticket.FactorScoreGuide{Score3: strings.Repeat("ก", 401)},
+			}
 		}},
 		{"dept_confidence_over_1", func(p *ticket.SeverityPolicy) {
 			p.DepartmentMinConfidence = 1.05
@@ -66,12 +68,16 @@ func TestEvaluatePenaltyBounds(t *testing.T) {
 	}
 }
 
-func TestNormalizeRubric(t *testing.T) {
-	if got := NormalizeRubric(&ticket.SeverityRubric{Low: "  ", Medium: "\t"}); got != nil {
-		t.Fatalf("expected nil for empty rubric, got %#v", got)
+func TestNormalizeFactorGuide(t *testing.T) {
+	if got := NormalizeFactorGuide(&ticket.SeverityFactorGuide{
+		SafetyRisk: &ticket.FactorScoreGuide{Score0: "  ", Score1: "\t"},
+	}); got != nil {
+		t.Fatalf("expected nil for empty factor guide, got %#v", got)
 	}
-	got := NormalizeRubric(&ticket.SeverityRubric{High: "  Main building  "})
-	if got == nil || got.High != "Main building" {
-		t.Fatalf("expected trimmed rubric, got %#v", got)
+	got := NormalizeFactorGuide(&ticket.SeverityFactorGuide{
+		OperationalImpact: &ticket.FactorScoreGuide{Score2: "  Main building  "},
+	})
+	if got == nil || got.OperationalImpact == nil || got.OperationalImpact.Score2 != "Main building" {
+		t.Fatalf("expected trimmed factor guide, got %#v", got)
 	}
 }

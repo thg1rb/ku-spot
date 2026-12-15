@@ -13,9 +13,9 @@ from .common import (
     DepartmentOption,
     DepartmentRecommendation,
     NonBlankCodeItem,
+    SeverityFactorGuideInput,
     SeverityLevel,
     SeverityResult,
-    SeverityRubricInput,
     SeverityThresholdsInput,
     SeverityWeightsInput,
     _normalize_optional_text,
@@ -113,7 +113,9 @@ class MergeTicketsRequest(BaseModel):
         ge=1,
         le=MAX_RECOMMENDED_DEPARTMENTS_LIMIT,
     )
-    severity_rubric: SeverityRubricInput = Field(default_factory=SeverityRubricInput)
+    severity_factor_guide: SeverityFactorGuideInput = Field(
+        default_factory=SeverityFactorGuideInput
+    )
     severity_weights: SeverityWeightsInput = Field(default_factory=SeverityWeightsInput)
     severity_thresholds: SeverityThresholdsInput = Field(default_factory=SeverityThresholdsInput)
     safety_override: bool = True

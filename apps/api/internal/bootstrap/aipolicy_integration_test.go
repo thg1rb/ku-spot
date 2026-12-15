@@ -49,9 +49,9 @@ func TestReportAIInjectsActiveSeverityPolicy(t *testing.T) {
 		SafetyOverride:            false,
 		DepartmentMinConfidence:   0.60,
 		MaxRecommendedDepartments: 2,
-		Rubric: &ticketDomain.SeverityRubric{
-			High:     "Affects main academic buildings",
-			Critical: "Immediate hazard to life or fire risk",
+		FactorGuide: &ticketDomain.SeverityFactorGuide{
+			OperationalImpact: &ticketDomain.FactorScoreGuide{Score2: "Affects main academic buildings"},
+			SafetyRisk:        &ticketDomain.FactorScoreGuide{Score3: "Immediate hazard to life or fire risk"},
 		},
 	}
 	adapter := reportAI{
@@ -103,9 +103,13 @@ func TestReportAIInjectsActiveSeverityPolicy(t *testing.T) {
 		if body["safety_override"] != false {
 			t.Fatalf("call %d expected safety_override=false, got %#v", i, body["safety_override"])
 		}
-		rubric, ok := body["severity_rubric"].(map[string]any)
-		if !ok || rubric["CRITICAL"] != "Immediate hazard to life or fire risk" {
-			t.Fatalf("call %d missing custom severity_rubric: %#v", i, body["severity_rubric"])
+		fg, ok := body["severity_factor_guide"].(map[string]any)
+		if !ok {
+			t.Fatalf("call %d missing custom severity_factor_guide: %#v", i, body["severity_factor_guide"])
+		}
+		sr, ok := fg["safety_risk"].(map[string]any)
+		if !ok || sr["3"] != "Immediate hazard to life or fire risk" {
+			t.Fatalf("call %d missing custom safety_risk guide: %#v", i, fg)
 		}
 		if body["department_min_confidence"] != 0.60 {
 			t.Fatalf("call %d expected department_min_confidence=0.60, got %#v", i, body["department_min_confidence"])
@@ -255,14 +259,14 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 		"weights":{"safetyRisk":0.20,"operationalImpact":0.40,"affectedScope":0.25,"urgency":0.15},
 		"thresholds":{"medium":0.75,"high":1.50,"critical":2.25},
 		"safetyOverride":true,
-		"rubric":{"critical":"  Exposed live electrical wire  "},
+		"factorGuide":{"safetyRisk":{"3":"  Exposed live electrical wire  "}},
 		"departmentMinConfidence":0.55,
 		"maxRecommendedDepartments":4,
 		"note":"Calibrated from December tickets"
 	}`, admin)
 	applied.want(t, 201, `"version":2`)
 	applied.want(t, 201, `"isActive":true`)
-	applied.want(t, 201, `"critical":"Exposed live electrical wire"`)
+	applied.want(t, 201, `"3":"Exposed live electrical wire"`)
 	applied.want(t, 201, `"departmentMinConfidence":0.55`)
 	applied.want(t, 201, `"maxRecommendedDepartments":4`)
 

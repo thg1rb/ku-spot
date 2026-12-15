@@ -15,26 +15,26 @@ import (
 )
 
 type simulateBody struct {
-	Weights                   ticket.SeverityWeights    `json:"weights"`
-	Thresholds                ticket.SeverityThresholds `json:"thresholds"`
-	SafetyOverride            *bool                     `json:"safetyOverride"`
-	Rubric                    *ticket.SeverityRubric    `json:"rubric,omitempty"`
-	DepartmentMinConfidence   *float64                  `json:"departmentMinConfidence,omitempty"`
-	MaxRecommendedDepartments *int                      `json:"maxRecommendedDepartments,omitempty"`
-	FromDate                  *time.Time                `json:"fromDate,omitempty"`
-	ToDate                    *time.Time                `json:"toDate,omitempty"`
-	UnderTriagePenalty        *float64                  `json:"underTriagePenalty,omitempty"`
+	Weights                   ticket.SeverityWeights      `json:"weights"`
+	Thresholds                ticket.SeverityThresholds   `json:"thresholds"`
+	SafetyOverride            *bool                       `json:"safetyOverride"`
+	FactorGuide               *ticket.SeverityFactorGuide `json:"factorGuide,omitempty"`
+	DepartmentMinConfidence   *float64                    `json:"departmentMinConfidence,omitempty"`
+	MaxRecommendedDepartments *int                        `json:"maxRecommendedDepartments,omitempty"`
+	FromDate                  *time.Time                  `json:"fromDate,omitempty"`
+	ToDate                    *time.Time                  `json:"toDate,omitempty"`
+	UnderTriagePenalty        *float64                    `json:"underTriagePenalty,omitempty"`
 }
 
 type applyBody struct {
-	Weights                   ticket.SeverityWeights    `json:"weights"`
-	Thresholds                ticket.SeverityThresholds `json:"thresholds"`
-	SafetyOverride            *bool                     `json:"safetyOverride"`
-	Rubric                    *ticket.SeverityRubric    `json:"rubric,omitempty"`
-	DepartmentMinConfidence   *float64                  `json:"departmentMinConfidence,omitempty"`
-	MaxRecommendedDepartments *int                      `json:"maxRecommendedDepartments,omitempty"`
-	Note                      string                    `json:"note,omitempty"`
-	MetricsSnapshot           *domain.EvaluationMetrics `json:"metricsSnapshot,omitempty"`
+	Weights                   ticket.SeverityWeights      `json:"weights"`
+	Thresholds                ticket.SeverityThresholds   `json:"thresholds"`
+	SafetyOverride            *bool                       `json:"safetyOverride"`
+	FactorGuide               *ticket.SeverityFactorGuide `json:"factorGuide,omitempty"`
+	DepartmentMinConfidence   *float64                    `json:"departmentMinConfidence,omitempty"`
+	MaxRecommendedDepartments *int                        `json:"maxRecommendedDepartments,omitempty"`
+	Note                      string                      `json:"note,omitempty"`
+	MetricsSnapshot           *domain.EvaluationMetrics   `json:"metricsSnapshot,omitempty"`
 }
 
 func resolveDeptRecPolicy(minConf *float64, maxDepts *int) (float64, int) {
@@ -127,7 +127,7 @@ func simulateHandler(service *application.Service) fiber.Handler {
 				Weights:                   body.Weights,
 				Thresholds:                body.Thresholds,
 				SafetyOverride:            *body.SafetyOverride,
-				Rubric:                    body.Rubric,
+				FactorGuide:               body.FactorGuide,
 				DepartmentMinConfidence:   deptMinConf,
 				MaxRecommendedDepartments: maxRecDepts,
 			},
@@ -158,7 +158,7 @@ func applyHandler(service *application.Service) fiber.Handler {
 				Weights:                   body.Weights,
 				Thresholds:                body.Thresholds,
 				SafetyOverride:            *body.SafetyOverride,
-				Rubric:                    body.Rubric,
+				FactorGuide:               body.FactorGuide,
 				DepartmentMinConfidence:   deptMinConf,
 				MaxRecommendedDepartments: maxRecDepts,
 			},

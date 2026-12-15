@@ -192,13 +192,24 @@ class DepartmentOption(BaseModel):
         return _normalize_optional_text(value)
 
 
-class SeverityRubricInput(BaseModel):
-    """Optional custom severity definitions (defaults to BRD rubric when omitted)."""
+class FactorScoreGuideInput(BaseModel):
+    """Optional custom score descriptions (0..3) for a single severity factor."""
 
-    LOW: str | None = Field(default=None, max_length=400)
-    MEDIUM: str | None = Field(default=None, max_length=400)
-    HIGH: str | None = Field(default=None, max_length=400)
-    CRITICAL: str | None = Field(default=None, max_length=400)
+    model_config = ConfigDict(populate_by_name=True)
+
+    score_0: str | None = Field(default=None, max_length=400, alias="0")
+    score_1: str | None = Field(default=None, max_length=400, alias="1")
+    score_2: str | None = Field(default=None, max_length=400, alias="2")
+    score_3: str | None = Field(default=None, max_length=400, alias="3")
+
+
+class SeverityFactorGuideInput(BaseModel):
+    """Optional custom 0..3 scoring guide per objective severity factor."""
+
+    safety_risk: FactorScoreGuideInput | None = None
+    operational_impact: FactorScoreGuideInput | None = None
+    affected_scope: FactorScoreGuideInput | None = None
+    urgency: FactorScoreGuideInput | None = None
 
 
 class SeverityWeightsInput(BaseModel):

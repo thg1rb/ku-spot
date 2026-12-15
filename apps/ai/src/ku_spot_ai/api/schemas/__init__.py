@@ -23,6 +23,7 @@ from .common import EmbeddingIdentity as EmbeddingIdentity
 from .common import EmbeddingResult as EmbeddingResult
 from .common import ErrorDetail as ErrorDetail
 from .common import ErrorResponse as ErrorResponse
+from .common import FactorScoreGuideInput as FactorScoreGuideInput
 from .common import FieldError as FieldError
 from .common import HealthResponse as HealthResponse
 from .common import ImageInput as ImageInput
@@ -32,10 +33,10 @@ from .common import ProviderAlternativeCategory as ProviderAlternativeCategory
 from .common import ProviderClassification as ProviderClassification
 from .common import ProviderDepartmentRecommendation as ProviderDepartmentRecommendation
 from .common import ProviderSeverity as ProviderSeverity
+from .common import SeverityFactorGuideInput as SeverityFactorGuideInput
 from .common import SeverityFactorsResult as SeverityFactorsResult
 from .common import SeverityLevel as SeverityLevel
 from .common import SeverityResult as SeverityResult
-from .common import SeverityRubricInput as SeverityRubricInput
 from .common import SeverityThresholdsInput as SeverityThresholdsInput
 from .common import SeverityWeightsInput as SeverityWeightsInput
 from .merge import MergeTicketSource as MergeTicketSource

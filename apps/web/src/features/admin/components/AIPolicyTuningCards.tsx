@@ -374,12 +374,36 @@ function ScoreScaleBar({
   const highPct = ((c - h) / 3) * 100;
   const critPct = ((3 - c) / 3) * 100;
 
+  const segments = [
+    { label: "LOW", width: lowPct, colorClass: "bg-emerald-500/70" },
+    { label: "MEDIUM", width: medPct, colorClass: "bg-amber-400/80" },
+    { label: "HIGH", width: highPct, colorClass: "bg-orange-500/80" },
+    { label: "CRITICAL", width: critPct, colorClass: "bg-rose-600/80" },
+  ];
+
   return (
-    <div className="flex h-3 w-full max-w-xs overflow-hidden rounded-full border border-border bg-muted">
-      <div style={{ width: `${lowPct}%` }} className="bg-emerald-500/70" title="LOW" />
-      <div style={{ width: `${medPct}%` }} className="bg-amber-400/80" title="MEDIUM" />
-      <div style={{ width: `${highPct}%` }} className="bg-orange-500/80" title="HIGH" />
-      <div style={{ width: `${critPct}%` }} className="bg-rose-600/80" title="CRITICAL" />
+    <div className="flex w-full max-w-xs flex-col gap-1.5">
+      <div className="flex h-3 w-full overflow-hidden rounded-full border border-border bg-muted">
+        {segments.map((seg) => (
+          <div
+            key={seg.label}
+            style={{ width: `${seg.width}%` }}
+            className={seg.colorClass}
+            title={seg.label}
+          />
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+        {segments.map((seg) => (
+          <span key={seg.label} className="inline-flex items-center gap-1">
+            <span
+              className={`inline-block size-2 rounded-full ${seg.colorClass}`}
+              aria-hidden="true"
+            />
+            <span>{seg.label}</span>
+          </span>
+        ))}
+      </div>
     </div>
   );
 }
