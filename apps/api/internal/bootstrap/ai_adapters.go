@@ -31,9 +31,37 @@ type aiPolicyParams struct {
 	weights                   *ai.SeverityWeightsInput
 	thresholds                *ai.SeverityThresholdsInput
 	safetyOverride            *bool
-	rubric                    *ai.SeverityRubricInput
+	factorGuide               *ai.SeverityFactorGuideInput
 	departmentMinConfidence   *float64
 	maxRecommendedDepartments *int
+}
+
+func toAIFactorScoreGuide(src *ticketDomain.FactorScoreGuide) *ai.FactorScoreGuideInput {
+	if src == nil || (src.Score0 == "" && src.Score1 == "" && src.Score2 == "" && src.Score3 == "") {
+		return nil
+	}
+	return &ai.FactorScoreGuideInput{
+		Score0: src.Score0,
+		Score1: src.Score1,
+		Score2: src.Score2,
+		Score3: src.Score3,
+	}
+}
+
+func toAISeverityFactorGuide(src *ticketDomain.SeverityFactorGuide) *ai.SeverityFactorGuideInput {
+	if src == nil {
+		return nil
+	}
+	out := &ai.SeverityFactorGuideInput{
+		SafetyRisk:        toAIFactorScoreGuide(src.SafetyRisk),
+		OperationalImpact: toAIFactorScoreGuide(src.OperationalImpact),
+		AffectedScope:     toAIFactorScoreGuide(src.AffectedScope),
+		Urgency:           toAIFactorScoreGuide(src.Urgency),
+	}
+	if out.SafetyRisk == nil && out.OperationalImpact == nil && out.AffectedScope == nil && out.Urgency == nil {
+		return nil
+	}
+	return out
 }
 
 func (a reportAI) severityPolicy(ctx context.Context) aiPolicyParams {
@@ -53,15 +81,7 @@ func (a reportAI) severityPolicy(ctx context.Context) aiPolicyParams {
 		Critical: p.Thresholds.Critical,
 	}
 	ov := p.SafetyOverride
-	var r *ai.SeverityRubricInput
-	if p.Rubric != nil && (p.Rubric.Low != "" || p.Rubric.Medium != "" || p.Rubric.High != "" || p.Rubric.Critical != "") {
-		r = &ai.SeverityRubricInput{
-			Low:      p.Rubric.Low,
-			Medium:   p.Rubric.Medium,
-			High:     p.Rubric.High,
-			Critical: p.Rubric.Critical,
-		}
-	}
+	fg := toAISeverityFactorGuide(p.FactorGuide)
 	var deptMinConf *float64
 	if p.DepartmentMinConfidence >= 0 {
 		v := p.DepartmentMinConfidence
@@ -76,7 +96,7 @@ func (a reportAI) severityPolicy(ctx context.Context) aiPolicyParams {
 		weights:                   w,
 		thresholds:                t,
 		safetyOverride:            &ov,
-		rubric:                    r,
+		factorGuide:               fg,
 		departmentMinConfidence:   deptMinConf,
 		maxRecommendedDepartments: maxRecDepts,
 	}
@@ -121,7 +141,7 @@ func (a reportAI) Analyze(ctx context.Context, input reports.AnalyzeInput) (repo
 	req.Taxonomy.SeverityWeights = pol.weights
 	req.Taxonomy.SeverityThresholds = pol.thresholds
 	req.Taxonomy.SafetyOverride = pol.safetyOverride
-	req.Taxonomy.SeverityRubric = pol.rubric
+	req.Taxonomy.SeverityFactorGuide = pol.factorGuide
 	req.Taxonomy.DepartmentMinConfidence = pol.departmentMinConfidence
 	req.Taxonomy.MaxRecommendedDepartments = pol.maxRecommendedDepartments
 	res, err := a.client.Analyze(ctx, req)
@@ -327,7 +347,7 @@ func (a reportAI) SummarizeTicket(ctx context.Context, input review.Reevaluation
 		SeverityWeights:           pol.weights,
 		SeverityThresholds:        pol.thresholds,
 		SafetyOverride:            pol.safetyOverride,
-		SeverityRubric:            pol.rubric,
+		SeverityFactorGuide:       pol.factorGuide,
 		IncludeEmbedding:          false,
 	})
 	if err != nil {
@@ -384,7 +404,7 @@ func (a reportAI) MergeTickets(ctx context.Context, input review.MergePreviewInp
 		SeverityWeights:           pol.weights,
 		SeverityThresholds:        pol.thresholds,
 		SafetyOverride:            pol.safetyOverride,
-		SeverityRubric:            pol.rubric,
+		SeverityFactorGuide:       pol.factorGuide,
 	})
 	if err != nil {
 		return review.MergeTicketsPreview{}, err
@@ -432,7 +452,7 @@ func (a reportAI) PreviewSplitTickets(ctx context.Context, input review.SplitPre
 		Model:   a.triageModel(ctx),
 		Reports: reports, Categories: categories, Departments: toAIDepartmentOptions(input.ActiveDepts),
 		DepartmentMinConfidence: pol.departmentMinConfidence, MaxRecommendedDepartments: pol.maxRecommendedDepartments,
-		SeverityWeights: pol.weights, SeverityThresholds: pol.thresholds, SafetyOverride: pol.safetyOverride, SeverityRubric: pol.rubric,
+		SeverityWeights: pol.weights, SeverityThresholds: pol.thresholds, SafetyOverride: pol.safetyOverride, SeverityFactorGuide: pol.factorGuide,
 	})
 	if err != nil {
 		return review.SplitPreview{}, err

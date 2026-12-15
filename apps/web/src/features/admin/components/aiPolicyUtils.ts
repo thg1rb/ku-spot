@@ -51,11 +51,22 @@ function validateThresholds(t: SeverityPolicy["thresholds"]): string | null {
   return valid ? null : "เกณฑ์คะแนนต้องเรียงลำดับ 0 < Medium < High < Critical ≤ 3.0";
 }
 
-function validateRubric(r: SeverityPolicy["rubric"]): string | null {
-  if (!r) return null;
-  const fields = [r.low, r.medium, r.high, r.critical];
-  const tooLong = fields.some((v) => v !== undefined && v.trim().length > 400);
-  return tooLong ? "คำอธิบายเกณฑ์ความรุนแรง (Rubric) ต้องไม่เกิน 400 ตัวอักษร" : null;
+const FACTOR_KEYS = ["safetyRisk", "operationalImpact", "affectedScope", "urgency"] as const;
+const SCORE_KEYS = ["0", "1", "2", "3"] as const;
+
+function validateFactorGuide(g: SeverityPolicy["factorGuide"]): string | null {
+  if (!g) return null;
+  for (const fk of FACTOR_KEYS) {
+    const scores = g[fk];
+    if (!scores) continue;
+    for (const sk of SCORE_KEYS) {
+      const val = scores[sk];
+      if (val !== undefined && val.trim().length > 400) {
+        return "คำอธิบายเกณฑ์ปัจจัยย่อยต้องไม่เกิน 400 ตัวอักษร";
+      }
+    }
+  }
+  return null;
 }
 
 function validateDepartmentRec(policy: SeverityPolicy): string | null {
@@ -74,16 +85,20 @@ export function validateDraft(policy: SeverityPolicy): string | null {
   return (
     validateWeights(policy.weights) ??
     validateThresholds(policy.thresholds) ??
-    validateRubric(policy.rubric) ??
+    validateFactorGuide(policy.factorGuide) ??
     validateDepartmentRec(policy)
   );
 }
 
 const eqNum = (x: number, y: number) => Math.abs(x - y) < 0.0001;
 
-function rubricsEqual(a?: SeverityPolicy["rubric"], b?: SeverityPolicy["rubric"]): boolean {
-  const keys = ["low", "medium", "high", "critical"] as const;
-  return keys.every((k) => (a?.[k] ?? "").trim() === (b?.[k] ?? "").trim());
+function factorGuidesEqual(
+  a?: SeverityPolicy["factorGuide"],
+  b?: SeverityPolicy["factorGuide"],
+): boolean {
+  return FACTOR_KEYS.every((fk) =>
+    SCORE_KEYS.every((sk) => (a?.[fk]?.[sk] ?? "").trim() === (b?.[fk]?.[sk] ?? "").trim()),
+  );
 }
 
 function weightsEqual(a: SeverityPolicy["weights"], b: SeverityPolicy["weights"]): boolean {
@@ -111,7 +126,7 @@ export function policiesEqual(a: SeverityPolicy, b: SeverityPolicy): boolean {
     weightsEqual(a.weights, b.weights),
     thresholdsEqual(a.thresholds, b.thresholds),
     a.safetyOverride === b.safetyOverride,
-    rubricsEqual(a.rubric, b.rubric),
+    factorGuidesEqual(a.factorGuide, b.factorGuide),
     deptRecEqual(a, b),
   ].every(Boolean);
 }

@@ -82,7 +82,7 @@ paths:
         Accepts report title, description, optional images (up to 5 PNG/JPEG,
         <=10 MiB each and <=15 MiB aggregate decoded payload to fit within
         Gemini's 20 MB inline budget; magic bytes must match declared mime_type),
-        optional location, and caller-defined categories/departments/rubric.
+        optional location, and caller-defined categories/departments/factor guide.
         Returns advisory classification, deterministic severity assessment
         (thresholds compared against the 4-decimal rounded risk_score), optional
         multi-department recommendations (BR-AI-010, BR-TKT-011), keywords, and
@@ -463,22 +463,42 @@ components:
         location_scope:
           type: [string, "null"]
           maxLength: 200
-    SeverityRubricInput:
+    FactorScoreGuideInput:
       type: object
-      description: Optional custom severity definitions (defaults to KU Spot campus rubric for campus_facilities, or generic rubric for other domains)
+      description: Optional custom score descriptions (0..3) for a single severity factor
       properties:
-        LOW:
+        "0":
           type: [string, "null"]
           maxLength: 400
-        MEDIUM:
+        "1":
           type: [string, "null"]
           maxLength: 400
-        HIGH:
+        "2":
           type: [string, "null"]
           maxLength: 400
-        CRITICAL:
+        "3":
           type: [string, "null"]
           maxLength: 400
+    SeverityFactorGuideInput:
+      type: object
+      description: Optional custom 0..3 scoring guide per objective severity factor (defaults to KU Spot campus factor guide for campus_facilities, or generic guide for other domains)
+      properties:
+        safety_risk:
+          oneOf:
+            - $ref: "#/components/schemas/FactorScoreGuideInput"
+            - type: "null"
+        operational_impact:
+          oneOf:
+            - $ref: "#/components/schemas/FactorScoreGuideInput"
+            - type: "null"
+        affected_scope:
+          oneOf:
+            - $ref: "#/components/schemas/FactorScoreGuideInput"
+            - type: "null"
+        urgency:
+          oneOf:
+            - $ref: "#/components/schemas/FactorScoreGuideInput"
+            - type: "null"
     SeverityWeightsInput:
       type: object
       description: Optional finite custom weights for deterministic severity scoring (sum must be > 0; normalized to sum to 1.0)
@@ -551,8 +571,8 @@ components:
           maximum: 10
           default: 3
           description: Maximum number of responsible departments returned (1..10)
-        severity_rubric:
-          $ref: "#/components/schemas/SeverityRubricInput"
+        severity_factor_guide:
+          $ref: "#/components/schemas/SeverityFactorGuideInput"
         severity_weights:
           $ref: "#/components/schemas/SeverityWeightsInput"
         severity_thresholds:
@@ -893,8 +913,8 @@ components:
           maximum: 10
           default: 3
           description: Maximum number of responsible departments returned (1..10)
-        severity_rubric:
-          $ref: "#/components/schemas/SeverityRubricInput"
+        severity_factor_guide:
+          $ref: "#/components/schemas/SeverityFactorGuideInput"
         severity_weights:
           $ref: "#/components/schemas/SeverityWeightsInput"
         severity_thresholds:
@@ -1064,8 +1084,8 @@ components:
           maximum: 10
           default: 3
           description: Maximum number of responsible departments returned (1..10)
-        severity_rubric:
-          $ref: "#/components/schemas/SeverityRubricInput"
+        severity_factor_guide:
+          $ref: "#/components/schemas/SeverityFactorGuideInput"
         severity_weights:
           $ref: "#/components/schemas/SeverityWeightsInput"
         severity_thresholds:

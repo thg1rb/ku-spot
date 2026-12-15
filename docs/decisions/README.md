@@ -39,6 +39,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0027-factor-based-severity-assessment.md](0027-factor-based-severity-assessment.md) | Factor-Based Severity Assessment | Accepted. |
 | [0028-admin-ai-severity-policy-calibration.md](0028-admin-ai-severity-policy-calibration.md) | Admin AI Severity Policy Calibration and Optimization | Accepted. |
 | [0029-admin-triage-llm-model-selector.md](0029-admin-triage-llm-model-selector.md) | Admin Triage LLM Model Selector (Allowlisted Gemini Models) | Accepted. |
+| [0030-severity-factor-guide-policy.md](0030-severity-factor-guide-policy.md) | Replace Overall Severity Rubric with Per-Factor Scoring Guide in AI Policy | Accepted. |
 
 ## Template
 

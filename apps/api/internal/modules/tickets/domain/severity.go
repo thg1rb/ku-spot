@@ -25,20 +25,27 @@ type SeverityThresholds struct {
 	Critical float64 `json:"critical"`
 }
 
-type SeverityRubric struct {
-	Low      string `json:"low,omitempty"`
-	Medium   string `json:"medium,omitempty"`
-	High     string `json:"high,omitempty"`
-	Critical string `json:"critical,omitempty"`
+type FactorScoreGuide struct {
+	Score0 string `json:"0,omitempty"`
+	Score1 string `json:"1,omitempty"`
+	Score2 string `json:"2,omitempty"`
+	Score3 string `json:"3,omitempty"`
+}
+
+type SeverityFactorGuide struct {
+	SafetyRisk        *FactorScoreGuide `json:"safetyRisk,omitempty"`
+	OperationalImpact *FactorScoreGuide `json:"operationalImpact,omitempty"`
+	AffectedScope     *FactorScoreGuide `json:"affectedScope,omitempty"`
+	Urgency           *FactorScoreGuide `json:"urgency,omitempty"`
 }
 
 type SeverityPolicy struct {
-	Weights                   SeverityWeights    `json:"weights"`
-	Thresholds                SeverityThresholds `json:"thresholds"`
-	SafetyOverride            bool               `json:"safetyOverride"`
-	Rubric                    *SeverityRubric    `json:"rubric,omitempty"`
-	DepartmentMinConfidence   float64            `json:"departmentMinConfidence"`
-	MaxRecommendedDepartments int                `json:"maxRecommendedDepartments"`
+	Weights                   SeverityWeights      `json:"weights"`
+	Thresholds                SeverityThresholds   `json:"thresholds"`
+	SafetyOverride            bool                 `json:"safetyOverride"`
+	FactorGuide               *SeverityFactorGuide `json:"factorGuide,omitempty"`
+	DepartmentMinConfidence   float64              `json:"departmentMinConfidence"`
+	MaxRecommendedDepartments int                  `json:"maxRecommendedDepartments"`
 }
 
 type SeverityDetails struct {

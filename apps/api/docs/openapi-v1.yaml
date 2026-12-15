@@ -5521,14 +5521,22 @@ components:
         medium: {type: number, format: double, exclusiveMinimum: true, minimum: 0, maximum: 3}
         high: {type: number, format: double, exclusiveMinimum: true, minimum: 0, maximum: 3}
         critical: {type: number, format: double, exclusiveMinimum: true, minimum: 0, maximum: 3}
-    SeverityRubric:
+    FactorScoreGuide:
       type: object
       additionalProperties: false
       properties:
-        low: {type: string, maxLength: 400}
-        medium: {type: string, maxLength: 400}
-        high: {type: string, maxLength: 400}
-        critical: {type: string, maxLength: 400}
+        "0": {type: string, maxLength: 400}
+        "1": {type: string, maxLength: 400}
+        "2": {type: string, maxLength: 400}
+        "3": {type: string, maxLength: 400}
+    SeverityFactorGuide:
+      type: object
+      additionalProperties: false
+      properties:
+        safetyRisk: {$ref: '#/components/schemas/FactorScoreGuide'}
+        operationalImpact: {$ref: '#/components/schemas/FactorScoreGuide'}
+        affectedScope: {$ref: '#/components/schemas/FactorScoreGuide'}
+        urgency: {$ref: '#/components/schemas/FactorScoreGuide'}
     SeverityPolicy:
       type: object
       required: [weights, thresholds, safetyOverride, departmentMinConfidence, maxRecommendedDepartments]
@@ -5536,7 +5544,7 @@ components:
         weights: {$ref: '#/components/schemas/SeverityWeights'}
         thresholds: {$ref: '#/components/schemas/SeverityThresholds'}
         safetyOverride: {type: boolean}
-        rubric: {$ref: '#/components/schemas/SeverityRubric'}
+        factorGuide: {$ref: '#/components/schemas/SeverityFactorGuide'}
         departmentMinConfidence: {type: number, format: double, minimum: 0, maximum: 1}
         maxRecommendedDepartments: {type: integer, minimum: 1, maximum: 10}
     ConfusionRow:
@@ -5613,7 +5621,7 @@ components:
         weights: {$ref: '#/components/schemas/SeverityWeights'}
         thresholds: {$ref: '#/components/schemas/SeverityThresholds'}
         safetyOverride: {type: boolean}
-        rubric: {$ref: '#/components/schemas/SeverityRubric'}
+        factorGuide: {$ref: '#/components/schemas/SeverityFactorGuide'}
         departmentMinConfidence: {type: number, format: double, minimum: 0, maximum: 1}
         maxRecommendedDepartments: {type: integer, minimum: 1, maximum: 10}
         fromDate: {type: string, format: date-time, nullable: true}
@@ -5627,7 +5635,7 @@ components:
         weights: {$ref: '#/components/schemas/SeverityWeights'}
         thresholds: {$ref: '#/components/schemas/SeverityThresholds'}
         safetyOverride: {type: boolean}
-        rubric: {$ref: '#/components/schemas/SeverityRubric'}
+        factorGuide: {$ref: '#/components/schemas/SeverityFactorGuide'}
         departmentMinConfidence: {type: number, format: double, minimum: 0, maximum: 1}
         maxRecommendedDepartments: {type: integer, minimum: 1, maximum: 10}
         note: {type: string, maxLength: 500}

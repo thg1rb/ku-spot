@@ -156,7 +156,7 @@ func (s *Service) Apply(ctx context.Context, actor AdminActor, input ApplyInput)
 	}
 	input.Note = note
 	input.Policy.Weights = domain.NormalizeWeights(input.Policy.Weights)
-	input.Policy.Rubric = domain.NormalizeRubric(input.Policy.Rubric)
+	input.Policy.FactorGuide = domain.NormalizeFactorGuide(input.Policy.FactorGuide)
 
 	actorID := actor.ID
 	var saved domain.PolicyRecord
@@ -188,7 +188,7 @@ func (s *Service) Apply(ctx context.Context, actor AdminActor, input ApplyInput)
 				"weights":                   created.Policy.Weights,
 				"thresholds":                created.Policy.Thresholds,
 				"safetyOverride":            created.Policy.SafetyOverride,
-				"rubric":                    created.Policy.Rubric,
+				"factorGuide":               created.Policy.FactorGuide,
 				"departmentMinConfidence":   created.Policy.DepartmentMinConfidence,
 				"maxRecommendedDepartments": created.Policy.MaxRecommendedDepartments,
 				"note":                      created.Note,

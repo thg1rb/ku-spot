@@ -186,7 +186,7 @@ def test_merge_tickets_synthesizes_summary_evaluates_fields_and_skips_embedding(
             },
             "categories": SAMPLE_CATEGORIES,
             "departments": SAMPLE_DEPARTMENTS,
-            "severity_rubric": {"CRITICAL": "CUSTOM_MERGE_CRITICAL"},
+            "severity_factor_guide": {"safety_risk": {"3": "CUSTOM_MERGE_SAFETY_3"}},
             "severity_weights": {
                 "safety_risk": 0.4,
                 "operational_impact": 0.25,
@@ -209,7 +209,7 @@ def test_merge_tickets_synthesizes_summary_evaluates_fields_and_skips_embedding(
 
     assert "TKT-2026-0041" in provider.last_user
     assert "TKT-2026-0042" in provider.last_user
-    assert "CUSTOM_MERGE_CRITICAL" in provider.last_user
+    assert "CUSTOM_MERGE_SAFETY_3" in provider.last_user
     assert "BR-AI-013" in provider.last_system
 
     assert body["classification"] == {

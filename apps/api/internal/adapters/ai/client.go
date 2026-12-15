@@ -82,22 +82,29 @@ type SeverityThresholdsInput struct {
 	Critical float64 `json:"critical"`
 }
 
-type SeverityRubricInput struct {
-	Low      string `json:"LOW,omitempty"`
-	Medium   string `json:"MEDIUM,omitempty"`
-	High     string `json:"HIGH,omitempty"`
-	Critical string `json:"CRITICAL,omitempty"`
+type FactorScoreGuideInput struct {
+	Score0 string `json:"0,omitempty"`
+	Score1 string `json:"1,omitempty"`
+	Score2 string `json:"2,omitempty"`
+	Score3 string `json:"3,omitempty"`
+}
+
+type SeverityFactorGuideInput struct {
+	SafetyRisk        *FactorScoreGuideInput `json:"safety_risk,omitempty"`
+	OperationalImpact *FactorScoreGuideInput `json:"operational_impact,omitempty"`
+	AffectedScope     *FactorScoreGuideInput `json:"affected_scope,omitempty"`
+	Urgency           *FactorScoreGuideInput `json:"urgency,omitempty"`
 }
 
 type AnalyzeTaxonomyInput struct {
-	Categories                []CategoryOption         `json:"categories,omitempty"`
-	Departments               []DepartmentOption       `json:"departments,omitempty"`
-	DepartmentMinConfidence   *float64                 `json:"department_min_confidence,omitempty"`
-	MaxRecommendedDepartments *int                     `json:"max_recommended_departments,omitempty"`
-	SeverityWeights           *SeverityWeightsInput    `json:"severity_weights,omitempty"`
-	SeverityThresholds        *SeverityThresholdsInput `json:"severity_thresholds,omitempty"`
-	SafetyOverride            *bool                    `json:"safety_override,omitempty"`
-	SeverityRubric            *SeverityRubricInput     `json:"severity_rubric,omitempty"`
+	Categories                []CategoryOption          `json:"categories,omitempty"`
+	Departments               []DepartmentOption        `json:"departments,omitempty"`
+	DepartmentMinConfidence   *float64                  `json:"department_min_confidence,omitempty"`
+	MaxRecommendedDepartments *int                      `json:"max_recommended_departments,omitempty"`
+	SeverityWeights           *SeverityWeightsInput     `json:"severity_weights,omitempty"`
+	SeverityThresholds        *SeverityThresholdsInput  `json:"severity_thresholds,omitempty"`
+	SafetyOverride            *bool                     `json:"safety_override,omitempty"`
+	SeverityFactorGuide       *SeverityFactorGuideInput `json:"severity_factor_guide,omitempty"`
 }
 
 type AnalyzeRequest struct {
@@ -206,22 +213,22 @@ type CurrentTicketInput struct {
 }
 
 type SummarizeTicketRequest struct {
-	Domain                    string                   `json:"domain"`
-	Language                  string                   `json:"language"`
-	Model                     string                   `json:"model,omitempty"`
-	LocationName              *string                  `json:"location_name,omitempty"`
-	CategoryName              *string                  `json:"category_name,omitempty"`
-	CurrentTicket             *CurrentTicketInput      `json:"current_ticket,omitempty"`
-	Reports                   []TicketReportSource     `json:"reports"`
-	Departments               []DepartmentOption       `json:"departments,omitempty"`
-	Categories                []CategoryOption         `json:"categories,omitempty"`
-	DepartmentMinConfidence   *float64                 `json:"department_min_confidence,omitempty"`
-	MaxRecommendedDepartments *int                     `json:"max_recommended_departments,omitempty"`
-	SeverityWeights           *SeverityWeightsInput    `json:"severity_weights,omitempty"`
-	SeverityThresholds        *SeverityThresholdsInput `json:"severity_thresholds,omitempty"`
-	SafetyOverride            *bool                    `json:"safety_override,omitempty"`
-	SeverityRubric            *SeverityRubricInput     `json:"severity_rubric,omitempty"`
-	IncludeEmbedding          bool                     `json:"include_embedding"`
+	Domain                    string                    `json:"domain"`
+	Language                  string                    `json:"language"`
+	Model                     string                    `json:"model,omitempty"`
+	LocationName              *string                   `json:"location_name,omitempty"`
+	CategoryName              *string                   `json:"category_name,omitempty"`
+	CurrentTicket             *CurrentTicketInput       `json:"current_ticket,omitempty"`
+	Reports                   []TicketReportSource      `json:"reports"`
+	Departments               []DepartmentOption        `json:"departments,omitempty"`
+	Categories                []CategoryOption          `json:"categories,omitempty"`
+	DepartmentMinConfidence   *float64                  `json:"department_min_confidence,omitempty"`
+	MaxRecommendedDepartments *int                      `json:"max_recommended_departments,omitempty"`
+	SeverityWeights           *SeverityWeightsInput     `json:"severity_weights,omitempty"`
+	SeverityThresholds        *SeverityThresholdsInput  `json:"severity_thresholds,omitempty"`
+	SafetyOverride            *bool                     `json:"safety_override,omitempty"`
+	SeverityFactorGuide       *SeverityFactorGuideInput `json:"severity_factor_guide,omitempty"`
+	IncludeEmbedding          bool                      `json:"include_embedding"`
 }
 
 type SummarizeTicketResponse struct {
@@ -248,19 +255,19 @@ type MergeTicketSource struct {
 }
 
 type MergeTicketsRequest struct {
-	Domain                    string                   `json:"domain"`
-	Language                  string                   `json:"language"`
-	Model                     string                   `json:"model,omitempty"`
-	TargetTicket              MergeTicketSource        `json:"target_ticket"`
-	SourceTicket              MergeTicketSource        `json:"source_ticket"`
-	Categories                []CategoryOption         `json:"categories,omitempty"`
-	Departments               []DepartmentOption       `json:"departments,omitempty"`
-	DepartmentMinConfidence   *float64                 `json:"department_min_confidence,omitempty"`
-	MaxRecommendedDepartments *int                     `json:"max_recommended_departments,omitempty"`
-	SeverityWeights           *SeverityWeightsInput    `json:"severity_weights,omitempty"`
-	SeverityThresholds        *SeverityThresholdsInput `json:"severity_thresholds,omitempty"`
-	SafetyOverride            *bool                    `json:"safety_override,omitempty"`
-	SeverityRubric            *SeverityRubricInput     `json:"severity_rubric,omitempty"`
+	Domain                    string                    `json:"domain"`
+	Language                  string                    `json:"language"`
+	Model                     string                    `json:"model,omitempty"`
+	TargetTicket              MergeTicketSource         `json:"target_ticket"`
+	SourceTicket              MergeTicketSource         `json:"source_ticket"`
+	Categories                []CategoryOption          `json:"categories,omitempty"`
+	Departments               []DepartmentOption        `json:"departments,omitempty"`
+	DepartmentMinConfidence   *float64                  `json:"department_min_confidence,omitempty"`
+	MaxRecommendedDepartments *int                      `json:"max_recommended_departments,omitempty"`
+	SeverityWeights           *SeverityWeightsInput     `json:"severity_weights,omitempty"`
+	SeverityThresholds        *SeverityThresholdsInput  `json:"severity_thresholds,omitempty"`
+	SafetyOverride            *bool                     `json:"safety_override,omitempty"`
+	SeverityFactorGuide       *SeverityFactorGuideInput `json:"severity_factor_guide,omitempty"`
 }
 
 type MergeTicketsResponse = SummarizeTicketResponse

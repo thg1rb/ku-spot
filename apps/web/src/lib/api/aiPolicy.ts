@@ -14,18 +14,25 @@ type SeverityThresholds = {
   critical: number;
 };
 
-type SeverityRubric = {
-  low?: string;
-  medium?: string;
-  high?: string;
-  critical?: string;
+export type FactorScoreGuide = {
+  "0"?: string;
+  "1"?: string;
+  "2"?: string;
+  "3"?: string;
+};
+
+export type SeverityFactorGuide = {
+  safetyRisk?: FactorScoreGuide;
+  operationalImpact?: FactorScoreGuide;
+  affectedScope?: FactorScoreGuide;
+  urgency?: FactorScoreGuide;
 };
 
 export type SeverityPolicy = {
   weights: SeverityWeights;
   thresholds: SeverityThresholds;
   safetyOverride: boolean;
-  rubric?: SeverityRubric;
+  factorGuide?: SeverityFactorGuide;
   departmentMinConfidence?: number;
   maxRecommendedDepartments?: number;
 };

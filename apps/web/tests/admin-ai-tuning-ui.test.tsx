@@ -209,7 +209,7 @@ it("clears stale comparison and omits metricsSnapshot when draft is edited after
   );
 });
 
-it("allows editing severity rubric and sends rubric on apply", async () => {
+it("allows editing severity factor guide and sends factorGuide on apply", async () => {
   mockedApi.getAIPolicyState.mockResolvedValue({
     activePolicy: v1Record,
     history: [v1Record],
@@ -217,12 +217,12 @@ it("allows editing severity rubric and sends rubric on apply", async () => {
   mockedApi.applyAIPolicy.mockResolvedValue({
     ...v1Record,
     version: 2,
-    policy: { ...v1Record.policy, rubric: { critical: "Live electrical hazard" } },
+    policy: { ...v1Record.policy, factorGuide: { safetyRisk: { "3": "Live electrical hazard" } } },
   });
 
   render(<AdminAITuningScreen />);
-  const criticalInput = await screen.findByLabelText(/เกณฑ์ระดับ CRITICAL/);
-  fireEvent.change(criticalInput, { target: { value: "Live electrical hazard" } });
+  const score3Input = await screen.findByLabelText(/คะแนน 3 \(สูงสุด\)/);
+  fireEvent.change(score3Input, { target: { value: "Live electrical hazard" } });
 
   const applyBtn = screen.getByRole("button", { name: /บันทึกและใช้งานจริง/ }) as HTMLButtonElement;
   expect(applyBtn.disabled).toBe(false);
@@ -231,7 +231,9 @@ it("allows editing severity rubric and sends rubric on apply", async () => {
   await waitFor(() =>
     expect(mockedApi.applyAIPolicy).toHaveBeenCalledWith(
       expect.objectContaining({
-        rubric: expect.objectContaining({ critical: "Live electrical hazard" }),
+        factorGuide: expect.objectContaining({
+          safetyRisk: expect.objectContaining({ "3": "Live electrical hazard" }),
+        }),
       }),
     ),
   );

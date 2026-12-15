@@ -12,7 +12,7 @@ import { AIModelSettingsCard } from "@/features/admin/components/AIModelSettings
 import { AIPolicyDepartmentSection } from "@/features/admin/components/AIPolicyDepartmentSection";
 import { PolicyHistoryCard } from "@/features/admin/components/AIPolicyOverviewCards";
 import { AIPolicyResults } from "@/features/admin/components/AIPolicyResults";
-import { AIPolicyRubricSection } from "@/features/admin/components/AIPolicyRubricSection";
+import { AIPolicyFactorGuideSection } from "@/features/admin/components/AIPolicyFactorGuideSection";
 import {
   ManualTuningCard,
   PolicySubmitCard,
@@ -266,7 +266,7 @@ function AITuningLoadedView({
 
       <ManualTuningCard draft={draft} onDraftChange={onDraftChange} />
 
-      <AIPolicyRubricSection draft={draft} onDraftChange={onDraftChange} />
+      <AIPolicyFactorGuideSection draft={draft} onDraftChange={onDraftChange} />
 
       <AIPolicyDepartmentSection draft={draft} onDraftChange={onDraftChange} />
 

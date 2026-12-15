@@ -777,7 +777,7 @@ def test_summarize_ticket_always_returns_deterministic_severity_and_supports_saf
     )
 
 
-def test_summarize_ticket_custom_rubric_weights_thresholds_and_context_forwarding() -> None:
+def test_summarize_ticket_custom_factor_guide_weights_thresholds_and_context_forwarding() -> None:
     fake = FakeProvider(
         outputs={
             ProviderSummarizeTicketOutput: ProviderSummarizeTicketOutput(
@@ -823,8 +823,10 @@ def test_summarize_ticket_custom_rubric_weights_thresholds_and_context_forwardin
                     "observed_severity": "HIGH",
                 },
             ],
-            "severity_rubric": {
-                "HIGH": "Core campus network outage across an entire floor or building."
+            "severity_factor_guide": {
+                "operational_impact": {
+                    "2": "Core campus network outage across an entire floor or building."
+                }
             },
             "severity_weights": {
                 "safety_risk": 0.10,
@@ -854,22 +856,24 @@ def test_summarize_ticket_custom_rubric_weights_thresholds_and_context_forwardin
     assert "No safety, security, or data/property hazard." in fake.last_user
     assert "ฝาท่อเผยอ" not in fake.last_user
 
-    # Partial custom rubric on campus_facilities preserves Thai campus defaults & ignores blank values
+    # Partial custom factor guide on campus_facilities preserves Thai campus defaults & ignores blank values
     res_campus_partial = client.post(
         "/v1/triage/summarize-ticket",
         json={
             "domain": "campus_facilities",
             "reports": [{"title": "ตู้ไฟร้อน", "description": "ตู้ไฟชั้น 2 มีกลิ่นไหม้"}],
-            "severity_rubric": {
-                "CRITICAL": "ไฟไหม้หรือสารเคมีรั่วในห้องปฏิบัติการ",
-                "LOW": "   ",
+            "severity_factor_guide": {
+                "safety_risk": {
+                    "3": "ไฟไหม้หรือสารเคมีรั่วในห้องปฏิบัติการ",
+                    "0": "   ",
+                }
             },
             "include_embedding": False,
         },
     )
     assert res_campus_partial.status_code == 200
     assert "ไฟไหม้หรือสารเคมีรั่วในห้องปฏิบัติการ" in fake.last_user
-    assert "ผลกระทบจำกัด ไม่กระทบความปลอดภัยหรือการใช้งานหลัก" in fake.last_user
+    assert "ไม่มีความเสี่ยงอันตราย (ความชำรุดเล็กน้อยหรือความสวยงาม)" in fake.last_user
     assert "ฝาท่อเผยอ" in fake.last_user
 
 
@@ -1602,7 +1606,7 @@ def test_department_edge_cases_below_threshold_blank_reason_name_match_tie_break
     assert depts[1]["department_name"] == "งานรักษาความปลอดภัยและจราจร"
 
     # 2. Prompt minimization: when departments and severity are omitted from tasks,
-    #    neither candidate departments nor severity rubric/guide are sent to the LLM.
+    #    neither candidate departments nor severity factor guide are sent to the LLM.
     res_min = client.post(
         "/v1/triage/analyze",
         json={
@@ -1610,7 +1614,7 @@ def test_department_edge_cases_below_threshold_blank_reason_name_match_tie_break
             "item": {"title": "ตู้ไฟมีประกายไฟ", "description": "ตู้ไฟชั้น 2 มีประกายไฟ"},
             "taxonomy": {
                 "departments": SAMPLE_DEPARTMENTS,
-                "severity_rubric": {"CRITICAL": "CUSTOM_UNUSED_RUBRIC_TOKEN"},
+                "severity_factor_guide": {"safety_risk": {"3": "CUSTOM_UNUSED_GUIDE_TOKEN"}},
             },
         },
     )
@@ -1618,8 +1622,7 @@ def test_department_edge_cases_below_threshold_blank_reason_name_match_tie_break
     assert res_min.json()["recommended_departments"] == []
     assert "BUILDINGS_UTILITIES" not in fake.last_user
     assert "severity_factor_guide" not in fake.last_user
-    assert "severity_rubric_context" not in fake.last_user
-    assert "CUSTOM_UNUSED_RUBRIC_TOKEN" not in fake.last_user
+    assert "CUSTOM_UNUSED_GUIDE_TOKEN" not in fake.last_user
 
     # 3. Item-level raw length (> 64 chars even when whitespace-padded) rejected with 422
     padded_over_64 = " " * 60 + "ELEC" + " " * 10
@@ -2162,7 +2165,7 @@ def test_validation_and_runtime_openapi_parity() -> None:
         "departments",
         "department_min_confidence",
         "max_recommended_departments",
-        "severity_rubric",
+        "severity_factor_guide",
         "severity_weights",
         "severity_thresholds",
         "safety_override",
