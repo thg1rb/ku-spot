@@ -528,7 +528,7 @@ it("submits department replacement only after confirming auto-resolution, then r
   expect(screen.queryByRole("button", { name: "บันทึกหน่วยงานที่รับผิดชอบ" })).toBeNull();
 });
 
-it.each(["CONFIRMED", "RESOLVED"] as const)(
+it.each(["CONFIRMED", "IN_PROGRESS", "WAITING_INFORMATION", "RESOLVED"] as const)(
   "renders linked Confirmed Reports read-only on %s tickets",
   async (status) => {
     const linked = {
@@ -539,15 +539,11 @@ it.each(["CONFIRMED", "RESOLVED"] as const)(
         detailNote: "Next to the ramp",
       },
     };
-    let latest: ReviewerTicketDetail = { ...ticket, status, reports: [linked] };
-    const requestInfo = vi.fn();
-    installFetch((path, options) => {
-      if (path === ticketURL) return Response.json(latest);
-      if (path === "/api/v1/tickets/" + ticket.id + "/thread/request-info") {
-        requestInfo(options.method, options.body);
-        latest = { ...latest, status: "WAITING_INFORMATION" };
-        return Response.json({ ticketStatus: latest.status }, { status: 201 });
-      }
+    const detail: ReviewerTicketDetail = { ...ticket, status, reports: [linked] };
+    const threadRequest = vi.fn();
+    installFetch((path) => {
+      if (path === ticketURL) return Response.json(detail);
+      if (path.startsWith("/api/v1/tickets/" + ticket.id + "/thread")) threadRequest(path);
       return fail(404, "NOT_FOUND");
     });
 
@@ -572,14 +568,9 @@ it.each(["CONFIRMED", "RESOLVED"] as const)(
     }
 
     expect(await screen.findByRole("button", { name: "แก้ไขหน่วยงาน" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "ขอข้อมูลเพิ่มเติม" }));
-    const dialog = within(await screen.findByRole("alertdialog"));
-    expect(dialog.queryByRole("textbox")).toBeNull();
-    fireEvent.click(dialog.getByRole("button", { name: "เปิดช่องทางสนทนา" }));
-    await waitFor(() => {
-      expect(requestInfo).toHaveBeenCalledWith("POST", undefined);
-      expect(screen.queryByRole("button", { name: "ขอข้อมูลเพิ่มเติม" })).toBeNull();
-    });
+    expect(screen.queryByRole("button", { name: "ขอข้อมูลเพิ่มเติม" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "ช่องทางขอข้อมูลเพิ่มเติม" })).toBeNull();
+    expect(threadRequest).not.toHaveBeenCalled();
   },
 );
 

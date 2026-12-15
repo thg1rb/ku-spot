@@ -2725,7 +2725,7 @@ paths:
       operationId: "getTicketThread"
       tags: ["Private Thread"]
       summary: "Read a private Ticket thread. History is visible in IN_PROGRESS only when messages exist."
-      description: "Read the private Ticket thread, including ordered session markers and attachments. IN_PROGRESS exposes read-only history when messages exist. Eligible callers receive an empty hidden thread in CONFIRMED and RESOLVED."
+      description: "Active non-Admin assigned Department Staff and Confirmed Reporters can read the private Ticket thread, including ordered session markers and attachments. IN_PROGRESS exposes read-only history when messages exist. Eligible callers receive an empty hidden thread in CONFIRMED and RESOLVED."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
       responses:
@@ -2741,7 +2741,7 @@ paths:
       operationId: "streamTicketThreadEvents"
       tags: ["Private Thread"]
       summary: Stream live updates for a private Ticket thread.
-      description: Leases one of five streams per user while WAITING_INFORMATION. SSE frames carry message.created (ThreadMessage), thread.state_changed (status and optional closing marker), access.revoked, or resync for an unknown cursor.
+      description: Active non-Admin assigned Department Staff and Confirmed Reporters can lease one of five streams per user while WAITING_INFORMATION. SSE frames carry message.created (ThreadMessage), thread.state_changed (status and optional closing marker), access.revoked, or resync for an unknown cursor.
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "Last-Event-ID", "in": "header", "description": "Takes precedence over afterId when non-empty.", "schema": {"type": "string", "format": "uuid"}}, {"name": "afterId", "in": "query", "schema": {"type": "string", "format": "uuid"}}]
       responses:
@@ -2759,7 +2759,7 @@ paths:
       operationId: "requestTicketInfo"
       tags: ["Private Thread"]
       summary: "Request information on a CONFIRMED or IN_PROGRESS Ticket and notify Confirmed Reporters."
-      description: "Opens the private thread by transitioning a CONFIRMED or IN_PROGRESS Ticket to WAITING_INFORMATION. Each opening queues one email per distinct active Confirmed Reporter with a link and opener metadata only."
+      description: "Active non-Admin assigned Department Staff can open the private thread by transitioning a CONFIRMED or IN_PROGRESS Ticket to WAITING_INFORMATION. Staff who own a Confirmed Report on the Ticket receive SEPARATION_OF_DUTIES_VIOLATION. Each opening queues one email per distinct active Confirmed Reporter with a link and opener metadata only."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
       requestBody: {"required": false, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false}}}}
@@ -2779,7 +2779,7 @@ paths:
       operationId: "postTicketThreadMessage"
       tags: ["Private Thread"]
       summary: "Post a private message while waiting for information."
-      description: "Post a private follow-up message while waiting for information. Does not queue email. Attachment posts return 503 if the image service is unavailable."
+      description: "Active non-Admin assigned Department Staff and Confirmed Reporters can post a private follow-up message while waiting for information. Does not queue email. Attachment posts return 503 if the image service is unavailable."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ThreadBody"}}}}
@@ -2800,7 +2800,7 @@ paths:
       operationId: "stageTicketThreadImage"
       tags: ["Private Thread"]
       summary: "Stage one private PNG or JPEG up to 5 MiB."
-      description: "Stage exactly one multipart file while waiting for information. The filename suffix must match the detected MIME type (.png, .jpg, or .jpeg). The 5 MiB cap applies before and after sanitization. Dimensions are limited to 10000 pixels per axis and 40000000 pixels in total. Unbound images expire after 24 hours."
+      description: "Active non-Admin assigned Department Staff and Confirmed Reporters can stage exactly one multipart file while waiting for information. The filename suffix must match the detected MIME type (.png, .jpg, or .jpeg). The 5 MiB cap applies before and after sanitization. Dimensions are limited to 10000 pixels per axis and 40000000 pixels in total. Unbound images expire after 24 hours."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "ticketId", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"$ref": "#/components/parameters/Origin"}, {"$ref": "#/components/parameters/Referer"}, {"$ref": "#/components/parameters/SecFetchSite"}]
       requestBody: {"required": true, "content": {"multipart/form-data": {"schema": {"type": "object", "required": ["file"], "additionalProperties": false, "properties": {"file": {"type": "string", "format": "binary"}}}}}}
@@ -2821,7 +2821,7 @@ paths:
       operationId: getThreadImage
       tags: [Media]
       summary: "Serve an authorized private thread image."
-      description: "Serve a private, no-store, nosniff image. Missing and inaccessible images return 404, including resolved tickets."
+      description: "Active non-Admin assigned Department Staff and Confirmed Reporters can access private, no-store, nosniff images subject to thread status and staged image ownership. Missing and inaccessible images return 404, including resolved tickets."
       security:
       - {}
       - cookieAuth: []
@@ -3874,7 +3874,7 @@ components:
           examples:
             INVALID_AI_MODEL: {"value": {"error": {"code": "INVALID_AI_MODEL", "message": "unsupported triage LLM model", "details": {}, "requestId": "ai-model-example"}}}
   schemas:
-    ThreadMessage: {"type": "object", "additionalProperties": false, "required": ["id", "ticketId", "authorId", "authorRole", "authorUsername", "authorDepartmentId", "authorDepartmentName", "body", "createdAt", "messageType", "images"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketId": {"type": "string", "format": "uuid"}, "authorId": {"type": "string", "format": "uuid"}, "authorRole": {"type": "string", "enum": ["REPORTER", "REVIEWER", "DEPARTMENT_STAFF"]}, "authorUsername": {"type": "string"}, "authorDepartmentId": {"type": "string", "format": "uuid", "nullable": true}, "authorDepartmentName": {"type": "string", "nullable": true}, "body": {"type": "string", "maxLength": 5000}, "createdAt": {"type": "string", "format": "date-time"}, "messageType": {"type": "string", "enum": ["USER_MESSAGE", "SESSION_OPENED", "SESSION_CLOSED"]}, "images": {"type": "array", "maxItems": 5, "items": {"$ref": "#/components/schemas/ThreadImage"}}}}
+    ThreadMessage: {"type": "object", "additionalProperties": false, "required": ["id", "ticketId", "authorId", "authorRole", "authorUsername", "authorDepartmentId", "authorDepartmentName", "body", "createdAt", "messageType", "images"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketId": {"type": "string", "format": "uuid"}, "authorId": {"type": "string", "format": "uuid"}, "authorRole": {"type": "string", "enum": ["REPORTER", "DEPARTMENT_STAFF"]}, "authorUsername": {"type": "string"}, "authorDepartmentId": {"type": "string", "format": "uuid", "nullable": true}, "authorDepartmentName": {"type": "string", "nullable": true}, "body": {"type": "string", "maxLength": 5000}, "createdAt": {"type": "string", "format": "date-time"}, "messageType": {"type": "string", "enum": ["USER_MESSAGE", "SESSION_OPENED", "SESSION_CLOSED"]}, "images": {"type": "array", "maxItems": 5, "items": {"$ref": "#/components/schemas/ThreadImage"}}}}
     ThreadImage: {"type": "object", "additionalProperties": false, "required": ["id", "fileName", "mimeType", "sizeBytes", "previewUrl", "sortOrder"], "properties": {"id": {"type": "string", "format": "uuid"}, "fileName": {"type": "string"}, "mimeType": {"type": "string", "enum": ["image/png", "image/jpeg"]}, "sizeBytes": {"type": "integer", "minimum": 1, "maximum": 5242880}, "previewUrl": {"type": "string"}, "sortOrder": {"type": "integer", "minimum": 0}}}
     StagedThreadImage: {"type": "object", "additionalProperties": false, "required": ["imageId", "fileName", "mimeType", "sizeBytes", "previewUrl", "expiresAt"], "properties": {"imageId": {"type": "string", "format": "uuid"}, "fileName": {"type": "string"}, "mimeType": {"type": "string", "enum": ["image/png", "image/jpeg"]}, "sizeBytes": {"type": "integer", "minimum": 1, "maximum": 5242880}, "previewUrl": {"type": "string"}, "expiresAt": {"type": "string", "format": "date-time"}}}
     ThreadBody: {"type": "object", "additionalProperties": false, "properties": {"body": {"type": "string", "maxLength": 5000}, "imageIds": {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}}}

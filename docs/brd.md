@@ -78,7 +78,7 @@ The platform defines **4 roles**:
 | Role | Responsibilities & Capabilities | Key Constraints |
 | --- | --- | --- |
 | **Reporter** | Save/resume `DRAFT` reports, submit `PENDING_REVIEW` reports, edit/cancel while `PENDING_REVIEW`, add a report from an Active Ticket, track tickets, participate in private Additional Information Thread (only on tickets where they have a Confirmed Report), toggle `Mark Affected` on Active Tickets, and submit immutable multi-dimensional Feedback once after `RESOLVED` and view their own receipt. | Cannot edit/cancel after `CONFIRMED` or `REJECTED`. Does not manually choose Category, Severity, or Department on submission. |
-| **Reviewer** | Central triage authority. Inspect `PENDING_REVIEW` reports (latest version only), override AI results (Category, Severity, Departments, Title/Summary, Matching), confirm into an Existing Active Ticket or confirm a Ticket Candidate as a New Ticket, reject with mandatory reason, view linked Confirmed Reports, add/remove Responsible Departments on Active Tickets, and request additional information (`WAITING_INFORMATION`). | **Separation of Duties (`BR-ROLE-004`):** Cannot review, confirm, reject, or manage any Report/Ticket where they are a Reporter. |
+| **Reviewer** | Central triage authority. Inspect `PENDING_REVIEW` reports (latest version only), override AI results (Category, Severity, Departments, Title/Summary, Matching), confirm into an Existing Active Ticket or confirm a Ticket Candidate as a New Ticket, reject with mandatory reason, view linked Confirmed Reports, and add/remove Responsible Departments on Active Tickets. | **Separation of Duties (`BR-ROLE-004`):** Cannot review, confirm, reject, or manage any Report/Ticket where they are a Reporter. |
 | **Department Staff** | View Department Work Dashboard for their department's Active Tickets, start work (`CONFIRMED → IN_PROGRESS`), request additional information (`WAITING_INFORMATION`), resume work (`WAITING_INFORMATION → IN_PROGRESS`), record operational actions and evidence on Public Activity Timeline, confirm their department's completion, and view department-scoped analytics. | Belongs to **at most 1 Department** (`BR-ROLE-003`). **No individual staff assignment** (`BR-TKT-012`). **Separation of Duties (`BR-ROLE-005`):** Cannot perform operational actions on Tickets where they are a Reporter. |
 | **Administrator** | Manage Users, Account Status, Roles, Permissions, Username policy, Categories, Departments, Campus Locations, System Configuration, and System-wide Analytics. | **Exclusive Role (`BR-ROLE-002`):** Cannot hold `REPORTER`, `REVIEWER`, or `DEPARTMENT_STAFF` on the same account. Cannot operate on Tickets (`BR-ROLE-007`). |
 
@@ -117,10 +117,10 @@ DRAFT ──(Submit)──▶ PENDING_REVIEW
 Ticket Candidate (Unpublished)
   └──(Reviewer Confirm)──▶ CONFIRMED
                               ├──(Department Start)──────────────▶ IN_PROGRESS
-                              └──(Reviewer/Dept Request Info)────▶ WAITING_INFORMATION
+                              └──(Assigned Dept Staff Request Info)────▶ WAITING_INFORMATION
 
 IN_PROGRESS
-  ├──(Reviewer/Dept Request Info)────────────────────────────────▶ WAITING_INFORMATION
+  ├──(Assigned Dept Staff Request Info)────────────────────────────────▶ WAITING_INFORMATION
   └──(System: All Responsible Departments Complete)──────────────▶ RESOLVED       [Final]
 
 WAITING_INFORMATION
@@ -176,8 +176,8 @@ AI operates strictly as a **Decision Support System**:
 
 ### 6.2 Additional Information Thread (`BR-THR-001`..`006`)
 
-* Strictly **private** — never shown in Public Feed, Public Ticket Detail, or Public Activity Timeline.
-* Accessible only by active `REVIEWER`s (central pool), Responsible Department Staff, and Reporters who have a Confirmed Report in that Ticket (`403` for all others, including `ADMINISTRATOR`). Posting is allowed only in `WAITING_INFORMATION`; `IN_PROGRESS` allows read-only history when messages exist; `CONFIRMED` and `RESOLVED` keep the Thread closed/hidden.
+* Thread content stays behind the authenticated thread API. Public Feed, Public Ticket Detail responses, and Public Activity Timeline exclude it.
+* Assigned Department Staff can open the thread from `CONFIRMED` or `IN_PROGRESS`, subject to Separation of Duties. Active non-Admin assigned staff and Confirmed Reporters can participate. Posting is allowed only in `WAITING_INFORMATION`. In `IN_PROGRESS`, existing history is read-only. In `CONFIRMED` and `RESOLVED`, the thread is hidden.
 * The thread records opening and closing markers. Participants may attach up to five images per message. The system permanently purges private messages and images after resolution.
 * No general public comments in MVP.
 
@@ -196,7 +196,7 @@ AI operates strictly as a **Decision Support System**:
 ### 6.5 Major Event Email Notifications (`BR-NOT-001`..`006`)
 
 * Confirmation of a new or existing Ticket and rejection of a Report email the affected Report’s owner. Move and Split email the active owner of each reassigned Report.
-* Each thread opening emails distinct active Confirmed Reporters with the Ticket reference, opener role or department, timestamp, and private thread link.
+* Each thread opening emails distinct active Confirmed Reporters with the Ticket reference, opening department, timestamp, and private thread link.
 * Department progress updates email distinct active Confirmed Reporters the progress note and attached evidence. Auto-resolution emails them the resolution summary, completion notes and evidence from currently assigned completed departments, and a Feedback link. Each email includes Thai plain text and HTML. Affected-only users are excluded.
 
 ---

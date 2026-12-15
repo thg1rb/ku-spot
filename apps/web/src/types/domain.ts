@@ -226,7 +226,7 @@ export interface ThreadMessage {
   id: string;
   ticketId: string;
   authorId: string;
-  authorRole: "REVIEWER" | "DEPARTMENT_STAFF" | "REPORTER";
+  authorRole: "DEPARTMENT_STAFF" | "REPORTER";
   authorDepartmentId: string | null;
   body: string;
   createdAt: string;

@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
-import { LiveRequestInfo } from "@/features/tickets/components/TicketStatusActions";
 import { getPublicMasterData } from "@/lib/api/masterdata";
 import { getReviewerTicket } from "@/lib/api/reviewer";
 import { formatThaiDateTime } from "@/lib/format";
@@ -126,7 +125,6 @@ function ReviewerTicketSidebar({
         </div>
       </dl>
       <div className="grid gap-2 p-4 [&_button]:w-full">
-        <LiveRequestInfo ticket={ticket} disabled={disabled} reload={reload} />
         {active && !disabled && (
           <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
             <EditTicketMetadataDialog

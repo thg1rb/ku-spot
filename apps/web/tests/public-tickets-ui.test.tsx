@@ -545,6 +545,35 @@ it("detaches a newly resolved target without losing entered fields or staged evi
   ]);
 });
 
+it("hides private thread controls and errors for an ineligible Reviewer", async () => {
+  const denied = vi.fn(() =>
+    Response.json(
+      { error: { code: "THREAD_ACCESS_DENIED", message: "Thread access denied" } },
+      { status: 403 },
+    ),
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      if (path === "/api/v1/me") {
+        return Response.json({
+          id: "reviewer",
+          username: "reviewer",
+          roles: ["REPORTER", "REVIEWER"],
+          isActive: true,
+        });
+      }
+      if (path === ticketURL) return Response.json({ ...ticket, status: "WAITING_INFORMATION" });
+      if (path === "/api/v1/tickets/ticket-id/thread") return denied();
+      return new Response(null, { status: 404 });
+    }),
+  );
+  open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
+  await waitFor(() => expect(denied).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("region", { name: "ช่องทางขอข้อมูลเพิ่มเติม" })).toBeNull();
+  expect(screen.queryByText("ไม่สามารถโหลดบทสนทนาได้")).toBeNull();
+});
+
 it("scrolls to a thread email target after the private panel loads", async () => {
   window.history.replaceState(null, "", "/tickets/" + ticket.ticketNumber + "#thread");
   const scroll = vi.fn();

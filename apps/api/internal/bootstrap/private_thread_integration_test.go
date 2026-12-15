@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/storage"
 	mediaDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/adapters/outbound/postgres"
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
@@ -34,7 +35,7 @@ func testThreadPurger(t *testing.T, db *database.Connection, objects media.Objec
 	return purge
 }
 
-func seedThreadRetention(t *testing.T, db *database.Connection, objects media.ObjectStore, ticketID, reviewerID string) []string {
+func seedThreadRetention(t *testing.T, db *database.Connection, objects media.ObjectStore, ticketID, reporterID string) []string {
 	t.Helper()
 	ctx := t.Context()
 	statement := func(sql string, args ...any) {
@@ -46,8 +47,8 @@ func seedThreadRetention(t *testing.T, db *database.Connection, objects media.Ob
 	marker, message := uuid.NewString(), uuid.NewString()
 	statement(`
  INSERT INTO thread_messages (id,ticket_id,author_id,author_role,body,message_type)
- VALUES (?,?,?,'REVIEWER','','SESSION_OPENED'), (?,?,?,'REVIEWER','Private message','USER_MESSAGE')
- `, marker, ticketID, reviewerID, message, ticketID, reviewerID)
+ VALUES (?,?,?,'REPORTER','','SESSION_OPENED'), (?,?,?,'REPORTER','Private message','USER_MESSAGE')
+ `, marker, ticketID, reporterID, message, ticketID, reporterID)
 	keys := []string{"threads/test/" + uuid.NewString() + ".png", "threads/test/" + uuid.NewString() + ".png"}
 	for _, key := range keys {
 		if err := objects.Put(ctx, key, "image/png", []byte("test object")); err != nil {
@@ -57,7 +58,7 @@ func seedThreadRetention(t *testing.T, db *database.Connection, objects media.Ob
 	statement(`
  INSERT INTO thread_message_images (ticket_id,thread_message_id,uploaded_by,storage_key,file_name,mime_type,size_bytes,expires_at)
  VALUES (?,?,?,?,'test.png','image/png',11,NULL),(?,NULL,?,?,'staged.png','image/png',11,now()+interval '1 hour')
- `, ticketID, message, reviewerID, keys[0], ticketID, reviewerID, keys[1])
+ `, ticketID, message, reporterID, keys[0], ticketID, reporterID, keys[1])
 	return keys
 }
 
@@ -143,5 +144,72 @@ func TestPrivateThreadMigrationPostgres(t *testing.T) {
 	var messages []string
 	if err := db.DB(ctx).Table("thread_messages").Where("ticket_id=?", ticket).Pluck("body", &messages).Error; err != nil || len(messages) != 1 || messages[0] != "keep text" || db.DB(ctx).Migrator().HasTable("thread_message_images") {
 		t.Fatalf("unexpected rollback messages: %v (%v)", messages, err)
+	}
+	// Seed the legacy schema before verifying the author-role migration.
+	migrate("up-to", "20261213095000")
+	reviewerMessage, reporterMessage, staffMessage := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, message := range []struct{ id, role string }{
+		{reviewerMessage, "REVIEWER"}, {reporterMessage, "REPORTER"}, {staffMessage, "DEPARTMENT_STAFF"},
+	} {
+		execute(`INSERT INTO thread_messages(id,ticket_id,author_id,author_role,author_department_id,body)
+      VALUES (?,?,?,?,CASE WHEN ? = 'DEPARTMENT_STAFF' THEN (SELECT id FROM departments ORDER BY id LIMIT 1) END,'A private message')`,
+			message.id, ticket, user, message.role, message.role)
+		execute(`INSERT INTO thread_message_images(ticket_id,thread_message_id,uploaded_by,storage_key,file_name,mime_type,size_bytes,created_at)
+     VALUES (?,?,?,?,'proof.png','image/png',5,now()-interval '1 day')`, ticket, message.id, user, message.id)
+	}
+	execute(`INSERT INTO audit_logs(entity_type,entity_id,action,actor_type,actor_user_id,actor_roles)
+    VALUES ('TICKET',?,'REQUEST_INFO','USER',?,'["REVIEWER"]')`, ticket, user)
+	execute(`INSERT INTO public_activity_events(ticket_id,type,actor_id,actor_role,summary)
+    VALUES (?,'STATUS_CHANGED',?,'REVIEWER','Requested information')`, ticket, user)
+	snapshot := func() string {
+		t.Helper()
+		var history string
+		if err := db.DB(ctx).Raw(`SELECT jsonb_build_array(
+     (SELECT to_jsonb(a) FROM audit_logs a WHERE entity_id=?),
+     (SELECT to_jsonb(p) FROM public_activity_events p WHERE ticket_id=?),
+     (SELECT to_jsonb(e) FROM email_notification_logs e WHERE ticket_id=?))::text`, ticket, ticket, ticket).Scan(&history).Error; err != nil {
+			t.Fatal(err)
+		}
+		return history
+	}
+	history := snapshot()
+	requireCount := func(want int, query string, args ...any) {
+		t.Helper()
+		var got int
+		if err := db.DB(ctx).Raw(query, args...).Scan(&got).Error; err != nil || got != want {
+			t.Fatalf("want %d, got %d (%v): %s", want, got, err, query)
+		}
+	}
+	const insertReviewer = `INSERT INTO thread_messages(ticket_id,author_id,author_role,body) VALUES (?,?,'REVIEWER','Constraint probe')`
+	migrate("up-to", "20261214103529")
+	requireCount(0, "SELECT count(*) FROM thread_messages WHERE ticket_id=? AND author_role='REVIEWER'", ticket)
+	requireCount(1, `SELECT count(*) FROM thread_message_images WHERE storage_key=? AND thread_message_id IS NULL
+    AND expires_at BETWEEN now()-interval '1 minute' AND now()`, reviewerMessage)
+	requireCount(2, `SELECT count(*) FROM thread_message_images i JOIN thread_messages m ON m.id=i.thread_message_id
+    WHERE m.id IN (?,?) AND i.expires_at IS NULL`, reporterMessage, staffMessage)
+	if snapshot() != history {
+		t.Fatal("migration modified historical records")
+	}
+	var check *pgconn.PgError
+	if err := db.DB(ctx).Exec(insertReviewer, ticket, user).Error; !errors.As(err, &check) ||
+		check.Code != "23514" || check.ConstraintName != "thread_messages_author_role_check" {
+		t.Fatalf("want author role CHECK violation, got %v", err)
+	}
+	migrate("down")
+	requireCount(0, "SELECT count(*) FROM thread_messages WHERE id=?", reviewerMessage)
+	execute(insertReviewer, ticket, user)
+	requireCount(1, "SELECT count(*) FROM thread_messages WHERE ticket_id=? AND author_role='REVIEWER'", ticket)
+	migrate("up-to", "20261214103529")
+	requireCount(0, "SELECT count(*) FROM thread_messages WHERE ticket_id=? AND author_role='REVIEWER'", ticket)
+	objects := storage.NewMemory()
+	if err := objects.Put(ctx, reviewerMessage, "image/png", []byte("proof")); err != nil {
+		t.Fatal(err)
+	}
+	images := media.NewThreadImages(mediaDB.ThreadRepository{Connection: db}, objects, nil, time.Now)
+	if count, err := images.PurgeExpiredThreadImages(ctx); count != 1 || err != nil {
+		t.Fatalf("want one expired attachment purged, got %d (%v)", count, err)
+	}
+	if _, err := objects.Get(ctx, reviewerMessage); !errors.Is(err, storage.ErrObjectNotFound) {
+		t.Fatalf("legacy object was not purged: %v", err)
 	}
 }

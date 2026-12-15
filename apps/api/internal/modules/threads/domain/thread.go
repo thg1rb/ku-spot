@@ -54,9 +54,8 @@ func Author(actor identity.User, reporter, assigned, request bool) (identity.Rol
 		return "", nil, ErrDenied
 	}
 	staff := slices.Contains(actor.Roles, identity.Staff) && actor.DepartmentID != nil && assigned
-	reviewer := slices.Contains(actor.Roles, identity.Reviewer)
 	if request {
-		if !staff && !reviewer {
+		if !staff {
 			return "", nil, ErrDenied
 		}
 		if reporter {
@@ -68,8 +67,6 @@ func Author(actor identity.User, reporter, assigned, request bool) (identity.Rol
 		return identity.Reporter, nil, nil
 	case staff:
 		return identity.Staff, actor.DepartmentID, nil
-	case reviewer:
-		return identity.Reviewer, nil, nil
 	default:
 		return "", nil, ErrDenied
 	}

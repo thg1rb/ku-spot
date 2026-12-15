@@ -36,7 +36,7 @@ func (s *threadStore) IsConfirmedReporter(context.Context, string, string) (bool
 	return false, nil
 }
 func (s *threadStore) Assigned(context.Context, string, *string) (bool, error) {
-	return false, nil
+	return true, nil
 }
 func (s *threadStore) List(context.Context, string) ([]domain.Message, error) {
 	return s.messages, nil
@@ -65,7 +65,8 @@ func TestGetThreadWithoutImageService(t *testing.T) {
 		messages: []domain.Message{{ID: "first"}, {ID: "second"}},
 	}
 	service := application.Service{Store: store}
-	actor := identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{identity.Reviewer}}
+	department := "department"
+	actor := identity.User{ID: "staff", IsActive: true, Roles: []identity.Role{identity.Staff}, DepartmentID: &department}
 
 	result, err := service.Get(t.Context(), "ticket", actor)
 	if err != nil || len(result.Messages) != 2 {
@@ -81,7 +82,8 @@ func TestGetThreadWithoutImageService(t *testing.T) {
 func TestWriteThreadWithoutImageService(t *testing.T) {
 	store := &threadStore{current: ticket.Ticket{Status: ticket.Confirmed}}
 	service := application.Service{Store: store, Audit: threadEvents{}, Notifications: threadEvents{}, Now: time.Now}
-	actor := identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{identity.Reviewer}}
+	department := "department"
+	actor := identity.User{ID: "staff", IsActive: true, Roles: []identity.Role{identity.Staff}, DepartmentID: &department}
 
 	opened, err := service.OpenThread(t.Context(), "ticket", actor)
 	if err != nil || opened.TicketStatus != ticket.WaitingInformation ||
@@ -141,11 +143,23 @@ func TestPostPublishesAfterSuccessfulCommit(t *testing.T) {
 				}
 				published++
 			})
-			actor := identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{identity.Reviewer}}
+			department := "department"
+			actor := identity.User{ID: "staff", IsActive: true, Roles: []identity.Role{identity.Staff}, DepartmentID: &department}
 			_, err := service.PostMessage(t.Context(), "ticket", actor, "More context", nil)
 			if !errors.Is(err, tc.err) || published != tc.expected {
 				t.Fatalf("err=%v, published=%d", err, published)
 			}
 		})
+	}
+}
+
+func TestReviewerCannotAccessThread(t *testing.T) {
+	service := application.Service{Store: &threadStore{current: ticket.Ticket{Status: ticket.Confirmed}}}
+	actor := identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{identity.Reviewer}}
+	if _, err := service.Get(t.Context(), "ticket", actor); !errors.Is(err, domain.ErrDenied) {
+		t.Errorf("read thread: got %v, want ErrDenied", err)
+	}
+	if _, err := service.OpenThread(t.Context(), "ticket", actor); !errors.Is(err, domain.ErrDenied) {
+		t.Errorf("open thread: got %v, want ErrDenied", err)
 	}
 }

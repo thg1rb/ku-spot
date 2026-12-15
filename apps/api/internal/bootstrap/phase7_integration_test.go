@@ -144,7 +144,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"reporter", "reviewer"} {
+	for _, name := range []string{"reporter", "reviewer", "staff"} {
 		execute("INSERT INTO user_roles(user_id,role) VALUES (?,'REVIEWER')", ids[name])
 	}
 	execute("UPDATE users SET is_active=false WHERE id=?", ids["inactive"])
@@ -176,19 +176,22 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	}
 	execute("UPDATE sessions SET revoked_at=now() WHERE user_id=?", ids["inactive"])
 	send(t, app, "GET", thread, "", cookies["inactive"]).want(t, 401, "UNAUTHENTICATED")
-	for _, name := range []string{"staff", "reporter", "reviewer"} {
+	for _, name := range []string{"staff", "reporter"} {
 		send(t, app, "GET", thread, "", cookies[name]).want(t, 200, `"canView":false`)
 		send(t, app, "POST", thread+"/messages", body, cookies[name]).want(t, 409, "THREAD_READ_ONLY")
 	}
-	send(t, app, "POST", thread+"/request-info", "", cookies["reporter"]).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	send(t, app, "POST", thread+"/request-info", "", cookies["reporter"]).want(t, 403, "THREAD_ACCESS_DENIED")
 	execute("ALTER TABLE email_notification_logs RENAME TO temporarily_unavailable_outbox")
 	send(t, app, "POST", thread+"/request-info", "", cookies["staff"]).want(t, 500, "INTERNAL_ERROR")
 	execute("ALTER TABLE temporarily_unavailable_outbox RENAME TO email_notification_logs")
 	send(t, app, "GET", thread, "", cookies["staff"]).want(t, 200, `"ticketStatus":"CONFIRMED"`)
 	send(t, app, "POST", thread+"/request-info", "", cookies["staff"]).want(t, 201, `"authorRole":"DEPARTMENT_STAFF"`)
-	send(t, app, "POST", thread+"/request-info", "", cookies["reviewer"]).want(t, 409, "TRANSITION_FORBIDDEN")
+	send(t, app, "POST", thread+"/request-info", "", cookies["reviewer"]).want(t, 403, "THREAD_ACCESS_DENIED")
 	send(t, app, "POST", thread+"/messages", `{"body":"PRIVATE_REPLY"}`, cookies["reporter"]).want(t, 201, `"authorRole":"REPORTER"`)
-	send(t, app, "GET", thread, "", cookies["reviewer"]).want(t, 200, "PRIVATE_REPLY")
+	send(t, app, "GET", thread, "", cookies["reviewer"]).want(t, 403, "THREAD_ACCESS_DENIED")
+	send(t, app, "POST", thread+"/messages", body, cookies["reviewer"]).want(t, 403, "THREAD_ACCESS_DENIED")
+	send(t, app, "GET", thread, "", cookies["staff"]).want(t, 200, "PRIVATE_REPLY")
+	send(t, app, "POST", thread+"/request-info", "", cookies["staff"]).want(t, 409, "TRANSITION_FORBIDDEN")
 	var jpegBytes bytes.Buffer
 	if err := jpeg.Encode(&jpegBytes, image.NewRGBA(image.Rect(0, 0, 2, 2)), nil); err != nil {
 		t.Fatal(err)
@@ -209,7 +212,9 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	mediaUploadAt(t, app, cookies["reporter"], origin, thread+"/images", make([]byte, 5*1024*1024+1)).want(t, 400, "MEDIA_TOO_LARGE")
 	mediaUploadAt(t, app, cookies["outsider"], origin, thread+"/images", jpegBytes.Bytes()).want(t, 403, "THREAD_ACCESS_DENIED")
 	execute("UPDATE tickets SET status='WAITING_INFORMATION' WHERE id=?", olderTicket)
-	cross := mediaUploadAt(t, app, cookies["reviewer"], origin, "/api/v1/tickets/"+olderTicket+"/thread/images", jpegBytes.Bytes())
+	mediaUploadAt(t, app, cookies["reviewer"], origin, thread+"/images", jpegBytes.Bytes()).want(t, 403, "THREAD_ACCESS_DENIED")
+	execute("INSERT INTO ticket_department_assignments(ticket_id,department_id,assigned_by) VALUES (?,?,?)", olderTicket, depts[0], ids["reviewer"])
+	cross := mediaUploadAt(t, app, cookies["staff"], origin, "/api/v1/tickets/"+olderTicket+"/thread/images", jpegBytes.Bytes())
 	cross.want(t, 201, "previewUrl")
 	var crossImage struct {
 		ID string `json:"imageId"`
@@ -217,8 +222,9 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	if err := json.Unmarshal(cross.body, &crossImage); err != nil {
 		t.Fatal(err)
 	}
-	send(t, app, "POST", thread+"/messages", fmt.Sprintf(`{"imageIds":[%q]}`, crossImage.ID), cookies["reviewer"]).want(t, 422, "VALIDATION_ERROR")
+	send(t, app, "POST", thread+"/messages", fmt.Sprintf(`{"imageIds":[%q]}`, crossImage.ID), cookies["staff"]).want(t, 422, "VALIDATION_ERROR")
 	execute("UPDATE tickets SET status='CONFIRMED' WHERE id=?", olderTicket)
+	execute("DELETE FROM ticket_department_assignments WHERE ticket_id=? AND department_id=?", olderTicket, depts[0])
 	imageID := stage("reporter")
 	mediaPath := "/api/v1/media/thread-images/" + imageID
 	send(t, app, "GET", mediaPath, "", cookies["reviewer"]).want(t, 404, "NOT_FOUND")
@@ -230,8 +236,8 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	if err := db.DB(ctx).Raw("SELECT id FROM thread_messages WHERE ticket_id=? ORDER BY created_at DESC,id DESC LIMIT 1", id).Scan(&lastID).Error; err != nil {
 		t.Fatal(err)
 	}
-	stream := openLive(ctx, t, address+thread+"/events?afterId=ignored", cookies["reviewer"], lastID)
-	testLiveLimit(t, app, address, thread, lastID, cookies["reviewer"])
+	stream := openLive(ctx, t, address+thread+"/events?afterId=ignored", cookies["staff"], lastID)
+	testLiveLimit(t, app, address, thread, lastID, cookies["staff"])
 	unknown := openLive(ctx, t, address+thread+"/events", cookies["reporter"], uuid.NewString())
 	wantLiveTerminal(t, unknown, "event: resync")
 	send(t, app, "POST", thread+"/messages", fmt.Sprintf(`{"imageIds":[%q]}`, imageID), cookies["reporter"]).want(t, 201, "USER_MESSAGE")
@@ -245,10 +251,10 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		t.Fatalf("unexpected catch-up frame: %s", caughtUp)
 	}
 
-	for _, name := range []string{"admin", "outsider", "affected"} {
+	for _, name := range []string{"admin", "outsider", "affected", "reviewer"} {
 		send(t, app, "GET", mediaPath, "", cookies[name]).want(t, 404, "NOT_FOUND")
 	}
-	gotImage := send(t, app, "GET", mediaPath, "", cookies["reviewer"])
+	gotImage := send(t, app, "GET", mediaPath, "", cookies["staff"])
 	gotImage.want(t, 200, "")
 	if gotImage.Header.Get("Cache-Control") != "private, no-store" || gotImage.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatal("private image headers missing")
@@ -294,7 +300,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		}
 		requireClosedStream(t, subscriber)
 	}
-	send(t, app, "GET", thread+"/events", "", cookies["reviewer"]).want(t, 409, "THREAD_READ_ONLY")
+	send(t, app, "GET", thread+"/events", "", cookies["staff"]).want(t, 409, "THREAD_READ_ONLY")
 
 	send(t, app, "GET", thread, "", cookies["reporter"]).want(t, 200, "SESSION_CLOSED")
 	send(t, app, "GET", mediaPath, "", cookies["reporter"]).want(t, 200, "")
@@ -639,6 +645,14 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 
 	// Exercise multi-reporter thread routing separately from the analytics fixture.
 	secondTicket := makeTicket(4, now, depts[0])
+	if err := db.WithTx(ctx, func(tx context.Context) error {
+		if err := db.DB(tx).Exec("UPDATE users SET department_id=? WHERE id=?", depts[0], ids["second"]).Error; err != nil {
+			return err
+		}
+		return db.DB(tx).Exec("INSERT INTO user_roles(user_id,role) VALUES (?,'DEPARTMENT_STAFF')", ids["second"]).Error
+	}); err != nil {
+		t.Fatal(err)
+	}
 	for index, name := range []string{"reporter", "reporter", "second", "inactive"} {
 		execute(`INSERT INTO reports(report_number,reporter_id,status,title,description,location_name,lat,lng,
 			submitted_at,reviewed_at,reviewed_by,ticket_id)
@@ -648,11 +662,12 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	execute("INSERT INTO ticket_affected_users(ticket_id,user_id) VALUES (?,?)", secondTicket, ids["affected"])
 	secondPath := "/api/v1/tickets/" + secondTicket
 	newThread := secondPath + "/thread"
-	send(t, app, "POST", newThread+"/request-info", `{}`, cookies["reviewer"]).want(t, 201, "SESSION_OPENED")
+	send(t, app, "POST", newThread+"/request-info", `{}`, cookies["staff"]).want(t, 201, "SESSION_OPENED")
 	wakes := threadNotifications.wakes
 	send(t, app, "POST", newThread+"/messages", `{"body":"PRIVATE_REPORTER"}`, cookies["reporter"]).want(t, 201, "REPORTER")
 	send(t, app, "POST", newThread+"/messages", `{"body":"PRIVATE_STAFF"}`, cookies["staff"]).want(t, 201, "DEPARTMENT_STAFF")
-	send(t, app, "POST", newThread+"/messages", `{"body":"PRIVATE_FOLLOW_UP"}`, cookies["reviewer"]).want(t, 201, "REVIEWER")
+	send(t, app, "POST", newThread+"/request-info", "", cookies["second"]).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	send(t, app, "POST", newThread+"/messages", `{"body":"PRIVATE_FOLLOW_UP"}`, cookies["second"]).want(t, 201, `"authorRole":"REPORTER"`)
 	if threadNotifications.wakes != wakes {
 		t.Fatal("follow-ups woke the outbox")
 	}
@@ -683,7 +698,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 			t.Fatalf("unexpected recipient or author fields: %+v", msg)
 		}
 	}
-	if counts["REVIEWER"] != 2 || counts["DEPARTMENT_STAFF"] != 2 || len(counts) != 2 {
+	if counts["DEPARTMENT_STAFF"] != 4 || len(counts) != 1 {
 		t.Fatalf("unexpected message counts: %v", counts)
 	}
 	var leaked int64

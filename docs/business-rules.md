@@ -197,8 +197,8 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Rule ID | Transition / Rule |
 | --- | --- |
 | `BR-STA-001` | `CONFIRMED → IN_PROGRESS` by Responsible Department Staff. |
-| `BR-STA-002` | `CONFIRMED → WAITING_INFORMATION` by Reviewer or Responsible Department Staff. |
-| `BR-STA-004` | `IN_PROGRESS → WAITING_INFORMATION` by Reviewer or Responsible Department Staff. |
+| `BR-STA-002` | `CONFIRMED → WAITING_INFORMATION` by active non-Admin assigned Department Staff who are not Confirmed Reporters of the Ticket. |
+| `BR-STA-004` | `IN_PROGRESS → WAITING_INFORMATION` by active non-Admin assigned Department Staff who are not Confirmed Reporters of the Ticket. |
 | `BR-STA-005` | `IN_PROGRESS → RESOLVED` (and `WAITING_INFORMATION → RESOLVED` via `BR-DEP-007`) by **System** automatically whenever all remaining Responsible Departments are complete. |
 | `BR-STA-006` | `WAITING_INFORMATION → IN_PROGRESS` by Responsible Department Staff. |
 | `BR-STA-009` | `RESOLVED` is the sole Final State of a Ticket (immutable; no reopen). |
@@ -231,10 +231,10 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Rule ID | Business Rule |
 | --- | --- |
 | `BR-THR-001` | The Additional Information Thread is **never public**. |
-| `BR-THR-002` | Any active non-Admin user with the `REVIEWER` role can read and participate in the Thread (the Reviewer role operates as a shared central pool without individual assignment; if a Reviewer is also a Reporter of the Ticket, they participate in their `REPORTER` capacity and remain blocked by Separation of Duties from invoking `request-info`). |
+| `BR-THR-002` | The Reviewer role grants no thread permissions. Multi-role users can participate as Confirmed Reporters or assigned Department Staff when eligible. Confirmed Report ownership takes precedence when recording an author role. |
 | `BR-THR-003` | Any active non-Admin `DEPARTMENT_STAFF` user belonging to a Responsible Department assigned to the Ticket can read and participate in the Thread (subject to Separation of Duties for `request-info`). |
 | `BR-THR-004` | Every active Reporter who has a `CONFIRMED` Report linked to the Ticket can read and participate in the Thread. |
-| `BR-THR-005` | Unrelated users, unassigned Department Staff, `ADMINISTRATOR`, and inactive users cannot read or post in the Thread (`403 THREAD_ACCESS_DENIED`). Public visitors receive `401 UNAUTHENTICATED`. |
+| `BR-THR-005` | Ineligible Reviewers, unrelated users, unassigned Department Staff, `ADMINISTRATOR`, and inactive users cannot read or post in the Thread (`403 THREAD_ACCESS_DENIED`). Public visitors receive `401 UNAUTHENTICATED`. Inaccessible thread images return `404 NOT_FOUND`. |
 | `BR-THR-006` | There is no General Public Comment discussion feature in MVP. |
 | `BR-THR-007` | Opening and resuming append private session markers in their state transition transactions. |
 | `BR-THR-008` | A private message contains text, one to five images, or both. PNG and JPEG images are limited to 5 MiB each and sanitized before storage. Unbound uploads expire after 24 hours. |
@@ -358,8 +358,8 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Detach and Reject Confirmed Report | No | No | Yes | No | No | Active Ticket, Report and Ticket Separation of Duties, and explicit confirmation to void the last Report’s Ticket |
 | Start Work / Resume Work / Record Action / Confirm Dept Completion | No | No | No | Yes | No | Assigned Dept + **Not Reporter of Ticket** (`BR-ROLE-005`) |
 | Undo Department Completion | No | No | No | Yes | No | Completed assigned Department, `IN_PROGRESS` or `WAITING_INFORMATION`, and caller is not a Confirmed Reporter (`BR-DEP-010`) |
-| Request Additional Info (`WAITING_INFORMATION`) | No | No | Yes | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept (if Staff) + **Not Reporter of Ticket** (each opening emails eligible Confirmed Reporters) |
-| Read / Post in Additional Information Thread | No | Own Ticket | Any active Reviewer | Assigned Dept | No | Active non-Admin participant (`BR-THR-002`..`005`); **post only in `WAITING_INFORMATION`**, read-only history in `IN_PROGRESS` when messages exist. Follow-up posts do not queue email or a status event |
+| Request Additional Info (`WAITING_INFORMATION`) | No | No | No | Yes | No | Ticket in `CONFIRMED` or `IN_PROGRESS` only + Assigned Dept + **Not Reporter of Ticket** (each opening emails eligible Confirmed Reporters) |
+| Read / Post in Additional Information Thread | No | Own Ticket | No | Assigned Dept | No | Active non-Admin participant (`BR-THR-002`..`005`); **post only in `WAITING_INFORMATION`**, read-only history in `IN_PROGRESS` when messages exist. Follow-up posts do not queue email or a status event |
 | Mark / Unmark Affected | No | Yes | Yes* | Yes* | No | Active Ticket only; Admin excluded (`BR-ROLE-007`) |
 | Submit Feedback | No | Own Ticket | — | — | No | `RESOLVED` Ticket + Reporter with Confirmed Report and no prior Feedback (`BR-FBK-001`..`004`) |
 | View Department Analytics | No | No | No | Own Dept | Yes | Scoped to user's single Department |
@@ -378,7 +378,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | `CONFIRMED` Report (description, EXIF-stripped images, location, username) | Yes | Yes | Yes | Yes | Yes |
 | `Ticket Candidate` (unpublished) | **NEVER** | **NEVER** | Yes | **NEVER** | **NEVER** |
 | Confirmed `Ticket` + Public Activity Timeline | Yes | Yes | Yes | Yes | Yes |
-| `Additional Information Thread` messages | **NEVER** | Confirmed Reporters on Ticket | Yes | Yes | **NEVER** |
+| `Additional Information Thread` messages | **NEVER** | Confirmed Reporters on Ticket | No | Yes | **NEVER** |
 
 ---
 
