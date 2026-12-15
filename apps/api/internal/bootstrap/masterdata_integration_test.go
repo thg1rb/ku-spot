@@ -103,18 +103,26 @@ func TestMasterDataMigrationPostgres(t *testing.T) {
 }
 
 func TestMasterDataHTTPPostgres(t *testing.T) {
+	const bangkhen = "b5500000-0000-4000-8000-000000000001"
+	const sriracha = "b5500000-0000-4000-8000-000000000003"
 	db := testDatabase(t)
 	app := platform.NewServer(nil, nil)
 	settings := config.Auth{AppBaseURL: "http://localhost:3000", BootstrapAdminEmails: []string{"admin@ku.th"}}
 	registerIdentity(app, db, settings, provider{accounts: map[string]identity.ExternalIdentity{
 		"admin": account("admin@ku.th", "admin"), "staff": account("staff@ku.th", "staff"), "inactive": account("inactive@ku.th", "inactive"),
+		"campus-admin": account("local@ku.th", "campus_admin"),
 	}}, time.Now)
 	_, admin := login(t, app, "admin", "")
 	_, staff := login(t, app, "staff", "")
 	_, inactive := login(t, app, "inactive", "")
+	_, campusAdmin := login(t, app, "campus-admin", "")
 	staffID, staffName := me(t, app, staff)
 	inactiveID, inactiveName := me(t, app, inactive)
 	adminID, _ := me(t, app, admin)
+	campusAdminID, _ := me(t, app, campusAdmin)
+	send(t, app, "PATCH", "/api/v1/admin/users/"+campusAdminID,
+		fmt.Sprintf(`{"adminCampusId":%q,"roles":["CAMPUS_ADMINISTRATOR"]}`, sriracha), admin).
+		want(t, 200, "CAMPUS_ADMINISTRATOR")
 	publicPath := "/api/v1/campus/master-data"
 	request := send(t, app, "GET", publicPath, "", staff)
 	request.want(t, 200, "อาคารเรียนรวม 1 (ศร.1)")
@@ -128,6 +136,10 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 	} {
 		t.Run(tc.collection, func(t *testing.T) {
 			path := "/api/v1/admin/" + tc.collection
+			createFields := tc.extras
+			if tc.collection != "categories" {
+				createFields += fmt.Sprintf(`,"campusId":%q`, bangkhen)
+			}
 			for _, method := range []string{"GET", "POST", "PATCH"} {
 				target := path
 				if method == "PATCH" {
@@ -167,8 +179,8 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 			}
 			send(t, app, "POST", path, `{"unknown":true}`, admin).want(t, 400, "INVALID_REQUEST")
 			send(t, app, "POST", path, `{"name":null}`, admin).want(t, 400, "INVALID_REQUEST")
-			send(t, app, "POST", path, `{"name":" "`+tc.extras+`}`, admin).want(t, 422, "VALIDATION_ERROR")
-			created := send(t, app, "POST", path, `{"name":"  Test Facility  "`+tc.extras+`}`, admin)
+			send(t, app, "POST", path, `{"name":" "`+createFields+`}`, admin).want(t, 422, "VALIDATION_ERROR")
+			created := send(t, app, "POST", path, `{"name":"  Test Facility  "`+createFields+`}`, admin)
 			created.want(t, 201, `"name":"Test Facility"`)
 			var item struct{ ID string }
 			if err := json.Unmarshal(created.body, &item); err != nil {
@@ -178,8 +190,8 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 				t.Fatal(err)
 			}
 			target := path + "/" + item.ID
-			send(t, app, "POST", path, `{"name":"test FACILITY"`+tc.extras+`}`, admin).want(t, 409, "NAME_TAKEN")
-			other := send(t, app, "POST", path, `{"name":"Other Facility"`+tc.extras+`}`, admin)
+			send(t, app, "POST", path, `{"name":"test FACILITY"`+createFields+`}`, admin).want(t, 409, "NAME_TAKEN")
+			other := send(t, app, "POST", path, `{"name":"Other Facility"`+createFields+`}`, admin)
 			other.want(t, 201, `"name":"Other Facility"`)
 			var otherItem struct{ ID string }
 			if err := json.Unmarshal(other.body, &otherItem); err != nil {
@@ -200,6 +212,16 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 			createdAt, firstUpdate := timestamps()
 			if createdAt.IsZero() || !createdAt.Equal(firstUpdate) {
 				t.Fatalf("insert timestamps = %v, %v; want identical database defaults", createdAt, firstUpdate)
+			}
+			if tc.collection != "categories" {
+				moveCampus := fmt.Sprintf(`{"campusId":%q}`, sriracha)
+				send(t, app, "PATCH", path+"/"+uuid.NewString(), moveCampus, campusAdmin).want(t, 404, "NOT_FOUND")
+				send(t, app, "PATCH", target, moveCampus, campusAdmin).want(t, 403, "FORBIDDEN")
+				send(t, app, "PATCH", target, moveCampus, admin).want(t, 400, "INVALID_REQUEST")
+				send(t, app, "PATCH", target, fmt.Sprintf(`{"campusId":%q}`, bangkhen), admin).want(t, 200, bangkhen)
+				if _, updatedAt := timestamps(); !updatedAt.Equal(firstUpdate) {
+					t.Fatalf("campus-only no-op changed updated_at from %v to %v", firstUpdate, updatedAt)
+				}
 			}
 			send(t, app, "PATCH", path+"/bad", `{"isActive":false}`, admin).want(t, 400, "INVALID_REQUEST")
 			send(t, app, "PATCH", path+"/"+uuid.NewString(), `{"isActive":false}`, admin).want(t, 404, "NOT_FOUND")
@@ -223,7 +245,8 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 					want(t, 422, "VALIDATION_ERROR")
 				send(t, app, "POST", path, `{"name":"Library","type":"BUILDING","lat":13.847654}`, admin).
 					want(t, 422, "VALIDATION_ERROR")
-				send(t, app, "POST", path, `{"name":"Library","type":"BUILDING","lat":13.9,"lng":100.571816}`, admin).
+				send(t, app, "POST", path,
+					fmt.Sprintf(`{"campusId":%q,"name":"Library","type":"BUILDING","lat":13.9,"lng":100.571816}`, bangkhen), admin).
 					want(t, 422, "COORDINATES_OUT_OF_BOUNDS")
 				send(t, app, "PATCH", target, `{"lat":13.9}`, admin).want(t, 422, "COORDINATES_OUT_OF_BOUNDS")
 				send(t, app, "PATCH", target, `{"type":"PARKING"}`, admin).want(t, 422, "VALIDATION_ERROR")

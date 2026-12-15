@@ -80,7 +80,9 @@ type departmentFields struct {
 	Scope    field[string] `json:"responsibilityScope"`
 }
 
-func (f departmentFields) empty() bool { return f.Name.value == nil && f.Scope.value == nil }
+func (f departmentFields) empty() bool {
+	return f.CampusID.value == nil && f.Name.value == nil && f.Scope.value == nil
+}
 func (f departmentFields) apply(d *domain.Department) {
 	f.CampusID.apply(&d.CampusID)
 	f.Name.apply(&d.Name)
@@ -96,7 +98,8 @@ type locationFields struct {
 }
 
 func (f locationFields) empty() bool {
-	return f.Name.value == nil && f.Type.value == nil && f.Lat.value == nil && f.Lng.value == nil
+	return f.CampusID.value == nil && f.Name.value == nil && f.Type.value == nil &&
+		f.Lat.value == nil && f.Lng.value == nil
 }
 func (f locationFields) apply(l *domain.CampusLocation) {
 	f.CampusID.apply(&l.CampusID)
@@ -358,7 +361,8 @@ func mapError(err error) error {
 		return apperror.New(422, "COORDINATES_OUT_OF_BOUNDS", err.Error())
 	case errors.Is(err, domain.ErrNameRequired), errors.Is(err, domain.ErrNameTooLong), errors.Is(err, domain.ErrNameControl),
 		errors.Is(err, domain.ErrLocationType), errors.Is(err, domain.ErrDetails),
-		errors.Is(err, domain.ErrCampusCode), errors.Is(err, domain.ErrCampusZoom), errors.Is(err, domain.ErrCampusBounds), errors.Is(err, domain.ErrCampusUnavailable):
+		errors.Is(err, domain.ErrCampusRequired), errors.Is(err, domain.ErrCampusUnavailable),
+		errors.Is(err, domain.ErrCampusCode), errors.Is(err, domain.ErrCampusZoom), errors.Is(err, domain.ErrCampusBounds):
 		return apperror.New(422, "VALIDATION_ERROR", err.Error())
 	default:
 		return err

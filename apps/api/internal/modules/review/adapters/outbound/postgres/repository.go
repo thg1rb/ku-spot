@@ -198,12 +198,21 @@ const reportCampusScope = `EXISTS (SELECT 1 FROM reviewer_campuses rc WHERE rc.u
 const ticketCampusScope = `EXISTS (SELECT 1 FROM reviewer_campuses rc WHERE rc.user_id = ? AND rc.campus_id = t.campus_id)`
 
 func (r *Repository) RequireTicketCampus(ctx context.Context, id, actor string) error {
-	var allowed bool
-	err := r.db.DB(ctx).Table("tickets t").Select(ticketCampusScope, actor).Where("t.id = ?", id).Scan(&allowed).Error
-	if err == nil && !allowed {
+	var row struct{ Allowed bool }
+	err := r.db.DB(ctx).Table("tickets t").
+		Select(ticketCampusScope+" AS allowed", actor).
+		Where("t.id = ?", id).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ticket.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !row.Allowed {
 		return apperror.Forbidden
 	}
-	return err
+	return nil
 }
 
 func (r *Repository) Counts(ctx context.Context, actor string) (app.QueueCounts, error) {

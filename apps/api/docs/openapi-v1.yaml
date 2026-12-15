@@ -1340,7 +1340,10 @@ paths:
       tags:
       - Admin Departments
       summary: Create a department
-      description: Requires an active exclusive administrator and same-origin write proof. New records are active.
+      description: |
+        Requires an active Global or Campus Administrator and same-origin write proof. New records are active.
+        Global Administrators must supply campusId. Omitting it returns 422 VALIDATION_ERROR.
+        Campus Administrators default to their assigned campus. Specifying another campus returns 403 FORBIDDEN.
       parameters:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/Origin'
@@ -1390,8 +1393,9 @@ paths:
       tags:
       - Admin Departments
       summary: Update a department
-      description: Requires an active exclusive administrator and same-origin write proof. Applies only supplied
+      description: Requires an active Global or Campus Administrator and same-origin write proof. Applies only supplied
         fields. Set isActive to false to disable the record. A no-op preserves the timestamp and audit history.
+        Changing campusId returns 400 INVALID_REQUEST after record lookup and campus scope checks.
       parameters:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/MasterId'
@@ -1485,7 +1489,10 @@ paths:
       tags:
       - Admin Locations
       summary: Create a location
-      description: Requires an active exclusive administrator and same-origin write proof. New records are active.
+      description: |
+        Requires an active Global or Campus Administrator and same-origin write proof. New records are active.
+        Global Administrators must supply campusId. Omitting it returns 422 VALIDATION_ERROR.
+        Campus Administrators default to their assigned campus. Specifying another campus returns 403 FORBIDDEN.
       parameters:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/Origin'
@@ -1535,8 +1542,9 @@ paths:
       tags:
       - Admin Locations
       summary: Update a location
-      description: Requires an active exclusive administrator and same-origin write proof. Applies only supplied
+      description: Requires an active Global or Campus Administrator and same-origin write proof. Applies only supplied
         fields. Set isActive to false to disable the record. A no-op preserves the timestamp and audit history.
+        Changing campusId returns 400 INVALID_REQUEST after record lookup and campus scope checks.
       parameters:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/MasterId'
@@ -5362,7 +5370,10 @@ components:
       required:
       - name
       properties:
-        campusId: {type: string, format: uuid}
+        campusId:
+          type: string
+          format: uuid
+          description: Required for Global Administrators. Defaults to the assigned campus for Campus Administrators.
         name:
           type: string
           minLength: 1
@@ -5379,6 +5390,10 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
+        campusId:
+          type: string
+          format: uuid
+          description: If supplied, must match the stored campus ID.
         name:
           type: string
           minLength: 1
@@ -5466,7 +5481,10 @@ components:
       - lat
       - lng
       properties:
-        campusId: {type: string, format: uuid}
+        campusId:
+          type: string
+          format: uuid
+          description: Required for Global Administrators. Defaults to the assigned campus for Campus Administrators.
         name:
           type: string
           minLength: 1
@@ -5494,6 +5512,10 @@ components:
       additionalProperties: false
       minProperties: 1
       properties:
+        campusId:
+          type: string
+          format: uuid
+          description: If supplied, must match the stored campus ID.
         name:
           type: string
           minLength: 1

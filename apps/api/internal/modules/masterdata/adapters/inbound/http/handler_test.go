@@ -119,8 +119,17 @@ func TestMasterDataRejectsInvalidRequests(t *testing.T) {
 			body: `{"name":"Library","type":"BUILDING","lat":13.847654}`, status: 422, code: "VALIDATION_ERROR",
 		},
 		{
+			name: "department missing campus", method: "POST", path: "/admin/departments",
+			body: `{"name":"Facilities"}`, status: 422, code: "VALIDATION_ERROR",
+		},
+		{
+			name: "location missing campus", method: "POST", path: locations,
+			body:   `{"name":"Library","type":"BUILDING","lat":13.847654,"lng":100.571816}`,
+			status: 422, code: "VALIDATION_ERROR",
+		},
+		{
 			name: "out of bounds", method: "POST", path: locations,
-			body:   `{"name":"Library","type":"BUILDING","lat":91,"lng":100.571816}`,
+			body:   `{"campusId":"b5500000-0000-4000-8000-000000000001","name":"Library","type":"BUILDING","lat":91,"lng":100.571816}`,
 			status: 422, code: "COORDINATES_OUT_OF_BOUNDS",
 		},
 	} {
@@ -150,6 +159,15 @@ func TestMasterDataRejectsInvalidRequests(t *testing.T) {
 	}
 }
 
+func TestCampusOnlyPatchIsNonempty(t *testing.T) {
+	t.Parallel()
+	campusID := "b5500000-0000-4000-8000-000000000001"
+	field := field[string]{value: &campusID}
+	if (departmentFields{CampusID: field}).empty() || (locationFields{CampusID: field}).empty() {
+		t.Fatal("a campus-only patch must reach the update service")
+	}
+}
+
 func TestMapMasterDataError(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -162,6 +180,7 @@ func TestMapMasterDataError(t *testing.T) {
 		{name: "duplicate name", err: domain.ErrNameTaken, status: 409, code: "NAME_TAKEN"},
 		{name: "coordinate bounds", err: domain.ErrCoordinatesOutOfBounds, status: 422, code: "COORDINATES_OUT_OF_BOUNDS"},
 		{name: "missing name", err: domain.ErrNameRequired, status: 422, code: "VALIDATION_ERROR"},
+		{name: "missing campus", err: domain.ErrCampusRequired, status: 422, code: "VALIDATION_ERROR"},
 		{name: "long name", err: domain.ErrNameTooLong, status: 422, code: "VALIDATION_ERROR"},
 		{name: "control character", err: domain.ErrNameControl, status: 422, code: "VALIDATION_ERROR"},
 		{name: "invalid location type", err: domain.ErrLocationType, status: 422, code: "VALIDATION_ERROR"},

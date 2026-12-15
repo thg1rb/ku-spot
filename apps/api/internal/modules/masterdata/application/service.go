@@ -146,6 +146,9 @@ func (r resource[T]) create(ctx context.Context, actor domain.User, value T) (T,
 	if err := r.scopeRequest(actor, campus); err != nil {
 		return value, err
 	}
+	if r.scope != nil && *campus == "" {
+		return value, data.ErrCampusRequired
+	}
 	if err := r.normalize(&value); err != nil {
 		return value, err
 	}

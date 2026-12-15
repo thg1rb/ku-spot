@@ -7,6 +7,7 @@ import (
 )
 
 var (
+	ErrCampusRequired    = errors.New("campus is required")
 	ErrCampusUnavailable = errors.New("campus is unavailable")
 	ErrCampusCode        = errors.New("campus code must have 1–24 letters, digits, underscores, or hyphens")
 	ErrCampusBounds      = errors.New("campus bounds must contain the center and stored coordinates")

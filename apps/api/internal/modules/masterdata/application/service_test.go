@@ -151,6 +151,62 @@ func TestCategoryValidationPreventsWrites(t *testing.T) {
 	}
 }
 
+func TestScopedCreateWithoutCampus(t *testing.T) {
+	t.Parallel()
+	campusID := "b5500000-0000-4000-8000-000000000001"
+	for _, tc := range []struct {
+		name  string
+		actor identity.User
+		want  error
+	}{
+		{name: "global admin", actor: adminActor(), want: data.ErrCampusRequired},
+		{name: "campus admin", actor: identity.User{
+			ID: "campus-admin", IsActive: true, Roles: []identity.Role{identity.CampusAdministrator},
+			AdminCampusID: &campusID,
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var departmentCampus, locationCampus string
+			var inserts int
+			departments := repositoryStub[data.Department]{
+				insert: func(_ context.Context, value data.Department) (data.Department, error) {
+					inserts++
+					departmentCampus = value.CampusID
+					return value, nil
+				},
+			}
+			locations := repositoryStub[data.CampusLocation]{
+				insert: func(_ context.Context, value data.CampusLocation) (data.CampusLocation, error) {
+					inserts++
+					locationCampus = value.CampusID
+					return value, nil
+				},
+			}
+			tx := transactionFunc(func(ctx context.Context, run func(context.Context) error) error { return run(ctx) })
+			service := New(nil, departments, locations, nil, tx, auditFunc(func(context.Context, audit.Entry) error {
+				return nil
+			}))
+			_, departmentErr := service.CreateDepartment(t.Context(), tc.actor, data.Department{Name: "Facilities"})
+			_, locationErr := service.CreateLocation(t.Context(), tc.actor, data.CampusLocation{
+				Name: "Library", Type: "BUILDING", Lat: 13.847654, Lng: 100.571816,
+			})
+			if !errors.Is(departmentErr, tc.want) || !errors.Is(locationErr, tc.want) {
+				t.Fatalf("department error = %v, location error = %v; want %v for both", departmentErr, locationErr, tc.want)
+			}
+			if tc.want != nil {
+				if inserts != 0 {
+					t.Fatalf("inserted %d records without a campus", inserts)
+				}
+				return
+			}
+			if inserts != 2 || departmentCampus != campusID || locationCampus != campusID {
+				t.Fatalf("inserts = %d, department campus = %q, location campus = %q; want both in %q",
+					inserts, departmentCampus, locationCampus, campusID)
+			}
+		})
+	}
+}
+
 func TestCategoryWritesAuditNormalizedChanges(t *testing.T) {
 	t.Parallel()
 	type transactionKey struct{}

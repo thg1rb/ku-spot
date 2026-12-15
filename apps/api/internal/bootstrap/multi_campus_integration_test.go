@@ -4,17 +4,65 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
-
-	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/storage"
-	"github.com/thg1rb/ku-spot/apps/api/internal/config"
-	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
-	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/storage"
+	"github.com/thg1rb/ku-spot/apps/api/internal/config"
+	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	reviewDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/adapters/outbound/postgres"
+	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
+	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 )
+
+func TestRequireTicketCampusPostgres(t *testing.T) {
+	db := testDatabase(t)
+	ctx := t.Context()
+	seedReviewer := func(username, campusCode string) string {
+		t.Helper()
+		id := uuid.NewString()
+		err := db.DB(ctx).Exec(`
+			WITH reviewer AS (
+				INSERT INTO users (id, auth_provider, provider_subject_id, username, real_name, email)
+				VALUES (?, 'GOOGLE', ?, ?, 'Test Reviewer', ?) RETURNING id
+			), role AS (
+				INSERT INTO user_roles (user_id, role)
+				SELECT id, 'REVIEWER' FROM reviewer RETURNING user_id
+			)
+			INSERT INTO reviewer_campuses (user_id, campus_id)
+			SELECT role.user_id, campuses.id FROM role CROSS JOIN campuses WHERE campuses.code = ?
+		`, id, username, username, username+"@ku.th", campusCode).Error
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	inScope := seedReviewer("bangkhen_reviewer", "BKN")
+	outOfScope := seedReviewer("sriracha_reviewer", "SRC")
+	var category struct{ ID string }
+	if err := db.DB(ctx).Table("categories").Select("id").Take(&category).Error; err != nil {
+		t.Fatal(err)
+	}
+	id := seedMetadataTicket(ctx, t, db, "TKT-2026-00001", "CONFIRMED", category.ID, inScope, time.Now())
+	repo := reviewDB.New(db, nil)
+	for _, tc := range []struct {
+		name, id, actor string
+		want            error
+	}{
+		{name: "missing", id: uuid.NewString(), actor: inScope, want: ticket.ErrNotFound},
+		{name: "outside campus", id: id, actor: outOfScope, want: apperror.Forbidden},
+		{name: "inside campus", id: id, actor: inScope},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := repo.RequireTicketCampus(t.Context(), tc.id, tc.actor); !errors.Is(err, tc.want) {
+				t.Fatalf("RequireTicketCampus error = %v; want %v", err, tc.want)
+			}
+		})
+	}
+}
 
 func TestPostgresCampusAccessInvariants(t *testing.T) {
 	db := testDatabase(t)
