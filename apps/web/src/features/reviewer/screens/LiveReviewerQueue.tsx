@@ -1,4 +1,6 @@
 "use client";
+
+import { CampusHistoryChoice } from "@/components/shared/CampusChoice";
 import { useLiveSession } from "@/features/auth/LiveSession";
 
 import Link from "next/link";
@@ -11,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { usePagination } from "@/hooks/usePagination";
-import { getPublicMasterData } from "@/lib/api/masterdata";
 import { listReviewerQueue, listReviewerTickets } from "@/lib/api/reviewer";
 import { useApiResource } from "@/lib/api/useApiResource";
 import type { AIAnalysisStatus, Severity, TicketStatus } from "@/types/domain";
@@ -128,8 +129,9 @@ export function LiveReviewerQueue() {
             </Button>
           }
         />
-        <ReviewerCampusFilter value={campusId} onChange={setCampusId} />
         <QueueFilters
+          campusId={campusId}
+          setCampusId={setCampusId}
           {...{
             showTickets,
             ticketQuery,
@@ -236,6 +238,8 @@ function useReviewerQueue(campusId: string) {
 export type QueueModel = ReturnType<typeof useReviewerQueue>;
 
 function QueueFilters({
+  campusId,
+  setCampusId,
   showTickets,
   ticketQuery,
   queueQuery,
@@ -260,7 +264,9 @@ function QueueFilters({
   | "setSeverity"
   | "ai"
   | "setAi"
->) {
+> & { campusId: string; setCampusId: (id: string) => void }) {
+  const { session } = useLiveSession();
+  const ids = session.user?.reviewerCampusIds ?? [];
   return (
     <ResultFilters
       query={showTickets ? ticketQuery : queueQuery}
@@ -268,6 +274,7 @@ function QueueFilters({
       label={showTickets ? "ค้นหาเคสปัญหา" : "ค้นหารายงาน"}
       placeholder={showTickets ? "รหัสเคส หัวข้อ สถานที่ หรือชื่อผู้แจ้ง" : "รหัสรายงาน หัวข้อ สถานที่ หรือชื่อผู้แจ้ง"}
       onClear={() => {
+        setCampusId("");
         if (showTickets) {
           setTicketQuery("");
           setStatus("all");
@@ -278,6 +285,11 @@ function QueueFilters({
         }
       }}
     >
+      {ids.length >= 2 && (
+        <div className="w-full sm:w-52">
+          <CampusHistoryChoice value={campusId} onChange={setCampusId} assignedIds={ids} />
+        </div>
+      )}
       {showTickets ? (
         <>
           <div className="w-full shrink-0 sm:w-52">
@@ -303,36 +315,5 @@ function QueueFilters({
         </div>
       )}
     </ResultFilters>
-  );
-}
-
-function ReviewerCampusFilter({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (id: string) => void;
-}) {
-  const { session } = useLiveSession();
-  const ids = session.user?.reviewerCampusIds ?? [];
-  const master = useApiResource(getPublicMasterData, ids.length > 1);
-  if (ids.length < 2 || master.result.status !== "ready") return null;
-  const campuses = master.result.value.campuses?.filter((campus) => ids.includes(campus.id)) ?? [];
-  return (
-    <label className="grid max-w-sm gap-1 text-sm font-medium">
-      วิทยาเขตที่ตรวจสอบ
-      <select
-        className="min-h-11 rounded-md border bg-background px-3"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">ทุกวิทยาเขตที่ได้รับมอบหมาย</option>
-        {campuses.map((campus) => (
-          <option key={campus.id} value={campus.id}>
-            {campus.nameTh}
-          </option>
-        ))}
-      </select>
-    </label>
   );
 }

@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { bangkhen, sriracha } from "./campus-fixtures";
+
 import { computeSeverity } from "@/lib/domain/severity";
 
 import type { ReactNode } from "react";
@@ -193,12 +195,13 @@ const fail = (status: number, code: string, details: Record<string, unknown> = {
 function installFetch(
   handle: (path: string, options: RequestInit) => Response | Promise<Response>,
   roles: Role[] | null = ["REVIEWER"],
-  masterData = master,
+  masterData: typeof master & { campuses?: (typeof bangkhen)[] } = master,
+  reviewerCampusIds?: string[],
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
       return roles
-        ? Response.json({ id: "session-reviewer", username: "reviewer", roles })
+        ? Response.json({ id: "session-reviewer", username: "reviewer", roles, reviewerCampusIds })
         : fail(401, "UNAUTHENTICATED");
     if (path === "/api/v1/campus/master-data") return Response.json(masterData);
     return handle(path, options);
@@ -2038,3 +2041,32 @@ it("applies edited re-evaluation factors from the live result bar", async () => 
     ),
   );
 });
+
+it.each([[["bkn"]], [["bkn", "src"]]])(
+  "scopes the queue campus picker to assigned campuses %j",
+  async (ids) => {
+    const fetch = installFetch(
+      () => respondQueue(report),
+      ["REVIEWER"],
+      {
+        ...master,
+        campuses: [bangkhen, sriracha],
+      },
+      ids,
+    );
+    open(<ReviewerQueueScreen />);
+    const bar = within(await screen.findByRole("region", { name: "ตัวกรองค้นหารายงาน" }));
+    if (ids.length < 2) {
+      expect(bar.queryByRole("combobox", { name: "วิทยาเขตที่ตรวจสอบ" })).toBeNull();
+      return;
+    }
+    fireEvent.change(await bar.findByRole("combobox", { name: "วิทยาเขตที่ตรวจสอบ" }), {
+      target: { value: sriracha.id },
+    });
+    await waitFor(() =>
+      expect(fetch.mock.calls.some(([path]) => path.includes("campusId=src"))).toBe(true),
+    );
+    fireEvent.click(bar.getByRole("button", { name: "ล้างตัวกรอง" }));
+    await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).not.toContain("campusId"));
+  },
+);

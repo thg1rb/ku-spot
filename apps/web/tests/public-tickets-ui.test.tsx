@@ -2,6 +2,8 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { bangkhen, sriracha } from "./campus-fixtures";
+import { selectOption } from "./select-option";
 import type { ReactNode } from "react";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import CampusMapScreen from "@/features/map/screens/CampusMapScreen";
@@ -179,10 +181,16 @@ it("renders feed loading skeleton and full ticket card metadata on /feed", async
   expect(screen.getByText(/1 รายงาน · 0 ผู้ได้รับผลกระทบ/)).toBeTruthy();
 });
 
-it("shows the campus Feed, carries filters to the Map, and previews a live marker", async () => {
+const bangkhenTicket = { ...ticket, campusId: bangkhen.id };
+
+function fetchMap(handler: Parameters<typeof fetchWith>[0]) {
+  return fetchWith(handler, false, [bangkhen]);
+}
+
+it("supports Feed search and a filtered Map URL without cross-links in either header", async () => {
   const mapThumb = "/api/v1/media/report-images/map-cover";
   const secondMarker = {
-    ...ticket,
+    ...bangkhenTicket,
     ...location,
     id: "ticket-id-2",
     ticketNumber: "TKT-2026-00002",
@@ -192,11 +200,11 @@ it("shows the campus Feed, carries filters to the Map, and previews a live marke
     lng: 100.561,
     thumbnailUrl: null,
   };
-  const fetch = fetchWith((path) =>
+  const fetch = fetchMap((path) =>
     Response.json(
       path.includes("/map")
         ? {
-            items: [{ ...ticket, ...location, thumbnailUrl: mapThumb }, secondMarker],
+            items: [{ ...bangkhenTicket, ...location, thumbnailUrl: mapThumb }, secondMarker],
             totalItems: 2,
             truncated: false,
           }
@@ -209,10 +217,15 @@ it("shows the campus Feed, carries filters to the Map, and previews a live marke
   await waitFor(() =>
     expect(fetch.mock.calls.some(([path]) => path.includes("q=Campus+Gate"))).toBe(true),
   );
-  const map = screen.getByRole("link", { name: "แผนที่ปัญหา" }).getAttribute("href");
-  navigation.query = map?.split("?")[1] ?? "";
+  expect(within(screen.getByRole("banner")).queryByRole("link", { name: "แผนที่ปัญหา" })).toBeNull();
   feed.unmount();
+  navigation.query = "q=Campus+Gate&campusId=bkn";
   open(<CampusMapScreen />);
+  const mapHeader = within(screen.getByRole("banner"));
+  expect(mapHeader.queryByRole("link", { name: "รายการปัญหา" })).toBeNull();
+  expect(mapHeader.getByRole("link", { name: "แจ้งปัญหา" }).getAttribute("href")).toBe(
+    "/reports/new",
+  );
   const firstPin = await screen.findByRole("button", { name: "Marker: Gate lighting" });
   expect(firstPin.getAttribute("data-color")).toBe(ticketPinPalettes.IN_PROGRESS.color);
   fireEvent.click(firstPin);
@@ -242,11 +255,11 @@ it("shows the campus Feed, carries filters to the Map, and previews a live marke
 });
 
 it("colors multi-ticket location pins by shared status, green when all resolved, and yellow when mixed", async () => {
-  fetchWith(() =>
+  fetchMap(() =>
     Response.json({
       items: [
         {
-          ...ticket,
+          ...bangkhenTicket,
           ...location,
           id: "t1",
           ticketNumber: "TKT-2026-00010",
@@ -255,7 +268,7 @@ it("colors multi-ticket location pins by shared status, green when all resolved,
           thumbnailUrl: "/api/v1/media/report-images/img-1",
         },
         {
-          ...ticket,
+          ...bangkhenTicket,
           ...location,
           id: "t2",
           ticketNumber: "TKT-2026-00011",
@@ -264,7 +277,7 @@ it("colors multi-ticket location pins by shared status, green when all resolved,
           thumbnailUrl: "/api/v1/media/report-images/img-2",
         },
         {
-          ...ticket,
+          ...bangkhenTicket,
           ...location,
           id: "t3",
           ticketNumber: "TKT-2026-00012",
@@ -276,7 +289,7 @@ it("colors multi-ticket location pins by shared status, green when all resolved,
           thumbnailUrl: null,
         },
         {
-          ...ticket,
+          ...bangkhenTicket,
           ...location,
           id: "t4",
           ticketNumber: "TKT-2026-00013",
@@ -288,7 +301,7 @@ it("colors multi-ticket location pins by shared status, green when all resolved,
           thumbnailUrl: null,
         },
         {
-          ...ticket,
+          ...bangkhenTicket,
           ...location,
           id: "t5",
           ticketNumber: "TKT-2026-00014",
@@ -300,7 +313,7 @@ it("colors multi-ticket location pins by shared status, green when all resolved,
           thumbnailUrl: null,
         },
         {
-          ...ticket,
+          ...bangkhenTicket,
           ...location,
           id: "t6",
           ticketNumber: "TKT-2026-00015",
@@ -339,9 +352,9 @@ it("colors multi-ticket location pins by shared status, green when all resolved,
 });
 
 it("shows a truncation notice on the map when results exceed the 500-marker cap", async () => {
-  fetchWith(() =>
+  fetchMap(() =>
     Response.json({
-      items: [{ ...ticket, ...location }],
+      items: [{ ...bangkhenTicket, ...location }],
       totalItems: 501,
       truncated: true,
     }),
@@ -760,4 +773,66 @@ it("hydrates URL filters and resets to the first page when the feed filters chan
     expect(lastQuery().has("severity")).toBe(false);
     expect(lastQuery().get("status")).toBe("CONFIRMED,IN_PROGRESS,WAITING_INFORMATION");
   });
+});
+
+it.each([false, true])(
+  "clears integrated campus filters while keeping Map scoped (map=%s)",
+  async (map) => {
+    const fetch = fetchWith(
+      (path) =>
+        Response.json(
+          path.includes("/map")
+            ? { items: [], totalItems: 0, truncated: false }
+            : { items: [], pagination },
+        ),
+      false,
+      [bangkhen, sriracha],
+    );
+    open(<PublicFeedScreen mode={map ? "map" : "feed"} />);
+    const bar = within(screen.getByRole("region", { name: "ค้นหาและกรองรายการ" }));
+    fireEvent.click(bar.getAllByRole("button", { name: "ตัวกรอง" })[0]);
+    await selectOption(await bar.findByRole("combobox", { name: "วิทยาเขต" }), sriracha.nameTh);
+    await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).toContain("campusId=src"));
+    fireEvent.click(bar.getByRole("button", { name: "ล้างตัวกรอง" }));
+    expect(bar.getByRole("combobox", { name: "วิทยาเขต" }).textContent).toBe(
+      map ? sriracha.nameTh : bangkhen.nameTh,
+    );
+    if (map) {
+      expect(
+        fetch.mock.calls
+          .filter(([path]) => path.includes("/tickets/map"))
+          .every(([path]) => path.includes("campusId=")),
+      ).toBe(true);
+    } else {
+      await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).toContain("campusId=bkn"));
+    }
+  },
+);
+
+it("scopes public profile reports with its integrated toolbar and omits private identity", async () => {
+  const fetch = fetchWith(
+    () =>
+      Response.json({
+        username: report.reporterUsername,
+        items: [],
+        pagination,
+        confirmedReportCount: 0,
+        realName: "Secret Real Name",
+        email: "secret@ku.th",
+        avatarUrl: "/secret-avatar.png",
+        department: "Secret Department",
+        studentId: "Private student ID",
+      }),
+    true,
+    [bangkhen, sriracha],
+  );
+  const view = open(<PublicProfileScreen username={report.reporterUsername} />);
+  expect(await screen.findByRole("heading", { name: "@new_name" })).toBeTruthy();
+  expect(view.container.textContent).not.toMatch(/Secret|secret@|Private student ID/);
+  expect(view.container.querySelector('img[src="/secret-avatar.png"]')).toBeNull();
+  const bar = within(screen.getByRole("region", { name: "รายงานที่ยืนยันแล้ว" }));
+  await selectOption(await bar.findByRole("combobox", { name: "วิทยาเขต" }), sriracha.nameTh);
+  await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).toContain("campusId=src"));
+  fireEvent.click(await screen.findByRole("button", { name: "ล้างตัวกรอง" }));
+  await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).not.toContain("campusId"));
 });

@@ -404,39 +404,6 @@
   background: var(--color-surface);
   border: 1px solid var(--border);
 }
-.campus-band {
-  background-color: #045e44;
-  background-image:
-    linear-gradient(90deg, #ffffff07 1px, transparent 1px),
-    linear-gradient(#ffffff07 1px, transparent 1px),
-    linear-gradient(115deg, #02382b, #045e44 61%, #065f46);
-  background-size:
-    28px 28px,
-    28px 28px,
-    100% 100%;
-}
-.campus-band [data-variant="default"][data-size]:not(:disabled, [aria-disabled="true"]) {
-  color: var(--color-brand-hover);
-  background-color: white;
-  border-color: white;
-}
-.campus-band [data-variant="default"][data-size]:not(:disabled, [aria-disabled="true"]):hover {
-  background-color: var(--color-brand-soft);
-}
-.campus-band [data-variant="outline"][data-size]:not(:disabled, [aria-disabled="true"]) {
-  color: white;
-  background-color: #ffffff1f;
-  border-color: #ffffff80;
-  box-shadow: none;
-}
-.campus-band [data-variant="outline"][data-size]:not(:disabled, [aria-disabled="true"]):hover {
-  background-color: #ffffff38;
-}
-.campus-band [data-variant][data-size]:focus-visible {
-  outline: 1.5px solid white;
-  outline-offset: 2px;
-  box-shadow: none;
-}
 .campus-enter {
   animation: campus-enter 200ms ease-out both;
 }

@@ -15,7 +15,7 @@ import { ReportStatusBadge, SeverityBadge, StatusBadge } from "@/components/shar
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CampusMap } from "@/features/map";
+import { IncidentMap } from "@/features/map/components/IncidentMap";
 import { EvidenceGallery } from "@/features/reports/components/EvidenceGallery";
 import { formatThaiDateTime } from "@/lib/format";
 import type { ReportImage, ReportStatus, Severity, TicketStatus } from "@/types/domain";
@@ -263,6 +263,7 @@ export function ReportEvidenceDossier({
   description,
   images,
   location,
+  campusId,
 }: {
   title: string;
   reporterUsername?: string | null;
@@ -271,6 +272,7 @@ export function ReportEvidenceDossier({
   requestedTargetTicketNumber?: string | null;
   description: string;
   images: ReportImage[];
+  campusId?: string;
   location?: DossierLocation | null;
 }) {
   return (
@@ -329,7 +331,7 @@ export function ReportEvidenceDossier({
             />
             <span>{[location.locationName, location.detailNote].filter(Boolean).join(" · ")}</span>
           </p>
-          <CampusMap point={location} />
+          <IncidentMap campusId={campusId} point={location} />
         </div>
       )}
     </section>

@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { bangkhen, sriracha } from "./campus-fixtures";
+import { selectOption } from "./select-option";
+
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { AdminLayout } from "@/features/admin/components/AdminLayout";
@@ -438,3 +441,24 @@ it("rejects whitespace coordinates and creates a live location with a valid map 
   await screen.findByRole("button", { name: `แก้ไข ${item.name}` });
   expect(screen.getByText("13.847654, 100.571816")).toBeTruthy();
 });
+
+it.each(["departments", "locations"] as const)(
+  "clears the integrated global campus filter for %s",
+  async (collection) => {
+    const fetch = vi.fn(async (path: string) => {
+      if (path === "/api/v1/me") return Response.json(admin);
+      if (path === "/api/v1/campus/master-data")
+        return Response.json({ campuses: [bangkhen, sriracha] });
+      return page([]);
+    });
+    vi.stubGlobal("fetch", fetch);
+    open(collection);
+    const trigger = await screen.findByRole("combobox", { name: "วิทยาเขต" });
+    const bar = within(trigger.closest("section")!);
+    expect(bar.getByRole("combobox", { name: "สถานะการใช้งาน" })).toBeTruthy();
+    await selectOption(trigger, sriracha.nameTh);
+    await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).toContain("campusId=src"));
+    fireEvent.click(bar.getByRole("button", { name: "ล้างตัวกรอง" }));
+    await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).not.toContain("campusId"));
+  },
+);

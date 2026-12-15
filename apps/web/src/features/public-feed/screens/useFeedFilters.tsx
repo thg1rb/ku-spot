@@ -31,37 +31,20 @@ export function useFeedFilters(map: boolean, homeCampusId?: string | null) {
   const params = useSearchParams();
   const [campusSelection, setCampusSelection] = useState(() => params.get("campusId") ?? "");
   const [query, setQuery] = useState(() => params.get("q") ?? "");
-  const [filters, setFilters] = useState<Filters>(() => {
-    const statuses = params
-      .get("status")
-      ?.split(",")
-      .filter((status) => availableStatuses.includes(status));
-    const severity = params.get("severity") ?? "";
-    return {
-      statuses: statuses?.length ? statuses : active,
-      severity: severity in severityLabels ? severity : "any",
-      category: params.get("categoryId") || "any",
-      department: params.get("departmentId") || "any",
-      location: params.get("locationId") || "any",
-      from: params.get("dateFrom") || "",
-      to: params.get("dateTo") || "",
-    };
-  });
+  const [filters, setFilters] = useState(() => initialFilters(params));
   const [desktopFilters, setDesktopFilters] = useState(false);
   const [size, setSize] = useState<PageSize>(25);
   const [page, setPage] = useState(1);
   const search = useDebouncedValue(query.trim());
   const master = useApiResource(getPublicMasterData);
-  const state = master.result.status === "ready" ? master.result.value : emptyMaster;
-  const campuses = state.campuses ?? [];
-  const defaultCampus =
-    campuses.find((campus) => campus.id === homeCampusId && campus.isActive) ??
-    campuses.find((campus) => campus.isActive);
-  const selectedCampus =
-    campuses.find((campus) => campus.id === campusSelection) ??
-    (!map && campusSelection === "all" ? undefined : defaultCampus);
+  const { campuses, defaultCampus, selectedCampus, scopedMaster } = campusFilters(
+    master.result.status === "ready" ? master.result.value : emptyMaster,
+    campusSelection,
+    map,
+    homeCampusId,
+  );
   function selectCampus(id: string) {
-    setCampusSelection(id);
+    setCampusSelection(id || "all");
     update({ ...filters, department: "any", location: "any" });
   }
   const filterQuery = useMemo<PublicFilters>(
@@ -78,15 +61,7 @@ export function useFeedFilters(map: boolean, homeCampusId?: string | null) {
     }),
     [filters, search, selectedCampus?.id],
   );
-  const count =
-    [filters.severity, filters.category, filters.department, filters.location].filter(
-      (item) => item !== "any",
-    ).length +
-    Number(!!filters.from || !!filters.to) +
-    Number(
-      filters.statuses.length !== active.length ||
-        !active.every((item) => filters.statuses.includes(item)),
-    );
+  const count = countFilters(filters, !map && defaultCampus?.id !== selectedCampus?.id);
   function update(value: Filters) {
     setFilters(value);
     setSelectedKey(undefined);
@@ -94,6 +69,7 @@ export function useFeedFilters(map: boolean, homeCampusId?: string | null) {
   }
   function clear() {
     setQuery("");
+    if (!map) setCampusSelection("");
     update(blank);
   }
 
@@ -110,7 +86,7 @@ export function useFeedFilters(map: boolean, homeCampusId?: string | null) {
     page,
     setPage,
     master,
-    state,
+    state: scopedMaster,
     filterQuery,
     campuses,
     selectedCampus,
@@ -119,4 +95,58 @@ export function useFeedFilters(map: boolean, homeCampusId?: string | null) {
     update,
     clear,
   };
+}
+
+function initialFilters(params: Pick<URLSearchParams, "get">): Filters {
+  const statuses = params
+    .get("status")
+    ?.split(",")
+    .filter((status) => availableStatuses.includes(status));
+  const severity = params.get("severity") ?? "";
+  return {
+    statuses: statuses?.length ? statuses : active,
+    severity: severity in severityLabels ? severity : "any",
+    category: params.get("categoryId") || "any",
+    department: params.get("departmentId") || "any",
+    location: params.get("locationId") || "any",
+    from: params.get("dateFrom") || "",
+    to: params.get("dateTo") || "",
+  };
+}
+
+function campusFilters(
+  state: PublicMasterData,
+  campusSelection: string,
+  map: boolean,
+  homeCampusId?: string | null,
+) {
+  const campuses = state.campuses ?? [];
+  const defaultCampus =
+    campuses.find((campus) => campus.id === homeCampusId && campus.isActive) ??
+    campuses.find((campus) => campus.isActive);
+  const selectedCampus =
+    campuses.find((campus) => campus.id === campusSelection) ??
+    (!map && campusSelection === "all" ? undefined : defaultCampus);
+  const scopedMaster = selectedCampus
+    ? {
+        ...state,
+        departments: state.departments.filter((item) => item.campusId === selectedCampus.id),
+        locations: state.locations.filter((item) => item.campusId === selectedCampus.id),
+      }
+    : state;
+  return { campuses, defaultCampus, selectedCampus, scopedMaster };
+}
+
+function countFilters(filters: Filters, campusChanged: boolean) {
+  return (
+    Number(campusChanged) +
+    [filters.severity, filters.category, filters.department, filters.location].filter(
+      (item) => item !== "any",
+    ).length +
+    Number(!!filters.from || !!filters.to) +
+    Number(
+      filters.statuses.length !== active.length ||
+        !active.every((item) => filters.statuses.includes(item)),
+    )
+  );
 }

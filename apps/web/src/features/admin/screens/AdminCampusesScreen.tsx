@@ -1,146 +1,114 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { ErrorNotice } from "@/components/shared/Controls";
-import { getPublicMasterData, saveAdminCampus, toggleAdminCampus } from "@/lib/api/masterdata";
+import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { TableRow } from "@/components/ui/table";
+import { Choice } from "@/components/shared/Controls";
+import { matchesSearch, ResultFilters } from "@/components/shared/ResultFilters";
+import { listAdminCampuses } from "@/lib/api/masterdata";
 import { useApiResource } from "@/lib/api/useApiResource";
-import type { Campus } from "@/types/domain";
-import { identityErrorMessage } from "@/features/auth/authErrors";
 import { AdminPageHeader } from "../components/AdminPageHeader";
+import { AdminRequestStatus } from "../components/AdminRequestStatus";
+import { AccountStatus, AdminCell, AdminTable, statusOptions } from "../components/AdminTable";
+import { CampusEditorDialog, CampusToggleDialog } from "../components/CampusDialogs";
 
-const nameFields = [
-  ["code", "รหัสวิทยาเขต"],
-  ["nameTh", "ชื่อภาษาไทย"],
-  ["nameEn", "ชื่อภาษาอังกฤษ"],
-] as const;
-
-const mapFields = [
-  ["centerLat", "ละติจูดจุดกึ่งกลาง"],
-  ["centerLng", "ลองจิจูดจุดกึ่งกลาง"],
-  ["minLat", "ละติจูดต่ำสุด"],
-  ["maxLat", "ละติจูดสูงสุด"],
-  ["minLng", "ลองจิจูดต่ำสุด"],
-  ["maxLng", "ลองจิจูดสูงสุด"],
-  ["defaultZoom", "ระดับซูมเริ่มต้น"],
-] as const;
+const headings = ["วิทยาเขต", "รหัส", "ขอบเขตแผนที่", "สถานะ", "จัดการ"];
 
 export default function AdminCampusesScreen() {
-  const { result, reload } = useApiResource(getPublicMasterData);
-  const [editing, setEditing] = useState<Campus | "new">();
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  async function run(write: () => Promise<Campus>) {
-    setBusy(true);
-    setError("");
-    try {
-      await write();
-      setEditing(undefined);
-      reload();
-    } catch (cause) {
-      setError(identityErrorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <div className="grid gap-4">
-      <AdminPageHeader title="วิทยาเขต" description="จัดการขอบเขตแผนที่และวิทยาเขตที่เปิดรับรายงาน" />
-      <Button className="justify-self-start" onClick={() => setEditing("new")} disabled={busy}>
-        เพิ่มวิทยาเขต
-      </Button>
-      {result.status === "loading" && <p role="status">กำลังโหลดวิทยาเขต…</p>}
-      {result.status === "error" && <Button onClick={reload}>ลองโหลดวิทยาเขตอีกครั้ง</Button>}
-      {error && <ErrorNotice message={error} />}
-      {editing && (
-        <CampusEditor
-          key={editing === "new" ? "new" : editing.id}
-          campus={editing === "new" ? undefined : editing}
-          busy={busy}
-          cancel={() => setEditing(undefined)}
-          run={run}
-        />
-      )}
-      <ul className="grid gap-2">
-        {result.status === "ready" &&
-          result.value.campuses?.map((campus) => (
-            <li
-              key={campus.id}
-              className="campus-panel flex flex-wrap items-center justify-between gap-3 p-4"
-            >
-              <div>
-                <p className="font-semibold">{campus.nameTh}</p>
-                <p className="text-sm text-muted-foreground">
-                  {campus.code} · {campus.isActive ? "เปิดใช้งาน" : "ปิดใช้งาน"}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" disabled={busy} onClick={() => setEditing(campus)}>
-                  แก้ไข
-                </Button>
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => void run(() => toggleAdminCampus(campus.id, !campus.isActive))}
-                >
-                  {campus.isActive ? "ปิดใช้งาน" : "เปิดใช้งาน"}
-                </Button>
-              </div>
-            </li>
-          ))}
-      </ul>
-    </div>
+  const { result, previousValue, reload } = useApiResource(listAdminCampuses);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const campuses = result.status === "ready" ? result.value : previousValue;
+  const filtered = campuses?.filter(
+    ({ nameTh, nameEn, code, isActive }) =>
+      matchesSearch(query, nameTh, nameEn, code) &&
+      (status === "all" || isActive === (status === "active")),
   );
-}
-
-function CampusEditor({
-  campus,
-  busy,
-  cancel,
-  run,
-}: {
-  campus?: Campus;
-  busy: boolean;
-  cancel: () => void;
-  run: (write: () => Promise<Campus>) => Promise<void>;
-}) {
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const names = Object.fromEntries(nameFields.map(([key]) => [key, String(data.get(key))]));
-    const points = Object.fromEntries(mapFields.map(([key]) => [key, Number(data.get(key))]));
-    const input = { ...names, ...points } as Omit<Campus, "id" | "isActive">;
-    void run(() => saveAdminCampus(input, campus?.id));
-  }
   return (
-    <form className="campus-panel grid gap-4 p-4 sm:grid-cols-2" onSubmit={submit}>
-      {nameFields.map(([key, label]) => (
-        <label key={key} className="grid gap-1 text-sm font-medium">
-          {label}
-          <Input name={key} defaultValue={campus?.[key]} required />
-        </label>
-      ))}
-      {mapFields.map(([key, label]) => (
-        <label key={key} className="grid gap-1 text-sm font-medium">
-          {label}
-          <Input
-            type="number"
-            step={key === "defaultZoom" ? 1 : "any"}
-            name={key}
-            defaultValue={campus?.[key]}
-            required
+    <>
+      <AdminPageHeader
+        title="จัดการวิทยาเขต"
+        description="จัดการรายชื่อ รหัส และขอบเขตแผนที่ของวิทยาเขตที่เปิดรับรายงาน"
+        total={filtered?.length}
+      >
+        <CampusEditorDialog reload={reload} disabled={result.status === "loading"} />
+      </AdminPageHeader>
+      <ResultFilters
+        query={query}
+        onQuery={setQuery}
+        label="ค้นหาวิทยาเขต"
+        placeholder="ค้นหาชื่อหรือรหัสวิทยาเขต…"
+        onClear={() => {
+          setQuery("");
+          setStatus("all");
+        }}
+      >
+        <div className="w-full lg:w-48">
+          <Choice
+            label="สถานะการใช้งาน"
+            value={status}
+            options={statusOptions}
+            onChange={setStatus}
           />
-        </label>
-      ))}
-      <div className="flex gap-2 sm:col-span-2">
-        <Button type="submit" disabled={busy}>
-          บันทึกวิทยาเขต
-        </Button>
-        <Button type="button" variant="outline" disabled={busy} onClick={cancel}>
-          ยกเลิก
-        </Button>
-      </div>
-    </form>
+        </div>
+      </ResultFilters>
+      <AdminRequestStatus request={result} retry={reload} hasData={!!campuses} />
+      {filtered && (
+        <AdminTable
+          label="วิทยาเขต"
+          headings={headings}
+          empty={filtered.length ? undefined : "ไม่พบวิทยาเขตที่ตรงกับตัวกรอง"}
+        >
+          {filtered.map((campus) => (
+            <TableRow key={campus.id} role="row">
+              <AdminCell label="วิทยาเขต">
+                <p className="font-semibold">{campus.nameTh}</p>
+                <p className="text-sm text-muted-foreground">{campus.nameEn}</p>
+              </AdminCell>
+              <AdminCell label="รหัส">
+                <Badge variant="outline" className="font-mono">
+                  {campus.code}
+                </Badge>
+              </AdminCell>
+              <AdminCell label="ขอบเขตแผนที่">
+                <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 text-xs">
+                  <dt>จุดกึ่งกลาง</dt>
+                  <dd className="font-mono tabular-nums">
+                    {campus.centerLat}, {campus.centerLng}
+                  </dd>
+                  <dt>ละติจูด</dt>
+                  <dd className="font-mono tabular-nums">
+                    {campus.minLat} ถึง {campus.maxLat}
+                  </dd>
+                  <dt>ลองจิจูด</dt>
+                  <dd className="font-mono tabular-nums">
+                    {campus.minLng} ถึง {campus.maxLng}
+                  </dd>
+                  <dt>ซูมเริ่มต้น</dt>
+                  <dd className="font-mono tabular-nums">{campus.defaultZoom}</dd>
+                </dl>
+              </AdminCell>
+              <AdminCell label="สถานะ">
+                <AccountStatus active={campus.isActive} />
+              </AdminCell>
+              <AdminCell label="จัดการ">
+                <div className="flex flex-wrap gap-2">
+                  <CampusEditorDialog
+                    campus={campus}
+                    reload={reload}
+                    disabled={result.status === "loading"}
+                  />
+                  <CampusToggleDialog
+                    campus={campus}
+                    reload={reload}
+                    disabled={result.status === "loading"}
+                  />
+                </div>
+              </AdminCell>
+            </TableRow>
+          ))}
+        </AdminTable>
+      )}
+    </>
   );
 }

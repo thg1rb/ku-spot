@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
+import type { ReactNode } from "react";
 import { type PublicMasterData } from "@/lib/api/masterdata";
 import { ListFilter, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,15 +15,17 @@ import {
 } from "@/components/ui/sheet";
 import { Choice, labelOptions, namedOptions } from "@/components/shared/Controls";
 import { severityLabels, ticketStatusLabels } from "@/components/shared/Badges";
-import { type Filters } from "./useFeedFilters";
+import { type Filters, type useFeedFilters } from "./useFeedFilters";
 
 const anyOption = { value: "any", label: "ทั้งหมด" };
 
 function FilterFields({
+  campusControl,
   state,
   value,
   onChange,
 }: {
+  campusControl: ReactNode;
   state: PublicMasterData;
   value: Filters;
   onChange: (item: Filters) => void;
@@ -50,6 +52,7 @@ function FilterFields({
         ))}
       </fieldset>
       <div className="grid gap-3 min-[600px]:grid-cols-2 lg:grid-cols-3">
+        {campusControl}
         <Choice
           label="ระดับความรุนแรง"
           options={[anyOption, ...labelOptions(severityLabels)]}
@@ -102,6 +105,7 @@ function FilterFields({
 }
 
 export function FeedFilterBar({
+  campusControl,
   query,
   setQuery,
   setSelectedKey,
@@ -113,27 +117,20 @@ export function FeedFilterBar({
   filters,
   update,
   clear,
-}: {
-  query: string;
-  setQuery: Dispatch<SetStateAction<string>>;
-  setSelectedKey: (key: string | undefined) => void;
-  setPage: Dispatch<SetStateAction<number>>;
-  desktopFilters: boolean;
-  setDesktopFilters: Dispatch<SetStateAction<boolean>>;
-  count: number;
-  state: PublicMasterData;
-  filters: {
-    statuses: string[];
-    severity: string;
-    category: string;
-    department: string;
-    location: string;
-    from: string;
-    to: string;
-  };
-  update: (value: Filters) => void;
-  clear: () => void;
-}) {
+}: Pick<
+  ReturnType<typeof useFeedFilters>,
+  | "query"
+  | "setQuery"
+  | "setSelectedKey"
+  | "setPage"
+  | "desktopFilters"
+  | "setDesktopFilters"
+  | "count"
+  | "state"
+  | "filters"
+  | "update"
+  | "clear"
+> & { campusControl: ReactNode }) {
   return (
     <section className="campus-panel grid gap-4 p-3 sm:p-4" aria-label="ค้นหาและกรองรายการ">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
@@ -176,7 +173,12 @@ export function FeedFilterBar({
               <SheetDescription>รายการอัปเดตตามตัวกรองที่เลือก</SheetDescription>
             </SheetHeader>
             <div className="grid gap-4 px-4 pb-4">
-              <FilterFields state={state} value={filters} onChange={update} />
+              <FilterFields
+                campusControl={campusControl}
+                state={state}
+                value={filters}
+                onChange={update}
+              />
               <Button variant="outline" className="w-full" onClick={clear}>
                 ล้างตัวกรอง
               </Button>
@@ -186,7 +188,12 @@ export function FeedFilterBar({
       </div>
       {desktopFilters && (
         <div className="hidden gap-4 border-t border-border pt-4 md:grid">
-          <FilterFields state={state} value={filters} onChange={update} />
+          <FilterFields
+            campusControl={campusControl}
+            state={state}
+            value={filters}
+            onChange={update}
+          />
           <Button variant="outline" className="justify-self-start" onClick={clear}>
             ล้างตัวกรอง
           </Button>

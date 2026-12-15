@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { bangkhen, sriracha } from "./campus-fixtures";
+import { selectOption } from "./select-option";
+
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { LiveSessionProvider, useLiveSession } from "@/features/auth/LiveSession";
@@ -455,4 +458,29 @@ it("omits the public profile link and department lookup for an administrator", a
   await screen.findByText(admin.email);
   expect(screen.queryByRole("link", { name: "ดูโปรไฟล์ผู้ใช้งาน" })).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("replaces an inactive home campus through the settings panel", async () => {
+  const update = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string, options: RequestInit) => {
+      if (path === "/api/v1/me") return Response.json({ ...user, campusId: "bkn" });
+      if (path === "/api/v1/me/campus") {
+        update(JSON.parse(String(options.body)));
+        return Response.json({ ...user, campusId: "src" });
+      }
+      return Response.json({ campuses: [{ ...bangkhen, isActive: false }, sriracha] });
+    }),
+  );
+  render(
+    <LiveSessionProvider>
+      <ProfileSettingsScreen />
+    </LiveSessionProvider>,
+  );
+  await screen.findByText(/วิทยาเขตเดิมปิดใช้งานแล้ว/);
+  await selectOption(screen.getByRole("combobox", { name: "วิทยาเขตหลัก" }), sriracha.nameTh);
+  fireEvent.click(screen.getByRole("button", { name: "บันทึกวิทยาเขต" }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith({ campusId: "src" }));
+  await waitFor(() => expect(screen.queryByText(/วิทยาเขตเดิมปิดใช้งานแล้ว/)).toBeNull());
 });
