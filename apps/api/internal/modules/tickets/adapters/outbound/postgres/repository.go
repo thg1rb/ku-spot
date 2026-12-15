@@ -3,6 +3,8 @@ package postgres
 import (
 	"context"
 	"errors"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 	"time"
 
 	report "github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
@@ -18,6 +20,7 @@ type Repository struct{ db *database.Connection }
 func New(db *database.Connection) *Repository { return &Repository{db: db} }
 
 type ticketRow struct {
+	CampusID                                                  string
 	SeveritySnapshot                                          `gorm:"embedded"`
 	ID, TicketNumber, Title, Summary, CategoryID, ConfirmedBy string
 	Status                                                    domain.TicketStatus
@@ -48,7 +51,7 @@ func (r *Repository) Lock(ctx context.Context, id string) (domain.Ticket, error)
 		return domain.Ticket{}, err
 	}
 	return domain.Ticket{
-		ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
+		ID: row.ID, CampusID: row.CampusID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
 		Status: row.Status, CategoryID: row.CategoryID, Severity: row.Severity, SeverityAssessment: row.Assessment(row.Severity),
 		Location:    report.Location{ID: row.LocationID, Name: row.LocationName, DetailNote: row.LocationDetailNote, Lat: row.Lat, Lng: row.Lng},
 		ConfirmedBy: row.ConfirmedBy, ConfirmedAt: row.ConfirmedAt.UTC(), ReevaluationRevision: row.ReevaluationRevision,
@@ -73,6 +76,9 @@ func (r *Repository) Insert(ctx context.Context, t domain.Ticket) error {
 		"location_id": t.Location.ID, "location_name": t.Location.Name, "location_detail_note": t.Location.DetailNote,
 		"lat": t.Location.Lat, "lng": t.Location.Lng, "confirmed_by": t.ConfirmedBy,
 		"confirmed_at": t.ConfirmedAt, "created_at": t.CreatedAt, "updated_at": t.UpdatedAt,
+	}
+	if t.CampusID != "" {
+		values["campus_id"] = t.CampusID
 	}
 	if err := addSeveritySnapshot(values, t.SeverityAssessment); err != nil {
 		return err
@@ -117,9 +123,14 @@ func (r *Repository) Assignments(ctx context.Context, id string) ([]domain.Depar
 }
 
 func (r *Repository) AddAssignment(ctx context.Context, a domain.DepartmentAssignment) error {
-	return r.db.DB(ctx).Table("ticket_department_assignments").Create(map[string]any{
+	err := r.db.DB(ctx).Table("ticket_department_assignments").Create(map[string]any{
 		"ticket_id": a.TicketID, "department_id": a.DepartmentID, "assigned_by": a.AssignedBy, "assigned_at": a.AssignedAt,
 	}).Error
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.ConstraintName == "ticket_department_campus_check" {
+		return apperror.New(422, "CAMPUS_MISMATCH", "The department must belong to the ticket’s campus.")
+	}
+	return err
 }
 
 func (r *Repository) RemoveAssignments(ctx context.Context, id string, ids []string) error {

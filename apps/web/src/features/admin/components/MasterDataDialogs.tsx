@@ -29,7 +29,13 @@ import {
 import { Choice, ErrorNotice, labelOptions } from "@/components/shared/Controls";
 import { TextField } from "@/components/shared/FormControls";
 import { CampusMap } from "@/features/map";
-import type { CampusLocation, CampusLocationType, Category, Department } from "@/types/domain";
+import type {
+  Campus,
+  CampusLocation,
+  CampusLocationType,
+  Category,
+  Department,
+} from "@/types/domain";
 
 export type MasterAction =
   | { collection: "categories"; item: Category }
@@ -67,11 +73,13 @@ function masterAction(collection: Collection, item: Item): MasterAction {
 }
 
 export function ItemEditor({
+  campus,
   collection,
   item,
   saveItem,
   disabled,
 }: {
+  campus?: Campus;
   collection: Collection;
   item?: Item;
   saveItem: SaveItem;
@@ -89,7 +97,7 @@ export function ItemEditor({
   const heading = item ? `แก้ไข${noun}` : `เพิ่ม${noun}`;
   const detailsLabel = collection === "categories" ? "คำอธิบาย" : "ขอบเขตความรับผิดชอบ";
   const coordinates = { lat: Number(lat), lng: Number(lng) };
-  const { point, hasCoordinates } = validateCoordinates(lat, lng, coordinates);
+  const { point, hasCoordinates } = validateCoordinates(lat, lng, coordinates, campus);
 
   function save() {
     const trimmedName = trimUnicodeWhitespace(name);
@@ -106,13 +114,7 @@ export function ItemEditor({
     });
     if (message) return setError(message);
     const base = { id: item?.id ?? "", name: trimmedName, isActive: item?.isActive ?? true };
-    function buildPayload() {
-      if (collection === "locations") return { ...base, type, ...coordinates };
-      if (collection === "categories") return { ...base, description: trimmedDetails };
-      return { ...base, responsibilityScope: trimmedDetails };
-    }
-
-    const next = buildPayload();
+    const next = itemPayload(collection, base, trimmedDetails, { type, ...coordinates });
     void action.run(
       () => saveItem(masterAction(collection, next), item),
       (result) => {
@@ -145,6 +147,7 @@ export function ItemEditor({
     >
       <ItemEditorTrigger item={item} disabled={disabled} heading={heading} />
       <ItemEditorContent
+        campus={campus}
         heading={heading}
         item={item}
         noun={noun}
@@ -169,7 +172,19 @@ export function ItemEditor({
   );
 }
 
+function itemPayload(
+  collection: Collection,
+  base: Pick<Item, "id" | "name" | "isActive">,
+  details: string,
+  location: Pick<CampusLocation, "type" | "lat" | "lng">,
+) {
+  if (collection === "locations") return { ...base, ...location };
+  if (collection === "categories") return { ...base, description: details };
+  return { ...base, responsibilityScope: details };
+}
+
 type ItemEditorContentProps = {
+  campus?: Campus;
   heading: string;
   item: Item | undefined;
   noun: string;
@@ -199,6 +214,7 @@ type ItemEditorContentProps = {
 };
 
 function ItemEditorContent({
+  campus,
   heading,
   item,
   noun,
@@ -224,7 +240,7 @@ function ItemEditorContent({
       <DialogHeader>
         <DialogTitle>{heading}</DialogTitle>
         <DialogDescription>
-          {item ? item.name : `บันทึก${noun}สำหรับการทำงานในวิทยาเขตบางเขน`}
+          {item ? item.name : `บันทึก${noun}สำหรับการทำงานในวิทยาเขต`}
         </DialogDescription>
       </DialogHeader>
       <form
@@ -254,6 +270,7 @@ function ItemEditorContent({
               />
             </div>
             <CampusMap
+              campus={campus}
               point={point}
               onPoint={(point) => {
                 setLat(point.lat.toFixed(6));

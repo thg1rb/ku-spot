@@ -133,7 +133,7 @@ function LoginOverview() {
             </span>
           </div>
           <Badge variant="outline" data-tone="neutral" className="sm:ml-auto">
-            มหาวิทยาลัยเกษตรศาสตร์ · วิทยาเขตบางเขน
+            มหาวิทยาลัยเกษตรศาสตร์
           </Badge>
         </div>
 
@@ -142,7 +142,7 @@ function LoginOverview() {
             แจ้งปัญหาในวิทยาเขต ติดตามการแก้ไขได้ในที่เดียว
           </h2>
           <p className="max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-            แพลตฟอร์มรับแจ้ง คัดกรอง และติดตามผลการแก้ไขปัญหาทางกายภาพภายใน มก. บางเขน
+            แพลตฟอร์มรับแจ้ง คัดกรอง และติดตามผลการแก้ไขปัญหาทางกายภาพภายใน มหาวิทยาลัยเกษตรศาสตร์
             พร้อมเปิดเผยสถานะการทำงานอย่างโปร่งใส
           </p>
         </div>

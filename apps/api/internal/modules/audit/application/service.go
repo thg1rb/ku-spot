@@ -9,7 +9,7 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
 )
 
-type Filter struct{ EntityType, Action, ActorUserID string }
+type Filter struct{ EntityType, Action, ActorUserID, CampusID string }
 
 type Repository interface {
 	Insert(context.Context, domain.Entry) error
@@ -36,12 +36,24 @@ func (s *Service) Record(ctx context.Context, entry domain.Entry) error {
 	return s.repo.Insert(ctx, entry)
 }
 
-type AdminActor interface{ IsExclusiveAdmin() bool }
+type AdminActor interface {
+	IsExclusiveAdmin() bool
+	ManagedCampus() *string
+}
 
 func (s *Service) List(ctx context.Context, actor AdminActor, filter Filter, page pagination.Query) (pagination.Result[domain.Entry], error) {
-	if actor == nil || !actor.IsExclusiveAdmin() {
+	if actor == nil {
 		return pagination.Result[domain.Entry]{}, apperror.Forbidden
 	}
+	if campus := actor.ManagedCampus(); campus != nil {
+		if filter.CampusID != "" && filter.CampusID != *campus {
+			return pagination.Result[domain.Entry]{}, apperror.Forbidden
+		}
+		filter.CampusID = *campus
+	} else if !actor.IsExclusiveAdmin() {
+		return pagination.Result[domain.Entry]{}, apperror.Forbidden
+	}
+
 	items, total, err := s.repo.List(ctx, filter, page)
 	return pagination.New(page, items, total), err
 }

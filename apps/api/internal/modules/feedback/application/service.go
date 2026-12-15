@@ -3,7 +3,6 @@ package application
 import (
 	"context"
 	"errors"
-	"slices"
 
 	audit "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/feedback/domain"
@@ -104,7 +103,7 @@ func (s Service) Public(ctx context.Context, id string, actor *identity.User) (d
 	err := s.Store.Snapshot(ctx, func(tx context.Context) error {
 		var err error
 		aggregate, err = s.Store.Aggregate(tx, id)
-		if err != nil || actor == nil || !actor.IsActive || slices.Contains(actor.Roles, identity.Administrator) {
+		if err != nil || actor == nil || !actor.IsActive || actor.IsAnyAdmin() {
 			return err
 		}
 		eligible, err := s.Store.IsConfirmedReporter(tx, id, actor.ID)

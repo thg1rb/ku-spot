@@ -426,7 +426,7 @@ it("rejects whitespace coordinates and creates a live location with a valid map 
   );
   fireEvent.click(save);
   expect(editor.getByRole("alert").textContent).toContain("กรุณาระบุละติจูดและลองจิจูดเป็นตัวเลข");
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch.mock.calls.some(([, options]) => options?.method === "POST")).toBe(false);
 
   fireEvent.change(lat, { target: { value: String(item.lat) } });
   fireEvent.change(lng, { target: { value: String(item.lng) } });

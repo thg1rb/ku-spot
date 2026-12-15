@@ -19,6 +19,7 @@ type entryResponse struct {
 	ActorUserID  *string        `json:"actorUserId"`
 	ActorRoles   []string       `json:"actorRoles"`
 	DepartmentID *string        `json:"departmentId"`
+	CampusID     *string        `json:"campusId"`
 	Details      map[string]any `json:"details"`
 	CreatedAt    time.Time      `json:"createdAt"`
 }
@@ -29,18 +30,9 @@ func List(service *application.Service, actor func(fiber.Ctx) application.AdminA
 		if err != nil {
 			return err
 		}
-		filter := application.Filter{
-			EntityType: c.Query("entityType"), Action: c.Query("action"), ActorUserID: c.Query("actorUserId"),
-		}
-		if filter.EntityType != "" && !domain.ValidEntityType(filter.EntityType) {
-			return apperror.Invalid
-		}
-		if filter.ActorUserID != "" {
-			id, err := uuid.Parse(filter.ActorUserID)
-			if err != nil {
-				return apperror.Invalid
-			}
-			filter.ActorUserID = id.String()
+		filter, err := parseFilter(c)
+		if err != nil {
+			return err
 		}
 		result, err := service.List(c.Context(), actor(c), filter, page)
 		if err != nil {
@@ -52,4 +44,28 @@ func List(service *application.Service, actor func(fiber.Ctx) application.AdminA
 		}
 		return c.JSON(pagination.Result[entryResponse]{Items: items, Pagination: result.Pagination})
 	}
+}
+
+func parseFilter(c fiber.Ctx) (application.Filter, error) {
+	filter := application.Filter{
+		EntityType: c.Query("entityType"), Action: c.Query("action"), ActorUserID: c.Query("actorUserId"),
+	}
+	if filter.EntityType != "" && !domain.ValidEntityType(filter.EntityType) {
+		return filter, apperror.Invalid
+	}
+	if raw := c.Query("campusId"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return filter, apperror.Invalid
+		}
+		filter.CampusID = id.String()
+	}
+	if filter.ActorUserID != "" {
+		id, err := uuid.Parse(filter.ActorUserID)
+		if err != nil {
+			return filter, apperror.Invalid
+		}
+		filter.ActorUserID = id.String()
+	}
+	return filter, nil
 }

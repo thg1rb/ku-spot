@@ -16,6 +16,8 @@ import (
 )
 
 type MergeTicketContext struct {
+	CampusID      string
+	CampusName    string
 	ID            string
 	TicketNumber  string
 	Title         string
@@ -155,6 +157,9 @@ func (s *Service) PreviewMerge(ctx context.Context, actor identity.User, in Prev
 		return MergeTicketsPreview{}, err
 	}
 
+	if source.CampusID != target.CampusID {
+		return MergeTicketsPreview{}, CampusMismatch
+	}
 	normalizedCats := normalizeSynthesisCategories(activeCats)
 	normalizedDepts := normalizeActiveDepartmentsList(activeDepts)
 
@@ -282,6 +287,9 @@ func (s *Service) lockMergePair(ctx context.Context, actorID, sourceID, targetID
 		source, target = secondTicket, firstTicket
 	}
 
+	if source.CampusID != target.CampusID {
+		return source, target, CampusMismatch
+	}
 	return source, target, nil
 }
 

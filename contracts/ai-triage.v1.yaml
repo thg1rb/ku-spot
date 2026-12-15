@@ -336,6 +336,17 @@ components:
       type: object
       required: [title, description]
       properties:
+        campus_name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 200
+          description: Incident campus name for local context
+        departments:
+          type: array
+          items:
+            $ref: "#/components/schemas/DepartmentOption"
+          maxItems: 50
+          description: Active department context for the incident campus
         domain:
           type: string
           minLength: 1
@@ -585,6 +596,11 @@ components:
       type: object
       required: [item]
       properties:
+        campus_name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 200
+          description: Incident campus name for local context
         domain:
           type: string
           minLength: 1
@@ -855,6 +871,11 @@ components:
       type: object
       required: [reports]
       properties:
+        campus_name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 200
+          description: Incident campus name for local context
         domain:
           type: string
           minLength: 1
@@ -1038,6 +1059,11 @@ components:
       type: object
       required: [target_ticket, source_ticket]
       properties:
+        campus_name:
+          type: [string, "null"]
+          minLength: 1
+          maxLength: 200
+          description: Incident campus name for local context
         domain:
           type: string
           minLength: 1

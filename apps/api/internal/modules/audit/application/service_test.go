@@ -24,6 +24,7 @@ func (r *auditTestRepo) List(context.Context, Filter, pagination.Query) ([]domai
 
 type auditTestActor bool
 
+func (auditTestActor) ManagedCampus() *string   { return nil }
 func (a auditTestActor) IsExclusiveAdmin() bool { return bool(a) }
 func TestAuditAccessAndClock(t *testing.T) {
 	repo := &auditTestRepo{}

@@ -17,10 +17,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { SeverityBadge, StatusBadge } from "@/components/shared/Badges";
 import { PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
-import { CampusMap } from "@/features/map";
+import { IncidentMap } from "@/features/map/components/IncidentMap";
 import { CategoryBadge } from "@/features/public-feed";
 import { ReportPreview } from "@/features/reports";
-import { isActiveTicket, isExclusiveAdmin } from "@/lib/domain/permissions";
+import { isActiveTicket, isAnyAdmin } from "@/lib/domain/permissions";
 import { formatDuration, formatThaiDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useLiveSession } from "@/features/auth/LiveSession";
@@ -133,7 +133,7 @@ function TicketContent({
               <MapPin size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
               <span>{ticket.location.locationName}</span>
             </h3>
-            <CampusMap point={ticket.location} />
+            <IncidentMap campusId={ticket.campusId} point={ticket.location} />
           </section>
           <section className="grid gap-3">
             <h2 className="text-base font-semibold">รายงานที่ยืนยันแล้ว ({reports.length})</h2>
@@ -226,7 +226,7 @@ function TicketOverview({
   const marked = affected?.marked ?? ticket.viewerHasMarkedAffected;
   const count = affected?.affectedCount ?? ticket.affectedCount;
   const active = isActiveTicket(ticket.status);
-  const admin = isExclusiveAdmin(user);
+  const admin = isAnyAdmin(user);
   const addReport = `/reports/new?targetTicketNumber=${encodeURIComponent(ticket.ticketNumber)}`;
   return (
     <header className="overflow-hidden rounded-lg border border-border border-l-4 border-l-primary bg-card">
@@ -314,6 +314,9 @@ function TicketHeading({
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge status={ticket.status} />
+            {ticket.campusName && (
+              <span className="rounded-md border px-1.5 py-0.5 text-xs">{ticket.campusName}</span>
+            )}
             <SeverityBadge level={ticket.severity} />
             <CategoryBadge categoryId={ticket.categoryId} name={ticket.categoryName} />
           </div>

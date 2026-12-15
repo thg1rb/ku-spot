@@ -28,9 +28,16 @@ export type DepartmentAnalytics = {
 };
 
 export type AnalyticsPeriod = "all" | "7d" | "30d";
-type Filters = { period?: AnalyticsPeriod; departmentQ?: string };
+type Filters = { campusId?: string; period?: AnalyticsPeriod; departmentQ?: string };
 
 export type AdminAnalytics = {
+  campuses?: {
+    campusId: string;
+    name: string;
+    ticketCount: number;
+    reportCount: number;
+    affectedUserCount: number;
+  }[];
   period: AnalyticsPeriod;
   summary: Summary;
   timeMetrics: {

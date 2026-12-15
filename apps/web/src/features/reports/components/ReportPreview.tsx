@@ -28,6 +28,9 @@ export function ReportPreview({ report, username }: { report: Preview; username?
               {report.aiGeneratedTitle || report.title || report.reportNumber}
             </span>
           </Link>
+          {report.campusName && (
+            <p className="text-xs font-medium text-muted-foreground">{report.campusName}</p>
+          )}
           <p className="text-xs text-muted-foreground tabular-nums">
             {username ? `@${username} · ` : ""}
             {formatThaiDateTime(report.submittedAt)}

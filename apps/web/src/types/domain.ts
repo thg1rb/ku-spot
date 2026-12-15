@@ -1,5 +1,6 @@
 import { type SeverityDetails } from "@/lib/domain/severity";
-export type Role = "REPORTER" | "REVIEWER" | "DEPARTMENT_STAFF" | "ADMINISTRATOR";
+export type Role =
+  "REPORTER" | "REVIEWER" | "DEPARTMENT_STAFF" | "CAMPUS_ADMINISTRATOR" | "ADMINISTRATOR";
 
 export type ReportStatus = "DRAFT" | "PENDING_REVIEW" | "CONFIRMED" | "REJECTED" | "CANCELLED";
 
@@ -80,6 +81,7 @@ export interface Category {
 }
 
 export interface Department {
+  campusId?: string;
   id: string;
   name: string;
   responsibilityScope: string;
@@ -89,7 +91,23 @@ export interface Department {
 export type CampusLocationType =
   "BUILDING" | "COMMON_AREA" | "ROAD" | "ACTIVITY_PLAZA" | "SERVICE_POINT" | "LANDMARK";
 
+export interface Campus {
+  id: string;
+  code: string;
+  nameTh: string;
+  nameEn: string;
+  centerLat: number;
+  centerLng: number;
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+  defaultZoom: number;
+  isActive: boolean;
+}
+
 export interface CampusLocation {
+  campusId?: string;
   id: string;
   name: string;
   type: CampusLocationType;
@@ -145,6 +163,8 @@ export interface AIAnalysisRun {
 }
 
 export interface Report {
+  campusId?: string;
+  campusName?: string;
   id: string; // Internal primary key
   readonly reportNumber: string | null; // Assigned on first submission
   reporterId: string;

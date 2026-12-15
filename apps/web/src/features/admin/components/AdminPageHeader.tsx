@@ -10,7 +10,7 @@ export function AdminHeading({ title, description }: { title: string; descriptio
     <div className="grid min-w-0 gap-1.5">
       <p className="flex items-start gap-1.5 text-xs leading-relaxed font-semibold text-primary">
         <ShieldCheck size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-        ผู้ดูแลระบบ · มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน
+        ผู้ดูแลระบบ · มหาวิทยาลัยเกษตรศาสตร์
       </p>
       <h1 className="text-2xl leading-snug font-semibold tracking-tight sm:text-[1.75rem]">
         {title}

@@ -233,7 +233,7 @@ Every use case in this section has actor **Authenticated User (@ku.th)** and req
 * **`UC-PUB-003` — View Ticket Detail:** Shows core Ticket fields, Responsible Departments, linked Confirmed Reports (thumbnail + AI Report Title), Report Count, Affected Count, Public Activity Timeline, Resolution Info, and Aggregate Feedback Rating. Excludes Additional Information Thread (`BR-PUB-010`).
 * **`UC-PUB-004` — View Public Report Detail:** For `CONFIRMED` Reports only — shows Reporter's current Username, Description, EXIF-stripped Images, and Location.
 * **`UC-PUB-005` — View Reporter Public Profile:** Shows Username and public (`CONFIRMED`) Report history; excludes all private SSO/PII attributes (`BR-AUTH-010`).
-* **`UC-MAP-001` — View Tickets on Campus Map:** Displays Public Tickets as interactive map markers within KU Bangkhen; clicking a marker opens Ticket summary/detail.
+* **`UC-MAP-001` — View Tickets on Campus Map:** Displays Public Tickets as interactive map markers within the selected campus; clicking a marker opens Ticket summary/detail.
 
 ---
 
@@ -278,7 +278,7 @@ Every use case in this section has actor **Authenticated User (@ku.th)** and req
 * **`UC-ADM-001` — Manage Users / Roles / Permissions:** Manage account status, roles, and permissions while strictly enforcing Exclusive Administrator (`BR-ROLE-002`) and max-1-Department per Staff (`BR-ROLE-003`). Admin cannot operate on Tickets.
 * **`UC-ADM-002` — Manage Categories:** Add, edit, or soft-disable Categories (disabled categories cannot be assigned to new Reports/Tickets but remain readable on historical records).
 * **`UC-ADM-003` — Manage Departments:** Add, edit, or soft-disable Departments; define responsibility scope; manage staff assignment (max 1 department per user).
-* **`UC-ADM-004` — Manage Campus Locations:** Add, edit, or soft-disable KU Bangkhen master locations (Buildings, Common Areas, Roads, Activity Plazas, Service Points, Landmarks) with coordinates.
+* **`UC-ADM-004` — Manage Campus Locations:** Add, edit, or soft-disable campus-scoped master locations (Buildings, Common Areas, Roads, Activity Plazas, Service Points, Landmarks) with coordinates.
 * **`UC-ADM-005` — View System Analytics:** System-wide dashboard separating Tickets, Reports, Affected Users, Review Time, Resolution Time, Total Lead Time, Overall Satisfaction with sample counts, anonymous dissatisfaction reasons for the selected period, and per-Department Performance.
 * **`UC-ADM-006` — Configure Triage LLM Model:** Exclusive Administrator selects the active Triage LLM model from the server-configured Gemini allowlist (`GET`/`PATCH /api/v1/admin/ai-settings/model`), audited via `audit_logs`, while the embedding model remains locked (`ADR 0029`).
 * **`UC-DEP-004` — View Department Analytics:** Department Staff view Ticket Count, Active/Resolved breakdown, Average Resolution Time, Overall Satisfaction with sample counts, anonymous dissatisfaction reasons, and linked Report Count scoped strictly to their own Department.
@@ -315,3 +315,10 @@ Ticket Candidate (Unpublished)
                                           └──────────▶ RESOLVED ◀──────┘
                                                      [Sole Final]
 ```
+
+## Campus selection and administration
+
+- At first login, require non-Admins with no home campus to choose an active one. Profile Settings lets them change it. A disabled home campus falls back to an active campus and prompts a profile update.
+- Public Feed defaults to the home campus and offers All Campuses. The campus map displays one campus at a time. My Reports and public reporter history show all campuses and support filtering. Campus badges identify incident records.
+- New Report defaults to the active home campus, or the ticket’s campus for Report this issue too. Switching clears the preset, map pin and target hint. Pending edits require a new location and retain optimistic locking. Duplicate Final Report to Draft falls back from a disabled campus to the active home campus or first active campus and clears location fields.
+- Review, Department Work, and private threads retain existing role and participation restrictions. Reviewer workspaces include only assigned campuses. A Campus Administrator may manage their campus’s locations, departments, Reviewer memberships, and Department Staff assignments, and see its analytics and audit. Campus management remains a Global Administrator responsibility.

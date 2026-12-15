@@ -40,9 +40,9 @@ func registerIdentity(app *fiber.App, db *database.Connection, settings config.A
 	handler := identityHTTP.New(identityService, provider, settings, clock)
 	api := app.Group("/api/v1")
 	handler.Register(api)
-	masterService := master.New(masterDB.Categories(db), masterDB.Departments(db), masterDB.Locations(db), db, auditService)
+	masterService := master.New(masterDB.Categories(db), masterDB.Departments(db), masterDB.Locations(db), masterDB.Campuses(db), db, auditService)
 	masterHTTP.Register(api, masterService, handler)
-	api.Get("/admin/audit-logs", handler.OptionalAuth, identityHTTP.RequireExclusiveAdmin, auditHTTP.List(auditService, func(c fiber.Ctx) audit.AdminActor {
+	api.Get("/admin/audit-logs", handler.OptionalAuth, identityHTTP.RequireAnyAdmin, auditHTTP.List(auditService, func(c fiber.Ctx) audit.AdminActor {
 		actor, _ := identityHTTP.Actor(c)
 		return actor
 	}))
@@ -76,6 +76,10 @@ func registerReports(
 	repo := reportDB.New(db)
 	ticketRepo := ticketDB.New(db)
 	masterData := reportMasterData{masterService}
+	if adapter, ok := rephraser.(reportAI); ok {
+		adapter.taxonomy = masterData
+		rephraser = adapter
+	}
 	service := media.New(mediaDB.New(db), store, db, reportVisibility{repo}, clock)
 	mediaAdapter := reportMedia{service}
 	var triage reports.TriageHook
@@ -83,6 +87,7 @@ func registerReports(
 		triage = reports.NewTriageRunner(repo, analyzer, masterData, masterData, reverseGeocoder, mediaAdapter, recorder, clock)
 	}
 	reportService := reports.New(repo, db, mediaAdapter, masterData, numbers, recorder, triage, rephraser, reverseGeocoder, clock, tickets.ActiveTickets{Lookup: ticketRepo})
+	reportService.SetCampusLookup(masterService)
 	api := app.Group("/api/v1")
 	mediaHTTP.Register(api, service, auth)
 	reportHTTP.Register(api, reportService, auth)

@@ -104,7 +104,14 @@ func registerPublicDetails(router fiber.Router, s *app.Service, h *auth.Handler)
 		if err != nil {
 			return err
 		}
-		result, err := read.PublicProfile(c.Context(), name, page)
+		campusID := c.Query("campusId")
+		if campusID != "" {
+			campusID, err = parseID(campusID)
+			if err != nil {
+				return err
+			}
+		}
+		result, err := read.PublicProfile(c.Context(), name, campusID, page)
 		return respond(c, 200, result, err)
 	})
 }
@@ -180,6 +187,7 @@ func parseListIDs(c fiber.Ctx, filter *app.Filter, public bool) error {
 	ids := map[string]*string{"categoryId": &filter.CategoryID, "locationId": &filter.LocationID}
 	if public {
 		ids["departmentId"] = &filter.DepartmentID
+		ids["campusId"] = &filter.CampusID
 	}
 	for key, value := range ids {
 		if raw := c.Query(key); raw != "" {

@@ -51,7 +51,8 @@ func (p *reviewPorts) WithTx(ctx context.Context, run func(context.Context) erro
 func (p *reviewPorts) Find(context.Context, string, bool) (report.Report, error) {
 	return p.report, nil
 }
-func (p *reviewPorts) Lock(context.Context, string) (ticket.Ticket, error) { return p.ticket, nil }
+func (p *reviewPorts) Lock(context.Context, string) (ticket.Ticket, error)       { return p.ticket, nil }
+func (p *reviewPorts) RequireTicketCampus(context.Context, string, string) error { return nil }
 func (p *reviewPorts) ConfirmedReporterIDs(context.Context, string) ([]string, error) {
 	return p.reporterIDs, nil
 }
@@ -353,7 +354,7 @@ type stubReviewMatcher struct {
 	err        error
 }
 
-func (m *stubReviewMatcher) ListActiveMatchCandidates(context.Context) ([]report.ActiveTicketCandidate, error) {
+func (m *stubReviewMatcher) ListActiveMatchCandidates(context.Context, string) ([]report.ActiveTicketCandidate, error) {
 	m.calls++
 	return m.candidates, m.err
 }

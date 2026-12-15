@@ -18,6 +18,8 @@ import (
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 )
 
+var CampusMismatch = apperror.New(422, "CAMPUS_MISMATCH", "The selected records must belong to the same campus.")
+
 type TicketStore interface {
 	Lock(context.Context, string) (ticket.Ticket, error)
 	Insert(context.Context, ticket.Ticket) error
@@ -54,7 +56,7 @@ type TicketEmbedHook interface {
 }
 
 type ActiveTicketMatcher interface {
-	ListActiveMatchCandidates(ctx context.Context) ([]report.ActiveTicketCandidate, error)
+	ListActiveMatchCandidates(ctx context.Context, campusID string) ([]report.ActiveTicketCandidate, error)
 }
 
 type NoopHooks struct{}
@@ -111,7 +113,7 @@ func authorize(actor identity.User) error {
 	switch {
 	case !actor.IsActive || actor.ID == "":
 		return apperror.Unauthenticated
-	case slices.Contains(actor.Roles, identity.Administrator):
+	case actor.IsAnyAdmin():
 		return report.ErrAdmin
 	case !slices.Contains(actor.Roles, identity.Reviewer):
 		return apperror.Forbidden
@@ -223,6 +225,9 @@ func (s *Service) checkTicket(ctx context.Context, id, actorID string) (ticket.T
 }
 
 func (s *Service) checkTicketSoD(ctx context.Context, ticketID, actorID string) error {
+	if err := s.queries.RequireTicketCampus(ctx, ticketID, actorID); err != nil {
+		return err
+	}
 	ids, err := s.queries.ConfirmedReporterIDs(ctx, ticketID)
 	if err != nil {
 		return err
@@ -341,7 +346,7 @@ func (s *Service) recomputeLatestMatch(ctx context.Context, reportID string, pen
 }
 
 func (s *Service) createConfirmedTicket(
-	ctx context.Context, actorID string, location report.Location, input Confirmation, title, summary string, now time.Time,
+	ctx context.Context, actorID, campusID string, location report.Location, input Confirmation, title, summary string, now time.Time,
 ) (ticket.Ticket, error) {
 	title, err := domain.RequiredText(title, 200)
 	if err != nil {
@@ -355,7 +360,7 @@ func (s *Service) createConfirmedTicket(
 	if err != nil {
 		return ticket.Ticket{}, err
 	}
-	t := ticket.Ticket{ID: uuid.NewString(), TicketNumber: number, Title: title, Summary: summary,
+	t := ticket.Ticket{ID: uuid.NewString(), CampusID: campusID, TicketNumber: number, Title: title, Summary: summary,
 		Status: ticket.Confirmed, CategoryID: input.CategoryID, Location: location,
 		ConfirmedBy: actorID, ConfirmedAt: now, CreatedAt: now, UpdatedAt: now}
 	t.SetSeverity(input.assessment)
@@ -442,6 +447,9 @@ func (s *Service) Reject(ctx context.Context, actor identity.User, id string, ex
 		r, err := s.reports.Find(tx, id, true)
 		if err != nil {
 			return err
+		}
+		if r.CampusID != "" && !actor.CanReviewCampus(r.CampusID) {
+			return apperror.Forbidden
 		}
 		if err := domain.CheckPending(actor.ID, r, expected); err != nil {
 			return err
@@ -710,6 +718,12 @@ func (s *Service) confirmLockedReport(
 	if err != nil {
 		return err
 	}
+	if r.CampusID != "" && !actor.CanReviewCampus(r.CampusID) {
+		return apperror.Forbidden
+	}
+	if target != "" && t.CampusID != r.CampusID {
+		return CampusMismatch
+	}
 	if err := domain.CheckPending(actor.ID, r, input.ExpectedVersion); err != nil {
 		return err
 	}
@@ -752,7 +766,7 @@ func (s *Service) confirmationActivity(
 		reportNumber = *r.ReportNumber
 	}
 	if target == "" {
-		*t, err = s.createConfirmedTicket(tx, actor.ID, r.Location, input, title, summary, now)
+		*t, err = s.createConfirmedTicket(tx, actor.ID, r.CampusID, r.Location, input, title, summary, now)
 		if err != nil {
 			return ticket.PublicActivityEvent{}, err
 		}

@@ -37,6 +37,7 @@ var (
 )
 
 type Ticket struct {
+	CampusID             string
 	ID                   string
 	TicketNumber         string
 	Title                string

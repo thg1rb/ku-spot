@@ -30,7 +30,7 @@
     <td valign="middle">
       <table role="presentation" cellpadding="0" cellspacing="0"><tr>
         <td aria-hidden="true" width="24" valign="middle"><span style="display:block;width:24px;height:24px;text-align:center;background-color:#006B54;color:#FFFFFF;border-radius:6px;font-size:10px;font-weight:700;line-height:24px;">KU</span></td>
-        <td style="padding-left:9px;"><strong lang="en" style="display:block;font-size:16px;line-height:1.4;">KU Spot</strong><span style="font-size:12px;color:#525C56;">ม.เกษตรศาสตร์ บางเขน</span></td>
+        <td style="padding-left:9px;"><strong lang="en" style="display:block;font-size:16px;line-height:1.4;">KU Spot</strong><span style="font-size:12px;color:#525C56;">ม.เกษตรศาสตร์{{if .CampusName}} · {{.CampusName}}{{end}}</span></td>
       </tr></table>
     </td>
     {{if .Reference}}<td class="brand-reference" align="right" valign="middle" style="padding-left:8px;"><span style="display:inline-block;padding:3px 7px;background-color:#F4F5F2;border-radius:4px;white-space:nowrap;">{{template "number" .Reference}}</span></td>{{end}}
@@ -140,7 +140,7 @@
   <div>หากปุ่มด้านบนไม่ทำงาน สามารถคัดลอกลิงก์นี้ไปเปิดในเบราว์เซอร์:</div>
   <div style="margin:2px 0 12px;word-break:break-all;overflow-wrap:anywhere;"><a href="{{.CTAURL}}" style="font-size:11px;color:#6B756F;">{{.CTAURL}}</a></div>
   <div style="padding-top:12px;border-top:1px solid #EAECE8;">อีเมลแจ้งเตือนอัตโนมัติจาก <a href="{{.BaseURL}}" style="color:#525C56;">KU Spot</a> · กรุณาอย่าตอบกลับอีเมลนี้</div>
-  <div>มหาวิทยาลัยเกษตรศาสตร์ บางเขน · <span lang="en">Kasetsart University Bangkhen Campus</span></div>
+  <div>มหาวิทยาลัยเกษตรศาสตร์{{if .CampusName}} · {{.CampusName}}{{end}} · <span lang="en">Kasetsart University</span></div>
 </td></tr>
 </table>
 {{outlookClose}}

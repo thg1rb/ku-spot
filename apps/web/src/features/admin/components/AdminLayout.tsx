@@ -6,7 +6,7 @@ import { useLiveSession } from "@/features/auth/LiveSession";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { AccessNotice, ErrorNotice, PageFrame } from "@/components/shared/Controls";
-import { isExclusiveAdmin } from "@/lib/domain/permissions";
+import { isExclusiveAdmin, isCampusAdmin } from "@/lib/domain/permissions";
 
 export function AdminLayout({ children }: { children: ReactNode }) {
   const { session, refresh } = useLiveSession();
@@ -29,6 +29,14 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         <Button onClick={() => void refresh()}>ลองอีกครั้ง</Button>
       </PageFrame>
     );
-  if (!isExclusiveAdmin(user)) return <AccessNotice loggedIn={!!user} path={path} />;
+  if (!isExclusiveAdmin(user) && !allowedCampusAdminPath(user, path))
+    return <AccessNotice loggedIn={!!user} path={path} />;
   return <PageFrame wide>{children}</PageFrame>;
+}
+
+function allowedCampusAdminPath(user: Parameters<typeof isCampusAdmin>[0], path: string) {
+  return (
+    isCampusAdmin(user) &&
+    ["/admin", "/admin/users", "/admin/departments", "/admin/locations"].includes(path)
+  );
 }

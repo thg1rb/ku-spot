@@ -16,6 +16,7 @@ type Category struct {
 }
 
 type Department struct {
+	CampusID            string
 	ID                  string
 	Name                string
 	ResponsibilityScope string
@@ -24,6 +25,7 @@ type Department struct {
 }
 
 type CampusLocation struct {
+	CampusID string
 	ID       string
 	Name     string
 	Type     LocationType
@@ -57,7 +59,7 @@ var (
 	ErrDetails                = errors.New("description or scope is too long or contains a NUL character")
 	ErrNameTaken              = errors.New("name is already taken")
 	ErrLocationType           = errors.New("invalid campus location type")
-	ErrCoordinatesOutOfBounds = errors.New("coordinates must be within KU Bangkhen")
+	ErrCoordinatesOutOfBounds = errors.New("coordinates must be within the selected campus")
 	ErrNotFound               = errors.New("master data record was not found")
 )
 
@@ -104,8 +106,7 @@ func (l *CampusLocation) Normalize() error {
 	if !l.Type.Valid() {
 		return ErrLocationType
 	}
-	if math.IsNaN(l.Lat) || math.IsNaN(l.Lng) || l.Lat < 13.839 || l.Lat > 13.858 ||
-		l.Lng < 100.557 || l.Lng > 100.580 {
+	if math.IsNaN(l.Lat) || math.IsNaN(l.Lng) || l.Lat < -90 || l.Lat > 90 || l.Lng < -180 || l.Lng > 180 {
 		return ErrCoordinatesOutOfBounds
 	}
 	return nil

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"github.com/jackc/pgx/v5/pgconn"
 	"time"
 
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/application"
@@ -18,6 +19,8 @@ type Repository struct{ db *database.Connection }
 func New(db *database.Connection) *Repository { return &Repository{db: db} }
 
 type row struct {
+	CampusName                                                                                     string
+	CampusID                                                                                       string
 	ID, ReporterID                                                                                 string
 	ReportNumber                                                                                   *string
 	Status                                                                                         domain.Status
@@ -31,7 +34,7 @@ type row struct {
 }
 
 func (r row) report() domain.Report {
-	return domain.Report{ID: r.ID, ReporterID: r.ReporterID, ReportNumber: r.ReportNumber, Status: r.Status,
+	return domain.Report{ID: r.ID, CampusID: r.CampusID, CampusName: r.CampusName, ReporterID: r.ReporterID, ReportNumber: r.ReportNumber, Status: r.Status,
 		Version: r.Version, Title: r.Title, Description: r.Description, Location: domain.Location{ID: r.LocationID, Name: r.LocationName, DetailNote: r.LocationDetailNote, Lat: r.Lat, Lng: r.Lng},
 		AIGeneratedTitle: r.AIGeneratedTitle, RequestedTargetTicketID: r.RequestedTargetTicketID,
 		TicketID: r.TicketID, TicketNumber: r.TicketNumber, RejectionReason: r.RejectionReason, ReviewedBy: r.ReviewedBy, ReviewedAt: r.ReviewedAt,
@@ -41,22 +44,41 @@ func (r row) report() domain.Report {
 func (r *Repository) query(ctx context.Context) *gorm.DB { return r.db.DB(ctx).Table("reports") }
 
 func (r *Repository) Insert(ctx context.Context, report domain.Report) error {
-	return r.query(ctx).Create(map[string]any{
+	values := map[string]any{
 		"id": report.ID, "reporter_id": report.ReporterID, "report_number": report.ReportNumber,
 		"status": report.Status, "version": report.Version, "title": report.Title, "description": report.Description,
 		"location_id": report.Location.ID, "location_name": report.Location.Name, "location_detail_note": report.Location.DetailNote,
 		"lat": report.Location.Lat, "lng": report.Location.Lng, "created_at": report.CreatedAt,
 		"updated_at": report.UpdatedAt, "submitted_at": report.SubmittedAt, "requested_target_ticket_id": report.RequestedTargetTicketID,
-	}).Error
+	}
+	if report.CampusID != "" {
+		values["campus_id"] = report.CampusID
+	}
+	return reportWriteError(r.query(ctx).Create(values).Error)
 }
 
 func (r *Repository) Update(ctx context.Context, report domain.Report) error {
-	return r.query(ctx).Where("id = ?", report.ID).Updates(map[string]any{
+	values := map[string]any{
 		"report_number": report.ReportNumber, "status": report.Status, "version": report.Version, "title": report.Title, "description": report.Description,
 		"location_id": report.Location.ID, "location_name": report.Location.Name, "location_detail_note": report.Location.DetailNote,
 		"lat": report.Location.Lat, "lng": report.Location.Lng, "updated_at": report.UpdatedAt,
 		"submitted_at": report.SubmittedAt, "cancelled_at": report.CancelledAt, "requested_target_ticket_id": report.RequestedTargetTicketID,
-	}).Error
+	}
+	if report.CampusID != "" {
+		values["campus_id"] = report.CampusID
+	}
+	return reportWriteError(r.query(ctx).Where("id = ?", report.ID).Updates(values).Error)
+}
+
+func reportWriteError(err error) error {
+	var e *pgconn.PgError
+	if errors.As(err, &e) {
+		switch e.ConstraintName {
+		case "reports_campus_location_fk", "reports_campus_hint_fk":
+			return domain.ErrCampusMismatch
+		}
+	}
+	return err
 }
 
 func (r *Repository) Find(ctx context.Context, id string, lock bool) (domain.Report, error) {
@@ -66,7 +88,7 @@ func (r *Repository) Find(ctx context.Context, id string, lock bool) (domain.Rep
 		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
 	if !lock {
-		query = query.Select("reports.*, (SELECT ticket_number FROM tickets WHERE tickets.id = reports.ticket_id) AS ticket_number")
+		query = query.Select("reports.*, (SELECT name_th FROM campuses WHERE campuses.id = reports.campus_id) AS campus_name, (SELECT ticket_number FROM tickets WHERE tickets.id = reports.ticket_id) AS ticket_number")
 	}
 	err := query.Take(&record).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -77,6 +99,9 @@ func (r *Repository) Find(ctx context.Context, id string, lock bool) (domain.Rep
 
 func (r *Repository) List(ctx context.Context, owner string, filter application.Filter, page pagination.Query) ([]domain.Report, int64, error) {
 	query := r.query(ctx).Where("reporter_id = ?", owner)
+	if filter.CampusID != "" {
+		query = query.Where("campus_id = ?", filter.CampusID)
+	}
 	if filter.Status != "" {
 		query = query.Where("status = ?", filter.Status)
 	}
@@ -91,7 +116,7 @@ func (r *Repository) List(ctx context.Context, owner string, filter application.
 		return nil, 0, err
 	}
 	var rows []row
-	if err := query.Select("reports.*, (SELECT ticket_number FROM tickets WHERE tickets.id = reports.ticket_id) AS ticket_number").Order("updated_at DESC, id DESC").Limit(page.Size).Offset(page.Offset()).Find(&rows).Error; err != nil {
+	if err := query.Select("reports.*, (SELECT name_th FROM campuses WHERE campuses.id = reports.campus_id) AS campus_name, (SELECT ticket_number FROM tickets WHERE tickets.id = reports.ticket_id) AS ticket_number").Order("updated_at DESC, id DESC").Limit(page.Size).Offset(page.Offset()).Find(&rows).Error; err != nil {
 		return nil, 0, err
 	}
 	items := make([]domain.Report, 0, len(rows))

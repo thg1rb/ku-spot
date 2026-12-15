@@ -81,7 +81,7 @@ func authenticated(actor identity.User) error {
 	if !actor.IsActive || actor.ID == "" {
 		return apperror.Unauthenticated
 	}
-	if slices.Contains(actor.Roles, identity.Administrator) {
+	if actor.IsAnyAdmin() {
 		return report.ErrAdmin
 	}
 	return nil
@@ -165,7 +165,7 @@ func (s *Service) PublicDetail(ctx context.Context, viewer *identity.User, numbe
 }
 
 func (s *Service) setPublicViewerCapabilities(ctx context.Context, viewer *identity.User, t TicketDetail, result *PublicDetail) error {
-	reviewer := slices.Contains(viewer.Roles, identity.Reviewer)
+	reviewer := viewer.CanReviewCampus(t.CampusID) || (t.CampusID == "" && slices.Contains(viewer.Roles, identity.Reviewer))
 	assigned := staff(*viewer) == nil && slices.ContainsFunc(t.Departments, func(d Department) bool { return d.DepartmentID == *viewer.DepartmentID })
 	if !reviewer && !assigned {
 		return nil

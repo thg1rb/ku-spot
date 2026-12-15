@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Noto_Sans_Thai } from "next/font/google";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
+import { CampusOnboarding } from "@/features/auth/components/CampusPreference";
 import { AppShell } from "@/components/shared/AppShell";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -16,8 +17,8 @@ const notoSansThai = Noto_Sans_Thai({
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
-  title: `${platformName} | มก. บางเขน`,
-  description: `${platformName} — ${platformTagline} สำหรับมหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน`,
+  title: `${platformName} | มหาวิทยาลัยเกษตรศาสตร์`,
+  description: `${platformName} — ${platformTagline} สำหรับมหาวิทยาลัยเกษตรศาสตร์`,
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -26,7 +27,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body>
         <LiveSessionProvider>
           <TooltipProvider>
-            <AppShell>{children}</AppShell>
+            <CampusOnboarding>
+              <AppShell>{children}</AppShell>
+            </CampusOnboarding>
             <Toaster />
           </TooltipProvider>
         </LiveSessionProvider>

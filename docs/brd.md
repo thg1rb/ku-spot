@@ -5,7 +5,7 @@
 | Field | Detail |
 | --- | --- |
 | **Platform Name** | KU Spot — AI-Assisted Campus Issue Management Platform |
-| **Scope Campus (MVP)** | Kasetsart University, Bangkhen Campus |
+| **Scope Campus (MVP)** | Kasetsart University’s four main campuses |
 | **Requirement Baseline** | Requirement Freeze 1 (V4) |
 | **Authors** | Rugsit Rungrattanachai (6610402205), Bowornrat Tangnararatchakit (6610402132) |
 
@@ -13,7 +13,7 @@
 
 ## 1. System Overview
 
-**KU Spot** is a centralized platform for students, staff, and campus community members at Kasetsart University (Bangkhen Campus) to report physical infrastructure and shared campus service issues, leverage AI-assisted analysis and duplicate matching, support human verification by Reviewers, coordinate multi-department resolution, and publish transparent status updates.
+**KU Spot** is a centralized platform for students, staff, and campus community members at Kasetsart University to report physical infrastructure and shared campus service issues, leverage AI-assisted analysis and duplicate matching, support human verification by Reviewers, coordinate multi-department resolution, and publish transparent status updates.
 
 ### 1.1 Issue Scope
 
@@ -62,7 +62,7 @@ Ticket 1 ──────── 1..* Confirmed Report
 
 ### 2.2 Platform Objectives
 
-* Consolidate physical issue reporting for KU Bangkhen into a single transparent channel.
+* Consolidate physical issue reporting for KU campuses into a single transparent channel.
 * Use multimodal AI (description + images + location) as a **Decision Support System** for category classification, severity assessment, duplicate detection, department recommendation, and title/summary generation.
 * Preserve strict **human-in-the-loop** control: Reviewers verify and finalize every report and ticket decision; AI outages never block submission or review.
 * Coordinate multi-department work cleanly without primary-department ambiguity or individual staff assignment bottlenecks.
@@ -73,14 +73,15 @@ Ticket 1 ──────── 1..* Confirmed Report
 
 ## 3. Stakeholders, Roles & Access Control
 
-The platform defines **4 roles**:
+The platform defines **5 roles**:
 
 | Role | Responsibilities & Capabilities | Key Constraints |
 | --- | --- | --- |
 | **Reporter** | Save/resume `DRAFT` reports, submit `PENDING_REVIEW` reports, edit/cancel while `PENDING_REVIEW`, add a report from an Active Ticket, track tickets, participate in private Additional Information Thread (only on tickets where they have a Confirmed Report), toggle `Mark Affected` on Active Tickets, and submit immutable multi-dimensional Feedback once after `RESOLVED` and view their own receipt. | Cannot edit/cancel after `CONFIRMED` or `REJECTED`. Does not manually choose Category, Severity, or Department on submission. |
 | **Reviewer** | Central triage authority. Inspect `PENDING_REVIEW` reports (latest version only), override AI results (Category, Severity, Departments, Title/Summary, Matching), confirm into an Existing Active Ticket or confirm a Ticket Candidate as a New Ticket, reject with mandatory reason, view linked Confirmed Reports, and add/remove Responsible Departments on Active Tickets. | **Separation of Duties (`BR-ROLE-004`):** Cannot review, confirm, reject, or manage any Report/Ticket where they are a Reporter. |
-| **Department Staff** | View Department Work Dashboard for their department's Active Tickets, start work (`CONFIRMED → IN_PROGRESS`), request additional information (`WAITING_INFORMATION`), resume work (`WAITING_INFORMATION → IN_PROGRESS`), record operational actions and evidence on Public Activity Timeline, confirm their department's completion, and view department-scoped analytics. | Belongs to **at most 1 Department** (`BR-ROLE-003`). **No individual staff assignment** (`BR-TKT-012`). **Separation of Duties (`BR-ROLE-005`):** Cannot perform operational actions on Tickets where they are a Reporter. |
-| **Administrator** | Manage Users, Account Status, Roles, Permissions, Username policy, Categories, Departments, Campus Locations, System Configuration, and System-wide Analytics. | **Exclusive Role (`BR-ROLE-002`):** Cannot hold `REPORTER`, `REVIEWER`, or `DEPARTMENT_STAFF` on the same account. Cannot operate on Tickets (`BR-ROLE-007`). |
+| **Department Staff** | View Department Work Dashboard for their department's Active Tickets, start work (`CONFIRMED → IN_PROGRESS`), request additional information (`WAITING_INFORMATION`), resume work (`WAITING_INFORMATION → IN_PROGRESS`), record operational actions and evidence on Public Activity Timeline, confirm their department's completion, and view department-scoped analytics. | Belongs to **exactly one Department** (`BR-ROLE-003`). **No individual staff assignment** (`BR-TKT-012`). **Separation of Duties (`BR-ROLE-005`):** Cannot perform operational actions on Tickets where they are a Reporter. |
+| **Campus Administrator** | Manage locations, departments, local Reviewer and Department Staff assignments, campus analytics, and campus audit. | Exclusive and non-operational. Scope is exactly one assigned campus. |
+| **Administrator** | Manage Campuses, Users, Account Status, Roles, Permissions, Username policy, Categories, Departments, Campus Locations, System Configuration, and System-wide Analytics. | **Exclusive Role (`BR-ROLE-002`):** Cannot hold `REPORTER`, `REVIEWER`, or `DEPARTMENT_STAFF` on the same account. Cannot operate on Tickets (`BR-ROLE-007`). |
 
 ### 3.1 Cross-Cutting Access & Privacy Principles
 
@@ -205,7 +206,7 @@ AI operates strictly as a **Decision Support System**:
 
 ### 7.1 Master Data Management
 
-Administrators manage Users/Roles/Permissions, Problem Categories (starting with ~5 core groups: Buildings & Facilities, Electrical & Lighting, Cleanliness, Internet & IT, Safety, plus Other; soft-disable preserves historical readability), Departments (responsibility scope + staff membership), and Campus Locations (Buildings, Common Areas, Roads, Activity Plazas, Service Points, Landmarks within KU Bangkhen).
+Administrators manage Users/Roles/Permissions, Problem Categories (starting with ~5 core groups: Buildings & Facilities, Electrical & Lighting, Cleanliness, Internet & IT, Safety, plus Other; soft-disable preserves historical readability), Departments (responsibility scope + staff membership), and Campus Locations (Buildings, Common Areas, Roads, Activity Plazas, Service Points, Landmarks within KU campuses).
 
 ### 7.2 Auditability (`BR-AUD-001`..`009`)
 
@@ -238,8 +239,12 @@ Every Report save/submit/edit/cancel/confirm/reject, AI analysis run, Reviewer d
 * General Public Comment discussions
 * Ticket Reopen, `CANNOT_RESOLVE`, and `CLOSED` states
 * LINE OA / LIFF integration
-* Multi-campus / Multi-university / Multi-tenant support
+* Multi-university / Multi-tenant support
 
 ### Post-MVP Expansion Candidates
 
-Video analysis, Voice-to-Text, LINE OA / LIFF secondary channel (sharing the same Backend API), Detailed Heatmap & spatial analytics, Recurring Problem Analysis (`recurrence_of`), Predictive Maintenance, AI Chat Assistant (permission-aware DB queries), SLA/Escalation, additional notification channels and authentication providers, and multi-campus expansion.
+Video analysis, Voice-to-Text, LINE OA / LIFF secondary channel (sharing the same Backend API), Detailed Heatmap & spatial analytics, Recurring Problem Analysis (`recurrence_of`), Predictive Maintenance, AI Chat Assistant (permission-aware DB queries), SLA/Escalation, additional notification channels and authentication providers.
+
+## Multi-campus scope
+
+Bangkhen, Kamphaeng Saen, Sriracha, and Chalermphrakiat Sakon Nakhon Province share the platform. Users select a home campus on first login and can report across active campuses. Reviewers are assigned campuses. Campus Administrators manage local departments, locations, scoped role assignments, analytics, and audit. Global Administrators manage university-wide settings and campuses. Disabled campuses remain readable and existing work can finish there. See [ADR 0034](decisions/0034-multi-campus-support.md).

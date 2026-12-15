@@ -30,15 +30,20 @@ type AuthProvider interface {
 }
 
 type UserFilter struct {
-	Search   string
-	Role     domain.Role
-	IsActive *bool
+	CampusID          string
+	CampusAdminSearch bool
+	Search            string
+	Role              domain.Role
+	IsActive          *bool
 }
 
 type UserPatch struct {
-	Roles        *[]domain.Role
-	DepartmentID **string
-	IsActive     *bool
+	AdminCampusID     **string
+	ReviewerCampusIDs *[]string
+	Reviewer          *bool
+	Roles             *[]domain.Role
+	DepartmentID      **string
+	IsActive          *bool
 }
 
 type Repository interface {
@@ -53,8 +58,11 @@ type Repository interface {
 	RevokeUserSessions(context.Context, string) error
 	PurgeExpiredSessions(context.Context, time.Time, time.Time) (int64, error)
 	UpdateUsername(context.Context, string, string) (domain.User, error)
+	SetProfileCampus(context.Context, string, string) (domain.User, error)
 	ListUsers(context.Context, UserFilter, pagination.Query) ([]domain.User, int64, error)
 	DepartmentActive(context.Context, string) (bool, error)
+	DepartmentCampus(context.Context, string) (string, error)
+	CampusExists(context.Context, string) (bool, error)
 	LockAdminChanges(context.Context) error
 	CountActiveAdmins(context.Context) (int64, error)
 	UpdateAccess(context.Context, domain.User, domain.User, string) error
@@ -219,8 +227,38 @@ func (s *Service) UpdateMyUsername(ctx context.Context, actor domain.User, input
 	return user, err
 }
 
+func (s *Service) UpdateMyCampus(ctx context.Context, actor domain.User, campusID string) (domain.User, error) {
+	var user domain.User
+	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+		before, err := s.repo.ByID(ctx, actor.ID, true)
+		if err != nil {
+			return err
+		}
+		if !before.IsActive {
+			return apperror.Unauthenticated
+		}
+		user, err = s.repo.SetProfileCampus(ctx, actor.ID, campusID)
+		if err != nil {
+			return err
+		}
+		if before.CampusID != nil && *before.CampusID == campusID {
+			return nil
+		}
+		return s.record(ctx, before, user.ID, "UPDATE_PROFILE_CAMPUS", map[string]any{
+			"before": before.CampusID, "after": user.CampusID,
+		})
+	})
+	return user, err
+}
+
 func (s *Service) ListAdminUsers(ctx context.Context, actor domain.User, filter UserFilter, page pagination.Query) (pagination.Result[domain.User], error) {
-	if !actor.IsExclusiveAdmin() {
+	if actor.IsCampusAdmin() {
+		if filter.CampusID != "" && filter.CampusID != *actor.AdminCampusID {
+			return pagination.Result[domain.User]{}, apperror.Forbidden
+		}
+		filter.CampusID = *actor.AdminCampusID
+		filter.CampusAdminSearch = filter.Search != ""
+	} else if !actor.IsExclusiveAdmin() {
 		return pagination.Result[domain.User]{}, apperror.Forbidden
 	}
 	users, total, err := s.repo.ListUsers(ctx, filter, page)
@@ -228,7 +266,7 @@ func (s *Service) ListAdminUsers(ctx context.Context, actor domain.User, filter 
 }
 
 func (s *Service) UpdateAdminUser(ctx context.Context, actor domain.User, id string, patch UserPatch) (domain.User, error) {
-	if !actor.IsExclusiveAdmin() {
+	if !actor.IsExclusiveAdmin() && !actor.IsCampusAdmin() {
 		return domain.User{}, apperror.Forbidden
 	}
 	var updated domain.User
@@ -240,22 +278,46 @@ func (s *Service) UpdateAdminUser(ctx context.Context, actor domain.User, id str
 		if err != nil {
 			return err
 		}
-		if !currentActor.IsExclusiveAdmin() {
+		if !currentActor.IsExclusiveAdmin() && !currentActor.IsCampusAdmin() {
 			return apperror.Forbidden
 		}
 		target, err := s.repo.ByID(ctx, id, true)
 		if err != nil {
 			return err
 		}
-		updated = applyUserPatch(target, patch)
-		if err := s.validateAccessChange(ctx, target, updated, patch.DepartmentID != nil); err != nil {
+		updated, err = s.proposedUserAccess(ctx, currentActor, target, patch)
+		if err != nil {
 			return err
 		}
-		if err := s.repo.UpdateAccess(ctx, target, updated, currentActor.ID); err != nil {
-			return err
-		}
-		return s.recordAccessChange(ctx, currentActor, id, target, updated)
+		updated, err = s.persistUserAccess(ctx, currentActor, target, updated, patch.DepartmentID != nil)
+		return err
 	})
+	return updated, err
+}
+
+func (s *Service) persistUserAccess(ctx context.Context, actor, target, updated domain.User, departmentSpecified bool) (domain.User, error) {
+	if err := s.validateAccessChange(ctx, target, updated, departmentSpecified); err != nil {
+		return domain.User{}, err
+	}
+	if err := s.repo.UpdateAccess(ctx, target, updated, actor.ID); err != nil {
+		return domain.User{}, err
+	}
+	result, err := s.repo.ByID(ctx, target.ID, false)
+	if err != nil {
+		return domain.User{}, err
+	}
+	return result, s.recordAccessChange(ctx, actor, target.ID, target, result)
+}
+
+func (s *Service) proposedUserAccess(ctx context.Context, actor, target domain.User, patch UserPatch) (domain.User, error) {
+	if actor.IsCampusAdmin() {
+		return s.applyCampusAdminPatch(ctx, actor, target, patch)
+	}
+	if patch.Reviewer != nil {
+		return domain.User{}, apperror.Invalid
+	}
+	updated := applyUserPatch(target, patch)
+	err := s.validateGlobalScopes(ctx, target, &updated, patch)
 	return updated, err
 }
 
@@ -272,6 +334,12 @@ func (s *Service) recordAccessChange(ctx context.Context, actor domain.User, id 
 
 func applyUserPatch(target domain.User, patch UserPatch) domain.User {
 	updated := target
+	if patch.AdminCampusID != nil {
+		updated.AdminCampusID = *patch.AdminCampusID
+	}
+	if patch.ReviewerCampusIDs != nil {
+		updated.ReviewerCampusIDs = slices.Clone(*patch.ReviewerCampusIDs)
+	}
 	if patch.Roles != nil {
 		updated.Roles = slices.Clone(*patch.Roles)
 		slices.Sort(updated.Roles)
@@ -309,7 +377,7 @@ func (s *Service) validateAccessChange(ctx context.Context, before, after domain
 }
 
 func accessSnapshot(u domain.User) map[string]any {
-	return map[string]any{"roles": u.Roles, "departmentId": u.DepartmentID, "isActive": u.IsActive}
+	return map[string]any{"roles": u.Roles, "departmentId": u.DepartmentID, "adminCampusId": u.AdminCampusID, "reviewerCampusIds": u.ReviewerCampusIDs, "isActive": u.IsActive}
 }
 
 func (s *Service) record(ctx context.Context, actor domain.User, id, action string, details map[string]any) error {
@@ -319,7 +387,7 @@ func (s *Service) record(ctx context.Context, actor domain.User, id, action stri
 	}
 	return s.audit.Record(ctx, audit.Entry{
 		EntityType: "USER", EntityID: id, Action: action, ActorType: "USER", ActorUserID: &actor.ID,
-		ActorRoles: roles, DepartmentID: actor.DepartmentID, Details: details,
+		ActorRoles: roles, DepartmentID: actor.DepartmentID, CampusID: actor.AdminCampusID, Details: details,
 	})
 }
 

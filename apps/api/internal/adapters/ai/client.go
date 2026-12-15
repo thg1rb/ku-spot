@@ -28,12 +28,14 @@ type RephraseLocation struct {
 }
 
 type RephraseRequest struct {
-	Domain      string            `json:"domain"`
-	Language    string            `json:"language"`
-	Model       string            `json:"model,omitempty"`
-	Title       string            `json:"title"`
-	Description string            `json:"description"`
-	Location    *RephraseLocation `json:"location,omitempty"`
+	Departments []DepartmentOption `json:"departments,omitempty"`
+	CampusName  string             `json:"campus_name,omitempty"`
+	Domain      string             `json:"domain"`
+	Language    string             `json:"language"`
+	Model       string             `json:"model,omitempty"`
+	Title       string             `json:"title"`
+	Description string             `json:"description"`
+	Location    *RephraseLocation  `json:"location,omitempty"`
 }
 
 type RephraseResponse struct {
@@ -108,12 +110,13 @@ type AnalyzeTaxonomyInput struct {
 }
 
 type AnalyzeRequest struct {
-	Domain   string               `json:"domain"`
-	Language string               `json:"language"`
-	Model    string               `json:"model,omitempty"`
-	Tasks    []string             `json:"tasks"`
-	Item     AnalyzeItemInput     `json:"item"`
-	Taxonomy AnalyzeTaxonomyInput `json:"taxonomy"`
+	CampusName string               `json:"campus_name,omitempty"`
+	Domain     string               `json:"domain"`
+	Language   string               `json:"language"`
+	Model      string               `json:"model,omitempty"`
+	Tasks      []string             `json:"tasks"`
+	Item       AnalyzeItemInput     `json:"item"`
+	Taxonomy   AnalyzeTaxonomyInput `json:"taxonomy"`
 }
 
 type AlternativeCategory struct {
@@ -213,6 +216,7 @@ type CurrentTicketInput struct {
 }
 
 type SummarizeTicketRequest struct {
+	CampusName                string                    `json:"campus_name,omitempty"`
 	Domain                    string                    `json:"domain"`
 	Language                  string                    `json:"language"`
 	Model                     string                    `json:"model,omitempty"`
@@ -255,6 +259,7 @@ type MergeTicketSource struct {
 }
 
 type MergeTicketsRequest struct {
+	CampusName                string                    `json:"campus_name,omitempty"`
 	Domain                    string                    `json:"domain"`
 	Language                  string                    `json:"language"`
 	Model                     string                    `json:"model,omitempty"`

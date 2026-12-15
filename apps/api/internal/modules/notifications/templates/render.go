@@ -91,6 +91,7 @@ var textLayout = texttemplate.Must(texttemplate.New("email.txt.tmpl").
 	Funcs(commonFunctions).ParseFS(files, "email.txt.tmpl"))
 
 type snapshot struct {
+	CampusName                                               string
 	PreviousTicketNumber                                     string
 	BaseURL, CTAURL                                          string
 	Status, Severity, Category, Location                     string

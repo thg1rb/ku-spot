@@ -33,6 +33,7 @@ import { formatThaiDateTime } from "@/lib/format";
 import { useCallback, useRef, useState } from "react";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useApiResource } from "@/lib/api/useApiResource";
+import { CampusHistoryFilter } from "../components/CampusHistoryFilter";
 import { cancelPendingReport, duplicateReportToDraft, listMyReports } from "@/lib/api/reports";
 import type { ReportStatus } from "@/types/domain";
 import { asReport, reportErrorMessage } from "../liveReport";
@@ -62,10 +63,11 @@ function MyReportsLoading() {
 
 function ReportList({ canWrite }: { canWrite: boolean }) {
   const router = useRouter();
+  const [campusId, setCampusId] = useState("");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const debounced = useDebouncedValue(query.trim());
-  const pagination = usePagination(JSON.stringify([filter, debounced]));
+  const pagination = usePagination(JSON.stringify([filter, debounced, campusId]));
   const { requestedPage, size, setPage } = pagination;
   const [cancelling, setCancelling] = useState<string>();
   const cancellingRef = useRef(false);
@@ -76,6 +78,7 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
     (signal: AbortSignal) =>
       listMyReports(
         {
+          campusId: campusId || undefined,
           page: requestedPage,
           pageSize: size,
           q: debounced,
@@ -83,7 +86,7 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
         },
         signal,
       ),
-    [requestedPage, size, debounced, filter],
+    [requestedPage, size, debounced, filter, campusId],
   );
   const resource = useApiResource(load);
   const response =
@@ -123,6 +126,7 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
   return (
     <PageFrame wide>
       <MyReportsHeader counts={counts} canWrite={canWrite} filter={filter} setFilter={setFilter} />
+      <CampusHistoryFilter value={campusId} onChange={setCampusId} />
       <MyReportsFilters query={query} setQuery={setQuery} setFilter={setFilter} filter={filter} />
       {error && <ErrorNotice message={error} />}
       {resource.isRefreshing && (
@@ -232,6 +236,9 @@ function MyReportCards({
 
         return (
           <ReportListCard key={report.id} report={report} statusAccent aside={aside}>
+            {report.campusName && (
+              <p className="text-xs font-medium text-muted-foreground">{report.campusName}</p>
+            )}
             {report.status === "DRAFT" && canWrite && (
               <p className="text-xs text-muted-foreground">ฉบับร่างเก็บไว้ 30 วันนับจากวันที่สร้าง</p>
             )}

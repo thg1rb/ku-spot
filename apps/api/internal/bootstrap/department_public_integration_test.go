@@ -140,7 +140,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	execute("INSERT INTO user_roles(user_id,role) VALUES (?, 'REVIEWER')", ids["outsider"])
+	execute("WITH inserted AS (INSERT INTO user_roles(user_id,role) VALUES (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", ids["outsider"])
 	makeTicket := func(number, status string) string {
 		id := uuid.NewString()
 		execute(`INSERT INTO tickets(id,ticket_number,title,summary,status,severity,category_id,location_id,location_name,lat,lng,confirmed_by,confirmed_at,safety_risk,operational_impact,affected_scope,urgency,risk_score,safety_override_triggered,severity_policy_snapshot)

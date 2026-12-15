@@ -18,7 +18,7 @@ BR-<DOMAIN>-<NUMBER>
 | --- | --- |
 | `BR-GEN-001` | KU Spot focuses on physical issues, infrastructure, spaces, assets, and shared services inside the university. |
 | `BR-GEN-002` | Personal complaints, disciplinary matters, harassment, and interpersonal conflicts are out of scope. |
-| `BR-GEN-003` | MVP supports Kasetsart University, Bangkhen Campus only. |
+| `BR-GEN-003` | KU Spot supports the four main Kasetsart University campuses under ADR 0034. |
 | `BR-GEN-004` | `Report` and `Ticket` are distinct entities with separate lifecycles. |
 | `BR-GEN-005` | One `CONFIRMED` Report references **exactly one** Ticket. |
 | `BR-GEN-006` | One Ticket must contain **at least one** `CONFIRMED` Report (when an Active Ticket is merged into another Active Ticket via [ADR 0017](decisions/0017-reviewer-ticket-merge.md), all Confirmed Reports move to Target and the empty Source Ticket is deleted). Moving the sole Confirmed Report returns `LAST_REPORT_USE_MERGE`; splitting must leave at least one Confirmed Report on Source. UC-REV-011 deletes the empty Active Ticket when the Reviewer explicitly confirms rejection of its last Report. |
@@ -32,12 +32,12 @@ BR-<DOMAIN>-<NUMBER>
 | Rule ID | Business Rule |
 | --- | --- |
 | `BR-ROLE-001` | Every user account must hold at least one role. A non-admin account may hold multiple roles simultaneously. |
-| `BR-ROLE-002` | `ADMINISTRATOR` is an **exclusive role** and cannot be combined with any other role on the same account. |
-| `BR-ROLE-003` | A user may belong to **at most one** Department (applicable to `DEPARTMENT_STAFF` only). |
+| `BR-ROLE-002` | Both administrator roles are **exclusive**. Global Administrators have no campus assignment. Campus Administrators must have exactly one admin campus. Neither can hold department or reviewer assignments. |
+| `BR-ROLE-003` | Department Staff have exactly one department and operate in its campus. Reviewers must have at least one assigned campus and may operate only in assigned campuses. |
 | `BR-ROLE-004` | A user who is a Reporter of a Report or Ticket must **never** use the `REVIEWER` role to act on that Report or Ticket. The Reviewer Queue excludes the caller’s own pending Reports and Tickets where the caller is a Confirmed Reporter, including their contributions to list and summary counts. Direct Reviewer workspace detail reads of those records are denied. |
 | `BR-ROLE-005` | A user who is a Reporter of a Report or Ticket must **never** use the `DEPARTMENT_STAFF` role to perform operational actions on that Ticket. The Department Work Dashboard excludes Tickets where the caller is a Confirmed Reporter from its lists and summary counts. Direct workspace detail reads of those assigned Tickets are denied. |
 | `BR-ROLE-006` | Operational actions on a Reporter's own Report/Ticket must be executed by a different user with the required role. Direct operational workspace reads and mutations that violate Separation of Duties return `403 SEPARATION_OF_DUTIES_VIOLATION`. Reporters retain access through `/my-reports` and public Ticket detail, including eligible private thread and feedback actions. |
-| `BR-ROLE-007` | `ADMINISTRATOR` does not perform operational actions on Tickets or Reports. |
+| `BR-ROLE-007` | Both administrator roles are non-operational. Deny operational requests with `403 ADMIN_NON_OPERATIONAL`. |
 
 ---
 
@@ -82,7 +82,7 @@ Canonical states: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED
 | Rule ID | Business Rule |
 | --- | --- |
 | `BR-RPT-001` | A submitted Report must have a non-empty `title` (`1–200` chars) and non-empty `description` (both optional in `DRAFT`; see [ADR 0008](decisions/0008-reporter-authored-report-title.md)). |
-| `BR-RPT-002` | A submitted Report must have a Location with mandatory Map Point (`lat`, `lng`). |
+| `BR-RPT-002` | A submitted Report must have an active campus and a Location with a mandatory Map Point inside its campus bounds. |
 | `BR-RPT-003` | A submitted Report must attach at least **1** and at most **5** images. |
 | `BR-RPT-004` | Each uploaded image must be `≤ 10 MB`. |
 | `BR-RPT-005` | Only `.png`, `.jpg`, and `.jpeg` image formats are accepted (and EXIF metadata must be stripped prior to storage/serving). |
@@ -255,7 +255,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | `BR-PUB-002` | Default Public Feed displays **Active Tickets**. |
 | `BR-PUB-003` | Default sort order is `confirmed_at DESC`. |
 | `BR-PUB-004` | Search covers: Ticket ID, Title, Description, Location, Category, and Department. |
-| `BR-PUB-005` | Filters cover: Status, Severity, Category, Department, Date range, and Location. |
+| `BR-PUB-005` | Filters cover: Status, Severity, Category, Department, Date range, Campus, and Location. |
 | `BR-PUB-006` | Supported page sizes are `25`, `50`, and `100`. |
 | `BR-PUB-007` | Desktop grid displays **5 Ticket Cards per row**. |
 | `BR-PUB-008` | Public Ticket Detail shows each linked Report as a Thumbnail + AI-generated Report Title. |
@@ -389,3 +389,23 @@ These three points remain open for final sign-off before production launch (see 
 1. Long-term retention policy for `REJECTED` Reports.
 2. Media file deletion mechanics when `DRAFT`/`CANCELLED` Reports are purged at 30 days.
 3. Responsive card grid column counts for tablet and mobile breakpoints (desktop is fixed at 5 cards/row per `BR-PUB-007`).
+
+## Campus rules (ADR 0034)
+
+| Rule | Requirement |
+| --- | --- |
+| BR-CAM-001 | Authenticated users can browse all campuses. Non-Admin users can create Reports and mark affected on Active Tickets in active campuses. |
+| BR-CAM-002 | The home campus is a profile preference. Non-Admins with no home campus choose an active campus at first login. Home campus changes never alter ownership or operational scope. |
+| BR-CAM-003 | Campus disablement prevents new Reports, Locations, and Departments. Pending reviews, Active Ticket resolution, and authenticated history remain available. |
+| BR-CAM-004 | Locations, coordinates, Report target hints, Ticket membership, and department assignments must belong to the same campus. Target hints must point to Active Tickets when assigned. Confirmed Report and Ticket campuses are immutable. |
+| BR-CAM-005 | A draft or pending Report may switch to an active campus. Clear the prior location and target hint. A pending edit must supply the new location, increment the version, outdate earlier AI runs, and trigger analysis in the new campus. |
+| BR-CAM-006 | Match Active Tickets and nearest locations within the incident campus. AI receives that campus name and its active departments. Campus context grants no operational authority to AI. |
+| BR-CAM-007 | Global analytics supports per-campus filters and comparisons while keeping Ticket, Report, and Affected User counts distinct. Campus Administrators see only their campus analytics and audit. |
+
+| Administrative permission | Campus Administrator | Global Administrator |
+| --- | --- | --- |
+| Locations and departments | Own campus | All campuses |
+| Reviewer or Department Staff assignments | Own campus. Preserve out-of-campus assignments. | All campuses |
+| User discovery | Associated users by default. Active non-Admin KU accounts for user search. | All users |
+| Analytics and audit | Own campus | All campuses |
+| Campuses, categories, AI settings, account activation, administrator appointments | No | Yes |

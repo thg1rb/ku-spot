@@ -1,4 +1,4 @@
-import type { Report, ReportImage, ReportLocation } from "../../types/domain";
+import type { Campus, Report, ReportImage, ReportLocation } from "../../types/domain";
 
 export function sameDepartmentSelection(first: readonly string[], second: readonly string[]) {
   const ids = new Set(first);
@@ -8,7 +8,14 @@ export function sameDepartmentSelection(first: readonly string[], second: readon
 
 export const campusBounds = { south: 13.839, north: 13.858, west: 100.557, east: 100.58 };
 
-export function inCampus(point: { lat: number; lng: number }) {
+export function boundsForCampus(campus?: Campus) {
+  return campus
+    ? { south: campus.minLat, north: campus.maxLat, west: campus.minLng, east: campus.maxLng }
+    : campusBounds;
+}
+
+export function inCampus(point: { lat: number; lng: number }, campus?: Campus) {
+  const campusBounds = boundsForCampus(campus);
   return (
     point.lat >= campusBounds.south &&
     point.lat <= campusBounds.north &&
@@ -17,8 +24,11 @@ export function inCampus(point: { lat: number; lng: number }) {
   );
 }
 
-export function validLocation(location: ReportLocation | null): location is ReportLocation {
-  return !!location?.locationName.trim() && inCampus(location);
+export function validLocation(
+  location: ReportLocation | null,
+  campus?: Campus,
+): location is ReportLocation {
+  return !!location?.locationName.trim() && inCampus(location, campus);
 }
 
 export function inferImageMimeType(fileName: string): ReportImage["mimeType"] | null {
@@ -46,6 +56,7 @@ export type ReportFields = Pick<Report, "title" | "description" | "images" | "lo
 export function reportErrors(
   { title, description, images, location }: ReportFields,
   draft = false,
+  campus?: Campus,
 ) {
   const trimmedTitle = title.trim();
   function titleError() {
@@ -62,7 +73,9 @@ export function reportErrors(
         ? "กรุณาแนบรูปภาพ 1–5 ภาพ"
         : images.map(imageError).find(Boolean),
     location:
-      !draft && !validLocation(location) ? "กรุณาระบุสถานที่และปักหมุดภายในวิทยาเขตบางเขน" : undefined,
+      !draft && !validLocation(location, campus)
+        ? `กรุณาระบุสถานที่และปักหมุดภายใน${campus?.nameTh ?? "วิทยาเขตบางเขน"}`
+        : undefined,
   };
 }
 

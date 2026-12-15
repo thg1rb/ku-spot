@@ -72,3 +72,7 @@ As defined by `ErrorResponse` in [contracts/ai-triage.v1.yaml](ai-triage.v1.yaml
 ### Split preview
 
 For UC-REV-010, API sends the selected Confirmed Reports, active candidate Categories and Departments, and `include_embedding: false` to `/v1/triage/summarize-ticket`. A valid selection over the gateway’s 50-Report limit uses the manual fallback.
+
+## Campus context
+
+Rephrase, analyze, summarize-ticket, and merge-tickets accept an optional `campus_name` in the incident language. When the API supplies department candidates, it supplies active candidates from the incident campus alone. Rephrase may carry that same department context. Omitting campus context preserves legacy request behavior.

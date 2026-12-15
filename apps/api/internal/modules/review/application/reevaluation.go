@@ -44,6 +44,7 @@ type ReevaluationDepartment struct {
 }
 
 type ReevaluationInput struct {
+	CampusName            string
 	TicketID              string
 	TicketTitle           string
 	TicketSummary         string

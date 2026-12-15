@@ -70,6 +70,7 @@ type ReportCounts = {
 };
 
 export type MyReportsFilters = PageQuery & {
+  campusId?: string;
   status?: ReportStatus;
   q?: string;
   reportNumber?: string;
@@ -77,6 +78,7 @@ export type MyReportsFilters = PageQuery & {
 export type PaginatedMyReports = PageResult<ReportDetail> & { counts: ReportCounts };
 
 export type SaveDraftRequest = {
+  campusId?: string;
   title?: string;
   description?: string;
   locationId?: string | null;
@@ -102,6 +104,7 @@ export type SubmitReportRequest = EditPendingReportRequest & {
 };
 
 export type RephraseReportRequest = {
+  campusId?: string;
   title: string;
   description: string;
   locationName?: string | null;

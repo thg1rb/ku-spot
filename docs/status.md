@@ -17,6 +17,14 @@
 
 ---
 
+## Multi-campus support
+
+[ADR 0034](decisions/0034-multi-campus-support.md) defines the four-campus rollout. The feature branch adds the campus registry and backfill, scoped reviewer and administrator access, profile onboarding, dynamic report and map selection, and campus-aware analytics, audit, AI context, and email.
+
+Bangkhen retains its existing reporting bounds. The Kamphaeng Saen and Sriracha reporting bounds use mapped campus extents. The initial Sakon Nakhon reporting rectangle uses KU’s published reference coordinates and needs perimeter confirmation before rollout. The registry allows a Global Administrator to update bounds with stored-coordinate validation.
+
+Current clients can send the campus explicitly. Existing callers that omit a report campus use an active default during the transition. Reviewer assignments already stored in other campuses survive scoped Campus Administrator edits.
+
 ## 2. Feature Vertical Slice Matrix
 
 | Slice | Web UI | Go API | AI Gateway | DB Migrations | End-to-End |

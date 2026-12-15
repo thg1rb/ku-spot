@@ -52,10 +52,10 @@ func TestCampusCoordinates(t *testing.T) {
 		want     error
 	}{
 		{"southwest", 13.839, 100.557, nil}, {"northeast", 13.858, 100.580, nil},
-		{"south", 13.8389, 100.56, ErrCoordinatesOutOfBounds},
-		{"north", 13.8581, 100.56, ErrCoordinatesOutOfBounds},
-		{"west", 13.85, 100.5569, ErrCoordinatesOutOfBounds},
-		{"east", 13.85, 100.5801, ErrCoordinatesOutOfBounds},
+		{"south", -90.1, 100.56, ErrCoordinatesOutOfBounds},
+		{"north", 90.1, 100.56, ErrCoordinatesOutOfBounds},
+		{"west", 13.85, -180.1, ErrCoordinatesOutOfBounds},
+		{"east", 13.85, 180.1, ErrCoordinatesOutOfBounds},
 		{"NaN", math.NaN(), 100.56, ErrCoordinatesOutOfBounds},
 		{"infinity", 13.85, math.Inf(1), ErrCoordinatesOutOfBounds},
 		{"negative infinity", math.Inf(-1), 100.56, ErrCoordinatesOutOfBounds},
@@ -87,5 +87,12 @@ func TestDetailsRejectNUL(t *testing.T) {
 				t.Fatalf("normalize = %v; want ErrDetails", err)
 			}
 		})
+	}
+}
+
+func TestCampusContains(t *testing.T) {
+	campus := Campus{MinLat: 13.1149, MaxLat: 13.1261, MinLng: 100.9172, MaxLng: 100.9237}
+	if !campus.Contains(campus.MinLat, campus.MaxLng) || campus.Contains(13.8476, 100.5696) || campus.Contains(math.NaN(), campus.MaxLng) {
+		t.Fatal("campus bounds must include their edges and reject other campus coordinates")
 	}
 }

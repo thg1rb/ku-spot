@@ -12,19 +12,20 @@ import (
 func (r *Repository) LoadMergePreview(ctx context.Context, sourceID, targetID string) (app.MergeTicketContext, app.MergeTicketContext, []app.MergePreviewCategory, []app.ReevaluationDepartment, error) {
 	db := r.db.DB(ctx)
 	var rows []struct {
-		ID           string
-		TicketNumber string
-		Title        string
-		Summary      string
-		Status       ticket.TicketStatus
-		CategoryID   string
-		CategoryName string
-		Severity     ticket.Severity
-		LocationName *string
+		ID, CampusID, CampusName string
+		TicketNumber             string
+		Title                    string
+		Summary                  string
+		Status                   ticket.TicketStatus
+		CategoryID               string
+		CategoryName             string
+		Severity                 ticket.Severity
+		LocationName             *string
 	}
 	if err := db.Table("tickets t").
-		Select("t.id, t.ticket_number, t.title, t.summary, t.status, t.category_id, c.name AS category_name, t.severity, t.location_name").
+		Select("t.id,t.campus_id,campus.name_th AS campus_name, t.ticket_number, t.title, t.summary, t.status, t.category_id, c.name AS category_name, t.severity, t.location_name").
 		Joins("JOIN categories c ON c.id = t.category_id").
+		Joins("JOIN campuses campus ON campus.id = t.campus_id").
 		Where("t.id IN ?", []string{sourceID, targetID}).
 		Scan(&rows).Error; err != nil {
 		return app.MergeTicketContext{}, app.MergeTicketContext{}, nil, nil, err
@@ -32,7 +33,7 @@ func (r *Repository) LoadMergePreview(ctx context.Context, sourceID, targetID st
 	byID := make(map[string]app.MergeTicketContext, len(rows))
 	for _, row := range rows {
 		byID[row.ID] = app.MergeTicketContext{
-			ID:            row.ID,
+			ID: row.ID, CampusID: row.CampusID, CampusName: row.CampusName,
 			TicketNumber:  row.TicketNumber,
 			Title:         row.Title,
 			Summary:       row.Summary,
@@ -70,7 +71,7 @@ func (r *Repository) LoadMergePreview(ctx context.Context, sourceID, targetID st
 		}
 	}
 
-	activeCats, activeDepts, err := r.ActiveSynthesisReferences(ctx)
+	activeCats, activeDepts, err := r.ActiveSynthesisReferences(ctx, target.CampusID)
 	if err != nil {
 		return app.MergeTicketContext{}, app.MergeTicketContext{}, nil, nil, err
 	}

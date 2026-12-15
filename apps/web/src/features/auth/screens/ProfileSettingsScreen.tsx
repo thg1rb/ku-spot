@@ -23,8 +23,9 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
-import { isExclusiveAdmin } from "@/lib/domain/permissions";
+import { isAnyAdmin } from "@/lib/domain/permissions";
 import { type Profile, updateUsername } from "@/lib/api/identity";
+import { CampusPreference } from "../components/CampusPreference";
 import { getPublicMasterData } from "@/lib/api/masterdata";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { useLiveSession } from "../LiveSession";
@@ -216,7 +217,7 @@ export default function ProfileSettingsScreen() {
       </PageFrame>
     );
   if (!user) return <AccessNotice loggedIn={false} path="/settings/profile" />;
-  const admin = isExclusiveAdmin(user);
+  const admin = isAnyAdmin(user);
   const stats = [{ label: "บทบาทที่ได้รับ", value: user.roles.length }];
   const department =
     departmentId && masterData.status === "ready"
@@ -226,7 +227,7 @@ export default function ProfileSettingsScreen() {
     <PageFrame>
       <CampusHeading
         title="ตั้งค่าโปรไฟล์"
-        context="บัญชีผู้ใช้งาน · มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน"
+        context="บัญชีผู้ใช้งาน · มหาวิทยาลัยเกษตรศาสตร์"
         icon={UserCog}
         stats={stats}
       >
@@ -240,7 +241,14 @@ export default function ProfileSettingsScreen() {
       </CampusHeading>
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <PublicIdentity user={user} key={user.id} />
-        <PrivateAccount user={user} department={department?.name} />
+        <div className="grid gap-4">
+          <PrivateAccount user={user} department={department?.name} />
+          {user.campusId !== undefined && (
+            <section className="campus-panel p-4">
+              <CampusPreference />
+            </section>
+          )}
+        </div>
       </div>
     </PageFrame>
   );

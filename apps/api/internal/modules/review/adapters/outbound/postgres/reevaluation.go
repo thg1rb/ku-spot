@@ -113,15 +113,16 @@ func (r *Repository) LatestConfirmedReportID(ctx context.Context, ticketID strin
 
 func (r *Repository) LoadReevaluationInput(ctx context.Context, ticketID string, revision int) (app.ReevaluationInput, bool, error) {
 	var tRow struct {
-		ID, Title, Summary, CategoryName string
-		LocationName                     *string
-		Status                           ticket.TicketStatus
-		Severity                         ticket.Severity
-		ReevaluationRevision             int
+		ID, Title, Summary, CategoryName, CampusID, CampusName string
+		LocationName                                           *string
+		Status                                                 ticket.TicketStatus
+		Severity                                               ticket.Severity
+		ReevaluationRevision                                   int
 	}
 	err := r.db.DB(ctx).Table("tickets t").
-		Select("t.id, t.title, t.summary, t.location_name, t.status, t.severity, t.reevaluation_revision, c.name AS category_name").
+		Select("t.id,t.campus_id,campus.name_th AS campus_name, t.title, t.summary, t.location_name, t.status, t.severity, t.reevaluation_revision, c.name AS category_name").
 		Joins("JOIN categories c ON c.id = t.category_id").
+		Joins("JOIN campuses campus ON campus.id = t.campus_id").
 		Where("t.id = ?", ticketID).
 		Take(&tRow).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -154,7 +155,7 @@ func (r *Repository) LoadReevaluationInput(ctx context.Context, ticketID string,
 	var activeDepts []app.ReevaluationDepartment
 	if err := r.db.DB(ctx).Table("departments").
 		Select("id, name, responsibility_scope").
-		Where("is_active = true").
+		Where("is_active = true AND campus_id = ?", tRow.CampusID).
 		Order("LOWER(name), id").
 		Limit(50).
 		Scan(&activeDepts).Error; err != nil {
@@ -163,7 +164,7 @@ func (r *Repository) LoadReevaluationInput(ctx context.Context, ticketID string,
 
 	catName := tRow.CategoryName
 	return app.ReevaluationInput{
-		TicketID:              tRow.ID,
+		TicketID: tRow.ID, CampusName: tRow.CampusName,
 		TicketTitle:           tRow.Title,
 		TicketSummary:         tRow.Summary,
 		TicketSeverity:        tRow.Severity,

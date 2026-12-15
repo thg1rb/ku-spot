@@ -13,17 +13,20 @@ import (
 	"github.com/google/uuid"
 	audit "github.com/thg1rb/ku-spot/apps/api/internal/modules/audit/domain"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
+	masterdata "github.com/thg1rb/ku-spot/apps/api/internal/modules/masterdata/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/reports/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
 )
 
 type Filter struct {
+	CampusID             string
 	Status               domain.Status
 	Search, ReportNumber string
 }
 
 type Input struct {
+	CampusID                string
 	Apply                   func(*domain.Report)
 	ImageIDs                *[]string
 	Complete                bool
@@ -57,6 +60,10 @@ type Media interface {
 type LocationLookup interface {
 	IsActiveLocation(context.Context, string) (bool, error)
 	ActiveLocations(context.Context) ([]domain.CampusPoint, error)
+}
+
+type CampusLookup interface {
+	ReportCampus(context.Context, string) (masterdata.Campus, error)
 }
 
 type ActiveTicketLookup interface {
@@ -138,6 +145,7 @@ type Service struct {
 	tx        TxManager
 	media     Media
 	locations LocationLookup
+	campuses  CampusLookup
 	numbers   Numbering
 	audit     AuditRecorder
 	triage    TriageHook
@@ -159,6 +167,8 @@ func New(repo Repository, tx TxManager, media Media, locations LocationLookup, n
 		now: now, tickets: tickets,
 	}
 }
+
+func (s *Service) SetCampusLookup(campuses CampusLookup) { s.campuses = campuses }
 
 // SetBaseContext binds background AI triage workers to the server shutdown context.
 func (s *Service) SetBaseContext(ctx context.Context) {
@@ -193,7 +203,7 @@ func (s *Service) FailStaleAIRuns(ctx context.Context) (int64, error) {
 
 func authorize(actor identity.User, write bool) error {
 	switch {
-	case slices.Contains(actor.Roles, identity.Administrator):
+	case actor.IsAnyAdmin():
 		return domain.ErrAdmin
 	case actor.ID == "" || !actor.IsActive:
 		return domain.ErrInactive
@@ -241,8 +251,18 @@ func (s *Service) RephraseReport(ctx context.Context, actor identity.User, input
 	if !s.limiter.allow(actor.ID, s.now().UTC()) {
 		return domain.RephraseResult{}, domain.ErrRateLimited
 	}
+	if s.campuses != nil {
+		campus, err := s.campuses.ReportCampus(ctx, input.CampusID)
+		if err != nil {
+			return domain.RephraseResult{}, err
+		}
+		if input.Lat != nil && !campus.Contains(*input.Lat, *input.Lng) {
+			return domain.RephraseResult{}, domain.ErrInvalid
+		}
+		input.CampusID, input.CampusName = campus.ID, campus.NameTH
+	}
 	if input.Lat != nil && input.Lng != nil {
-		input.LocationName = resolveLocationContext(ctx, input.LocationName, input.LocationDetailNote, input.Lat, input.Lng, s.locations, s.geocoder)
+		input.LocationName = resolveLocationContext(ctx, input.LocationName, input.LocationDetailNote, input.Lat, input.Lng, s.locations, s.geocoder, input.CampusID, input.CampusName)
 		input.LocationDetailNote = nil
 	}
 	result, err := s.rephraser.Rephrase(ctx, input)
@@ -304,7 +324,7 @@ func (s *Service) reportForSave(
 		return domain.Report{ID: uuid.NewString(), ReporterID: actorID, Status: domain.Draft, Version: 1, CreatedAt: now}, nil
 	}
 	if action == "SUBMIT" {
-		if err := s.lockDraftHint(ctx, actorID, id, input.RequestedTargetTicketID); err != nil {
+		if err := s.lockDraftHint(ctx, actorID, id, input); err != nil {
 			return domain.Report{}, err
 		}
 	}
@@ -319,7 +339,7 @@ func (s *Service) reportForSave(
 	return report, report.Guard(actorID, expected)
 }
 
-func (s *Service) lockDraftHint(ctx context.Context, actorID, id string, override **string) error {
+func (s *Service) lockDraftHint(ctx context.Context, actorID, id string, input Input) error {
 	// Read the saved hint before acquiring the ticket then report locks.
 	draft, err := s.repo.Find(ctx, id, false)
 	if err != nil {
@@ -329,8 +349,11 @@ func (s *Service) lockDraftHint(ctx context.Context, actorID, id string, overrid
 		return err
 	}
 	hint := draft.RequestedTargetTicketID
-	if override != nil {
-		hint = *override
+	if input.CampusID != "" && input.CampusID != draft.CampusID {
+		hint = nil
+	}
+	if input.RequestedTargetTicketID != nil {
+		hint = *input.RequestedTargetTicketID
 	}
 	if hint == nil {
 		return nil
@@ -453,6 +476,10 @@ func (s *Service) apply(ctx context.Context, report *domain.Report, input Input,
 	if input.RequestedTargetTicketID != nil && action != "SUBMIT" {
 		return domain.ErrInvalid
 	}
+	campus, err := s.prepareCampus(ctx, report, input.CampusID, action, creating)
+	if err != nil {
+		return err
+	}
 	if input.Apply != nil {
 		input.Apply(report)
 	}
@@ -468,7 +495,34 @@ func (s *Service) apply(ctx context.Context, report *domain.Report, input Input,
 	if err := report.Validate(count, action == "CREATE_DRAFT" || action == "UPDATE_DRAFT"); err != nil {
 		return err
 	}
+	if report.Location.Lat != nil && campus.ID != "" && !campus.Contains(*report.Location.Lat, *report.Location.Lng) {
+		return domain.ErrInvalid
+	}
 	return s.validateReportLocation(ctx, report.Location.ID)
+}
+
+func (s *Service) prepareCampus(ctx context.Context, report *domain.Report, requested, action string, creating bool) (masterdata.Campus, error) {
+	if s.campuses == nil {
+		return masterdata.Campus{}, nil
+	}
+	id := report.CampusID
+	if requested != "" {
+		id = requested
+	}
+	campus, err := s.campuses.ReportCampus(ctx, id)
+	if err != nil {
+		return campus, err
+	}
+	switching := report.CampusID != "" && campus.ID != report.CampusID
+	if !campus.IsActive && (creating || switching || action == "SUBMIT") {
+		return campus, apperror.New(422, "VALIDATION_ERROR", "Choose an active campus.")
+	}
+	if switching {
+		report.Location = domain.Location{}
+		report.RequestedTargetTicketID = nil
+	}
+	report.CampusID, report.CampusName = campus.ID, campus.NameTH
+	return campus, nil
 }
 
 func (s *Service) validateReportLocation(ctx context.Context, id *string) error {
@@ -555,7 +609,7 @@ func (s *Service) GetReport(ctx context.Context, actor identity.User, id string)
 	if err != nil {
 		return report, err
 	}
-	if err := domain.CanViewReport(report, domain.Viewer{ID: actor.ID, Active: actor.IsActive, Reviewer: slices.Contains(actor.Roles, identity.Reviewer)}); err != nil {
+	if err := domain.CanViewReport(report, domain.Viewer{ID: actor.ID, Active: actor.IsActive, Reviewer: slices.Contains(actor.Roles, identity.Reviewer) && (report.CampusID == "" || actor.CanReviewCampus(report.CampusID))}); err != nil {
 		return domain.Report{}, err
 	}
 	if err := s.loadImages(ctx, &report); err != nil {
@@ -627,12 +681,8 @@ func (s *Service) PurgeExpiredReports(ctx context.Context) (domain.ReportCounts,
 }
 
 func isPlaceholderLocation(name string) bool {
-	switch strings.TrimSpace(name) {
-	case "จุดที่ปักหมุดในวิทยาเขตบางเขน", "วิทยาเขตบางเขน":
-		return true
-	default:
-		return false
-	}
+	name = strings.TrimSpace(name)
+	return strings.HasPrefix(name, "จุดที่ปักหมุดในวิทยาเขต") || name == "วิทยาเขตบางเขน"
 }
 
 func expiredReportCounts(rows []ExpiredReport) ([]string, domain.ReportCounts) {

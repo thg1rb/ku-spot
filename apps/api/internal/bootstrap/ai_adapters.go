@@ -15,6 +15,7 @@ import (
 )
 
 type reportAI struct {
+	taxonomy     reports.TaxonomyLookup
 	client       *ai.Client
 	activePolicy func(context.Context) ticketDomain.SeverityPolicy
 	activeModel  func(context.Context) string
@@ -120,7 +121,12 @@ func (a reportAI) Rephrase(ctx context.Context, input reportDomain.RephraseInput
 			loc = &ai.RephraseLocation{Name: name, Latitude: input.Lat, Longitude: input.Lng}
 		}
 	}
+	departments, err := a.rephraseDepartments(ctx, input.CampusID)
+	if err != nil {
+		return reportDomain.RephraseResult{}, err
+	}
 	res, err := a.client.Rephrase(ctx, ai.RephraseRequest{
+		CampusName: input.CampusName, Departments: departments,
 		Domain:      "campus_facilities",
 		Language:    "th",
 		Model:       a.triageModel(ctx),
@@ -132,6 +138,22 @@ func (a reportAI) Rephrase(ctx context.Context, input reportDomain.RephraseInput
 		return reportDomain.RephraseResult{}, err
 	}
 	return reportDomain.RephraseResult{Title: res.RephrasedTitle, Description: res.RephrasedDescription}, nil
+}
+
+func (a reportAI) rephraseDepartments(ctx context.Context, campusID string) ([]ai.DepartmentOption, error) {
+	var departments []ai.DepartmentOption
+	if a.taxonomy != nil && campusID != "" {
+		candidates, err := a.taxonomy.ActiveDepartments(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, dept := range candidates {
+			if dept.CampusID == campusID && len(departments) < 50 && dept.ResponsibilityScope != "" {
+				departments = append(departments, ai.DepartmentOption{Code: dept.ID, Name: dept.Name, ResponsibilityScope: dept.ResponsibilityScope})
+			}
+		}
+	}
+	return departments, nil
 }
 
 func (a reportAI) Analyze(ctx context.Context, input reports.AnalyzeInput) (reports.AnalyzeOutput, error) {
@@ -175,9 +197,10 @@ func analyzeRequest(input reports.AnalyzeInput) ai.AnalyzeRequest {
 		depts = append(depts, ai.DepartmentOption{Code: dept.ID, Name: dept.Name, ResponsibilityScope: dept.ResponsibilityScope})
 	}
 	return ai.AnalyzeRequest{
-		Domain:   "campus_facilities",
-		Language: "th",
-		Tasks:    input.Tasks,
+		CampusName: input.CampusName,
+		Domain:     "campus_facilities",
+		Language:   "th",
+		Tasks:      input.Tasks,
 		Item: ai.AnalyzeItemInput{
 			Title:       input.Title,
 			Description: input.Description,
@@ -334,6 +357,7 @@ func (a reportAI) SummarizeTicket(ctx context.Context, input review.Reevaluation
 	}
 	pol := a.severityPolicy(ctx)
 	res, err := a.client.SummarizeTicket(ctx, ai.SummarizeTicketRequest{
+		CampusName:                input.CampusName,
 		Domain:                    "campus_facilities",
 		Language:                  "th",
 		Model:                     a.triageModel(ctx),
@@ -392,6 +416,7 @@ func (a reportAI) MergeTickets(ctx context.Context, input review.MergePreviewInp
 	}
 	pol := a.severityPolicy(ctx)
 	res, err := a.client.MergeTickets(ctx, ai.MergeTicketsRequest{
+		CampusName:                input.Target.CampusName,
 		Domain:                    "campus_facilities",
 		Language:                  "th",
 		Model:                     a.triageModel(ctx),

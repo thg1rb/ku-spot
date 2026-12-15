@@ -48,7 +48,7 @@ import { publicFeedPath, signInPath } from "@/features/auth";
 import { authLink, isAuthPortal } from "@/features/auth/authRoutes";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { platformName } from "@/lib/brand";
-import { isExclusiveAdmin } from "@/lib/domain/permissions";
+import { isAnyAdmin, isCampusAdmin } from "@/lib/domain/permissions";
 import type { User } from "@/types/domain";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { identityErrorMessage } from "@/features/auth/authErrors";
@@ -66,14 +66,19 @@ const adminLinks: NavLink[] = [
   { href: "/admin/categories", label: "ประเภทปัญหา", icon: Tags },
   { href: "/admin/departments", label: "หน่วยงาน", icon: Building2 },
   { href: "/admin/locations", label: "สถานที่", icon: MapPin },
+  { href: "/admin/campuses", label: "วิทยาเขต", icon: Map },
   { href: "/admin/ai-tuning", label: "ปรับแต่ง AI", icon: SlidersHorizontal },
 ];
+function visibleAdminLinks(user: NavUser) {
+  const scoped = new Set(["/admin", "/admin/users", "/admin/departments", "/admin/locations"]);
+  return isCampusAdmin(user) ? adminLinks.filter((link) => scoped.has(link.href)) : adminLinks;
+}
 const reportLink = { href: "/reports/new", label: "แจ้งปัญหา", icon: PlusCircle };
 const profileLink = { href: "/settings/profile", label: "ตั้งค่าโปรไฟล์", icon: UserCog };
 const activeClass = "bg-[var(--color-brand-soft)] text-primary font-medium";
 
 function workspaceLinks(user: NavUser): NavLink[] {
-  if (isExclusiveAdmin(user)) return [];
+  if (isAnyAdmin(user)) return [];
   const links: NavLink[] = [{ href: "/my-reports", label: "รายงานของฉัน", icon: FileText }];
   if (user.roles.includes("REVIEWER"))
     links.push({ href: "/reviewer", label: "คิวตรวจสอบ", icon: ClipboardCheck });
@@ -121,7 +126,7 @@ function NavAction({
 }
 
 function MobileNav({ user, path, logout }: { user: NavUser; path: string; logout: () => void }) {
-  const admin = isExclusiveAdmin(user);
+  const admin = isAnyAdmin(user);
   return (
     <Sheet>
       <SheetTrigger asChild>
@@ -149,7 +154,7 @@ function MobileNav({ user, path, logout }: { user: NavUser; path: string; logout
               >
                 <ShieldCheck size={18} className="size-[18px]" aria-hidden="true" /> ผู้ดูแลระบบ
               </h2>
-              {adminLinks.map((link) => (
+              {visibleAdminLinks(user).map((link) => (
                 <NavAction key={link.href} link={link} path={path} mobile />
               ))}
             </section>
@@ -181,7 +186,7 @@ function MobileNav({ user, path, logout }: { user: NavUser; path: string; logout
 function TopNav({ user }: { user: NavUser }) {
   const path = usePathname();
   const { signOut } = useLiveSession();
-  const admin = isExclusiveAdmin(user);
+  const admin = isAnyAdmin(user);
   const logout = async () => {
     try {
       await signOut();
@@ -300,7 +305,7 @@ function DesktopNav({ path, user, admin }: { path: string; user: NavUser; admin:
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="min-w-52">
             <DropdownMenuGroup>
-              {adminLinks.map(({ href, label, icon: Icon }) => {
+              {visibleAdminLinks(user).map(({ href, label, icon: Icon }) => {
                 const current = isCurrent(path, href);
                 return (
                   <DropdownMenuItem asChild key={href} className={cn(current && activeClass)}>

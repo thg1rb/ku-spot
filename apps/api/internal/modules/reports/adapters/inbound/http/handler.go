@@ -31,6 +31,7 @@ func (f *field[T]) UnmarshalJSON(raw []byte) error {
 }
 
 type fields struct {
+	CampusID                field[string]   `json:"campusId"`
 	Title                   field[string]   `json:"title"`
 	Description             field[string]   `json:"description"`
 	LocationID              field[string]   `json:"locationId"`
@@ -60,6 +61,10 @@ func decodeInput(c fiber.Ctx, allowTargetHint bool) (application.Input, error) {
 		body.ImageIDs.set && body.ImageIDs.value == nil {
 		return application.Input{}, apperror.Invalid
 	}
+	campusID, err := parseCampusField(body.CampusID)
+	if err != nil {
+		return application.Input{}, err
+	}
 	if err := normalizeReportIDs(body); err != nil {
 		return application.Input{}, err
 	}
@@ -68,11 +73,21 @@ func decodeInput(c fiber.Ctx, allowTargetHint bool) (application.Input, error) {
 		return application.Input{}, err
 	}
 	return application.Input{
-		RequestedTargetTicketID: requested,
-		Complete:                body.Title.set && body.Description.set && body.LocationName.set && body.Lat.set && body.Lng.set,
-		ImageIDs:                body.ImageIDs.value,
-		Apply:                   body.apply,
+		CampusID: campusID, RequestedTargetTicketID: requested,
+		Complete: body.Title.set && body.Description.set && body.LocationName.set && body.Lat.set && body.Lng.set,
+		ImageIDs: body.ImageIDs.value,
+		Apply:    body.apply,
 	}, nil
+}
+
+func parseCampusField(input field[string]) (string, error) {
+	if !input.set {
+		return "", nil
+	}
+	if input.value == nil {
+		return "", apperror.Invalid
+	}
+	return parseID(*input.value)
 }
 
 func normalizeReportIDs(body *fields) error {
@@ -170,6 +185,7 @@ func emptyWrite(save func(context.Context, identity.User, string) (domain.Report
 }
 
 type rephraseFields struct {
+	CampusID           field[string]  `json:"campusId"`
 	Title              field[string]  `json:"title"`
 	Description        field[string]  `json:"description"`
 	LocationName       field[string]  `json:"locationName"`
@@ -188,17 +204,10 @@ func rephrase(service *application.Service) fiber.Handler {
 			body.Description.set && body.Description.value == nil {
 			return apperror.Invalid
 		}
-		var input domain.RephraseInput
-		if body.Title.value != nil {
-			input.Title = *body.Title.value
+		input, err := projectRephrase(body)
+		if err != nil {
+			return err
 		}
-		if body.Description.value != nil {
-			input.Description = *body.Description.value
-		}
-		input.LocationName = body.LocationName.value
-		input.LocationDetailNote = body.LocationDetailNote.value
-		input.Lat = body.Lat.value
-		input.Lng = body.Lng.value
 		actor, _ := identityHTTP.Actor(c)
 		result, err := service.RephraseReport(c.Context(), actor, input)
 		if err != nil {
@@ -206,6 +215,26 @@ func rephrase(service *application.Service) fiber.Handler {
 		}
 		return c.Status(200).JSON(fiber.Map{"title": result.Title, "description": result.Description})
 	}
+}
+
+func projectRephrase(body *rephraseFields) (domain.RephraseInput, error) {
+	var err error
+	var input domain.RephraseInput
+	input.CampusID, err = parseCampusField(body.CampusID)
+	if err != nil {
+		return input, err
+	}
+	if body.Title.value != nil {
+		input.Title = *body.Title.value
+	}
+	if body.Description.value != nil {
+		input.Description = *body.Description.value
+	}
+	input.LocationName = body.LocationName.value
+	input.LocationDetailNote = body.LocationDetailNote.value
+	input.Lat = body.Lat.value
+	input.Lng = body.Lng.value
+	return input, nil
 }
 
 func create(save func(context.Context, identity.User, application.Input) (domain.Report, error), allowTargetHint bool) fiber.Handler {
@@ -254,12 +283,9 @@ func list(service *application.Service) fiber.Handler {
 		if err != nil {
 			return err
 		}
-		filter := application.Filter{Status: domain.Status(c.Query("status")), Search: strings.TrimSpace(c.Query("q")), ReportNumber: c.Query("reportNumber")}
-		if filter.Status != "" && !filter.Status.Valid() {
-			return apperror.Invalid
-		}
-		if strings.ContainsRune(filter.Search, 0) || strings.ContainsRune(filter.ReportNumber, 0) {
-			return apperror.Invalid
+		filter, err := parseMyReportFilter(c)
+		if err != nil {
+			return err
 		}
 		actor, _ := identityHTTP.Actor(c)
 		result, counts, err := service.ListMyReports(c.Context(), actor, filter, page)
@@ -274,6 +300,24 @@ func list(service *application.Service) fiber.Handler {
 			"counts": fiber.Map{"total": counts.Total, "draft": counts.Draft, "pendingReview": counts.PendingReview,
 				"confirmed": counts.Confirmed, "rejected": counts.Rejected, "cancelled": counts.Cancelled}})
 	}
+}
+
+func parseMyReportFilter(c fiber.Ctx) (application.Filter, error) {
+	filter := application.Filter{Status: domain.Status(c.Query("status")), Search: strings.TrimSpace(c.Query("q")), ReportNumber: c.Query("reportNumber")}
+	if filter.Status != "" && !filter.Status.Valid() {
+		return filter, apperror.Invalid
+	}
+	if strings.ContainsRune(filter.Search, 0) || strings.ContainsRune(filter.ReportNumber, 0) {
+		return filter, apperror.Invalid
+	}
+	if raw := c.Query("campusId"); raw != "" {
+		id, err := parseID(raw)
+		if err != nil {
+			return filter, err
+		}
+		filter.CampusID = id
+	}
+	return filter, nil
 }
 
 func respond(c fiber.Ctx, report domain.Report, err error, status int) error {
@@ -294,7 +338,7 @@ func project(r domain.Report) fiber.Map {
 		images = append(images, fiber.Map{"id": img.ID, "fileName": img.FileName, "mimeType": img.MIMEType, "sizeBytes": img.SizeBytes,
 			"sortOrder": img.SortOrder, "previewUrl": img.PreviewURL})
 	}
-	return fiber.Map{"id": r.ID, "reporterId": r.ReporterID, "reportNumber": r.ReportNumber, "status": r.Status, "version": r.Version,
+	return fiber.Map{"id": r.ID, "campusId": r.CampusID, "campusName": r.CampusName, "reporterId": r.ReporterID, "reportNumber": r.ReportNumber, "status": r.Status, "version": r.Version,
 		"title": r.Title, "description": r.Description, "location": location, "images": images, "latestAiRun": projectAIRun(r.LatestAIRun), "aiGeneratedTitle": r.AIGeneratedTitle,
 		"requestedTargetTicketId": r.RequestedTargetTicketID, "ticketId": r.TicketID, "ticketNumber": r.TicketNumber, "rejectionReason": r.RejectionReason,
 		"reviewedBy": r.ReviewedBy, "reviewedAt": r.ReviewedAt, "submittedAt": r.SubmittedAt, "cancelledAt": r.CancelledAt,
@@ -358,6 +402,8 @@ func mapError(err error) error {
 		return apperror.NotFound
 	case errors.Is(err, domain.ErrTransition):
 		return apperror.New(409, "TRANSITION_FORBIDDEN", "The current report status does not allow this action.")
+	case errors.Is(err, domain.ErrCampusMismatch):
+		return apperror.New(422, "CAMPUS_MISMATCH", err.Error())
 	case errors.Is(err, domain.ErrLocationUnavailable):
 		return apperror.New(422, "LOCATION_UNAVAILABLE", "Select an active campus location.")
 	case errors.Is(err, domain.ErrInvalid), errors.Is(err, media.ErrInvalidBinding), errors.Is(err, media.ErrNotFound):

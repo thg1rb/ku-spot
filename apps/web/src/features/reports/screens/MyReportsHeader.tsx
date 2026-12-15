@@ -70,7 +70,7 @@ export function MyReportsHeader({
           <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
             รายงานของฉัน
           </h1>
-          <p className="text-sm text-muted-foreground">มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน</p>
+          <p className="text-sm text-muted-foreground">มหาวิทยาลัยเกษตรศาสตร์</p>
           {counts.total > 0 && (
             <div
               aria-hidden="true"

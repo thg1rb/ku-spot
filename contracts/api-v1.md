@@ -216,7 +216,7 @@ All require exclusive `ADMINISTRATOR` role (`BR-ROLE-002`).
 | `GET /api/v1/admin/users`, `PATCH /api/v1/admin/users/:id` | Manage account status, roles, and single department membership. Enforces `BR-ROLE-002` (Exclusive Admin) and `BR-ROLE-003` (max 1 Department, only with `DEPARTMENT_STAFF`). |
 | `GET /api/v1/admin/categories`, `POST /api/v1/admin/categories`, `PATCH /api/v1/admin/categories/:id` | Create, update, and soft-disable (`isActive: false`) Problem Categories. |
 | `GET /api/v1/admin/departments`, `POST /api/v1/admin/departments`, `PATCH /api/v1/admin/departments/:id` | Create, update, soft-disable Departments and manage responsibility scopes. |
-| `GET /api/v1/admin/locations`, `POST /api/v1/admin/locations`, `PATCH /api/v1/admin/locations/:id` | Create, update, soft-disable KU Bangkhen Campus Locations. |
+| `GET /api/v1/admin/locations`, `POST /api/v1/admin/locations`, `PATCH /api/v1/admin/locations/:id` | Create, update, soft-disable campus-scoped locations. |
 | `GET /api/v1/admin/analytics` | `UC-ADM-005`. System-wide KPIs (distinct Tickets, Reports, Affected Users), breakdowns, time metrics (`Review`, `Resolution`, `Total Lead`, `Aging`), satisfaction, and Department Performance table. |
 | `GET /api/v1/admin/audit-logs` | Paginated read-only audit log explorer for compliance verification (`BR-AUD-008`..`009`). |
 | `GET /api/v1/admin/ai-policies`, `POST /api/v1/admin/ai-policies`, `POST /api/v1/admin/ai-policies/:id/activate` | View active AI severity policy & version history, apply a new active policy version, or roll back to a previous version (ADR 0028). |
@@ -277,3 +277,11 @@ period. Optional `departmentQ` filters only department performance, by name or
 responsibility scope. Invalid periods and NUL in the search return
 `400 INVALID_REQUEST`. Durations use milliseconds; averages without samples
 are null. Retention counts use the same 30-day cutoff as the purge job.
+
+## Multi-campus API
+
+- `GET /api/v1/campus/master-data?campusId=` returns the campus registry and active categories, departments and locations; departments and locations carry `campusId`. Categories are global. `PATCH /api/v1/me/campus` accepts an active `campusId` and uses the same-origin write guard. Private session and profile data include nullable `campusId`, `adminCampusId`, `departmentCampusId`, and `reviewerCampusIds`.
+- Global Admin manages campuses with `GET /api/v1/admin/campuses`, `POST /api/v1/admin/campuses`, and `PATCH /api/v1/admin/campuses/:id`. Campus Admin manages only own campus locations and departments. Campus-scoped user search excludes both administrator roles; assignment edits preserve other campuses’ Reviewer memberships and reject conflicting department membership.
+- Report create takes `campusId`; draft and pending updates may change it under the lifecycle rules. Report and Ticket responses include campus identity. Feed, map, personal history, and public profile accept a campus filter. The map uses exactly one campus.
+- Reviewer queue and workspace are scoped to assigned campuses. Authorized relationships across campuses return `422 CAMPUS_MISMATCH`. Direct reads outside operational scope return `403 FORBIDDEN`. Admin operations on Reports and Tickets return `403 ADMIN_NON_OPERATIONAL`.
+- Global Admin analytics and audit accept `campusId`; analytics includes per-campus breakdowns. Campus Admin analytics and audit use the assigned campus.

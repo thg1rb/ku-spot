@@ -23,22 +23,22 @@ const thumbnailColumn = `(SELECT i.id FROM (SELECT r.id FROM reports r WHERE r.t
 	ORDER BY r.submitted_at, r.id LIMIT 1) first_report
 	JOIN report_images i ON i.report_id=first_report.id ORDER BY i.sort_order,i.id LIMIT 1) AS thumbnail_id`
 
-const cardColumns = `t.id,t.ticket_number,t.title,t.summary,t.status,t.severity,t.category_id,c.name AS category_name,
+const cardColumns = `t.campus_id,campus.name_th AS campus_name,t.id,t.ticket_number,t.title,t.summary,t.status,t.severity,t.category_id,c.name AS category_name,
 	t.location_id,t.location_name,t.location_detail_note AS detail_note,t.lat,t.lng,t.confirmed_at,t.resolved_at,t.resolution_summary,` + counts + `,` + thumbnailColumn
 
 type cardRow struct {
-	SeveritySnapshot                                           `gorm:"embedded"`
-	ID, TicketNumber, Title, Summary, CategoryID, CategoryName string
-	Status                                                     domain.TicketStatus
-	Severity                                                   domain.Severity
-	LocationName                                               string
-	LocationID, DetailNote                                     *string
-	Lat, Lng                                                   float64
-	ReportCount, AffectedCount                                 int64
-	ConfirmedAt                                                time.Time
-	ResolvedAt                                                 *time.Time
-	ThumbnailID, ResolutionSummary                             *string
-	MyDepartmentCompleted, IsSelfReported                      bool
+	SeveritySnapshot                                                                 `gorm:"embedded"`
+	ID, TicketNumber, Title, Summary, CategoryID, CategoryName, CampusID, CampusName string
+	Status                                                                           domain.TicketStatus
+	Severity                                                                         domain.Severity
+	LocationName                                                                     string
+	LocationID, DetailNote                                                           *string
+	Lat, Lng                                                                         float64
+	ReportCount, AffectedCount                                                       int64
+	ConfirmedAt                                                                      time.Time
+	ResolvedAt                                                                       *time.Time
+	ThumbnailID, ResolutionSummary                                                   *string
+	MyDepartmentCompleted, IsSelfReported                                            bool
 }
 
 func (row cardRow) card(departments []app.Department) app.TicketCard {
@@ -46,7 +46,7 @@ func (row cardRow) card(departments []app.Department) app.TicketCard {
 		departments = []app.Department{}
 	}
 	return app.TicketCard{
-		ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
+		CampusID: row.CampusID, CampusName: row.CampusName, ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
 		Status: row.Status, Severity: row.Severity, CategoryID: row.CategoryID, CategoryName: row.CategoryName,
 		Location:    app.Location{LocationID: row.LocationID, LocationName: row.LocationName, DetailNote: row.DetailNote, Lat: row.Lat, Lng: row.Lng},
 		Departments: departments, ReportCount: row.ReportCount, AffectedCount: row.AffectedCount,
@@ -63,11 +63,14 @@ func preview(id *string) *string {
 }
 
 func (r *Repository) ticketQuery(ctx context.Context) *gorm.DB {
-	return r.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id=t.category_id")
+	return r.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id=t.category_id").Joins("JOIN campuses campus ON campus.id=t.campus_id")
 }
 
 func filterTickets(query *gorm.DB, f app.Filter, public bool) *gorm.DB {
 	query = query.Where("t.status IN ?", f.Statuses)
+	if f.CampusID != "" {
+		query = query.Where("t.campus_id=?", f.CampusID)
+	}
 	if f.Severity != "" {
 		query = query.Where("t.severity=?", f.Severity)
 	}
@@ -159,6 +162,9 @@ const maxMapMarkers = 500
 
 func (r *Repository) ListMap(ctx context.Context, f app.Filter, page *pagination.Query) (app.MapResult, error) {
 	base := filterTickets(r.ticketQuery(ctx), f, true)
+	if f.CampusID == "" {
+		base = base.Where("lower(campus.code) = 'bkn'")
+	}
 	var total int64
 	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return app.MapResult{}, err
@@ -169,7 +175,7 @@ func (r *Repository) ListMap(ctx context.Context, f app.Filter, page *pagination
 	}
 	var rows []markerRow
 	query := base.
-		Select("t.id,t.ticket_number,t.title,t.status,t.severity,t.lat,t.lng,t.location_name,t.category_id,c.name AS category_name,t.confirmed_at," + counts + "," + thumbnailColumn).
+		Select("t.campus_id,campus.name_th AS campus_name,t.id,t.ticket_number,t.title,t.status,t.severity,t.lat,t.lng,t.location_name,t.category_id,c.name AS category_name,t.confirmed_at," + counts + "," + thumbnailColumn).
 		Order("t.confirmed_at DESC,t.id DESC")
 	if page != nil {
 		query = query.Offset(page.Offset()).Limit(page.Size)
@@ -239,7 +245,7 @@ func (r *Repository) activities(ctx context.Context, id string) ([]app.Activity,
 	return result, nil
 }
 
-const reportColumns = `r.id,r.report_number,t.ticket_number,r.title,r.ai_generated_title,r.description,r.location_name,r.submitted_at,
+const reportColumns = `r.campus_id,campus.name_th AS campus_name,r.id,r.report_number,t.ticket_number,r.title,r.ai_generated_title,r.description,r.location_name,r.submitted_at,
 	(SELECT i.id FROM report_images i WHERE i.report_id=r.id ORDER BY i.sort_order,i.id LIMIT 1) AS thumbnail_id`
 
 type publicReportRow struct {
@@ -260,7 +266,7 @@ func (row publicReportRow) preview() app.ReportPreview {
 }
 
 func (r *Repository) reportsQuery(ctx context.Context) *gorm.DB {
-	return r.db.DB(ctx).Table("reports r").Joins("JOIN tickets t ON t.id=r.ticket_id").Where("r.status='CONFIRMED'")
+	return r.db.DB(ctx).Table("reports r").Joins("JOIN tickets t ON t.id=r.ticket_id").Joins("JOIN campuses campus ON campus.id=r.campus_id").Where("r.status='CONFIRMED'")
 }
 
 func (r *Repository) publicReports(ctx context.Context, query *gorm.DB) ([]app.PublicReport, error) {
@@ -321,12 +327,12 @@ func (r *Repository) PublicReport(ctx context.Context, number string) (app.Publi
 	return rows[0], nil
 }
 
-func (r *Repository) PublicProfile(ctx context.Context, username string, page pagination.Query) (app.Profile, error) {
+func (r *Repository) PublicProfile(ctx context.Context, username, campusID string, page pagination.Query) (app.Profile, error) {
 	var user struct{ ID, Username string }
 	// Intentionally omit is_active filtering so deactivated non-admin reporters' historical
 	// CONFIRMED reports and /u/:username attribution links remain publicly readable (BR-AUTH-008..009).
 	err := r.db.DB(ctx).Table("users u").Select("u.id,u.username").Where(`lower(u.username)=lower(?) AND
-		NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role='ADMINISTRATOR')`, username).Take(&user).Error
+		NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id=u.id AND ur.role IN ('ADMINISTRATOR', 'CAMPUS_ADMINISTRATOR'))`, username).Take(&user).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			err = domain.ErrNotFound
@@ -334,6 +340,9 @@ func (r *Repository) PublicProfile(ctx context.Context, username string, page pa
 		return app.Profile{}, err
 	}
 	q := r.reportsQuery(ctx).Where("r.reporter_id=?", user.ID)
+	if campusID != "" {
+		q = q.Where("r.campus_id = ?", campusID)
+	}
 	var total int64
 	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return app.Profile{}, err

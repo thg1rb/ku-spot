@@ -68,6 +68,9 @@ export function TicketCard({
           <div className="flex flex-wrap items-center gap-1.5">
             <SeverityBadge level={ticket.severity} />
             <CategoryBadge categoryId={ticket.categoryId} name={ticket.categoryName ?? "—"} />
+            {ticket.campusName && (
+              <span className="rounded-md border px-1.5 py-0.5 text-xs">{ticket.campusName}</span>
+            )}
           </div>
           <div className="grid gap-1 border-t border-border/70 pt-2.5 tabular-nums">
             <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">

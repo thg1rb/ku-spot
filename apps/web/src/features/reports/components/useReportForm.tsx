@@ -16,7 +16,8 @@ import { rephraseErrorMessage, reportErrorMessage } from "../liveReport";
 import { toast } from "sonner";
 import { isActiveTicket } from "@/lib/domain/permissions";
 import { inCampus, reportErrors, validLocation, type ReportFields } from "@/lib/domain/validation";
-import type { Report } from "@/types/domain";
+import { useLiveSession } from "@/features/auth/LiveSession";
+import type { Campus, Report } from "@/types/domain";
 
 export function useReportForm(
   existing: Report | undefined,
@@ -35,8 +36,9 @@ export function useReportForm(
     existing,
     liveTarget,
   );
-  const target = liveTarget;
-  const [fields, setFields] = useState(() => initialReportFields(existing, target));
+  const [fields, setFields] = useState(() => initialReportFields(existing, liveTarget));
+  const master = masterData.result.status === "ready" ? masterData.result.value : undefined;
+  const { campus, campusChoices, choose } = useReportCampus(master?.campuses, existing, liveTarget);
   const reportId = existing?.id;
   const [pending, setPending] = useState<"draft" | "submit" | null>(null);
   const busy = pending !== null;
@@ -47,16 +49,17 @@ export function useReportForm(
     location: undefined,
   });
   const [error, setError] = useState("");
-  const locations = masterData.result.status === "ready" ? masterData.result.value.locations : [];
+  const locations =
+    master?.locations.filter((location) => !campus || location.campusId === campus.id) ?? [];
   const locationsLoading = masterData.result.status === "loading";
 
   const rephraseUnavailable = busy || uploading || blockedTarget;
-  const rephrase = useReportRephrase(fields, setFields, setErrors, rephraseUnavailable);
+  const rephrase = useReportRephrase(fields, setFields, setErrors, rephraseUnavailable, campus);
   const saveBlocked = uploading || blockedTarget || locationsLoading || rephrase.rephrasing;
 
   async function save(draft: boolean) {
     if (savingRef.current || saveBlocked) return;
-    const problems = reportErrors(fields, draft);
+    const problems = reportErrors(fields, draft, campus);
     setErrors(problems);
     if (Object.values(problems).some(Boolean)) {
       requestAnimationFrame(() =>
@@ -68,14 +71,8 @@ export function useReportForm(
     setPending(draft ? "draft" : "submit");
     savingRef.current = true;
     try {
-      await persistReport(fields, { draft, edit, reportId, targetState, liveTarget });
-      function successMessage() {
-        if (draft) return "บันทึกฉบับร่างแล้ว";
-        if (edit) return "บันทึกการแก้ไขแล้ว";
-        return "ส่งรายงานแล้ว";
-      }
-
-      toast.success(successMessage());
+      await persistReport(fields, { draft, edit, reportId, targetState, liveTarget, campus });
+      toast.success(saveSuccessMessage(draft, edit));
       router.replace("/my-reports");
     } catch (error) {
       if (
@@ -94,13 +91,20 @@ export function useReportForm(
   }
 
   return {
+    campus,
+    campusChoices,
+    selectCampus: (id: string) => {
+      choose(id);
+      setFields((current) => ({ ...current, location: null }));
+      setTargetState("detached");
+    },
     formRef,
     targetState,
     setTargetState,
     setError,
     requestedId,
     blockedTarget,
-    target,
+    target: liveTarget,
     errors,
     fields,
     busy,
@@ -119,16 +123,23 @@ export function useReportForm(
   };
 }
 
-function buildReportInput(fields: ReportFields) {
+function saveSuccessMessage(draft: boolean, edit: boolean) {
+  if (draft) return "บันทึกฉบับร่างแล้ว";
+  if (edit) return "บันทึกการแก้ไขแล้ว";
+  return "ส่งรายงานแล้ว";
+}
+
+function buildReportInput(fields: ReportFields, campus?: Campus) {
   return {
     title: fields.title,
     description: fields.description,
-    ...reportLocationInput(fields.location),
+    campusId: campus?.id,
+    ...reportLocationInput(fields.location, campus),
     imageIds: fields.images.map((image) => image.id),
   };
 }
 
-function reportLocationInput(location: ReportFields["location"]) {
+function reportLocationInput(location: ReportFields["location"], campus?: Campus) {
   const empty = {
     locationId: null,
     locationName: null,
@@ -137,7 +148,7 @@ function reportLocationInput(location: ReportFields["location"]) {
     lng: null,
   };
   if (!location) return empty;
-  const point = inCampus(location) ? { lat: location.lat, lng: location.lng } : empty;
+  const point = inCampus(location, campus) ? { lat: location.lat, lng: location.lng } : empty;
   return {
     locationId: location.locationId ?? null,
     locationName: location.locationName || null,
@@ -155,15 +166,16 @@ async function persistReport(
     reportId?: string;
     targetState: string;
     liveTarget?: PublicTicket;
+    campus?: Campus;
   },
 ) {
-  const { draft, edit, reportId, targetState, liveTarget } = options;
+  const { draft, edit, reportId, targetState, liveTarget, campus } = options;
   const location = fields.location;
-  const input = buildReportInput(fields);
+  const input = buildReportInput(fields, campus);
   if (draft) {
     if (reportId) await updateDraftReport(reportId, input);
     else await createDraftReport(input);
-  } else if (validLocation(location)) {
+  } else if (validLocation(location, campus)) {
     const submission = {
       ...input,
       locationName: location.locationName,
@@ -188,9 +200,11 @@ async function persistReport(
 function rephraseInput(
   source: Pick<ReportFields, "title" | "description">,
   location: ReportFields["location"],
+  campus?: Campus,
 ) {
-  const point = location && inCampus(location) ? location : null;
+  const point = location && inCampus(location, campus) ? location : null;
   return {
+    campusId: campus?.id,
     title: source.title,
     description: source.description,
     locationName: location?.locationName || null,
@@ -205,6 +219,7 @@ function useReportRephrase(
   setFields: React.Dispatch<React.SetStateAction<ReportFields>>,
   setErrors: React.Dispatch<React.SetStateAction<ReturnType<typeof reportErrors>>>,
   unavailable: boolean,
+  campus?: Campus,
 ) {
   const [rephrasing, setRephrasing] = useState(false);
   const [rephraseNotice, setRephraseNotice] = useState(false);
@@ -239,7 +254,7 @@ function useReportRephrase(
     rephraseController.current = controller;
     try {
       const next = await rephraseReportText(
-        rephraseInput(source, fields.location),
+        rephraseInput(source, fields.location, campus),
         controller.signal,
       );
       if (controller.signal.aborted) return;
@@ -296,7 +311,22 @@ function resolveReportTarget(
   return {
     requestedId:
       state === "detached" ? undefined : (target?.id ?? existing?.requestedTargetTicketId),
-    blockedTarget: state === "final" || (!!target && !edit && !isActiveTicket(target.status)),
+    blockedTarget:
+      state !== "detached" &&
+      (state === "final" || (!!target && !edit && !isActiveTicket(target.status))),
     savedLocationNote: existing?.location?.detailNote || undefined,
   };
+}
+
+function useReportCampus(campuses: Campus[] | undefined, existing?: Report, target?: PublicTicket) {
+  const { session } = useLiveSession();
+  const [selection, choose] = useState<string>();
+  const active = campuses?.filter((campus) => campus.isActive) ?? [];
+  const incidentId = existing?.campusId ?? target?.campusId;
+  const incident = campuses?.find((campus) => campus.id === incidentId);
+  const preferred = active.find((campus) => campus.id === session.user?.campusId);
+  const campus =
+    active.find((campus) => campus.id === selection) ?? incident ?? preferred ?? active[0];
+  const campusChoices = incident && !incident.isActive ? [incident, ...active] : active;
+  return { campus, campusChoices, choose };
 }

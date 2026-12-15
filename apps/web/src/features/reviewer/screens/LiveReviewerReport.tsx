@@ -59,7 +59,12 @@ function ReviewerReportResource({ reportNumber }: { reportNumber: string }) {
   }
 
   const report = currentReport();
-  const master = useApiResource(getPublicMasterData, !!report);
+  const campusId = report?.campusId;
+  const loadMaster = useCallback(
+    (signal: AbortSignal) => getPublicMasterData(signal, campusId),
+    [campusId],
+  );
+  const master = useApiResource(loadMaster, !!report);
   if (
     resource.result.status === "error" &&
     reviewerErrorIs(resource.result.error, "SEPARATION_OF_DUTIES_VIOLATION")

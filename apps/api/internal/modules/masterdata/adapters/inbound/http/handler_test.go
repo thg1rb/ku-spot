@@ -46,7 +46,7 @@ func TestMasterDataRejectsInvalidRequests(t *testing.T) {
 	users := identityApp.New(adminSessionRepository{}, nil, nil, nil, time.Now)
 	auth := identityHTTP.New(users, nil, config.Auth{AppBaseURL: origin, SessionSecret: secret}, time.Now)
 	app := platform.NewServer(nil, nil)
-	Register(app.Group("/api/v1"), application.New(nil, nil, nil, nil, nil), auth)
+	Register(app.Group("/api/v1"), application.New(nil, nil, nil, nil, nil, nil), auth)
 
 	mac := hmac.New(sha256.New, []byte(secret))
 	if _, err := mac.Write([]byte(cookieName + ":" + token)); err != nil {
@@ -120,7 +120,7 @@ func TestMasterDataRejectsInvalidRequests(t *testing.T) {
 		},
 		{
 			name: "out of bounds", method: "POST", path: locations,
-			body:   `{"name":"Library","type":"BUILDING","lat":13.9,"lng":100.571816}`,
+			body:   `{"name":"Library","type":"BUILDING","lat":91,"lng":100.571816}`,
 			status: 422, code: "COORDINATES_OUT_OF_BOUNDS",
 		},
 	} {

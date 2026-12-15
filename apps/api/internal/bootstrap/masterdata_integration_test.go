@@ -297,7 +297,7 @@ func TestMasterDataAuditRollbackPostgres(t *testing.T) {
 	db := testDatabase(t)
 	repo := masterDB.Categories(db)
 	failure := errors.New("audit insert failed")
-	service := master.New(repo, masterDB.Departments(db), masterDB.Locations(db), db, failingMasterAudit{failure})
+	service := master.New(repo, masterDB.Departments(db), masterDB.Locations(db), masterDB.Campuses(db), db, failingMasterAudit{failure})
 	actor := identity.User{ID: uuid.NewString(), IsActive: true, Roles: []identity.Role{identity.Administrator}}
 	ctx := t.Context()
 	_, err := service.CreateCategory(ctx, actor, data.Category{Name: "Rolled back", IsActive: true})

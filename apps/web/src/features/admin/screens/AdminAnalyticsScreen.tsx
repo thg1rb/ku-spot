@@ -14,13 +14,14 @@ import { getAdminAnalytics, type AdminAnalytics, type AnalyticsPeriod } from "@/
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
-import { isExclusiveAdmin } from "@/lib/domain/permissions";
+import { getPublicMasterData } from "@/lib/api/masterdata";
+import { isAnyAdmin, isExclusiveAdmin } from "@/lib/domain/permissions";
 import { volumeGrid, AnalyticsOverview } from "./AdminAnalyticsBreakdown";
 
 export default function AdminAnalyticsScreen() {
   const { session } = useLiveSession();
-  if (session.status === "authenticated" && isExclusiveAdmin(session.user)) {
-    return <LiveAnalytics key={session.user.id} />;
+  if (session.status === "authenticated" && isAnyAdmin(session.user)) {
+    return <LiveAnalytics key={session.user.id} global={isExclusiveAdmin(session.user)} />;
   }
   return null;
 }
@@ -31,7 +32,9 @@ const periods: { value: AnalyticsPeriod; label: string }[] = [
   { value: "30d", label: "30 วันที่ผ่านมา" },
 ];
 
-function LiveAnalytics() {
+function LiveAnalytics({ global }: { global: boolean }) {
+  const [campusId, setCampusId] = useState("");
+  const master = useApiResource(getPublicMasterData, global);
   const [tab, setTab] = useState("overview");
   const [visit, setVisit] = useState(0);
   const [period, setPeriod] = useState<AnalyticsPeriod>("all");
@@ -43,9 +46,12 @@ function LiveAnalytics() {
   const load = useCallback(
     async (signal: AbortSignal) => ({
       visit,
-      data: await getAdminAnalytics({ period, departmentQ: query }, signal),
+      data: await getAdminAnalytics(
+        { period, departmentQ: query, campusId: campusId || undefined },
+        signal,
+      ),
     }),
-    [period, query, visit],
+    [period, query, visit, campusId],
   );
   const { result, reload, previousValue } = useApiResource(load, overview);
   const snapshot = result.status === "ready" ? result.value : previousValue;
@@ -64,38 +70,14 @@ function LiveAnalytics() {
         }
       }}
     >
-      <header className={adminHeaderClass}>
-        <div
-          className={overview ? "grid min-w-0 lg:grid-cols-[minmax(0,1fr)_22rem]" : "grid min-w-0"}
-        >
-          <div className="grid min-w-0 content-between gap-4 p-5 sm:p-6">
-            <AdminHeading
-              title="ภาพรวมระบบ"
-              description="ติดตามปริมาณปัญหา ประสิทธิภาพการแก้ไข ความพึงพอใจ และประวัติการเปลี่ยนแปลงทั้งวิทยาเขต"
-            />
-            <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
-              <TabsList aria-label="มุมมองผู้ดูแลระบบ">
-                <TabsTrigger value="overview">ภาพรวม</TabsTrigger>
-                <TabsTrigger value="audit">ประวัติการเปลี่ยนแปลง</TabsTrigger>
-              </TabsList>
-              {overview && (
-                <div className="w-full min-w-0 sm:w-48">
-                  <Choice
-                    label="ช่วงเวลาที่ยืนยันเรื่อง"
-                    value={period}
-                    onChange={(value) => {
-                      const option = periods.find((item) => item.value === value);
-                      if (option) setPeriod(option.value);
-                    }}
-                    options={periods}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-          {overview && <AnalyticsSummary data={data} loading={result.status === "loading"} />}
-        </div>
-      </header>
+      <AnalyticsHeader
+        overview={overview}
+        data={data}
+        loading={result.status === "loading"}
+        period={period}
+        setPeriod={setPeriod}
+      />
+      <AnalyticsCampusFilter master={master} campusId={campusId} select={setCampusId} />
       <TabsContent
         value="overview"
         className="min-w-0 space-y-5"
@@ -106,13 +88,69 @@ function LiveAnalytics() {
         )}
         {!data && result.status === "loading" && <AdminAnalyticsLoading />}
         {data && (
-          <AnalyticsOverview data={data} departmentQ={departmentQ} onDepartmentQ={setDepartmentQ} />
+          <>
+            <AnalyticsOverview
+              data={data}
+              departmentQ={departmentQ}
+              onDepartmentQ={setDepartmentQ}
+            />
+            <CampusComparison global={global} campusId={campusId} rows={data.campuses} />
+          </>
         )}
       </TabsContent>
       <TabsContent value="audit" className="min-w-0 space-y-4">
-        <LiveAuditLogTable />
+        <LiveAuditLogTable campusId={campusId || undefined} />
       </TabsContent>
     </Tabs>
+  );
+}
+
+function AnalyticsHeader({
+  overview,
+  data,
+  loading,
+  period,
+  setPeriod,
+}: {
+  overview: boolean;
+  data?: AdminAnalytics;
+  loading: boolean;
+  period: AnalyticsPeriod;
+  setPeriod: (period: AnalyticsPeriod) => void;
+}) {
+  return (
+    <header className={adminHeaderClass}>
+      <div
+        className={overview ? "grid min-w-0 lg:grid-cols-[minmax(0,1fr)_22rem]" : "grid min-w-0"}
+      >
+        <div className="grid min-w-0 content-between gap-4 p-5 sm:p-6">
+          <AdminHeading
+            title="ภาพรวมระบบ"
+            description="ติดตามปริมาณปัญหา ประสิทธิภาพการแก้ไข ความพึงพอใจ และประวัติการเปลี่ยนแปลงทั้งวิทยาเขต"
+          />
+          <div className="flex min-w-0 flex-wrap items-end justify-between gap-3">
+            <TabsList aria-label="มุมมองผู้ดูแลระบบ">
+              <TabsTrigger value="overview">ภาพรวม</TabsTrigger>
+              <TabsTrigger value="audit">ประวัติการเปลี่ยนแปลง</TabsTrigger>
+            </TabsList>
+            {overview && (
+              <div className="w-full min-w-0 sm:w-48">
+                <Choice
+                  label="ช่วงเวลาที่ยืนยันเรื่อง"
+                  value={period}
+                  onChange={(value) => {
+                    const option = periods.find((item) => item.value === value);
+                    if (option) setPeriod(option.value);
+                  }}
+                  options={periods}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+        {overview && <AnalyticsSummary data={data} loading={loading} />}
+      </div>
+    </header>
   );
 }
 
@@ -189,5 +227,70 @@ function AdminAnalyticsLoading() {
       </div>
       <Skeleton className="h-52 w-full rounded-lg" />
     </div>
+  );
+}
+
+function AnalyticsCampusFilter({
+  master,
+  campusId,
+  select,
+}: {
+  master: ReturnType<typeof useApiResource<Awaited<ReturnType<typeof getPublicMasterData>>>>;
+  campusId: string;
+  select: (id: string) => void;
+}) {
+  if (master.result.status !== "ready" || !master.result.value.campuses?.length) return null;
+  return (
+    <Choice
+      label="วิทยาเขต"
+      value={campusId || "all"}
+      onChange={(id) => select(id === "all" ? "" : id)}
+      options={[
+        { value: "all", label: "ทุกวิทยาเขต" },
+        ...master.result.value.campuses.map((campus) => ({
+          value: campus.id,
+          label: campus.nameTh,
+        })),
+      ]}
+    />
+  );
+}
+
+function CampusComparison({
+  global,
+  campusId,
+  rows,
+}: {
+  global: boolean;
+  campusId: string;
+  rows: AdminAnalytics["campuses"];
+}) {
+  if (!global || campusId || !rows?.length) return null;
+  return (
+    <section className="campus-panel grid gap-3 p-4">
+      <h2 className="font-semibold">เปรียบเทียบรายวิทยาเขต</h2>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-max text-sm">
+          <thead>
+            <tr className="border-b text-left">
+              <th className="p-2">วิทยาเขต</th>
+              <th className="p-2">เรื่อง</th>
+              <th className="p-2">รายงาน</th>
+              <th className="p-2">ผู้ได้รับผลกระทบ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.campusId} className="border-b">
+                <th className="p-2 text-left">{row.name}</th>
+                <td className="p-2 tabular-nums">{row.ticketCount}</td>
+                <td className="p-2 tabular-nums">{row.reportCount}</td>
+                <td className="p-2 tabular-nums">{row.affectedUserCount}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }

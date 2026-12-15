@@ -127,7 +127,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	execute("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER'), (?, 'REVIEWER')", dualID, reviewerID)
+	execute("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER'), (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", dualID, reviewerID)
 	var categories, departments []string
 	if err := db.DB(ctx).Table("categories").Order("id").Pluck("id", &categories).Error; err != nil {
 		t.Fatal(err)
@@ -762,7 +762,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 	_, owner := login(t, app, "owner", "/")
 	_, reviewer := login(t, app, "reviewer", "/")
 	reviewerID, _ := me(t, app, reviewer)
-	if err := db.DB(ctx).Exec("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER')", reviewerID).Error; err != nil {
+	if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", reviewerID).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -976,7 +976,7 @@ func TestReviewerQueueAIHydrationAndFilterPostgres(t *testing.T) {
 	_, owner := login(t, app, "owner", "/")
 	_, reviewer := login(t, app, "reviewer", "/")
 	reviewerID, _ := me(t, app, reviewer)
-	if err := db.DB(ctx).Exec("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER')", reviewerID).Error; err != nil {
+	if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", reviewerID).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -1205,7 +1205,7 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 	_, owner := login(t, app, "owner", "/")
 	_, reviewer := login(t, app, "reviewer", "/")
 	reviewerID, _ := me(t, app, reviewer)
-	if err := db.DB(ctx).Exec("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER')", reviewerID).Error; err != nil {
+	if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", reviewerID).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -1391,7 +1391,7 @@ func TestMergeTicketsPostgres(t *testing.T) {
 	repBID, _ := me(t, app, repBCookie)
 	reviewerID, _ := me(t, app, reviewerCookie)
 	for _, uid := range []string{reviewerID, repAID} {
-		if err := db.DB(ctx).Exec("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') ON CONFLICT DO NOTHING", uid).Error; err != nil {
+		if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') ON CONFLICT DO NOTHING RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", uid).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

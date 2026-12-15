@@ -54,6 +54,7 @@ paths:
       description: "Returns published Tickets. Searches each Ticket field independently, including linked confirmed Report descriptions, location name, location detail, category, and department names."
       security: [{"cookieAuth": []}]
       parameters:
+      - $ref: '#/components/parameters/CampusId'
       - {"$ref": "#/components/parameters/RequestId"}
       - {"$ref": "#/components/parameters/Page"}
       - {"$ref": "#/components/parameters/PageSize"}
@@ -80,6 +81,7 @@ paths:
       description: "Returns up to 500 matching markers in Feed order with totalItems and truncated indicators unless page or pageSize is explicitly supplied."
       security: [{"cookieAuth": []}]
       parameters:
+      - $ref: '#/components/parameters/CampusId'
       - {"$ref": "#/components/parameters/RequestId"}
       - {"$ref": "#/components/parameters/Page"}
       - {"$ref": "#/components/parameters/PageSize"}
@@ -140,6 +142,7 @@ paths:
       description: "Looks up the username case-insensitively and returns paginated confirmed reports. Exclusive administrators have no public profile; deactivated non-admin accounts remain readable to preserve historical confirmed report attribution."
       security: [{"cookieAuth": []}]
       parameters:
+      - $ref: '#/components/parameters/CampusId'
       - {"$ref": "#/components/parameters/RequestId"}
       - {"name": "username", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9_]{3,30}$"}, "description": "The username identifying the resource."}
       - {"$ref": "#/components/parameters/Page"}
@@ -802,6 +805,57 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateUsernameRequest'
+  /api/v1/me/campus:
+    patch:
+      operationId: updateMyCampus
+      tags:
+      - Profile
+      summary: Update the current home campus
+      description: Sets the home campus to an active campus and audits a change.
+        Write-origin verification runs before authentication.
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Origin'
+      - $ref: '#/components/parameters/Referer'
+      - $ref: '#/components/parameters/SecFetchSite'
+      responses:
+        '200':
+          description: The updated private profile.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfile'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '403':
+          $ref: '#/components/responses/InvalidOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/InvalidMasterData'
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCampusPreference'
   /api/v1/admin/users:
     get:
       operationId: listAdminUsers
@@ -811,6 +865,7 @@ paths:
       description: Requires an active exclusive ADMINISTRATOR. Returns private user profiles sorted by case-insensitive
         username, then ID.
       parameters:
+      - $ref: '#/components/parameters/CampusId'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
@@ -929,11 +984,12 @@ paths:
       summary: Get campus master data
       description: Returns only active entries ordered by lowercase name and ID. Department rows omit staff usernames.
       parameters:
+      - $ref: '#/components/parameters/CampusId'
       - $ref: '#/components/parameters/RequestId'
       security: [{"cookieAuth": []}]
       responses:
         '200':
-          description: The active master data for KU Bangkhen.
+          description: The campus registry, global categories, and active campus departments and locations.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -943,9 +999,154 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PublicMasterDataResponse'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
         '401': {"$ref": "#/components/responses/Unauthenticated"}
         '413':
           $ref: '#/components/responses/BodyTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/campuses:
+    get:
+      operationId: listAdminCampuses
+      tags:
+      - Admin Campuses
+      summary: List campuses
+      description: Requires an active exclusive administrator. Lists active and disabled rows sorted by lowercase
+        name and ID. Search matches name or description.
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Page'
+      - $ref: '#/components/parameters/PageSize'
+      - $ref: '#/components/parameters/MasterSearch'
+      - $ref: '#/components/parameters/MasterActive'
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: A page of campuses.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCampuses'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    post:
+      operationId: createAdminCampus
+      tags:
+      - Admin Campuses
+      summary: Create a campus
+      description: Requires an active exclusive administrator and same-origin write proof. New records are active.
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Origin'
+      - $ref: '#/components/parameters/Referer'
+      - $ref: '#/components/parameters/SecFetchSite'
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateCampusRequest'
+      responses:
+        '201':
+          description: The created campus.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Campus'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminWriteForbidden'
+        '409':
+          $ref: '#/components/responses/MasterNameTaken'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/InvalidMasterData'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/admin/campuses/{id}:
+    patch:
+      operationId: updateAdminCampus
+      tags:
+      - Admin Campuses
+      summary: Update a campus
+      description: Requires an active exclusive administrator and same-origin write proof. Applies only supplied
+        fields. Set isActive to false to disable the record. A no-op preserves the timestamp and audit history.
+      parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/MasterId'
+      - $ref: '#/components/parameters/Origin'
+      - $ref: '#/components/parameters/Referer'
+      - $ref: '#/components/parameters/SecFetchSite'
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateCampusRequest'
+      responses:
+        '200':
+          description: The updated campus.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Cache-Control:
+              $ref: '#/components/headers/Cache-Control'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Campus'
+        '400':
+          $ref: '#/components/responses/InvalidRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/AdminWriteForbidden'
+        '404':
+          $ref: '#/components/responses/MasterNotFound'
+        '409':
+          $ref: '#/components/responses/MasterNameTaken'
+        '413':
+          $ref: '#/components/responses/BodyTooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/InvalidMasterData'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -1102,6 +1303,7 @@ paths:
       description: Requires an active exclusive administrator. Lists active and disabled rows sorted by lowercase
         name and ID. Search matches name or responsibility scope. Includes currently active assigned staff usernames.
       parameters:
+      - $ref: '#/components/parameters/CampusId'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
@@ -1245,6 +1447,7 @@ paths:
       description: Requires an active exclusive administrator. Lists active and disabled rows sorted by lowercase
         name and ID. Search matches name.
       parameters:
+      - $ref: '#/components/parameters/CampusId'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
@@ -1389,6 +1592,7 @@ paths:
       description: Requires an active exclusive ADMINISTRATOR. Returns append-only audit entries sorted by newest
         creation time, then descending ID.
       parameters:
+      - $ref: '#/components/parameters/CampusId'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/Page'
       - $ref: '#/components/parameters/PageSize'
@@ -1809,6 +2013,7 @@ paths:
       security:
       - cookieAuth: []
       parameters:
+      - $ref: '#/components/parameters/CampusId'
       - {$ref: "#/components/parameters/RequestId"}
       - {$ref: "#/components/parameters/Page"}
       - {$ref: "#/components/parameters/PageSize"}
@@ -2167,6 +2372,7 @@ paths:
       security:
       - cookieAuth: []
       parameters:
+      - $ref: '#/components/parameters/CampusId'
       - {"$ref": "#/components/parameters/RequestId"}
       - {"$ref": "#/components/parameters/Page"}
       - {"$ref": "#/components/parameters/PageSize"}
@@ -2194,6 +2400,7 @@ paths:
       security:
       - cookieAuth: []
       parameters:
+      - $ref: '#/components/parameters/CampusId'
       - {"$ref": "#/components/parameters/RequestId"}
       - {"$ref": "#/components/parameters/Page"}
       - {"$ref": "#/components/parameters/PageSize"}
@@ -2915,10 +3122,10 @@ paths:
     get:
       operationId: "getAdminAnalytics"
       tags: ["Admin Analytics"]
-      summary: "Read system metrics and department performance as an exclusive Administrator."
-      description: "Read system metrics and department performance as an exclusive Administrator."
+      summary: "Read system metrics and department performance within the administrator’s permitted campus scope."
+      description: "Read system metrics and department performance within the administrator’s permitted campus scope."
       security: [{"cookieAuth": []}]
-      parameters: [{"$ref": "#/components/parameters/RequestId"}, {"name": "period", "in": "query", "schema": {"type": "string", "enum": ["all", "7d", "30d"], "default": "all"}}, {"name": "departmentQ", "in": "query", "description": "Literal case-insensitive filter for department performance.", "schema": {"type": "string"}}]
+      parameters: [{"$ref": "#/components/parameters/CampusId"}, {"$ref": "#/components/parameters/RequestId"}, {"name": "period", "in": "query", "schema": {"type": "string", "enum": ["all", "7d", "30d"], "default": "all"}}, {"name": "departmentQ", "in": "query", "description": "Literal case-insensitive filter for department performance.", "schema": {"type": "string"}}]
       responses:
         '200': {"description": "Successful operation.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AdminAnalytics"}}}}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
@@ -2933,6 +3140,11 @@ components:
       in: cookie
       name: ku_spot_session
   parameters:
+    CampusId:
+      name: campusId
+      in: query
+      description: Restrict results to the specified campus.
+      schema: {type: string, format: uuid}
     RequestId:
       name: X-Request-Id
       in: header
@@ -3137,6 +3349,7 @@ components:
         application/json:
           schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
           examples:
+            CAMPUS_MISMATCH: {"value": {"error": {"code": "CAMPUS_MISMATCH", "message": "The selected records must belong to the same campus.", "details": {}, "requestId": "ku-request-2026"}}}
             VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Check the reviewer decision fields.", "details": {}, "requestId": "ku-request-2026"}}}
     TicketFinal:
       description: "The ticket is resolved."
@@ -3200,6 +3413,7 @@ components:
         application/json:
           schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
           examples:
+            CAMPUS_MISMATCH: {"value": {"error": {"code": "CAMPUS_MISMATCH", "message": "The selected records must belong to the same campus.", "details": {}, "requestId": "ku-request-2026"}}}
             VALIDATION_ERROR: {"value": {"error": {"code": "VALIDATION_ERROR", "message": "Check the reviewer decision fields.", "details": {}, "requestId": "ku-request-2026"}}}
             CATEGORY_UNAVAILABLE: {"value": {"error": {"code": "CATEGORY_UNAVAILABLE", "message": "Select an active category.", "details": {}, "requestId": "ku-request-2026"}}}
             DEPARTMENT_REQUIRED: {"value": {"error": {"code": "DEPARTMENT_REQUIRED", "message": "Select at least one department.", "details": {}, "requestId": "ku-request-2026"}}}
@@ -3229,6 +3443,7 @@ components:
         application/json:
           schema: {"$ref": "#/components/schemas/ErrorEnvelope"}
           examples:
+            CAMPUS_MISMATCH: {"value": {"error": {"code": "CAMPUS_MISMATCH", "message": "The selected records must belong to the same campus.", "details": {}, "requestId": "ku-request-2026"}}}
             DEPARTMENT_REQUIRED: {"value": {"error": {"code": "DEPARTMENT_REQUIRED", "message": "Select at least one department.", "details": {}, "requestId": "ku-request-2026"}}}
             DEPARTMENT_UNAVAILABLE: {"value": {"error": {"code": "DEPARTMENT_UNAVAILABLE", "message": "Select an active department.", "details": {}, "requestId": "ku-request-2026"}}}
     InvalidReportFields:
@@ -3899,7 +4114,7 @@ components:
     AnalyticsSatisfaction: {"type": "object", "additionalProperties": false, "required": ["count", "satisfiedCount", "satisfactionRate", "dimensions", "dissatisfactionReasons"], "properties": {"count": {"type": "integer", "minimum": 0, "format": "int64"}, "satisfiedCount": {"type": "integer", "minimum": 0, "format": "int64"}, "satisfactionRate": {"type": "number", "minimum": 0, "maximum": 100, "nullable": true}, "dimensions": {"type": "object", "additionalProperties": false, "required": ["speed", "quality", "communication", "overall"], "properties": {"speed": {"$ref": "#/components/schemas/FeedbackDimensionAggregate"}, "quality": {"$ref": "#/components/schemas/FeedbackDimensionAggregate"}, "communication": {"$ref": "#/components/schemas/FeedbackDimensionAggregate"}, "overall": {"$ref": "#/components/schemas/FeedbackDimensionAggregate"}}}, "dissatisfactionReasons": {"type": "array", "items": {"$ref": "#/components/schemas/DissatisfactionReasonCount"}}}}
     FeedbackResult: {"type": "object", "additionalProperties": false, "required": ["submission", "aggregate"], "properties": {"submission": {"$ref": "#/components/schemas/FeedbackSubmission"}, "aggregate": {"$ref": "#/components/schemas/FeedbackAggregate"}}}
     DepartmentAnalytics: {"type": "object", "additionalProperties": false, "required": ["departmentId", "departmentName", "summary", "satisfaction", "tickets"], "properties": {"departmentId": {"type": "string", "format": "uuid"}, "departmentName": {"type": "string"}, "summary": {"type": "object", "additionalProperties": false, "required": ["ticketCount", "activeCount", "resolvedCount", "reportCount", "affectedUserCount", "avgResolutionTimeMs"], "properties": {"ticketCount": {"type": "integer", "minimum": 0, "format": "int64"}, "activeCount": {"type": "integer", "minimum": 0, "format": "int64"}, "resolvedCount": {"type": "integer", "minimum": 0, "format": "int64"}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}, "affectedUserCount": {"type": "integer", "minimum": 0, "format": "int64"}, "avgResolutionTimeMs": {"type": "number", "nullable": true}}}, "satisfaction": {"$ref": "#/components/schemas/AnalyticsSatisfaction"}, "tickets": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "ticketNumber", "title", "status", "severity", "confirmedReportCount", "confirmedAt", "resolvedAt"], "properties": {"id": {"type": "string", "format": "uuid"}, "ticketNumber": {"type": "string"}, "title": {"type": "string"}, "status": {"$ref": "#/components/schemas/TicketStatus"}, "severity": {"$ref": "#/components/schemas/Severity"}, "confirmedReportCount": {"type": "integer", "minimum": 0, "format": "int64"}, "confirmedAt": {"type": "string", "format": "date-time"}, "resolvedAt": {"type": "string", "format": "date-time", "nullable": true}}}}}}
-    AdminAnalytics: {"type": "object", "additionalProperties": false, "required": ["period", "summary", "satisfaction", "timeMetrics", "breakdowns", "departmentPerformance", "retention"], "properties": {"period": {"type": "string", "enum": ["all", "7d", "30d"], "default": "all"}, "summary": {"type": "object", "additionalProperties": false, "required": ["ticketCount", "activeCount", "resolvedCount", "reportCount", "affectedUserCount"], "properties": {"ticketCount": {"type": "integer", "minimum": 0, "format": "int64"}, "activeCount": {"type": "integer", "minimum": 0, "format": "int64"}, "resolvedCount": {"type": "integer", "minimum": 0, "format": "int64"}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}, "affectedUserCount": {"type": "integer", "minimum": 0, "format": "int64"}}}, "satisfaction": {"$ref": "#/components/schemas/AnalyticsSatisfaction"}, "timeMetrics": {"type": "object", "additionalProperties": false, "required": ["avgReviewTimeMs", "avgResolutionTimeMs", "avgTotalLeadTimeMs", "avgAgingMs"], "properties": {"avgReviewTimeMs": {"type": "number", "nullable": true}, "avgResolutionTimeMs": {"type": "number", "nullable": true}, "avgTotalLeadTimeMs": {"type": "number", "nullable": true}, "avgAgingMs": {"type": "number", "nullable": true}}}, "breakdowns": {"type": "object", "additionalProperties": false, "required": ["statuses", "severities", "categories", "locations"], "properties": {"statuses": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["status", "count"], "properties": {"status": {"$ref": "#/components/schemas/TicketStatus"}, "count": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "severities": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["severity", "count"], "properties": {"severity": {"$ref": "#/components/schemas/Severity"}, "count": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "categories": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "ticketCount", "reportCount"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "ticketCount": {"type": "integer", "minimum": 0, "format": "int64"}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "locations": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "reportCount"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}}}, "departmentPerformance": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["departmentId", "departmentName", "ticketCount", "resolvedCount", "activeCount", "avgResolutionTimeMs", "reportCount", "satisfactionRate", "feedbackCount"], "properties": {"departmentId": {"type": "string", "format": "uuid"}, "departmentName": {"type": "string"}, "ticketCount": {"type": "integer", "minimum": 0, "format": "int64"}, "resolvedCount": {"type": "integer", "minimum": 0, "format": "int64"}, "activeCount": {"type": "integer", "minimum": 0, "format": "int64"}, "avgResolutionTimeMs": {"type": "number", "nullable": true}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}, "satisfactionRate": {"type": "number", "minimum": 0, "maximum": 100, "nullable": true}, "feedbackCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "retention": {"type": "object", "additionalProperties": false, "required": ["expiredDraftCount", "expiredCancelledCount"], "properties": {"expiredDraftCount": {"type": "integer", "minimum": 0, "format": "int64"}, "expiredCancelledCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}}
+    AdminAnalytics: {"type": "object", "additionalProperties": false, "required": ["period", "summary", "satisfaction", "timeMetrics", "breakdowns", "departmentPerformance", "retention"], "properties": {"campuses": {"type": "array", "items": {"type": "object", "properties": {"campusId": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "ticketCount": {"type": "integer"}, "reportCount": {"type": "integer"}, "affectedUserCount": {"type": "integer"}}}}, "period": {"type": "string", "enum": ["all", "7d", "30d"], "default": "all"}, "summary": {"type": "object", "additionalProperties": false, "required": ["ticketCount", "activeCount", "resolvedCount", "reportCount", "affectedUserCount"], "properties": {"ticketCount": {"type": "integer", "minimum": 0, "format": "int64"}, "activeCount": {"type": "integer", "minimum": 0, "format": "int64"}, "resolvedCount": {"type": "integer", "minimum": 0, "format": "int64"}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}, "affectedUserCount": {"type": "integer", "minimum": 0, "format": "int64"}}}, "satisfaction": {"$ref": "#/components/schemas/AnalyticsSatisfaction"}, "timeMetrics": {"type": "object", "additionalProperties": false, "required": ["avgReviewTimeMs", "avgResolutionTimeMs", "avgTotalLeadTimeMs", "avgAgingMs"], "properties": {"avgReviewTimeMs": {"type": "number", "nullable": true}, "avgResolutionTimeMs": {"type": "number", "nullable": true}, "avgTotalLeadTimeMs": {"type": "number", "nullable": true}, "avgAgingMs": {"type": "number", "nullable": true}}}, "breakdowns": {"type": "object", "additionalProperties": false, "required": ["statuses", "severities", "categories", "locations"], "properties": {"statuses": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["status", "count"], "properties": {"status": {"$ref": "#/components/schemas/TicketStatus"}, "count": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "severities": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["severity", "count"], "properties": {"severity": {"$ref": "#/components/schemas/Severity"}, "count": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "categories": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "ticketCount", "reportCount"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "ticketCount": {"type": "integer", "minimum": 0, "format": "int64"}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "locations": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "reportCount"], "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}}}, "departmentPerformance": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["departmentId", "departmentName", "ticketCount", "resolvedCount", "activeCount", "avgResolutionTimeMs", "reportCount", "satisfactionRate", "feedbackCount"], "properties": {"departmentId": {"type": "string", "format": "uuid"}, "departmentName": {"type": "string"}, "ticketCount": {"type": "integer", "minimum": 0, "format": "int64"}, "resolvedCount": {"type": "integer", "minimum": 0, "format": "int64"}, "activeCount": {"type": "integer", "minimum": 0, "format": "int64"}, "avgResolutionTimeMs": {"type": "number", "nullable": true}, "reportCount": {"type": "integer", "minimum": 0, "format": "int64"}, "satisfactionRate": {"type": "number", "minimum": 0, "maximum": 100, "nullable": true}, "feedbackCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}, "retention": {"type": "object", "additionalProperties": false, "required": ["expiredDraftCount", "expiredCancelledCount"], "properties": {"expiredDraftCount": {"type": "integer", "minimum": 0, "format": "int64"}, "expiredCancelledCount": {"type": "integer", "minimum": 0, "format": "int64"}}}}}
     PublicLocation:
       type: object
       additionalProperties: false
@@ -3951,6 +4166,8 @@ components:
       additionalProperties: false
       required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt"]
       properties:
+        campusId: {type: string, format: uuid}
+        campusName: {type: string}
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string"}
         title: {"type": "string"}
@@ -3971,6 +4188,8 @@ components:
       additionalProperties: false
       required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "lat", "lng", "locationName", "thumbnailUrl"]
       properties:
+        campusId: {type: string, format: uuid}
+        campusName: {type: string}
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string"}
         title: {"type": "string"}
@@ -3990,6 +4209,8 @@ components:
       additionalProperties: false
       required: ["id", "reportNumber", "ticketNumber", "title", "aiGeneratedTitle", "description", "thumbnailUrl", "locationName", "submittedAt"]
       properties:
+        campusId: {type: string, format: uuid}
+        campusName: {type: string}
         id: {"type": "string", "format": "uuid"}
         reportNumber: {"type": "string"}
         ticketNumber: {"type": "string"}
@@ -4004,6 +4225,8 @@ components:
       additionalProperties: false
       required: ["id", "reportNumber", "ticketNumber", "title", "aiGeneratedTitle", "description", "thumbnailUrl", "locationName", "submittedAt", "reporterUsername", "location", "images"]
       properties:
+        campusId: {type: string, format: uuid}
+        campusName: {type: string}
         id: {"type": "string", "format": "uuid"}
         reportNumber: {"type": "string"}
         ticketNumber: {"type": "string"}
@@ -4045,6 +4268,8 @@ components:
       additionalProperties: false
       required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt", "resolutionSummary", "publicActivities", "category", "reports", "viewerHasMarkedAffected", "viewerCanManageAsReviewer", "viewerCanOperateAsDepartment", "feedbackAggregate", "viewerCanSubmitFeedback", "viewerFeedback"]
       properties:
+        campusId: {type: string, format: uuid}
+        campusName: {type: string}
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string"}
         title: {"type": "string"}
@@ -4075,6 +4300,8 @@ components:
       additionalProperties: false
       required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt", "confirmedReportCount", "myDepartmentCompleted", "isSelfReported"]
       properties:
+        campusId: {type: string, format: uuid}
+        campusName: {type: string}
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string"}
         title: {"type": "string"}
@@ -4106,6 +4333,8 @@ components:
       additionalProperties: false
       required: ["id", "ticketNumber", "title", "status", "severity", "categoryId", "categoryName", "reportCount", "affectedCount", "confirmedAt", "summary", "location", "departments", "thumbnailUrl", "resolvedAt", "resolutionSummary", "publicActivities", "myAssignment", "isSelfReported", "isLastIncompleteDepartment", "confirmedReportCount", "severityAssessment"]
       properties:
+        campusId: {type: string, format: uuid}
+        campusName: {type: string}
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string"}
         title: {"type": "string"}
@@ -4215,6 +4444,7 @@ components:
       additionalProperties: false
       required: ["id", "reportNumber", "version", "title", "aiGeneratedTitle", "description", "location", "images", "reporterUsername", "submittedAt"]
       properties:
+        campusId: {type: string, format: uuid}
         id: {"type": "string", "format": "uuid"}
         reportNumber: {"type": "string", "pattern": "^RPT-[0-9]{4}-[0-9]{5}$"}
         version: {"type": "integer", "minimum": 1}
@@ -4230,6 +4460,7 @@ components:
       additionalProperties: false
       required: ["id", "reportNumber", "version", "title", "aiGeneratedTitle", "description", "location", "images", "reporterUsername", "submittedAt", "updatedAt", "isSelfReported", "requestedTargetTicketId", "requestedTargetTicketNumber", "latestAiRun"]
       properties:
+        campusId: {type: string, format: uuid}
         id: {"type": "string", "format": "uuid"}
         reportNumber: {"type": "string", "pattern": "^RPT-[0-9]{4}-[0-9]{5}$"}
         version: {"type": "integer", "minimum": 1}
@@ -4266,6 +4497,7 @@ components:
       additionalProperties: false
       required: ["id", "ticketNumber", "title", "summary", "status", "severity", "categoryId", "categoryName", "location", "departments", "confirmedReportCount", "isSelfReported", "thumbnailUrl", "confirmedAt", "pendingReevaluation", "severityAssessment"]
       properties:
+        campusId: {type: string, format: uuid}
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}
         title: {"type": "string", "minLength": 1, "maxLength": 200}
@@ -4294,6 +4526,7 @@ components:
       additionalProperties: false
       required: ["id", "ticketNumber", "title", "summary", "status", "severity", "categoryId", "categoryName", "location", "departments", "confirmedReportCount", "isSelfReported", "thumbnailUrl", "confirmedAt", "pendingReevaluation", "reports", "publicActivities", "reevaluationRevision", "resolvedAt", "resolutionSummary", "severityAssessment"]
       properties:
+        campusId: {type: string, format: uuid}
         id: {"type": "string", "format": "uuid"}
         ticketNumber: {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}
         title: {"type": "string", "minLength": 1, "maxLength": 200}
@@ -4669,7 +4902,14 @@ components:
       - REPORTER
       - REVIEWER
       - DEPARTMENT_STAFF
+      - CAMPUS_ADMINISTRATOR
       - ADMINISTRATOR
+    UpdateCampusPreference:
+      type: object
+      required: [campusId]
+      additionalProperties: false
+      properties:
+        campusId: {type: string, format: uuid}
     UserProfile:
       type: object
       required:
@@ -4686,6 +4926,13 @@ components:
       - isActive
       - createdAt
       properties:
+        campusId: {type: string, format: uuid, nullable: true}
+        adminCampusId: {type: string, format: uuid, nullable: true}
+        departmentCampusId: {type: string, format: uuid, nullable: true}
+        reviewerCampusIds:
+          type: array
+          uniqueItems: true
+          items: {type: string, format: uuid}
         id:
           type: string
           format: uuid
@@ -4797,6 +5044,15 @@ components:
       description: Supply at least one field. Omitted fields retain their current values. An explicit null departmentId
         clears the assignment.
       properties:
+        adminCampusId: {type: string, format: uuid, nullable: true}
+        reviewerCampusIds:
+          type: array
+          maxItems: 100
+          uniqueItems: true
+          items: {type: string, format: uuid}
+        reviewer:
+          type: boolean
+          description: Campus Administrator grant or revoke for their own campus.
         roles:
           type: array
           items:
@@ -4833,6 +5089,7 @@ components:
       - responsibilityScope
       - isActive
       properties:
+        campusId: {type: string, format: uuid}
         id:
           type: string
           format: uuid
@@ -4858,6 +5115,9 @@ components:
       - departments
       - locations
       properties:
+        campuses:
+          type: array
+          items: {$ref: '#/components/schemas/Campus'}
         categories:
           type: array
           items:
@@ -4888,6 +5148,61 @@ components:
           lat: 13.847187
           lng: 100.571153
           isActive: true
+    Campus:
+      type: object
+      required: [id, code, nameTh, nameEn, centerLat, centerLng, minLat, maxLat, minLng, maxLng, defaultZoom, isActive]
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string, minLength: 1, maxLength: 24}
+        nameTh: {type: string, minLength: 1, maxLength: 200}
+        nameEn: {type: string, minLength: 1, maxLength: 200}
+        centerLat: {type: number, minimum: -90, maximum: 90}
+        centerLng: {type: number, minimum: -180, maximum: 180}
+        minLat: {type: number, minimum: -90, maximum: 90}
+        maxLat: {type: number, minimum: -90, maximum: 90}
+        minLng: {type: number, minimum: -180, maximum: 180}
+        maxLng: {type: number, minimum: -180, maximum: 180}
+        defaultZoom: {type: integer, minimum: 1, maximum: 22}
+        isActive: {type: boolean}
+    PaginatedCampuses:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Campus'}
+        pagination: {$ref: '#/components/schemas/PaginationMeta'}
+    CreateCampusRequest:
+      type: object
+      additionalProperties: false
+      required: [code, nameTh, nameEn, centerLat, centerLng, minLat, maxLat, minLng, maxLng, defaultZoom]
+      properties:
+        code: {type: string, minLength: 1, maxLength: 24}
+        nameTh: {type: string, minLength: 1, maxLength: 200}
+        nameEn: {type: string, minLength: 1, maxLength: 200}
+        centerLat: {type: number, minimum: -90, maximum: 90}
+        centerLng: {type: number, minimum: -180, maximum: 180}
+        minLat: {type: number, minimum: -90, maximum: 90}
+        maxLat: {type: number, minimum: -90, maximum: 90}
+        minLng: {type: number, minimum: -180, maximum: 180}
+        maxLng: {type: number, minimum: -180, maximum: 180}
+        defaultZoom: {type: integer, minimum: 1, maximum: 22}
+    UpdateCampusRequest:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        code: {type: string, minLength: 1, maxLength: 24}
+        nameTh: {type: string, minLength: 1, maxLength: 200}
+        nameEn: {type: string, minLength: 1, maxLength: 200}
+        centerLat: {type: number, minimum: -90, maximum: 90}
+        centerLng: {type: number, minimum: -180, maximum: 180}
+        minLat: {type: number, minimum: -90, maximum: 90}
+        maxLat: {type: number, minimum: -90, maximum: 90}
+        minLng: {type: number, minimum: -180, maximum: 180}
+        maxLng: {type: number, minimum: -180, maximum: 180}
+        defaultZoom: {type: integer, minimum: 1, maximum: 22}
+        isActive: {type: boolean}
     CampusLocationType:
       type: string
       enum:
@@ -4991,6 +5306,7 @@ components:
       - isActive
       - staffUsernames
       properties:
+        campusId: {type: string, format: uuid}
         id:
           type: string
           format: uuid
@@ -5046,6 +5362,7 @@ components:
       required:
       - name
       properties:
+        campusId: {type: string, format: uuid}
         name:
           type: string
           minLength: 1
@@ -5085,6 +5402,7 @@ components:
       - lng
       - isActive
       properties:
+        campusId: {type: string, format: uuid}
         id:
           type: string
           format: uuid
@@ -5148,6 +5466,7 @@ components:
       - lat
       - lng
       properties:
+        campusId: {type: string, format: uuid}
         name:
           type: string
           minLength: 1
@@ -5208,6 +5527,7 @@ components:
       - LOCATION
       - RETENTION
       - AI_POLICY
+      - CAMPUS
     AuditActorType:
       type: string
       enum:
@@ -5228,6 +5548,7 @@ components:
       - details
       - createdAt
       properties:
+        campusId: {type: string, format: uuid, nullable: true}
         id:
           type: string
           format: uuid
@@ -5412,6 +5733,8 @@ components:
       additionalProperties: false
       required: ["id", "reporterId", "reportNumber", "status", "version", "title", "description", "location", "images", "latestAiRun", "requestedTargetTicketId", "ticketId", "ticketNumber", "reviewedBy", "aiGeneratedTitle", "rejectionReason", "reviewedAt", "submittedAt", "cancelledAt", "createdAt", "updatedAt"]
       properties:
+        campusName: {type: string}
+        campusId: {type: string, format: uuid}
         id: {"type": "string", "format": "uuid"}
         reporterId: {"type": "string", "format": "uuid"}
         reportNumber: {"type": "string", "pattern": "^RPT-[0-9]{4}-[0-9]{5}$", "nullable": true}
@@ -5456,25 +5779,27 @@ components:
       type: "object"
       additionalProperties: false
       properties:
+        campusId: {type: string, format: uuid}
         title: {"type": "string", "maxLength": 200}
         description: {"type": "string", "maxLength": 5000}
         locationId: {"type": "string", "format": "uuid", "nullable": true}
         locationName: {"type": "string", "maxLength": 200, "nullable": true}
         locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Optional location note retained for backwards compatibility. The web form sends null for new reports and preserves saved notes when editing legacy reports."}
-        lat: {"type": "number", "format": "double", "minimum": 13.839, "maximum": 13.858, "nullable": true}
-        lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58, "nullable": true}
+        lat: {"type": "number", "format": "double", "minimum": -90, "maximum": 90, "nullable": true}
+        lng: {"type": "number", "format": "double", "minimum": -180, "maximum": 180, "nullable": true}
         imageIds: {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}
     SubmitDraftRequest:
       type: "object"
       additionalProperties: false
       properties:
+        campusId: {type: string, format: uuid}
         title: {"type": "string", "maxLength": 200}
         description: {"type": "string", "maxLength": 5000}
         locationId: {"type": "string", "format": "uuid", "nullable": true}
         locationName: {"type": "string", "maxLength": 200, "nullable": true}
         locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Optional location note retained for backwards compatibility. The web form sends null for new reports and preserves saved notes when editing legacy reports."}
-        lat: {"type": "number", "format": "double", "minimum": 13.839, "maximum": 13.858, "nullable": true}
-        lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58, "nullable": true}
+        lat: {"type": "number", "format": "double", "minimum": -90, "maximum": 90, "nullable": true}
+        lng: {"type": "number", "format": "double", "minimum": -180, "maximum": 180, "nullable": true}
         imageIds: {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}}
         requestedTargetTicketId: {"type": "string", "format": "uuid", "nullable": true}
     SubmitReportRequest:
@@ -5482,13 +5807,14 @@ components:
       additionalProperties: false
       required: ["title", "description", "locationName", "lat", "lng", "imageIds"]
       properties:
+        campusId: {type: string, format: uuid}
         title: {"type": "string", "maxLength": 200, "minLength": 1}
         description: {"type": "string", "maxLength": 5000, "minLength": 1}
         locationId: {"type": "string", "format": "uuid", "nullable": true}
         locationName: {"type": "string", "maxLength": 200, "minLength": 1}
         locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Optional location note retained for backwards compatibility. The web form sends null for new reports and preserves saved notes when editing legacy reports."}
-        lat: {"type": "number", "format": "double", "minimum": 13.839, "maximum": 13.858}
-        lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58}
+        lat: {"type": "number", "format": "double", "minimum": -90, "maximum": 90}
+        lng: {"type": "number", "format": "double", "minimum": -180, "maximum": 180}
         imageIds: {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}, "minItems": 1}
         requestedTargetTicketId: {"type": "string", "format": "uuid", "nullable": true}
     EditPendingReportRequest:
@@ -5496,13 +5822,14 @@ components:
       additionalProperties: false
       required: ["title", "description", "locationName", "lat", "lng"]
       properties:
+        campusId: {type: string, format: uuid}
         title: {"type": "string", "maxLength": 200, "minLength": 1}
         description: {"type": "string", "maxLength": 5000, "minLength": 1}
         locationId: {"type": "string", "format": "uuid", "nullable": true}
         locationName: {"type": "string", "maxLength": 200, "minLength": 1}
         locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Optional location note retained for backwards compatibility. The web form sends null for new reports and preserves saved notes when editing legacy reports."}
-        lat: {"type": "number", "format": "double", "minimum": 13.839, "maximum": 13.858}
-        lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58}
+        lat: {"type": "number", "format": "double", "minimum": -90, "maximum": 90}
+        lng: {"type": "number", "format": "double", "minimum": -180, "maximum": 180}
         imageIds: {"type": "array", "maxItems": 5, "uniqueItems": true, "items": {"type": "string", "format": "uuid"}, "minItems": 1}
     CancelReportRequest:
       type: "object"
@@ -5515,12 +5842,13 @@ components:
       additionalProperties: false
       required: ["title", "description"]
       properties:
+        campusId: {type: string, format: uuid}
         title: {"type": "string", "minLength": 1, "maxLength": 200}
         description: {"type": "string", "minLength": 1, "maxLength": 4000}
         locationName: {"type": "string", "maxLength": 200, "nullable": true}
         locationDetailNote: {"type": "string", "maxLength": 255, "nullable": true, "description": "Optional location note retained for backwards compatibility. The web form sends null for new reports and preserves saved notes when editing legacy reports."}
-        lat: {"type": "number", "format": "double", "minimum": 13.839, "maximum": 13.858, "nullable": true}
-        lng: {"type": "number", "format": "double", "minimum": 100.557, "maximum": 100.58, "nullable": true}
+        lat: {"type": "number", "format": "double", "minimum": -90, "maximum": 90, "nullable": true}
+        lng: {"type": "number", "format": "double", "minimum": -180, "maximum": 180, "nullable": true}
     RephraseReportResponse:
       type: "object"
       additionalProperties: false

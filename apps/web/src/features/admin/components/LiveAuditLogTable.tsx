@@ -17,6 +17,7 @@ import { AdminCell, AdminTable } from "./AdminTable";
 
 const entityOptions = [
   allResults,
+  { value: "CAMPUS", label: "วิทยาเขต" },
   { value: "USER", label: "ผู้ใช้" },
   { value: "REPORT", label: "รายงาน" },
   { value: "TICKET", label: "เรื่อง" },
@@ -28,7 +29,7 @@ const entityOptions = [
 ];
 const uuid = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
-export function LiveAuditLogTable() {
+export function LiveAuditLogTable({ campusId }: { campusId?: string }) {
   const [action, setAction] = useState("");
   const [entity, setEntity] = useState("all");
   const [actor, setActor] = useState("");
@@ -36,13 +37,14 @@ export function LiveAuditLogTable() {
   const trimmedActor = actor.trim();
   const actorUserId = uuid.test(trimmedActor) ? trimmedActor.toLowerCase() : undefined;
   const invalidActor = !!trimmedActor && !actorUserId;
-  const pager = usePagination(JSON.stringify([debouncedAction, entity, actorUserId]));
+  const pager = usePagination(JSON.stringify([campusId, debouncedAction, entity, actorUserId]));
   const { requestedPage, size } = pager;
   const load = useCallback(
     (signal: AbortSignal) =>
       listAdminAuditLogs(
         {
           action: debouncedAction,
+          campusId,
           entityType: entity === "all" ? undefined : (entity as AuditEntry["entityType"]),
           actorUserId,
           page: requestedPage,
@@ -50,7 +52,7 @@ export function LiveAuditLogTable() {
         },
         signal,
       ),
-    [debouncedAction, entity, actorUserId, requestedPage, size],
+    [campusId, debouncedAction, entity, actorUserId, requestedPage, size],
   );
   const { result, reload, previousValue, isRefreshing } = useApiResource(load, !invalidActor);
   const page = result.status === "ready" ? result.value : previousValue;

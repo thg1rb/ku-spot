@@ -32,6 +32,7 @@ type Image struct {
 }
 
 type ReportEntry struct {
+	CampusID         string    `json:"campusId"`
 	ID               string    `json:"id"`
 	ReportNumber     string    `json:"reportNumber"`
 	Version          int       `json:"version"`
@@ -174,6 +175,7 @@ type TicketAIReevaluation struct {
 }
 
 type TicketSummary struct {
+	CampusID             string                    `json:"campusId"`
 	SeverityAssessment   ticket.SeverityAssessment `json:"severityAssessment"`
 	ID                   string                    `json:"id"`
 	TicketNumber         string                    `json:"ticketNumber"`
@@ -201,8 +203,9 @@ type TicketDetail struct {
 	ResolutionSummary    *string          `json:"resolutionSummary"`
 }
 
-type QueueFilter struct{ Search, ReportNumber, AIStatus string }
+type QueueFilter struct{ Search, ReportNumber, AIStatus, CampusID string }
 type TicketFilter struct {
+	CampusID string
 	IDs      []string
 	Search   string
 	Status   ticket.TicketStatus
@@ -215,6 +218,7 @@ type QueryStore interface {
 	Tickets(context.Context, string, TicketFilter, pagination.Query) ([]TicketSummary, int64, error)
 	Ticket(context.Context, string, string) (TicketDetail, error)
 	ConfirmedReporterIDs(context.Context, string) ([]string, error)
+	RequireTicketCampus(context.Context, string, string) error
 	LatestAnalysis(context.Context, string) (*report.AIAnalysisRun, error)
 }
 
@@ -251,6 +255,7 @@ func (s *Service) refreshLiveMatch(ctx context.Context, item *QueueItem) {
 		return
 	}
 	domainReport := report.Report{
+		CampusID:    item.CampusID,
 		ID:          item.ID,
 		Version:     item.Version,
 		Title:       item.Title,
@@ -301,7 +306,7 @@ func (s *Service) recomputeMatch(ctx context.Context, r report.Report, run *repo
 	if s.matcher == nil || !hasCurrentMatchEvidence(r, run) {
 		return report.MatchOutcome{}, false
 	}
-	candidates, err := s.matcher.ListActiveMatchCandidates(ctx)
+	candidates, err := s.matcher.ListActiveMatchCandidates(ctx, r.CampusID)
 	if err != nil {
 		slog.Warn("load active tickets for live similarity refresh", "report_id", r.ID, "error", apperror.Diagnostic(err))
 		return report.MatchOutcome{}, false

@@ -48,10 +48,17 @@ func adminActor() identity.User {
 	return identity.User{ID: "admin", IsActive: true, Roles: []identity.Role{identity.Administrator}}
 }
 
+type campusRepoStub struct{ CampusRepository }
+
+func (campusRepoStub) All(context.Context) ([]data.Campus, error) {
+	return []data.Campus{{IsActive: true}}, nil
+}
+
 func TestGetPublicMasterData(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	want := PublicMasterData{
+		Campuses:    []data.Campus{{IsActive: true}},
 		Categories:  []data.Category{{Name: "อาคารและสถานที่", IsActive: true}},
 		Departments: []data.Department{{Name: "กองกายภาพและสิ่งแวดล้อม", IsActive: true}},
 		Locations:   []data.CampusLocation{{Name: "สำนักหอสมุด มก.", IsActive: true}},
@@ -65,23 +72,23 @@ func TestGetPublicMasterData(t *testing.T) {
 	locations := repositoryStub[data.CampusLocation]{
 		active: func(context.Context) ([]data.CampusLocation, error) { return want.Locations, nil },
 	}
-	service := New(categories, departments, locations, nil, nil)
-	got, err := service.GetPublicMasterData(ctx)
+	service := New(categories, departments, locations, campusRepoStub{}, nil, nil)
+	got, err := service.GetPublicMasterData(ctx, "")
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("public data = %+v, %v; want %+v", got, err, want)
 	}
 
 	failure := errors.New("active departments unavailable")
 	departments.active = func(context.Context) ([]data.Department, error) { return nil, failure }
-	service = New(categories, departments, nil, nil, nil)
-	if _, err := service.GetPublicMasterData(ctx); !errors.Is(err, failure) {
+	service = New(categories, departments, nil, campusRepoStub{}, nil, nil)
+	if _, err := service.GetPublicMasterData(ctx, ""); !errors.Is(err, failure) {
 		t.Fatalf("public data error = %v; want %v", err, failure)
 	}
 }
 
 func TestMasterDataRequiresExclusiveAdministrator(t *testing.T) {
 	t.Parallel()
-	service := New(nil, nil, nil, nil, nil)
+	service := New(nil, nil, nil, nil, nil, nil)
 	departmentID := "department"
 	for _, tc := range []struct {
 		name  string
@@ -115,7 +122,7 @@ func TestCategoryValidationPreventsWrites(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	actor := adminActor()
-	service := New(nil, nil, nil, nil, nil)
+	service := New(nil, nil, nil, nil, nil, nil)
 	if _, err := service.CreateCategory(ctx, actor, data.Category{Name: " "}); !errors.Is(err, data.ErrNameRequired) {
 		t.Fatalf("create error = %v; want ErrNameRequired", err)
 	}
@@ -125,7 +132,7 @@ func TestCategoryValidationPreventsWrites(t *testing.T) {
 			return data.Category{ID: "category", Name: "Existing", IsActive: true}, nil
 		},
 	}
-	service = New(repo, nil, nil, transactionFunc(func(ctx context.Context, run func(context.Context) error) error {
+	service = New(repo, nil, nil, nil, transactionFunc(func(ctx context.Context, run func(context.Context) error) error {
 		return run(ctx)
 	}), nil)
 	for _, tc := range []struct {
@@ -185,7 +192,7 @@ func TestCategoryWritesAuditNormalizedChanges(t *testing.T) {
 			return nil
 		},
 	}
-	service := New(repo, nil, nil, tx, auditFunc(func(ctx context.Context, entry audit.Entry) error {
+	service := New(repo, nil, nil, nil, tx, auditFunc(func(ctx context.Context, entry audit.Entry) error {
 		requireTransaction(ctx)
 		entries = append(entries, entry)
 		return nil
@@ -280,7 +287,7 @@ func TestCategoryWriteErrorsReachTransactionBoundary(t *testing.T) {
 					return nil
 				},
 			}
-			service := New(repo, nil, nil, tx, auditFunc(func(context.Context, audit.Entry) error {
+			service := New(repo, nil, nil, nil, tx, auditFunc(func(context.Context, audit.Entry) error {
 				switch tc.stage {
 				case "create audit", "update audit":
 					return failure

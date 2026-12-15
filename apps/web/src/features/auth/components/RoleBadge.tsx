@@ -4,6 +4,7 @@ import type { Role } from "@/types/domain";
 import { roleLabels } from "../roleLabels";
 
 const styles = {
+  CAMPUS_ADMINISTRATOR: { icon: ShieldCheck, tone: "violet" },
   ADMINISTRATOR: { icon: ShieldCheck, tone: "violet" },
   REVIEWER: { icon: ClipboardCheck, tone: "indigo" },
   DEPARTMENT_STAFF: { icon: Wrench, tone: "teal" },

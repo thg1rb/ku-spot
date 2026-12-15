@@ -63,7 +63,15 @@ func registerReviewLists(s *app.Service, read func(string, fiber.Handler)) {
 		if err != nil {
 			return err
 		}
-		filter := app.QueueFilter{Search: strings.TrimSpace(c.Query("q")), ReportNumber: c.Query("reportNumber"),
+		campusID := c.Query("campusId")
+		if campusID != "" {
+			parsed, err := uuid.Parse(campusID)
+			if err != nil {
+				return apperror.Invalid
+			}
+			campusID = parsed.String()
+		}
+		filter := app.QueueFilter{CampusID: campusID, Search: strings.TrimSpace(c.Query("q")), ReportNumber: c.Query("reportNumber"),
 			AIStatus: c.Query("aiStatus")}
 		if strings.ContainsRune(filter.Search, 0) || filter.ReportNumber != "" && !reportNumber.MatchString(filter.ReportNumber) {
 			return apperror.Invalid
@@ -406,7 +414,15 @@ func registerTicketList(s *app.Service, read func(string, fiber.Handler)) {
 		if err != nil {
 			return err
 		}
-		filter := app.TicketFilter{IDs: ids, Search: strings.TrimSpace(c.Query("q")), Status: ticket.TicketStatus(c.Query("status")),
+		campusID := c.Query("campusId")
+		if campusID != "" {
+			parsed, err := uuid.Parse(campusID)
+			if err != nil {
+				return apperror.Invalid
+			}
+			campusID = parsed.String()
+		}
+		filter := app.TicketFilter{CampusID: campusID, IDs: ids, Search: strings.TrimSpace(c.Query("q")), Status: ticket.TicketStatus(c.Query("status")),
 			Severity: ticket.Severity(c.Query("severity"))}
 		if strings.ContainsRune(filter.Search, 0) || filter.Status != "" && !filter.Status.Valid() || filter.Severity != "" && !filter.Severity.Valid() {
 			return apperror.Invalid

@@ -25,6 +25,7 @@ export type ReviewerLocation = {
 };
 
 export type ReviewerConfirmedReport = {
+  campusId?: string;
   id: string;
   reportNumber: string;
   version: number;
@@ -53,6 +54,7 @@ export type ReviewerQueueCounts = {
 
 type ReviewerDepartment = TicketDepartmentAssignment & { name: string };
 export type ReviewerTicketSummary = {
+  campusId?: string;
   severityAssessment: SeverityAssessment;
   id: string;
   ticketNumber: string;
@@ -80,12 +82,14 @@ export type ReviewerTicketDetail = ReviewerTicketSummary & {
 };
 
 type QueueFilters = PageQuery & {
+  campusId?: string;
   q?: string;
   reportNumber?: string;
   aiStatus?: AIAnalysisStatus | "NOT_RUN";
 };
 
 type TicketFilters = PageQuery & {
+  campusId?: string;
   ids?: string;
   q?: string;
   status?: TicketStatus;
