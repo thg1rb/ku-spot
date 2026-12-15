@@ -68,7 +68,7 @@ function fetchWith(
           });
         return new Response(null, { status: 401 });
       })();
-    if (path === "/api/v1/public/master-data")
+    if (path === "/api/v1/campus/master-data")
       return Response.json({ categories: [], departments: [], locations: [] });
     if (path === command + "/thread")
       return Response.json({
@@ -170,7 +170,7 @@ it("denies a self-reported workspace ticket and links to its public detail", asy
   expect(screen.getByRole("link", { name: "กลับรายการงานของหน่วยงาน" }).getAttribute("href")).toBe(
     "/department",
   );
-  expect(screen.getByRole("link", { name: "เปิดรายละเอียดสาธารณะ" }).getAttribute("href")).toBe(
+  expect(screen.getByRole("link", { name: "เปิดรายละเอียดเรื่อง" }).getAttribute("href")).toBe(
     "/tickets/" + ticket.ticketNumber,
   );
   expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/v1/me", detail]);

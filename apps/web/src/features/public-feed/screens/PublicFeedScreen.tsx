@@ -17,7 +17,7 @@ import { Info, List, Map, Plus } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { loginLink, PageFrame } from "@/components/shared/Controls";
+import { PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { PaginationBar, type PageSize } from "@/components/shared/PaginationBar";
@@ -292,7 +292,7 @@ function FeedHeader({
         </Button>
         {!isExclusiveAdmin(user) && (
           <Button asChild>
-            <Link href={user ? "/reports/new" : loginLink("/reports/new")}>
+            <Link href={"/reports/new"}>
               <Plus aria-hidden="true" /> แจ้งปัญหา
             </Link>
           </Button>

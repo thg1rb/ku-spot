@@ -137,6 +137,9 @@ type ImageContent struct {
 }
 
 func (s *Service) GetReportImage(ctx context.Context, viewer *identity.User, id string) (ImageContent, error) {
+	if viewer == nil || !viewer.IsActive {
+		return ImageContent{}, domain.ErrNotFound
+	}
 	img, err := s.repo.ByID(ctx, id)
 	if err != nil {
 		return ImageContent{}, err

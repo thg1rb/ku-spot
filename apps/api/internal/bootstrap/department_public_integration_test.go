@@ -92,7 +92,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		provider{accounts: map[string]identity.ExternalIdentity{
 			"one": account("one@ku.th", "one"), "two": account("two@ku.th", "two"),
 			"outsider": account("outsider@ku.th", "outsider"), "reporter": account("reporter@ku.th", "reporter"),
-			"admin": account("admin@ku.th", "admin"), "reader": account("reader@ku.th", "reader"),
+			"inactive": account("inactive@ku.th", "inactive"), "expired": account("expired@ku.th", "expired"), "admin": account("admin@ku.th", "admin"), "reader": account("reader@ku.th", "reader"),
 		}}, clock)
 	objects := storage.NewMemory()
 	if _, _, _, err := registerReports(app, db, auth, objects, master, audit, nil, nil, nil, clock); err != nil {
@@ -110,7 +110,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	cookies := map[string]*http.Cookie{}
 	ids := map[string]string{}
 	names := map[string]string{}
-	for _, person := range []string{"one", "two", "outsider", "reporter", "admin", "reader"} {
+	for _, person := range []string{"one", "two", "outsider", "reporter", "admin", "reader", "inactive", "expired"} {
 		_, cookies[person] = login(t, app, person, "/")
 		ids[person], names[person] = me(t, app, cookies[person])
 	}
@@ -150,8 +150,11 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		}
 		return id
 	}
+	execute("UPDATE users SET is_active=false WHERE id=?", ids["inactive"])
+	execute("UPDATE sessions SET expires_at=? WHERE user_id=?", now.Add(-time.Second), ids["expired"])
+
 	const api = "/api/v1"
-	const public = api + "/public"
+	const public = api + "/campus"
 	const workspace = api + "/department/tickets"
 	const number = "TKT-2026-00001"
 	const rpt = "RPT-2026-00001"
@@ -161,12 +164,12 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	execute("UPDATE categories SET name='Electrical fixture' WHERE id=?", categories[0])
 	execute("UPDATE departments SET name='Searchable maintenance team' WHERE id=?", depts[0])
 	for _, query := range []string{number, "Lighting", "needs light", "Gate", "stairwell", "electrical fixture", "maintenance team"} {
-		send(t, app, "GET", public+"/tickets?q="+url.QueryEscape(query), "").want(t, 200, number)
+		send(t, app, "GET", public+"/tickets?q="+url.QueryEscape(query), "", cookies["outsider"]).want(t, 200, number)
 		if query != "maintenance team" {
 			send(t, app, "GET", workspace+"?q="+url.QueryEscape(query), "", cookies["one"]).want(t, 200, number)
 		}
 	}
-	send(t, app, "GET", public+"/tickets?q="+url.QueryEscape(number+" Lighting"), "").want(t, 200, `"items":[]`)
+	send(t, app, "GET", public+"/tickets?q="+url.QueryEscape(number+" Lighting"), "", cookies["outsider"]).want(t, 200, `"items":[]`)
 	send(t, app, "GET", workspace+"?q="+url.QueryEscape(number+" Lighting"), "", cookies["one"]).want(t, 200, `"items":[]`)
 	confirmedReportID := uuid.NewString()
 	reportImgID := uuid.NewString()
@@ -182,16 +185,25 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		}
 		execute(`INSERT INTO reports(report_number,reporter_id,status,title,description,location_name,lat,lng,submitted_at,cancelled_at,rejection_reason)
 			VALUES (?,?,?,'PRIVATE_REPORT','Private','Gate',13.85,100.56,?,?, 'Reason')`, num, ids["reporter"], status, now, cancelled)
-		send(t, app, "GET", public+"/reports/"+num, "").want(t, 404, "NOT_FOUND")
+		send(t, app, "GET", public+"/reports/"+num, "", cookies["outsider"]).want(t, 404, "NOT_FOUND")
 	}
 	execute("INSERT INTO reports(reporter_id,title) VALUES (?, 'PRIVATE_DRAFT')", ids["reporter"])
-	send(t, app, "GET", public+"/tickets?q="+url.QueryEscape("Broken lamp"), "").want(t, 200, number)
-	mapRes := send(t, app, "GET", public+"/tickets/map?q="+url.QueryEscape("Broken lamp"), "")
+	send(t, app, "GET", public+"/tickets?q="+url.QueryEscape("Broken lamp"), "", cookies["outsider"]).want(t, 200, number)
+	mapRes := send(t, app, "GET", public+"/tickets/map?q="+url.QueryEscape("Broken lamp"), "", cookies["outsider"])
 	mapRes.want(t, 200, number)
 	mapRes.want(t, 200, `"/api/v1/media/report-images/`+reportImgID+`"`)
-	send(t, app, "GET", public+"/tickets?q=Private", "").want(t, 200, `"items":[]`)
-	for _, route := range []string{"/tickets", "/tickets/map", "/tickets/" + number, "/reports/" + rpt, "/users/" + strings.ToUpper(names["reporter"])} {
-		res := send(t, app, "GET", public+route, "")
+	send(t, app, "GET", public+"/tickets?q=Private", "", cookies["outsider"]).want(t, 200, `"items":[]`)
+	invalidSession := &http.Cookie{
+		Name: cookies["admin"].Name, Value: "invalid", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	}
+	deniedSessions := [][]*http.Cookie{nil, {cookies["inactive"]}, {cookies["expired"]}, {invalidSession}}
+	for _, route := range []string{"/tickets", "/tickets/map", "/tickets/" + number, "/reports/" + rpt, "/users/" + strings.ToUpper(names["reporter"]), "/master-data"} {
+		send(t, app, "GET", api+"/public"+route, "", cookies["admin"]).want(t, 404, "NOT_FOUND")
+		for _, cookie := range deniedSessions {
+			send(t, app, "GET", public+route, "", cookie...).want(t, 401, "UNAUTHENTICATED")
+		}
+		send(t, app, "GET", public+route, "", cookies["admin"]).want(t, 200, "")
+		res := send(t, app, "GET", public+route, "", cookies["outsider"])
 		res.want(t, 200, "")
 		for _, key := range []string{"realName", "email", "providerSubjectId", "avatarUrl", "PRIVATE_REPORT", "PRIVATE_DRAFT", "threadMessages", "severityAssessment", "severityDetails", "riskScore", "safetyRisk"} {
 			if bytes.Contains(res.body, []byte(key)) {
@@ -199,23 +211,23 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 			}
 		}
 	}
-	send(t, app, "GET", public+"/users/"+names["admin"], "").want(t, 404, "NOT_FOUND")
+	send(t, app, "GET", public+"/users/"+names["admin"], "", cookies["outsider"]).want(t, 404, "NOT_FOUND")
 	send(t, app, "PATCH", api+"/me/username", `{"username":"RenamedReporter"}`, cookies["reporter"]).want(t, 200, "RenamedReporter")
 	for _, route := range []string{"/tickets/" + number, "/reports/" + rpt, "/users/renamedreporter"} {
-		send(t, app, "GET", public+route, "").want(t, 200, "RenamedReporter")
+		send(t, app, "GET", public+route, "", cookies["outsider"]).want(t, 200, "RenamedReporter")
 	}
-	send(t, app, "GET", public+"/users/"+names["reporter"], "").want(t, 404, "NOT_FOUND")
+	send(t, app, "GET", public+"/users/"+names["reporter"], "", cookies["outsider"]).want(t, 404, "NOT_FOUND")
 	query := url.Values{"q": {"Lighting"}, "status": {"CONFIRMED,IN_PROGRESS"}, "severity": {"HIGH"}, "locationId": {locations[0]},
 		"departmentId": {depts[0]}, "categoryId": {categories[0]}, "dateFrom": {"2026-11-30"}, "dateTo": {"2026-11-30"}}
 	for _, size := range []string{"25", "50", "100"} {
 		query.Set("pageSize", size)
-		send(t, app, "GET", public+"/tickets?"+query.Encode(), "").want(t, 200, number)
-		send(t, app, "GET", public+"/tickets/map?"+query.Encode(), "").want(t, 200, number)
+		send(t, app, "GET", public+"/tickets?"+query.Encode(), "", cookies["outsider"]).want(t, 200, number)
+		send(t, app, "GET", public+"/tickets/map?"+query.Encode(), "", cookies["outsider"]).want(t, 200, number)
 	}
 	for _, query := range []string{"q=%00", "pageSize=24", "severity=invalid", "dateFrom=2026-02-30", "categoryId=broken", "status=BAD"} {
-		send(t, app, "GET", public+"/tickets?"+query, "").want(t, 400, "INVALID_REQUEST")
+		send(t, app, "GET", public+"/tickets?"+query, "", cookies["outsider"]).want(t, 400, "INVALID_REQUEST")
 	}
-	send(t, app, "GET", public+"/tickets?dateTo=2026-11-29", "").want(t, 200, `"items":[]`)
+	send(t, app, "GET", public+"/tickets?dateTo=2026-11-29", "", cookies["outsider"]).want(t, 200, `"items":[]`)
 	checkWorkspace := func(query, person string, active, resolved, total int64) {
 		t.Helper()
 		res := send(t, app, "GET", workspace+query, "", cookies[person])
@@ -286,7 +298,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 		send(t, app, "DELETE", path+"/affected", "", cookies["reader"]).want(t, 200, `"affectedCount":1`)
 	})
 	send(t, app, "GET", public+"/tickets/"+number, "", cookies["outsider"]).want(t, 200, `"viewerHasMarkedAffected":true`)
-	send(t, app, "GET", public+"/tickets/"+number, "").want(t, 200, `"reportCount":1`)
+	send(t, app, "GET", public+"/tickets/"+number, "", cookies["outsider"]).want(t, 200, `"reportCount":1`)
 	send(t, app, "DELETE", path+"/affected", "", cookies["outsider"]).want(t, 200, `"affectedCount":0`)
 	send(t, app, "PUT", path+"/affected", "", cookies["admin"]).want(t, 403, "ADMIN_NON_OPERATIONAL")
 	if hook.calls.Load() != 0 {
@@ -322,7 +334,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	}
 	bindAction(foreignID).want(t, 422, "VALIDATION_ERROR")
 	bindAction(imageID, expiredID, foreignID, completionID, uuid.NewString(), uuid.NewString()).want(t, 422, "VALIDATION_ERROR")
-	send(t, app, "GET", images+"/"+imageID, "").want(t, 404, "NOT_FOUND")
+	send(t, app, "GET", images+"/"+imageID, "").want(t, 401, "UNAUTHENTICATED")
 	send(t, app, "GET", images+"/"+imageID, "", cookies["two"]).want(t, 404, "NOT_FOUND")
 	send(t, app, "GET", images+"/"+imageID, "", cookies["one"]).want(t, 200, "")
 	send(t, app, "POST", path+"/actions", fmt.Sprintf(`{"summary":"Inspected","evidenceImageIds":[%q,%q]}`, imageID, imageID), cookies["one"]).want(t, 422, "VALIDATION_ERROR")
@@ -330,7 +342,12 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	actionRes.want(t, 201, imageID)
 	actionActivityID := reviewJSON[struct{ Activity struct{ ID string } }](t, actionRes).Activity.ID
 	bindAction(imageID).want(t, 422, "VALIDATION_ERROR")
-	res := send(t, app, "GET", images+"/"+imageID, "")
+	for _, route := range []string{images + "/" + imageID, api + "/media/report-images/" + uuid.NewString()} {
+		for _, cookie := range deniedSessions {
+			send(t, app, "GET", route, "", cookie...).want(t, 401, "UNAUTHENTICATED")
+		}
+	}
+	res := send(t, app, "GET", images+"/"+imageID, "", cookies["admin"])
 	res.want(t, 200, "")
 	if bytes.Contains(res.body, []byte("Exif")) || res.Header.Get("Cache-Control") != "private, no-store" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatal("incorrect public image response")
@@ -347,9 +364,9 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	if _, err := objects.Get(ctx, expiredKey); err == nil {
 		t.Fatal("expired object survived purge")
 	}
-	send(t, app, "GET", images+"/"+imageID, "").want(t, 200, "")
+	send(t, app, "GET", images+"/"+imageID, "", cookies["outsider"]).want(t, 200, "")
 	send(t, app, "POST", path+"/departments/complete", fmt.Sprintf(`{"note":"Fixed","evidenceImageIds":[%q]}`, completionID), cookies["one"]).want(t, 200, completionID)
-	send(t, app, "GET", images+"/"+completionID, "").want(t, 200, "")
+	send(t, app, "GET", images+"/"+completionID, "", cookies["outsider"]).want(t, 200, "")
 	send(t, app, "POST", path+"/departments/complete", `{}`, cookies["one"]).want(t, 409, "ALREADY_COMPLETED")
 	send(t, app, "POST", path+"/actions", `{"summary":"Post-completion handoff note"}`, cookies["one"]).want(t, 201, "Post-completion handoff note")
 	const undoRoute = "/departments/undo-complete"
@@ -420,7 +437,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	// The frozen clock ties the events. This UUID sorts before the generated completion UUIDs.
 	execute(`UPDATE public_activity_events SET id='00000000-0000-0000-0000-000000000002'
 		WHERE ticket_id=? AND type='DEPARTMENT_COMPLETION_REVERTED'`, ticket)
-	publicDetail := send(t, app, "GET", public+"/tickets/"+number, "")
+	publicDetail := send(t, app, "GET", public+"/tickets/"+number, "", cookies["outsider"])
 	publicDetail.want(t, 200, "Fixed")
 	reviewerURL := api + "/reviewer/tickets/"
 	firstWorkspace := send(t, app, "GET", reviewerURL+number, "", cookies["outsider"])
@@ -662,7 +679,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	}{
 		{"", 500, 501, true}, {"&pageSize=25&page=21", 1, 501, false},
 	} {
-		res := send(t, app, "GET", public+"/tickets/map?q=Map+cap+fixture"+tc.query, "")
+		res := send(t, app, "GET", public+"/tickets/map?q=Map+cap+fixture"+tc.query, "", cookies["outsider"])
 		res.want(t, 200, "")
 		got := reviewJSON[struct {
 			Items      []json.RawMessage
@@ -676,7 +693,7 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	}
 
 	execute("UPDATE users SET is_active=false WHERE id=?", ids["reporter"])
-	send(t, app, "GET", public+"/users/renamedreporter", "").want(t, 200, rpt)
+	send(t, app, "GET", public+"/users/renamedreporter", "", cookies["outsider"]).want(t, 200, rpt)
 
 	if err := service.Wait(ctx); err != nil || (hook.calls.Load() < minResolutionHooks || hook.calls.Load() > minResolutionHooks+1) {
 		t.Fatalf("expected one hook per resolution: %d, %v", hook.calls.Load(), err)

@@ -395,7 +395,7 @@ it("recovers the existing receipt after a duplicate while blocking further write
     if (options.method === "POST") {
       return Response.json({ error: { code: "FEEDBACK_ALREADY_SUBMITTED" } }, { status: 409 });
     }
-    expect(path).toBe("/api/v1/public/tickets/" + ticket.ticketNumber);
+    expect(path).toBe("/api/v1/campus/tickets/" + ticket.ticketNumber);
     expect(options.cache).toBe("no-store");
     reads++;
     if (reads === 1) return new Response(null, { status: 503 });

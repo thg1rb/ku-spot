@@ -18,7 +18,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useLiveSession } from "@/features/auth/LiveSession";
 import { ApiError } from "@/lib/api/client";
 import { undoDepartmentCompletion, type DepartmentTicket } from "@/lib/api/department";
 import { departmentError } from "../liveDepartment";
@@ -32,7 +31,6 @@ export function UndoCompletionDialog({
   onUpdated: (ticket: DepartmentTicket) => void;
   onConflict: () => void;
 }) {
-  const { refresh } = useLiveSession();
   const action = useActionFeedback();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
@@ -64,12 +62,6 @@ export function UndoCompletionDialog({
           : departmentError(failure);
       setError(message);
       if (
-        failure instanceof ApiError &&
-        failure.status === 401 &&
-        failure.code === "UNAUTHENTICATED"
-      ) {
-        await refresh();
-      } else if (
         failure instanceof ApiError &&
         failure.status === 409 &&
         (failure.code === "TICKET_IS_FINAL" || failure.code === "NOT_COMPLETED")
@@ -149,8 +141,8 @@ function UndoCompletionContent({
         <DialogTitle>ยกเลิกการยืนยันเสร็จสิ้นในส่วนของหน่วยงาน</DialogTitle>
         <DialogDescription>
           {waiting
-            ? "เมื่อยืนยัน สถานะงานของหน่วยงานคุณจะกลับเป็นรอดำเนินการต่อ โดยสถานะรวมของเรื่องยังคงเป็นรอข้อมูลเพิ่มเติม และเหตุผลที่ระบุจะแสดงในไทม์ไลน์สาธารณะ (กรุณาไม่ระบุข้อมูลส่วนบุคคล)"
-            : "เมื่อยืนยัน สถานะงานของหน่วยงานคุณจะกลับเป็นรอดำเนินการต่อ และเหตุผลที่ระบุจะแสดงในไทม์ไลน์สาธารณะ (กรุณาไม่ระบุข้อมูลส่วนบุคคล)"}
+            ? "เมื่อยืนยัน สถานะงานของหน่วยงานคุณจะกลับเป็นรอดำเนินการต่อ โดยสถานะรวมของเรื่องยังคงเป็นรอข้อมูลเพิ่มเติม และเหตุผลที่ระบุจะแสดงในไทม์ไลน์การดำเนินงาน (กรุณาไม่ระบุข้อมูลส่วนบุคคล)"
+            : "เมื่อยืนยัน สถานะงานของหน่วยงานคุณจะกลับเป็นรอดำเนินการต่อ และเหตุผลที่ระบุจะแสดงในไทม์ไลน์การดำเนินงาน (กรุณาไม่ระบุข้อมูลส่วนบุคคล)"}
         </DialogDescription>
       </DialogHeader>
       <TextField

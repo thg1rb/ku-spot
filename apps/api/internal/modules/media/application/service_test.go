@@ -81,10 +81,13 @@ func TestAttachedPublicPreviewUsesGeneratedFilename(t *testing.T) {
 			return domain.Visibility{OwnerID: "owner", Status: status}, nil
 		})
 		service := application.New(&imageRepository{image: img}, objects, nil, resolver, time.Now)
-		got, err := service.GetReportImage(ctx, nil, img.ID)
+		if _, err := service.GetReportImage(ctx, nil, img.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("anonymous %s read: %v", status, err)
+		}
+		got, err := service.GetReportImage(ctx, &identity.User{ID: "reader", IsActive: true}, img.ID)
 		if status == domain.Draft {
 			if !errors.Is(err, domain.ErrNotFound) {
-				t.Fatalf("anonymous Draft read: %v", err)
+				t.Fatalf("unrelated Draft read: %v", err)
 			}
 			continue
 		}

@@ -85,7 +85,7 @@ The platform defines **4 roles**:
 ### 3.1 Cross-Cutting Access & Privacy Principles
 
 * **Multi-Role Accounts:** A single non-admin account may hold multiple operational roles (e.g., `REPORTER` + `REVIEWER`, or `REPORTER` + `DEPARTMENT_STAFF`), subject to Separation of Duties (`BR-ROLE-001`, `BR-ROLE-004`..`006`).
-* **Public Read vs. Authenticated Write:** Public Feed, Ticket Detail, Public Report Detail, Campus Map, Public Activity Timeline, and Public Reporter Profile are readable **without login** (`BR-AUTH-003`). All write/interactive actions require authentication (`BR-AUTH-002`).
+* **Authenticated Campus Read and Write:** Campus views and interactive actions require an active `@ku.th` session. Campus views include the feed, map, published Tickets, Confirmed Reports, activity, and reporter profiles (`BR-AUTH-002`, `BR-AUTH-003`).
 * **Authentication Provider:** MVP uses **Google OAuth 2.0 (`@ku.th`)** as the initial authentication provider (`BR-AUTH-001`), implemented behind a **pluggable Auth Provider boundary** (`BR-AUTH-004`) so other providers (such as KU-ALL SSO) can be added in the future without modifying domain logic.
 * **Public Identity & Privacy:** Every user has a unique, mutable `Username` displayed on public reports and profiles; changing a username updates display retroactively across historical reports (`BR-AUTH-005`..`009`). Real name, email, student ID, and academic department must never be exposed publicly (`BR-AUTH-010`). Uploaded images must have EXIF metadata stripped prior to storage/publication.
 

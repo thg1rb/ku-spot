@@ -125,7 +125,7 @@ const ticket: PublicTicket = {
   ],
 };
 const pagination = { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 };
-const publicPath = "/api/v1/public";
+const publicPath = "/api/v1/campus";
 const ticketURL = publicPath + "/tickets/" + ticket.ticketNumber;
 function fetchWith(
   handler: (path: string, options: RequestInit) => Response,
@@ -166,7 +166,7 @@ it("renders feed loading skeleton and full ticket card metadata on /feed", async
   open(<PublicFeedScreen />);
   expect(screen.getByRole("heading", { name: "รายการปัญหาในมหาวิทยาลัย" })).toBeTruthy();
   expect(screen.getByText("มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน")).toBeTruthy();
-  expect(screen.getByRole("link", { name: /แจ้งปัญหา/ }).getAttribute("href")).toMatch(/^\/login\?/);
+  expect(screen.getByRole("link", { name: /แจ้งปัญหา/ }).getAttribute("href")).toBe("/reports/new");
   expect(screen.getByRole("status").textContent).toContain("กำลังโหลดรายการปัญหา");
   pending.resolve(Response.json({ items: [ticket], pagination }));
   const cardLink = await screen.findByRole("link", { name: ticket.title });
@@ -177,7 +177,7 @@ it("renders feed loading skeleton and full ticket card metadata on /feed", async
   expect(screen.getByText(/1 รายงาน · 0 ผู้ได้รับผลกระทบ/)).toBeTruthy();
 });
 
-it("shows the guest Feed, carries filters to the Map, and previews a live marker", async () => {
+it("shows the campus Feed, carries filters to the Map, and previews a live marker", async () => {
   const mapThumb = "/api/v1/media/report-images/map-cover";
   const secondMarker = {
     ...ticket,
@@ -349,7 +349,7 @@ it("shows a truncation notice on the map when results exceed the 500-marker cap"
   expect(screen.getByText("(501)")).toBeTruthy();
 });
 
-it("renders guest ticket evidence, confirmed report details, and the current public profile", async () => {
+it("renders campus ticket evidence, confirmed report details, and the current public profile", async () => {
   const pendingTicket = Promise.withResolvers<Response>();
   let holdTicket = true;
   fetchWith((path) => {
@@ -377,9 +377,7 @@ it("renders guest ticket evidence, confirmed report details, and the current pub
     .getAllByRole("img")
     .find((item) => item.getAttribute("src") === image.previewUrl);
   expect(evidence).toBeTruthy();
-  expect(screen.getByRole("link", { name: /ฉันได้รับผลกระทบ/ }).getAttribute("href")).toMatch(
-    /^\/login\?/,
-  );
+  expect(screen.getByRole("button", { name: /ฉันได้รับผลกระทบ/ })).toBeTruthy();
   detail.unmount();
   const pendingReport = Promise.withResolvers<Response>();
   let holdReport = true;
@@ -490,9 +488,9 @@ it.each([
     expect(button.disabled).toBe(true);
     expect(fetch.mock.calls.filter(([path]) => path === ticketURL).length).toBeGreaterThan(1);
   } else {
-    const link = await screen.findByRole("link", { name: /ฉันได้รับผลกระทบ/ });
-    expect(link.getAttribute("href")).toMatch(/^\/login\?/);
-    expect(fetch.mock.calls.filter(([path]) => path === "/api/v1/me")).toHaveLength(2);
+    await waitFor(() =>
+      expect(fetch.mock.calls.filter(([path]) => path === "/api/v1/me")).toHaveLength(2),
+    );
   }
 });
 
@@ -602,23 +600,7 @@ it("scrolls to a thread email target after the private panel loads", async () =>
   }
 });
 
-it("offers sign-in with the feedback email fragment preserved", async () => {
-  const next = "/tickets/" + ticket.ticketNumber + "#feedback";
-  window.history.replaceState(null, "", next);
-  try {
-    fetchWith(() => Response.json({ ...ticket, status: "RESOLVED" }));
-    open(<TicketDetailScreen ticketNumber={ticket.ticketNumber} />);
-    const link = await screen.findByRole("link", { name: "เข้าสู่ระบบเพื่อประเมินผลการแก้ไข" });
-    expect(link.closest("#feedback")).toBeTruthy();
-    expect(
-      new URL(link.getAttribute("href")!, window.location.origin).searchParams.get("next"),
-    ).toBe(next);
-  } finally {
-    window.history.replaceState(null, "", "/");
-  }
-});
-
-it("shows only satisfaction summaries for guests on resolved ticket detail", async () => {
+it("shows only satisfaction summaries for ineligible campus users on resolved ticket detail", async () => {
   const dimension = { satisfiedCount: 3, dissatisfiedCount: 1, satisfactionRate: 75 };
   fetchWith(() =>
     Response.json({

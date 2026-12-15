@@ -1,13 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { HandHeart } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { useLiveSession } from "@/features/auth/LiveSession";
 import { cn } from "@/lib/utils";
-import { loginLink } from "@/components/shared/Controls";
 import { ApiError } from "@/lib/api/client";
 import { markTicketAffected, unmarkTicketAffected, type Affected } from "@/lib/api/publicTickets";
 
@@ -16,8 +13,6 @@ export function AffectedToggleButton({
   marked,
   count,
   ticketId,
-  ticketNumber,
-  signedIn,
   onChange,
   onConflict,
   className,
@@ -26,13 +21,10 @@ export function AffectedToggleButton({
   marked: boolean;
   count: number;
   ticketId: string;
-  ticketNumber: string;
-  signedIn: boolean;
   onChange: (result: Affected) => void;
   onConflict: () => void;
   className?: string;
 }) {
-  const { refresh } = useLiveSession();
   const [pending, setPending] = useState(false);
   const [pop, setPop] = useState(0);
   const label = marked && active ? "ยกเลิกการระบุว่าได้รับผลกระทบ" : "ฉันได้รับผลกระทบ";
@@ -52,12 +44,6 @@ export function AffectedToggleButton({
       </span>
     </>
   );
-  if (active && !signedIn)
-    return (
-      <Button asChild className={className}>
-        <Link href={loginLink(`/tickets/${ticketNumber}`)}>{content}</Link>
-      </Button>
-    );
   return (
     <Button
       className={cn(className)}
@@ -83,7 +69,6 @@ export function AffectedToggleButton({
             error.code === "UNAUTHENTICATED"
           ) {
             toast.error("เซสชันหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง");
-            await refresh();
           } else {
             toast.error("ไม่สามารถอัปเดตสถานะผู้ได้รับผลกระทบได้");
           }

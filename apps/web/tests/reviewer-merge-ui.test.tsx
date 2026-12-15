@@ -151,7 +151,7 @@ function installFetch(
       return roles
         ? Response.json({ id: "session-reviewer", username: "reviewer", roles })
         : fail(401, "UNAUTHENTICATED");
-    if (path === "/api/v1/public/master-data") return loadMaster();
+    if (path === "/api/v1/campus/master-data") return loadMaster();
     return handle(path, options);
   });
   vi.stubGlobal("fetch", fetch);

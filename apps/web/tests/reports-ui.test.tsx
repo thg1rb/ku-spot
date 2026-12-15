@@ -97,7 +97,7 @@ function installFetch(
         roles,
         isActive: true,
       });
-    if (path === "/api/v1/public/master-data")
+    if (path === "/api/v1/campus/master-data")
       return Response.json({
         categories: [],
         departments: [],
@@ -238,7 +238,7 @@ it("renders the pending report edit loading skeleton and cohesive header", async
 it("renders the create report loading skeleton for target ticket and flat header", async () => {
   const pendingTicket = Promise.withResolvers<Response>();
   installFetch((path) => {
-    if (path.startsWith("/api/v1/public/tickets/")) return pendingTicket.promise;
+    if (path.startsWith("/api/v1/campus/tickets/")) return pendingTicket.promise;
     return Response.json(pending);
   });
   open(<CreateReportScreen targetId="TKT-2026-00001" />);
@@ -282,7 +282,7 @@ it.each([undefined, "TKT-2026-00001"])(
   "submits a new report without a location note (target %s)",
   async (targetId) => {
     installFetch((path, options) => {
-      if (path.startsWith("/api/v1/public/tickets/")) {
+      if (path.startsWith("/api/v1/campus/tickets/")) {
         return Response.json({ id: "ticket-id", status: "IN_PROGRESS", location });
       }
       if (path === "/api/v1/media/report-images") {

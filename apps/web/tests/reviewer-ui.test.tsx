@@ -200,7 +200,7 @@ function installFetch(
       return roles
         ? Response.json({ id: "session-reviewer", username: "reviewer", roles })
         : fail(401, "UNAUTHENTICATED");
-    if (path === "/api/v1/public/master-data") return Response.json(masterData);
+    if (path === "/api/v1/campus/master-data") return Response.json(masterData);
     return handle(path, options);
   });
   vi.stubGlobal("fetch", fetch);
@@ -322,7 +322,7 @@ it("denies a live self-reported ticket and links to its public detail", async ()
   expect(screen.queryByRole("button", { name: "นำข้อเสนอแนะไปใช้" })).toBeNull();
   expect(screen.queryByRole("button", { name: "ลองอีกครั้ง" })).toBeNull();
   expect(screen.getByRole("link", { name: "กลับคิวตรวจสอบ" }).getAttribute("href")).toBe("/reviewer");
-  expect(screen.getByRole("link", { name: "เปิดรายละเอียดสาธารณะ" }).getAttribute("href")).toBe(
+  expect(screen.getByRole("link", { name: "เปิดรายละเอียดเรื่อง" }).getAttribute("href")).toBe(
     "/tickets/" + ticket.ticketNumber,
   );
   expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/v1/me", ticketURL]);
@@ -1832,7 +1832,7 @@ it("loads master-data department names for eligible active ticket re-evaluation"
   expect(await screen.findByText("ข้อเสนอแนะอัปเดตเรื่องจาก AI")).toBeTruthy();
   expect(screen.getByText(`${department.name} · ${secondDepartment.name}`)).toBeTruthy();
   expect(screen.queryByText(secondDepartment.id)).toBeNull();
-  expect(fetch).toHaveBeenCalledWith("/api/v1/public/master-data", expect.anything());
+  expect(fetch).toHaveBeenCalledWith("/api/v1/campus/master-data", expect.anything());
   expect(
     (screen.getByRole("button", { name: "นำข้อเสนอแนะไปใช้" }) as HTMLButtonElement).disabled,
   ).toBe(false);

@@ -10,12 +10,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, sessionRejectedEvent } from "@/lib/api/client";
 import { getMe, logout, type Profile } from "@/lib/api/identity";
 import { identityErrorMessage } from "./authErrors";
 
 type Session =
-  | { status: "loading" | "guest"; user: null; error?: never }
+  | { status: "loading"; user: null; error?: never }
+  | { status: "guest"; user: null; loggedOut?: boolean; error?: never }
   | { status: "unavailable"; user: null; error: string }
   | { status: "authenticated"; user: Profile; error?: never };
 
@@ -69,7 +70,7 @@ export function LiveSessionProvider({ children }: { children: ReactNode }) {
         channel.current.onmessage = (event) => {
           if (event.data === "logout") {
             pending.current?.abort();
-            setSession({ status: "guest", user: null });
+            setSession({ status: "guest", user: null, loggedOut: true });
           } else if (event.data === "profile-changed") {
             void refresh();
           }
@@ -86,6 +87,15 @@ export function LiveSessionProvider({ children }: { children: ReactNode }) {
       pending.current?.abort();
     };
   }, [refresh]);
+
+  useEffect(() => {
+    if (session.status !== "authenticated") return;
+    const revalidate = () => {
+      if (!pending.current) void refresh();
+    };
+    window.addEventListener(sessionRejectedEvent, revalidate);
+    return () => window.removeEventListener(sessionRejectedEvent, revalidate);
+  }, [refresh, session.status]);
 
   const replaceUser = useCallback((user: Profile) => {
     pending.current?.abort();
@@ -104,7 +114,7 @@ export function LiveSessionProvider({ children }: { children: ReactNode }) {
       if (!(error instanceof ApiError && error.status === 401)) throw error;
     }
     pending.current?.abort();
-    setSession({ status: "guest", user: null });
+    setSession({ status: "guest", user: null, loggedOut: true });
     channel.current?.postMessage("logout");
   }, []);
 

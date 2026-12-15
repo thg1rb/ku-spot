@@ -458,7 +458,7 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 		SELECT ?, 'TKT-2027-00001', 'Walkway', 'Broken walkway', id, 'HIGH', 'Campus Gate', 13.85, 100.56, ?,2,2,2,2,2,false,'{"weights":{"safetyRisk":0.4,"operationalImpact":0.25,"affectedScope":0.2,"urgency":0.15},"thresholds":{"medium":0.8,"high":1.6,"critical":2.35},"safetyOverride":true}'
 		FROM categories ORDER BY id LIMIT 1`, ticketID, reviewerID)
 	exec("UPDATE reports SET status='CONFIRMED',ticket_id=? WHERE id=?", ticketID, direct.ID)
-	public := send(t, app, "GET", images+"/"+publicImage.ID, "")
+	public := send(t, app, "GET", images+"/"+publicImage.ID, "", admin)
 	public.want(t, 200, "PNG")
 	if public.Header.Get("Cache-Control") != "private, no-store" {
 		t.Fatal(public.Header)

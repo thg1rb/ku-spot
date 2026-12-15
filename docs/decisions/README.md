@@ -42,6 +42,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0030-live-private-thread-sse.md](0030-live-private-thread-sse.md) | On-demand live private threads | Accepted. |
 | [0031-department-only-additional-info-thread.md](0031-department-only-additional-info-thread.md) | Department-only thread requests and participant access | Accepted. |
 | [0032-severity-factor-guide-policy.md](0032-severity-factor-guide-policy.md) | Replace Overall Severity Rubric with Per-Factor Scoring Guide in AI Policy | Accepted. |
+| [0033-authenticated-campus-read-access.md](0033-authenticated-campus-read-access.md) | Authenticated campus read access | Accepted. |
 
 ## Template
 

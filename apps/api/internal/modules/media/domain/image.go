@@ -67,11 +67,11 @@ type Visibility struct {
 }
 
 func CanRead(img ReportImage, parent Visibility, viewer *identity.User) bool {
-	if img.ReportID != nil && parent.Status == Confirmed {
-		return true
-	}
 	if viewer == nil || !viewer.IsActive {
 		return false
+	}
+	if img.ReportID != nil && parent.Status == Confirmed {
+		return true
 	}
 	if img.ReportID == nil {
 		return viewer.ID == img.UploadedBy

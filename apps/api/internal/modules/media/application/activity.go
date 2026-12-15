@@ -58,6 +58,9 @@ func (s *ActivityService) StageActivityImage(ctx context.Context, actor identity
 }
 
 func (s *ActivityService) GetActivityImage(ctx context.Context, viewer *identity.User, id string) (ImageContent, error) {
+	if viewer == nil || !viewer.IsActive {
+		return ImageContent{}, domain.ErrNotFound
+	}
 	image, err := s.repo.ActivityByID(ctx, id)
 	if err != nil {
 		return ImageContent{}, err
@@ -66,7 +69,7 @@ func (s *ActivityService) GetActivityImage(ctx context.Context, viewer *identity
 		if image.ExpiresAt == nil || !image.ExpiresAt.After(s.media.now()) {
 			return ImageContent{}, domain.ErrNotFound
 		}
-		if viewer == nil || !viewer.IsActive || viewer.ID != image.UploadedBy {
+		if viewer.ID != image.UploadedBy {
 			return ImageContent{}, domain.ErrNotFound
 		}
 	}

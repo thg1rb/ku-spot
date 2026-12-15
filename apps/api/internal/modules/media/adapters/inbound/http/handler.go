@@ -33,14 +33,14 @@ var (
 func Register(router fiber.Router, service *application.Service, auth *identityHTTP.Handler) {
 	router.Post(Path, auth.CheckWriteOrigin, auth.OptionalAuth, identityHTTP.RequireAuth,
 		identityHTTP.RejectAdminOperational, stage(service.StageReportImage, application.PreviewURL, domain.MaxImageBytes, tooLarge))
-	router.Get(Path+"/:imageId", auth.OptionalAuth, get(service.GetReportImage))
+	router.Get(Path+"/:imageId", auth.OptionalAuth, identityHTTP.RequireAuth, get(service.GetReportImage))
 }
 
 func RegisterActivity(router fiber.Router, service *application.ActivityService, auth *identityHTTP.Handler) {
 	router.Post(ActivityPath, auth.CheckWriteOrigin, auth.OptionalAuth, identityHTTP.RequireAuth,
 		identityHTTP.RejectAdminOperational, identityHTTP.RequireDepartmentStaff,
 		stage(service.StageActivityImage, application.ActivityPreviewURL, domain.MaxImageBytes, tooLarge))
-	router.Get(ActivityPath+"/:imageId", auth.OptionalAuth, get(service.GetActivityImage))
+	router.Get(ActivityPath+"/:imageId", auth.OptionalAuth, identityHTTP.RequireAuth, get(service.GetActivityImage))
 }
 
 func RegisterThread(router fiber.Router, service *application.ThreadImageService, auth *identityHTTP.Handler) {

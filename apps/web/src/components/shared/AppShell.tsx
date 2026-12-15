@@ -24,7 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import { type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -45,8 +45,8 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 import { publicFeedPath, signInPath } from "@/features/auth";
-import { googleSignInLabel, isAuthPortal } from "@/features/auth/authRoutes";
-import { GoogleMark } from "@/features/auth/components/GoogleMark";
+import { authLink, isAuthPortal } from "@/features/auth/authRoutes";
+import { ErrorNotice } from "@/components/shared/Controls";
 import { platformName } from "@/lib/brand";
 import { isExclusiveAdmin } from "@/lib/domain/permissions";
 import type { User } from "@/types/domain";
@@ -72,8 +72,8 @@ const reportLink = { href: "/reports/new", label: "แจ้งปัญหา",
 const profileLink = { href: "/settings/profile", label: "ตั้งค่าโปรไฟล์", icon: UserCog };
 const activeClass = "bg-[var(--color-brand-soft)] text-primary font-medium";
 
-function workspaceLinks(user: NavUser | null): NavLink[] {
-  if (!user || isExclusiveAdmin(user)) return [];
+function workspaceLinks(user: NavUser): NavLink[] {
+  if (isExclusiveAdmin(user)) return [];
   const links: NavLink[] = [{ href: "/my-reports", label: "รายงานของฉัน", icon: FileText }];
   if (user.roles.includes("REVIEWER"))
     links.push({ href: "/reviewer", label: "คิวตรวจสอบ", icon: ClipboardCheck });
@@ -120,15 +120,7 @@ function NavAction({
   return mobile ? <SheetClose asChild>{element}</SheetClose> : element;
 }
 
-function MobileNav({
-  user,
-  path,
-  logout,
-}: {
-  user: NavUser | null;
-  path: string;
-  logout: () => void;
-}) {
+function MobileNav({ user, path, logout }: { user: NavUser; path: string; logout: () => void }) {
   const admin = isExclusiveAdmin(user);
   return (
     <Sheet>
@@ -166,46 +158,33 @@ function MobileNav({
               {workspaceLinks(user).map((link) => (
                 <NavAction key={link.href} link={link} path={path} mobile />
               ))}
-              {user?.roles.includes("REPORTER") && (
+              {user.roles.includes("REPORTER") && (
                 <NavAction link={reportLink} path={path} mobile />
               )}
             </div>
           )}
           <Separator />
-          {user ? (
-            <div className="grid gap-1">
-              <NavAction link={profileLink} path={path} mobile />
-              <SheetClose asChild>
-                <Button variant="ghost" className="justify-start" onClick={logout}>
-                  <LogOut size={18} className="size-[18px]" aria-hidden="true" /> ออกจากระบบ
-                </Button>
-              </SheetClose>
-            </div>
-          ) : (
+          <div className="grid gap-1">
+            <NavAction link={profileLink} path={path} mobile />
             <SheetClose asChild>
-              <Button asChild variant="ghost" className="w-full justify-start">
-                <Link href={signInPath}>
-                  <GoogleMark />
-                  {googleSignInLabel}
-                </Link>
+              <Button variant="ghost" className="justify-start" onClick={logout}>
+                <LogOut size={18} className="size-[18px]" aria-hidden="true" /> ออกจากระบบ
               </Button>
             </SheetClose>
-          )}
+          </div>
         </nav>
       </SheetContent>
     </Sheet>
   );
 }
 
-function TopNav({ user }: { user: NavUser | null }) {
+function TopNav({ user }: { user: NavUser }) {
   const path = usePathname();
-  const router = useRouter();
   const { signOut } = useLiveSession();
   const admin = isExclusiveAdmin(user);
   const logout = async () => {
     try {
       await signOut();
-      router.push(publicFeedPath);
     } catch (error) {
       toast.error(identityErrorMessage(error));
     }
@@ -226,40 +205,30 @@ function TopNav({ user }: { user: NavUser | null }) {
         </Link>
         <DesktopNav path={path} user={user} admin={admin} />
         <div className="flex min-w-0 items-center gap-1">
-          {user ? (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" className="shrink min-[400px]:shrink-0">
-                  <span className="max-w-20 truncate min-[400px]:max-w-40">@{user.username}</span>
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="min-w-44">
-                <DropdownMenuGroup>
-                  <DropdownMenuItem asChild>
-                    <Link
-                      href={profileLink.href}
-                      aria-current={isCurrent(path, profileLink.href) ? "page" : undefined}
-                    >
-                      <UserCog size={18} className="size-[18px]" aria-hidden="true" />
-                      ตั้งค่าโปรไฟล์
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={logout}>
-                    <LogOut size={18} className="size-[18px]" aria-hidden="true" />
-                    ออกจากระบบ
-                  </DropdownMenuItem>
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          ) : (
-            <Button asChild variant="outline">
-              <Link href={signInPath} aria-label={googleSignInLabel}>
-                <GoogleMark />
-                <span className="hidden sm:inline">{googleSignInLabel}</span>
-                <span className="sm:hidden">เข้าสู่ระบบ</span>
-              </Link>
-            </Button>
-          )}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" className="shrink min-[400px]:shrink-0">
+                <span className="max-w-20 truncate min-[400px]:max-w-40">@{user.username}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-44">
+              <DropdownMenuGroup>
+                <DropdownMenuItem asChild>
+                  <Link
+                    href={profileLink.href}
+                    aria-current={isCurrent(path, profileLink.href) ? "page" : undefined}
+                  >
+                    <UserCog size={18} className="size-[18px]" aria-hidden="true" />
+                    ตั้งค่าโปรไฟล์
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={logout}>
+                  <LogOut size={18} className="size-[18px]" aria-hidden="true" />
+                  ออกจากระบบ
+                </DropdownMenuItem>
+              </DropdownMenuGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <div className="lg:hidden">
             <MobileNav user={user} path={path} logout={logout} />
           </div>
@@ -270,9 +239,35 @@ function TopNav({ user }: { user: NavUser | null }) {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { session } = useLiveSession();
+  const { session, refresh } = useLiveSession();
+  const router = useRouter();
   const path = usePathname();
   const portal = isAuthPortal(path);
+  const status = session.status;
+  const loggedOut = status === "guest" && session.loggedOut;
+  useEffect(() => {
+    if (portal || status !== "guest") return;
+    const { pathname, search, hash } = window.location;
+    router.replace(
+      loggedOut || path === "/" ? signInPath : authLink(signInPath, pathname + search + hash),
+    );
+  }, [loggedOut, path, portal, router, status]);
+
+  if (!portal && status === "guest") return null;
+  if (!portal && (status === "loading" || status === "unavailable")) {
+    return (
+      <main className="grid min-h-dvh place-items-center p-6">
+        {status === "loading" ? (
+          <p role="status">กำลังตรวจสอบการเข้าสู่ระบบ</p>
+        ) : (
+          <div className="grid justify-items-center gap-4">
+            <ErrorNotice message={session.error} />
+            <Button onClick={() => void refresh()}>ลองอีกครั้ง</Button>
+          </div>
+        )}
+      </main>
+    );
+  }
   return (
     <div className="flex min-h-dvh flex-col">
       <a
@@ -281,7 +276,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         ข้ามไปยังเนื้อหา
       </a>
-      {!portal && <TopNav user={session.user} />}
+      {!portal && status === "authenticated" && <TopNav user={session.user} />}
       <main id="main" tabIndex={-1} className={cn("flex-1", portal && "grid")}>
         {children}
       </main>
@@ -289,7 +284,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function DesktopNav({ path, user, admin }: { path: string; user: NavUser | null; admin: boolean }) {
+function DesktopNav({ path, user, admin }: { path: string; user: NavUser; admin: boolean }) {
   return (
     <nav aria-label="เมนูหลัก" className="hidden items-center gap-1 lg:flex">
       {[...publicLinks, ...workspaceLinks(user)].map((link) => (
@@ -320,7 +315,7 @@ function DesktopNav({ path, user, admin }: { path: string; user: NavUser | null;
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
-        user?.roles.includes("REPORTER") && <NavAction link={reportLink} path={path} />
+        user.roles.includes("REPORTER") && <NavAction link={reportLink} path={path} />
       )}
     </nav>
   );

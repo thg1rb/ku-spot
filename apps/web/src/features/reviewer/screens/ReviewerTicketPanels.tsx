@@ -149,7 +149,7 @@ function ReviewerTicketSidebar({
         )}
         <Button asChild variant="ghost" className="w-full justify-center text-muted-foreground">
           <Link href={`/tickets/${ticket.ticketNumber}`}>
-            เปิดรายละเอียดสาธารณะ
+            เปิดรายละเอียดเรื่อง
             <ExternalLink aria-hidden="true" />
           </Link>
         </Button>

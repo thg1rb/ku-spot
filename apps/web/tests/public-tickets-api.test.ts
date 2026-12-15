@@ -25,11 +25,11 @@ it("encodes public filters and identifiers and preserves cancellation", async ()
   await getPublicReport("RPT/1", signal);
   await getPublicUserProfile("student", { page: 2 }, signal);
   expect(fetch.mock.calls.map((call) => call[0])).toEqual([
-    "/api/v1/public/tickets" + encoded + "&pageSize=50",
-    "/api/v1/public/tickets/map" + encoded,
-    "/api/v1/public/tickets/TKT%2F1",
-    "/api/v1/public/reports/RPT%2F1",
-    "/api/v1/public/users/student?page=2",
+    "/api/v1/campus/tickets" + encoded + "&pageSize=50",
+    "/api/v1/campus/tickets/map" + encoded,
+    "/api/v1/campus/tickets/TKT%2F1",
+    "/api/v1/campus/reports/RPT%2F1",
+    "/api/v1/campus/users/student?page=2",
   ]);
   expect(fetch).toHaveBeenLastCalledWith(
     expect.any(String),

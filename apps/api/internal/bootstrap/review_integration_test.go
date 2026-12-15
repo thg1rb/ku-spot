@@ -265,7 +265,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 			}
 		}
 	}
-	send(t, app, "GET", api+"/media/report-images/"+imageID, "").want(t, 200, "PNG")
+	send(t, app, "GET", api+"/media/report-images/"+imageID, "", owner).want(t, 200, "PNG")
 	send(t, app, "GET", reports+"/"+first.ID, "", dual).want(t, 200, `"ticketNumber":"TKT-2026-00001"`)
 	send(t, app, "GET", api+"/my-reports", "", dual).want(t, 200, `"ticketNumber":"TKT-2026-00001"`)
 	for _, query := range []string{"", "?status=CONFIRMED&severity=HIGH", "?q=Verified", "?q=@dual", "?ids=" + target.TicketID} {
@@ -283,7 +283,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 			t.Fatalf("denied workspace leaked data: %s", deniedTicket.body)
 		}
 	}
-	send(t, app, "GET", api+"/public/tickets/"+target.TicketNumber, "", dual).want(t, 200, "Verified light")
+	send(t, app, "GET", api+"/campus/tickets/"+target.TicketNumber, "", dual).want(t, 200, "Verified light")
 	send(t, app, "GET", workspace+"/tickets/TKT-2026-99999", "", dual).want(t, 404, "NOT_FOUND")
 	send(t, app, "GET", ownLookup, "", dual).want(t, 200, `"items":[]`)
 	send(t, app, "GET", queue, "", dual).want(t, 200, `"activeTicketCount":0`)

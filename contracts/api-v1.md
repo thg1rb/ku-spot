@@ -8,7 +8,7 @@ This document defines the HTTP contract between `apps/web` and `apps/api`. All t
 
 * **Base Path:** `/api/v1` (except operational health endpoints `/healthz` and `/readyz`).
 * **Request ID:** Responses include `X-Request-Id`. Errors include the same value as `error.requestId`.
-* **Auth:** HTTP-only session cookie (`ku_spot_session`). Public endpoints work with or without a cookie; authenticated endpoints return `401 UNAUTHENTICATED` when missing/invalid.
+* **Auth:** HTTP-only session cookie (`ku_spot_session`). Campus reads and writes require an active session and return `401 UNAUTHENTICATED` for missing, invalid, expired, or inactive sessions. Private thread media uses the separate 404 contract below.
 * **Pagination Envelope:**
   ```json
   {
@@ -50,31 +50,33 @@ Cookie-authenticated identity writes require a same-origin `Origin` or, when it 
 
 ---
 
-## 4. Public Read Endpoints (No Login Required — `BR-AUTH-003`, `BR-PUB-*`)
+## 4. Authenticated Campus Read Endpoints (Active `@ku.th` Session — `BR-AUTH-003`, `BR-PUB-*`)
 
-> **Privacy Guard (`BR-AUTH-010`, `BR-PUB-010`):** Public responses MUST NEVER include `realName`, `email`, `providerSubjectId`, `avatarUrl`, `DRAFT`/`PENDING_REVIEW`/`REJECTED`/`CANCELLED` reports, `Ticket Candidate`, or `threadMessages`.
+> **Privacy Guard (`BR-AUTH-010`, `BR-PUB-010`):** Campus read responses MUST NEVER include `realName`, `email`, `providerSubjectId`, `avatarUrl`, `DRAFT`/`PENDING_REVIEW`/`REJECTED`/`CANCELLED` reports, `Ticket Candidate`, or `threadMessages`.
 
 | Method & Path | Query / Behavior |
 | --- | --- |
-| `GET /api/v1/public/tickets` | Public Feed (`UC-PUB-001`, `UC-PUB-002`). Defaults: Active Tickets (`CONFIRMED,IN_PROGRESS,WAITING_INFORMATION`), sort `confirmed_at DESC`, `pageSize=25`. Params: `q` (literal case-insensitive substring within Ticket Number, Title, Summary, linked `CONFIRMED` Report descriptions, Location Name, Location Detail Note, Category Name, or one responsible Department name), `status` (comma-separated), `severity`, `categoryId`, `departmentId`, `locationId`, `dateFrom`, `dateTo`, `page`, `pageSize` (`25|50|100`). |
-| `GET /api/v1/public/tickets/map` | Lightweight markers for `UC-MAP-001` (`ticketNumber`, `title`, `status`, `severity`, `lat`, `lng`, `locationName`, `categoryId`, `thumbnailUrl`). Accepts the same query parameters as Feed. Returns `{ items, totalItems, truncated }` with up to 500 matching markers in Feed order (`truncated: true` when unpaginated results exceed 500) unless `page` or `pageSize` is supplied, in which case it applies the Feed page window (`truncated: false`). |
-| `GET /api/v1/public/tickets/:ticketNumber` | Ticket Detail (`UC-PUB-003`): core fields, `departments` (with per-dept completion status), linked `CONFIRMED` reports (`reportNumber`, `aiGeneratedTitle`, `thumbnailUrl`, `reporterUsername`, `submittedAt`), `reportCount`, `affectedCount`, `viewerHasMarkedAffected` (if logged in), `publicActivities`, `resolutionSummary`, and `feedbackAggregate`. |
-| `GET /api/v1/public/reports/:reportNumber` | Public Report Detail (`UC-PUB-004`). Returns `404` unless `status == 'CONFIRMED'`. Fields: `reportNumber`, `ticketNumber`, `reporterUsername` (current), `description`, `images` (EXIF-stripped), `location`, `submittedAt`. |
-| `GET /api/v1/public/users/:username` | Public Reporter Profile (`UC-PUB-005`): `username` + paginated list of their `CONFIRMED` public reports. Excludes exclusive `ADMINISTRATOR` accounts (`404`); keeps deactivated non-admin profiles readable so historical `CONFIRMED` report attribution links stay intact. |
-| `GET /api/v1/public/master-data` | Active Categories, Departments, and Campus Locations for search filters and map pickers. |
+| `GET /api/v1/campus/tickets` | Public Feed (`UC-PUB-001`, `UC-PUB-002`). Defaults: Active Tickets (`CONFIRMED,IN_PROGRESS,WAITING_INFORMATION`), sort `confirmed_at DESC`, `pageSize=25`. Params: `q` (literal case-insensitive substring within Ticket Number, Title, Summary, linked `CONFIRMED` Report descriptions, Location Name, Location Detail Note, Category Name, or one responsible Department name), `status` (comma-separated), `severity`, `categoryId`, `departmentId`, `locationId`, `dateFrom`, `dateTo`, `page`, `pageSize` (`25|50|100`). |
+| `GET /api/v1/campus/tickets/map` | Lightweight markers for `UC-MAP-001` (`ticketNumber`, `title`, `status`, `severity`, `lat`, `lng`, `locationName`, `categoryId`, `thumbnailUrl`). Accepts the same query parameters as Feed. Returns `{ items, totalItems, truncated }` with up to 500 matching markers in Feed order (`truncated: true` when unpaginated results exceed 500) unless `page` or `pageSize` is supplied, in which case it applies the Feed page window (`truncated: false`). |
+| `GET /api/v1/campus/tickets/:ticketNumber` | Ticket Detail (`UC-PUB-003`): core fields, `departments` (with per-dept completion status), linked `CONFIRMED` reports (`reportNumber`, `aiGeneratedTitle`, `thumbnailUrl`, `reporterUsername`, `submittedAt`), `reportCount`, `affectedCount`, `viewerHasMarkedAffected` (if logged in), `publicActivities`, `resolutionSummary`, and `feedbackAggregate`. |
+| `GET /api/v1/campus/reports/:reportNumber` | Public Report Detail (`UC-PUB-004`). Returns `404` unless `status == 'CONFIRMED'`. Fields: `reportNumber`, `ticketNumber`, `reporterUsername` (current), `description`, `images` (EXIF-stripped), `location`, `submittedAt`. |
+| `GET /api/v1/campus/users/:username` | Public Reporter Profile (`UC-PUB-005`): `username` + paginated list of their `CONFIRMED` public reports. Excludes exclusive `ADMINISTRATOR` accounts (`404`); keeps deactivated non-admin profiles readable so historical `CONFIRMED` report attribution links stay intact. |
+| `GET /api/v1/campus/master-data` | Active Categories, Departments, and Campus Locations for search filters and map pickers. |
 
-The response is `{ categories, departments, locations }`. Each array contains active rows ordered by case-insensitive name and ID. Categories expose `id`, `name`, `description`, and `isActive`. Departments expose `id`, `name`, `responsibilityScope`, and `isActive`. Locations expose `id`, `name`, `type`, `lat`, `lng`, and `isActive`. The response omits staff usernames and uses `Cache-Control: no-store`.
+All six routes require cookie authentication and return `401 UNAUTHENTICATED` for missing, invalid, expired, or inactive sessions. Exclusive administrators may read these projections and campus evidence.
+
+The master-data response is `{ categories, departments, locations }`. Each array contains active rows ordered by case-insensitive name and ID. Categories expose `id`, `name`, `description`, and `isActive`. Departments expose `id`, `name`, `responsibilityScope`, and `isActive`. Locations expose `id`, `name`, `type`, `lat`, `lng`, and `isActive`. The response omits staff usernames and uses `Cache-Control: no-store`.
 
 ---
 
 ## 5. Reporter Endpoints (`UC-RPT-001`..`006`)
 
-Report lifecycle writes require an active session with the `REPORTER` role. Administrators receive `403 ADMIN_NON_OPERATIONAL` on private Report routes. JSON writes require same-origin proof and `Content-Type: application/json`. Media previews follow the visibility rules below.
+Report image reads return `401 UNAUTHENTICATED` for missing, invalid, expired, or inactive sessions. Report lifecycle writes require an active session with the `REPORTER` role. Administrators receive `403 ADMIN_NON_OPERATIONAL` on private Report routes. JSON writes require same-origin proof and `Content-Type: application/json`. Media previews follow the visibility rules below.
 
 | Method & Path | Behavior & Rules |
 | --- | --- |
 | `POST /api/v1/media/report-images` | Same-origin multipart upload with one `file` field. Accepts PNG/JPEG up to 10 MiB. Strips metadata, preserves JPEG orientation, and stages the image for 24 hours. Returns `201` with `imageId`, `fileName`, `mimeType`, sanitized `sizeBytes`, relative `previewUrl`, and `expiresAt`. |
-| `GET /api/v1/media/report-images/:imageId` | Returns sanitized PNG/JPEG bytes. An unexpired staged image is visible only to its uploader. A `DRAFT` or `CANCELLED` attachment is visible to its Report owner. A `PENDING_REVIEW` or `REJECTED` attachment is visible to its owner and active Reviewers. A `CONFIRMED` attachment is public and served with `Cache-Control: private, no-store` to allow immediate access revocation. |
+| `GET /api/v1/media/report-images/:imageId` | Returns sanitized PNG/JPEG bytes. An unexpired staged image is visible only to its uploader. A `DRAFT` or `CANCELLED` attachment is visible to its Report owner. A `PENDING_REVIEW` or `REJECTED` attachment is visible to its owner and active Reviewers. A `CONFIRMED` attachment is visible to any active campus user and served with `Cache-Control: private, no-store` to allow immediate access revocation. |
 | `GET /api/v1/my-reports` | Lists caller's own reports (`DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED`). |
 | `GET /api/v1/reports/:id` | Returns report detail + latest AI analysis run. Accessible by owner (`reporterId`) or an active `REVIEWER` (for `PENDING_REVIEW`, `CONFIRMED`, and `REJECTED`). |
 | `POST /api/v1/reports/drafts` | Save new `DRAFT` (`UC-RPT-001`). Partial fields allowed; any `imageIds` are validated for caller ownership and bound to the new Report in the same transaction (clearing `expires_at`). |
@@ -167,7 +169,7 @@ Department list uses standard pagination and supports `group=active|resolved` (d
 | Method & Path | Role | Behavior |
 | --- | --- | --- |
 | `POST /api/v1/media/activity-images` | Dept Staff | Upload one multipart `file` (201). Same file limits and upload response shape as report images. Images are EXIF-stripped and staged for 24 hours. |
-| `GET /api/v1/media/activity-images/:imageId` | Optional session | Staged images require the uploader's session. Missing, expired, and inaccessible images return 404, including requests without an active session. Bound images use the public binary response headers documented for report media. |
+| `GET /api/v1/media/activity-images/:imageId` | Active session | Missing, invalid, expired, or inactive sessions return `401 UNAUTHENTICATED`. Staged images require the uploader's session. Missing, expired, and inaccessible images return 404 to authenticated callers. Bound images are campus-visible and use the same binary response headers as report media. |
 
 ---
 

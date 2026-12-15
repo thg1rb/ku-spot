@@ -46,13 +46,13 @@ tags:
 - name: Department Analytics
 - name: Admin Analytics
 paths:
-  /api/v1/public/tickets:
+  /api/v1/campus/tickets:
     get:
       operationId: listPublicTickets
       tags: ["Public Tickets"]
       summary: "Browse Tickets"
       description: "Returns published Tickets. Searches each Ticket field independently, including linked confirmed Report descriptions, location name, location detail, category, and department names."
-      security: [{}, {"cookieAuth": []}]
+      security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
       - {"$ref": "#/components/parameters/Page"}
@@ -68,16 +68,17 @@ paths:
       responses:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicTicketPage"}}}}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
-  /api/v1/public/tickets/map:
+  /api/v1/campus/tickets/map:
     get:
       operationId: listPublicMapTickets
       tags: ["Public Tickets"]
       summary: "List campus map markers"
       description: "Returns up to 500 matching markers in Feed order with totalItems and truncated indicators unless page or pageSize is explicitly supplied."
-      security: [{}, {"cookieAuth": []}]
+      security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
       - {"$ref": "#/components/parameters/Page"}
@@ -93,48 +94,51 @@ paths:
       responses:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicMapResult"}}}}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
-  /api/v1/public/tickets/{ticketNumber}:
+  /api/v1/campus/tickets/{ticketNumber}:
     get:
       operationId: getPublicTicket
       tags: ["Public Tickets"]
-      summary: "Read a public Ticket"
+      summary: "Read a campus Ticket"
       description: "Returns confirmed reports, public activity, and optional viewer flags. Resolved Tickets include satisfaction summary statistics. Eligible callers can submit while they have no feedback. After submitting they see their own immutable receipt with viewerCanSubmitFeedback false."
-      security: [{}, {"cookieAuth": []}]
+      security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
       - {"name": "ticketNumber", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^TKT-[0-9]{4}-[0-9]{5}$"}, "description": "The ticketNumber identifying the resource."}
       responses:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicTicketDetail"}}}}
         '404': {"$ref": "#/components/responses/NotFound"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
-  /api/v1/public/reports/{reportNumber}:
+  /api/v1/campus/reports/{reportNumber}:
     get:
       operationId: getPublicReport
       tags: ["Public Reports"]
       summary: "Read a confirmed Report"
       description: "Returns public report content, EXIF-stripped images, and the current reporter username."
-      security: [{}, {"cookieAuth": []}]
+      security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
       - {"name": "reportNumber", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^RPT-[0-9]{4}-[0-9]{5}$"}, "description": "The reportNumber identifying the resource."}
       responses:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicReport"}}}}
         '404': {"$ref": "#/components/responses/NotFound"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
-  /api/v1/public/users/{username}:
+  /api/v1/campus/users/{username}:
     get:
       operationId: getPublicProfile
       tags: ["Public Users"]
       summary: "Read a reporter profile"
       description: "Looks up the username case-insensitively and returns paginated confirmed reports. Exclusive administrators have no public profile; deactivated non-admin accounts remain readable to preserve historical confirmed report attribution."
-      security: [{}, {"cookieAuth": []}]
+      security: [{"cookieAuth": []}]
       parameters:
       - {"$ref": "#/components/parameters/RequestId"}
       - {"name": "username", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9_]{3,30}$"}, "description": "The username identifying the resource."}
@@ -144,6 +148,7 @@ paths:
         '200': {"description": "Successful response.", "headers": {"X-Request-Id": {"$ref": "#/components/headers/X-Request-Id"}, "Cache-Control": {"$ref": "#/components/headers/Cache-Control"}}, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicReporterProfile"}}}}
         '400': {"$ref": "#/components/responses/InvalidRequest"}
         '404': {"$ref": "#/components/responses/NotFound"}
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
         '413': {"$ref": "#/components/responses/BodyTooLarge"}
         '500': {"$ref": "#/components/responses/InternalError"}
         '503': {"$ref": "#/components/responses/ServiceUnavailable"}
@@ -420,10 +425,8 @@ paths:
       operationId: getActivityImage
       tags: [Media]
       summary: Preview an activity evidence image
-      description: Staged images require their uploader’s session until expiry. Missing, expired, or inaccessible images return 404, including requests without an active session. Bound activity evidence is public.
-      security:
-      - {}
-      - cookieAuth: []
+      description: Staged images require their uploader’s session until expiry. Missing, expired, or inaccessible images return 404 to authenticated callers. Bound activity evidence is visible to active campus users.
+      security: [{"cookieAuth": []}]
       parameters:
       - $ref: '#/components/parameters/RequestId'
       - name: imageId
@@ -465,6 +468,7 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
         '413':
           $ref: '#/components/responses/BodyTooLarge'
         '500':
@@ -917,16 +921,16 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/AdminUpdateUserRequest'
-  /api/v1/public/master-data:
+  /api/v1/campus/master-data:
     get:
       operationId: getPublicMasterData
       tags:
       - Public Master Data
-      summary: Get public master data
+      summary: Get campus master data
       description: Returns only active entries ordered by lowercase name and ID. Department rows omit staff usernames.
       parameters:
       - $ref: '#/components/parameters/RequestId'
-      security: []
+      security: [{"cookieAuth": []}]
       responses:
         '200':
           description: The active master data for KU Bangkhen.
@@ -939,6 +943,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PublicMasterDataResponse'
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
         '413':
           $ref: '#/components/responses/BodyTooLarge'
         '500':
@@ -1745,10 +1750,8 @@ paths:
       operationId: getReportImage
       tags: [Media]
       summary: Preview a Report image
-      description: Staged images are visible to their uploader until expiry. Attached images inherit Report visibility. Draft and Cancelled attachments are owner-only. Pending Review and Rejected attachments are visible to their owner and active Reviewers. Confirmed attachments are public. Missing, expired, and inaccessible images all return 404, including private reads without a session.
-      security:
-      - {}
-      - cookieAuth: []
+      description: Staged images are visible to their uploader until expiry. Attached images inherit Report visibility. Draft and Cancelled attachments are owner-only. Pending Review and Rejected attachments are visible to their owner and active Reviewers. Confirmed attachments are visible to active campus users. Missing, expired, and inaccessible images return 404 to authenticated callers.
+      security: [{"cookieAuth": []}]
       parameters:
       - $ref: '#/components/parameters/RequestId'
       - name: imageId
@@ -1790,6 +1793,7 @@ paths:
           $ref: '#/components/responses/InvalidRequest'
         '404':
           $ref: '#/components/responses/NotFound'
+        '401': {"$ref": "#/components/responses/Unauthenticated"}
         '413':
           $ref: '#/components/responses/BodyTooLarge'
         '500':

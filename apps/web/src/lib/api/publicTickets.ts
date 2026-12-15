@@ -105,7 +105,7 @@ export type PublicProfile = PageResult<ReportPreview> & {
 export type Affected = { ticketId: string; marked: boolean; affectedCount: number };
 
 export function listPublicTickets(filters: PublicFilters = {}, signal?: AbortSignal) {
-  return apiFetch<PageResult<PublicTicketCard>>("/public/tickets" + queryString(filters), {
+  return apiFetch<PageResult<PublicTicketCard>>("/campus/tickets" + queryString(filters), {
     signal,
   });
 }
@@ -117,22 +117,22 @@ export type PublicMapResult = {
 };
 
 export function listPublicMapTickets(filters: PublicFilters = {}, signal?: AbortSignal) {
-  return apiFetch<PublicMapResult>("/public/tickets/map" + queryString(filters), {
+  return apiFetch<PublicMapResult>("/campus/tickets/map" + queryString(filters), {
     signal,
   });
 }
 
 export function getPublicTicket(number: string, signal?: AbortSignal) {
-  return apiFetch<PublicTicket>("/public/tickets/" + encodeURIComponent(number), { signal });
+  return apiFetch<PublicTicket>("/campus/tickets/" + encodeURIComponent(number), { signal });
 }
 
 export function getPublicReport(number: string, signal?: AbortSignal) {
-  return apiFetch<PublicReport>("/public/reports/" + encodeURIComponent(number), { signal });
+  return apiFetch<PublicReport>("/campus/reports/" + encodeURIComponent(number), { signal });
 }
 
 export function getPublicUserProfile(username: string, page: PageQuery = {}, signal?: AbortSignal) {
   return apiFetch<PublicProfile>(
-    "/public/users/" + encodeURIComponent(username) + queryString(page),
+    "/campus/users/" + encodeURIComponent(username) + queryString(page),
     { signal },
   );
 }
