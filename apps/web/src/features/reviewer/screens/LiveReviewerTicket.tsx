@@ -60,7 +60,12 @@ function ReviewerTicketResource({ ticketNumber }: { ticketNumber: string }) {
   );
   const ticket = resource.result.status === "ready" ? resource.result.value : undefined;
   const active = !!ticket && isActiveTicket(ticket.status);
-  const master = useApiResource(getPublicMasterData, active);
+  const campusId = ticket?.campusId;
+  const loadMaster = useCallback(
+    (signal: AbortSignal) => getPublicMasterData(signal, campusId),
+    [campusId],
+  );
+  const master = useApiResource(loadMaster, active);
   if (resource.result.status === "error" && reviewerErrorIs(resource.result.error, "NOT_FOUND")) {
     return <ReviewerNotFound record="ticket" />;
   }

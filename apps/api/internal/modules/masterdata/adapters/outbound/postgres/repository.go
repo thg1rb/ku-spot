@@ -21,6 +21,7 @@ type categoryRow struct {
 }
 
 type departmentRow struct {
+	CampusID            string `gorm:"default:(-)"`
 	ID                  string `gorm:"default:gen_random_uuid()"`
 	Name                string
 	ResponsibilityScope string
@@ -28,6 +29,7 @@ type departmentRow struct {
 }
 
 type locationRow struct {
+	CampusID string `gorm:"default:(-)"`
 	ID       string `gorm:"default:gen_random_uuid()"`
 	Name     string
 	Type     domain.LocationType
@@ -44,11 +46,11 @@ func categoryRowFromDomain(c domain.Category) categoryRow {
 }
 
 func (d departmentRow) toDomain() domain.Department {
-	return domain.Department{ID: d.ID, Name: d.Name, ResponsibilityScope: d.ResponsibilityScope, IsActive: d.IsActive}
+	return domain.Department{ID: d.ID, CampusID: d.CampusID, Name: d.Name, ResponsibilityScope: d.ResponsibilityScope, IsActive: d.IsActive}
 }
 
 func departmentRowFromDomain(d domain.Department) departmentRow {
-	return departmentRow{ID: d.ID, Name: d.Name, ResponsibilityScope: d.ResponsibilityScope, IsActive: d.IsActive}
+	return departmentRow{ID: d.ID, CampusID: d.CampusID, Name: d.Name, ResponsibilityScope: d.ResponsibilityScope, IsActive: d.IsActive}
 }
 
 type repository[T, Row any] struct {
@@ -81,16 +83,23 @@ func Locations(db *database.Connection) application.Repository[domain.CampusLoca
 	return repository[domain.CampusLocation, locationRow]{
 		db, "campus_locations", "",
 		func(l locationRow) domain.CampusLocation {
-			return domain.CampusLocation{ID: l.ID, Name: l.Name, Type: l.Type, Lat: l.Lat, Lng: l.Lng, IsActive: l.IsActive}
+			return domain.CampusLocation{ID: l.ID, CampusID: l.CampusID, Name: l.Name, Type: l.Type, Lat: l.Lat, Lng: l.Lng, IsActive: l.IsActive}
 		},
 		func(l domain.CampusLocation) locationRow {
-			return locationRow{ID: l.ID, Name: l.Name, Type: l.Type, Lat: l.Lat, Lng: l.Lng, IsActive: l.IsActive}
+			return locationRow{ID: l.ID, CampusID: l.CampusID, Name: l.Name, Type: l.Type, Lat: l.Lat, Lng: l.Lng, IsActive: l.IsActive}
 		},
 		func(l domain.CampusLocation) map[string]any {
 			return map[string]any{"name": l.Name, "type": l.Type, "lat": l.Lat, "lng": l.Lng, "is_active": l.IsActive}
 		},
 		func(l domain.CampusLocation) string { return l.ID },
 	}
+}
+
+func (r repository[T, Row]) order() string {
+	if r.table == "campuses" {
+		return "lower(name_th), id"
+	}
+	return "lower(name), id"
 }
 
 type departments struct {
@@ -114,7 +123,7 @@ func (r repository[T, Row]) query(ctx context.Context) *gorm.DB {
 
 func (r repository[T, Row]) rows(query *gorm.DB) ([]T, error) {
 	var rows []Row
-	if err := query.Order("lower(name), id").Find(&rows).Error; err != nil {
+	if err := query.Order(r.order()).Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	items := make([]T, 0, len(rows))
@@ -130,6 +139,9 @@ func (r repository[T, Row]) Active(ctx context.Context) ([]T, error) {
 
 func (r repository[T, Row]) List(ctx context.Context, filter application.Filter, page pagination.Query) ([]T, int64, error) {
 	query := r.query(ctx)
+	if filter.CampusID != "" && (r.table == "departments" || r.table == "campus_locations") {
+		query = query.Where("campus_id = ?", filter.CampusID)
+	}
 	if filter.IsActive != nil {
 		query = query.Where("is_active = ?", *filter.IsActive)
 	}
@@ -137,7 +149,11 @@ func (r repository[T, Row]) List(ctx context.Context, filter application.Filter,
 		query = query.Where("type = ?", filter.Type)
 	}
 	if filter.Search != "" {
-		query = query.Where("(strpos(lower(name), lower(@needle)) > 0"+r.search+")", map[string]any{"needle": filter.Search})
+		name := "name"
+		if r.table == "campuses" {
+			name = "name_th"
+		}
+		query = query.Where("(strpos(lower("+name+"), lower(@needle)) > 0"+r.search+")", map[string]any{"needle": filter.Search})
 	}
 	var total int64
 	if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
@@ -198,8 +214,17 @@ func (r repository[T, Row]) Update(ctx context.Context, value T) error {
 
 func (r repository[T, Row]) nameError(err error) error {
 	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == r.table+"_name_key" {
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && (pgErr.ConstraintName == r.table+"_name_key" || pgErr.ConstraintName == "campuses_code_key" || pgErr.ConstraintName == "campuses_name_th_key") {
 		return domain.ErrNameTaken
+	}
+	if pgErr != nil && pgErr.ConstraintName == "active_campus_required" {
+		return domain.ErrCampusUnavailable
+	}
+	if pgErr != nil && pgErr.ConstraintName == "campus_coordinates_check" {
+		return domain.ErrCoordinatesOutOfBounds
+	}
+	if pgErr != nil && pgErr.Code == "23514" && r.table == "campuses" {
+		return domain.ErrCampusBounds
 	}
 	return err
 }

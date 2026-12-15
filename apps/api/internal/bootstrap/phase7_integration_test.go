@@ -145,7 +145,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"reporter", "reviewer", "staff"} {
-		execute("INSERT INTO user_roles(user_id,role) VALUES (?,'REVIEWER')", ids[name])
+		execute("WITH inserted AS (INSERT INTO user_roles(user_id,role) VALUES (?,'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", ids[name])
 	}
 	execute("UPDATE users SET is_active=false WHERE id=?", ids["inactive"])
 	makeTicket := func(n int, confirmed time.Time, dept string) string {

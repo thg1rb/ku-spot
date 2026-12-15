@@ -12,11 +12,11 @@ import (
 )
 
 type Filter struct {
-	Search, CategoryID, LocationID, DepartmentID string
-	Statuses                                     []domain.TicketStatus
-	Severity                                     domain.Severity
-	From, Until                                  *time.Time
-	MyCompletion                                 *bool
+	Search, CategoryID, LocationID, DepartmentID, CampusID string
+	Statuses                                               []domain.TicketStatus
+	Severity                                               domain.Severity
+	From, Until                                            *time.Time
+	MyCompletion                                           *bool
 }
 
 type Location struct {
@@ -36,6 +36,8 @@ type Department struct {
 }
 
 type TicketCard struct {
+	CampusID      string              `json:"campusId"`
+	CampusName    string              `json:"campusName"`
 	ID            string              `json:"id"`
 	TicketNumber  string              `json:"ticketNumber"`
 	Title         string              `json:"title"`
@@ -54,6 +56,8 @@ type TicketCard struct {
 }
 
 type Marker struct {
+	CampusID      string              `json:"campusId"`
+	CampusName    string              `json:"campusName"`
 	ID            string              `json:"id"`
 	TicketNumber  string              `json:"ticketNumber"`
 	Title         string              `json:"title"`
@@ -77,6 +81,8 @@ type MapResult struct {
 }
 
 type ReportPreview struct {
+	CampusID         string    `json:"campusId"`
+	CampusName       string    `json:"campusName"`
 	ID               string    `json:"id"`
 	ReportNumber     string    `json:"reportNumber"`
 	TicketNumber     string    `json:"ticketNumber"`
@@ -174,7 +180,7 @@ type Readers interface {
 	FindDetail(context.Context, string) (TicketDetail, error)
 	PublicReports(context.Context, string) ([]PublicReport, error)
 	PublicReport(context.Context, string) (PublicReport, error)
-	PublicProfile(context.Context, string, pagination.Query) (Profile, error)
+	PublicProfile(context.Context, string, string, pagination.Query) (Profile, error)
 	ListDepartment(context.Context, identity.User, Filter, pagination.Query) (DepartmentList, error)
 	IsMarked(context.Context, string, string) (bool, error)
 	IsConfirmedReporter(context.Context, string, string) (bool, error)

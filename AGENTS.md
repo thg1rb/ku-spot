@@ -6,7 +6,7 @@ Repository-wide rules and context map for AI coding agents working in `ku-spot`.
 
 ## 1. Project Overview & Sources of Truth
 
-**KU Spot** is an AI-assisted physical-issue reporting, triage, multi-department resolution tracking, and campus transparency platform for **Kasetsart University (Bangkhen Campus)**.
+**KU Spot** is an AI-assisted physical-issue reporting, triage, multi-department resolution tracking, and campus transparency platform for **Kasetsart University**.
 
 Read only the relevant source-of-truth docs before implementing a slice:
 
@@ -24,7 +24,7 @@ Read only the relevant source-of-truth docs before implementing a slice:
 | Architectural decisions (ADRs) | `docs/decisions/` (start with `0001-bootstrap.md`) |
 | Service-specific agent rules | `apps/web/AGENTS.md`, `apps/api/AGENTS.md`, `apps/ai/AGENTS.md` |
 
-**Explicitly Out of MVP (do not build unless scope changes):** Video upload/analysis, Voice-to-Text, LINE OA/LIFF, AI Chat Assistant, Detailed Heatmap, Predictive Maintenance, `recurrence_of` links, SLA/Escalation, Individual Staff Assignment, Transfer Workflows, Internal Notes, General Public Comments, Ticket Reopen, `CANNOT_RESOLVE` / `CLOSED` states, and Multi-campus/Multi-tenant support.
+**Explicitly Out of MVP (do not build unless scope changes):** Video upload/analysis, Voice-to-Text, LINE OA/LIFF, AI Chat Assistant, Detailed Heatmap, Predictive Maintenance, `recurrence_of` links, SLA/Escalation, Individual Staff Assignment, Transfer Workflows, Internal Notes, General Public Comments, Ticket Reopen, `CANNOT_RESOLVE` / `CLOSED` states, and Multi-university/Multi-tenant support.
 
 ---
 
@@ -35,9 +35,9 @@ Never violate these rules (see `docs/business-rules.md` for full IDs):
 1. **`Report` vs. `Ticket` separation (`BR-GEN-004`..`006`):** A `Report` is one user's submission; a `Ticket` is one verified campus incident (`Ticket 1 ── 1..* Confirmed Report`). Deduplication groups Reports into a Ticket — never deletes or overwrites original Reports.
 2. **Human-in-the-loop AI & fallback (`BR-GEN-007`..`008`, `BR-AI-016`..`020`):** AI is strictly Decision Support. AI must **never** confirm, reject, resolve, delete, hide, or mutate final operational Ticket data. AI errors/timeouts/outages must **never** block Report submission or manual Reviewer work.
 3. **Roles & Separation of Duties (`BR-ROLE-001`..`007`):**
-   - 4 roles: `REPORTER`, `REVIEWER`, `DEPARTMENT_STAFF`, `ADMINISTRATOR`.
+   - 5 roles: `REPORTER`, `REVIEWER`, `DEPARTMENT_STAFF`, `CAMPUS_ADMINISTRATOR`, `ADMINISTRATOR`.
    - `ADMINISTRATOR` is **exclusive** (cannot combine with any other role, cannot belong to a department, cannot operate on tickets).
-   - A user belongs to **at most 1 Department** (`DEPARTMENT_STAFF` only).
+   - Both Admin roles are exclusive and non-operational. A Campus Administrator manages exactly one campus. A Reviewer is assigned one or more campuses. Department Staff scope follows their sole department. Profile campus grants no operational access.
    - **Separation of Duties:** A user who is a Reporter of a Report or Ticket must **never** review, confirm, reject, manage departments, or perform Department operational actions on that same Report/Ticket.
 4. **Report lifecycle & optimistic locking (`BR-RLC-001`..`010`, `BR-RPT-008`..`012`):**
    - States: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED`.

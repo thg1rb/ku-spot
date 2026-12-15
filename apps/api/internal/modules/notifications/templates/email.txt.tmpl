@@ -1,4 +1,4 @@
-KU Spot · ม.เกษตรศาสตร์ บางเขน
+KU Spot · ม.เกษตรศาสตร์{{if .CampusName}} · {{.CampusName}}{{end}}
 {{if .Reference}}{{.Reference}}
 {{end}}
 {{.Heading}}{{if not .Confirmation}}{{with label .Status}} [{{.}}]{{end}}{{end}}
@@ -62,7 +62,7 @@ KU Spot · ม.เกษตรศาสตร์ บางเขน
 
 ----------------------------------------
 อีเมลแจ้งเตือนอัตโนมัติจาก KU Spot · กรุณาอย่าตอบกลับอีเมลนี้
-มหาวิทยาลัยเกษตรศาสตร์ บางเขน · Kasetsart University Bangkhen Campus
+มหาวิทยาลัยเกษตรศาสตร์{{if .CampusName}} · {{.CampusName}}{{end}} · Kasetsart University
 {{.BaseURL}}
 {{define "evidence-images"}}{{if .Images}}
 {{if .Progress}}รูปภาพประกอบ{{else}}{{.ImageHeading}}{{end}} ({{len .Images}} รูป)

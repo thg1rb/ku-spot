@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 
 	media "github.com/thg1rb/ku-spot/apps/api/internal/modules/media/application"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
@@ -23,6 +24,13 @@ func (r *Repository) SaveEvidence(ctx context.Context, eventID string, images []
 
 func (r *Repository) SetAffected(ctx context.Context, ticketID, userID string, mark bool) (int64, error) {
 	db := r.db.DB(ctx)
+	var active bool
+	if err := db.Raw(`SELECT c.is_active FROM tickets t JOIN campuses c ON c.id = t.campus_id WHERE t.id = ? FOR SHARE OF c`, ticketID).Scan(&active).Error; err != nil {
+		return 0, err
+	}
+	if !active {
+		return 0, apperror.New(422, "VALIDATION_ERROR", "The campus is unavailable for new engagement.")
+	}
 	var err error
 	if mark {
 		err = db.Exec("INSERT INTO ticket_affected_users (ticket_id,user_id) VALUES (?,?) ON CONFLICT DO NOTHING", ticketID, userID).Error

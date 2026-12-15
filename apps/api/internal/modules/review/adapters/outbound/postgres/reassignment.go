@@ -46,13 +46,13 @@ func (r *Repository) SelfReportedTicketIDs(ctx context.Context, actorID string, 
 
 func (r *Repository) SelectedConfirmedReports(ctx context.Context, id string, reportIDs []string) ([]domain.Report, error) {
 	var rows []struct {
-		ID, ReporterID, Title, Description string
-		ReportNumber, AIGeneratedTitle     *string
-		Version                            int
-		PlaceColumns                       `gorm:"embedded"`
+		ID, CampusID, ReporterID, Title, Description string
+		ReportNumber, AIGeneratedTitle               *string
+		Version                                      int
+		PlaceColumns                                 `gorm:"embedded"`
 	}
 	err := r.db.DB(ctx).Table("reports").
-		Select("id, reporter_id, title, description, version, report_number, ai_generated_title, location_id, location_name, location_detail_note, lat, lng").
+		Select("id, campus_id, reporter_id, title, description, version, report_number, ai_generated_title, location_id, location_name, location_detail_note, lat, lng").
 		Where("ticket_id = ? AND status = 'CONFIRMED' AND id = ANY(string_to_array(?, ',')::uuid[])", id, strings.Join(reportIDs, ",")).
 		Order("submitted_at, id").Scan(&rows).Error
 	if err != nil {
@@ -61,7 +61,7 @@ func (r *Repository) SelectedConfirmedReports(ctx context.Context, id string, re
 	result := make([]domain.Report, 0, len(rows))
 	for _, row := range rows {
 		result = append(result, domain.Report{
-			ID: row.ID, ReporterID: row.ReporterID, Title: row.Title, Description: row.Description,
+			ID: row.ID, CampusID: row.CampusID, ReporterID: row.ReporterID, Title: row.Title, Description: row.Description,
 			ReportNumber: row.ReportNumber, AIGeneratedTitle: row.AIGeneratedTitle, Version: row.Version,
 			Location: domain.Location{
 				ID: row.LocationID, Name: row.LocationName, DetailNote: row.LocationDetailNote,
@@ -92,7 +92,7 @@ func (r *Repository) ReassignReports(ctx context.Context, from, to string, ids [
 	`, notifications.IneligibleRecipient, notifications.EventReportReassigned, reportIDs).Error
 }
 
-func (r *Repository) ActiveSynthesisReferences(ctx context.Context) ([]app.MergePreviewCategory, []app.ReevaluationDepartment, error) {
+func (r *Repository) ActiveSynthesisReferences(ctx context.Context, campusID string) ([]app.MergePreviewCategory, []app.ReevaluationDepartment, error) {
 	db := r.db.DB(ctx)
 	var categories []app.MergePreviewCategory
 	err := db.Table("categories").Select("id, name, description").Where("is_active").
@@ -101,7 +101,7 @@ func (r *Repository) ActiveSynthesisReferences(ctx context.Context) ([]app.Merge
 		return nil, nil, err
 	}
 	var departments []app.ReevaluationDepartment
-	err = db.Table("departments").Select("id, name, responsibility_scope").Where("is_active").
+	err = db.Table("departments").Select("id, name, responsibility_scope").Where("is_active AND campus_id = NULLIF(?, '')::uuid", campusID).
 		Order("LOWER(name), id").Limit(50).Scan(&departments).Error
 	return categories, departments, err
 }

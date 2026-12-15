@@ -184,7 +184,7 @@ The API request context defaults to 15 seconds. Media upload uses 25 seconds wit
 | `typescript` | `5.9.3` | Static type checking |
 | `shadcn` / `radix-ui` / `class-variance-authority` / `cn` / `tw-animate-css` | `^4.23.0` / `^1.8.1` / `^0.7.1` / `^0.5.2` / `^1.4.0` | Accessible UI component primitives and variant styling |
 | `lucide-react` | `^1.78.0` | Line iconography |
-| `leaflet` / `react-leaflet` | `^1.9.4` / `^5.0.0` | KU Bangkhen interactive campus map and pin picker |
+| `leaflet` / `react-leaflet` | `^1.9.4` / `^5.0.0` | Campus-aware interactive map and pin picker |
 | `recharts` | `^3.8.0` | Flat operational/analytics charts |
 | `sonner` | `^2.0.8` | Toast notifications |
 | `jsdom` / `@testing-library/react` / `@testing-library/dom` | `28.1.0` / `16.3.2` / `10.4.1` | Browser DOM and user-facing component tests for the live identity UI |
@@ -251,3 +251,7 @@ The API request context defaults to 15 seconds. Media upload uses 25 seconds wit
 `26.12.0.136340-community`, PostgreSQL `18.7-bookworm`, and the SonarScanner
 CLI image `12.5.0.4351_8.5.0`. The advisory Go audit uses golangci-lint
 `2.15.0`. See [ADR 0026](decisions/0026-code-quality-sonarqube-and-audit-pipeline.md).
+
+## Campus boundaries
+
+Master data owns campus configuration and bounds. Identity owns profile campus and operational scopes. Application use cases authorize against incident campus and the actor’s operational scope before using campus-filtered repositories. PostgreSQL checks cross-record campus invariants independently. The AI Gateway remains stateless. The API sends the incident’s campus name and campus-local active department taxonomy. Analytics and audit distinguish campus-local views from the university-wide Global Administrator view. See [ADR 0034](decisions/0034-multi-campus-support.md).

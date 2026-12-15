@@ -9,6 +9,7 @@ import type {
 import { apiFetch, queryString, type PageQuery, type PageResult } from "./client";
 
 export type PublicFilters = PageQuery & {
+  campusId?: string;
   q?: string;
   status?: string;
   severity?: Severity;
@@ -41,6 +42,8 @@ export type PublicActivity = Omit<
 };
 
 type TicketSummary = {
+  campusId?: string;
+  campusName?: string;
   id: string;
   ticketNumber: string;
   title: string;
@@ -64,6 +67,8 @@ export type PublicTicketCard = TicketSummary & {
 export type PublicMapMarker = TicketSummary & Pick<PublicLocation, "lat" | "lng" | "locationName">;
 
 export type ReportPreview = {
+  campusId?: string;
+  campusName?: string;
   id: string;
   reportNumber: string;
   ticketNumber: string;
@@ -130,7 +135,11 @@ export function getPublicReport(number: string, signal?: AbortSignal) {
   return apiFetch<PublicReport>("/campus/reports/" + encodeURIComponent(number), { signal });
 }
 
-export function getPublicUserProfile(username: string, page: PageQuery = {}, signal?: AbortSignal) {
+export function getPublicUserProfile(
+  username: string,
+  page: PageQuery & { campusId?: string } = {},
+  signal?: AbortSignal,
+) {
   return apiFetch<PublicProfile>(
     "/campus/users/" + encodeURIComponent(username) + queryString(page),
     { signal },

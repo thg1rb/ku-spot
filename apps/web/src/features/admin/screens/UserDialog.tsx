@@ -18,6 +18,8 @@ import { Choice, ErrorNotice, labelOptions, namedOptions } from "@/components/sh
 import { MultiChoice } from "@/components/shared/FormControls";
 import { roleLabels } from "@/features/auth";
 import { type Profile, type UserUpdate } from "@/lib/api/identity";
+import { getPublicMasterData } from "@/lib/api/masterdata";
+import { useApiResource } from "@/lib/api/useApiResource";
 import type { Department, Role } from "@/types/domain";
 
 const noDepartment = { value: "none", label: "ไม่สังกัดหน่วยงาน" };
@@ -26,7 +28,7 @@ type Account = Profile;
 
 export type SaveUser = (
   person: Account,
-  changes: Required<UserUpdate>,
+  changes: Required<Pick<UserUpdate, "roles" | "departmentId" | "isActive">> & UserUpdate,
 ) => Promise<{ ok: true } | { ok: false; message: string }>;
 
 export function UserDialog({
@@ -46,19 +48,28 @@ export function UserDialog({
   const [departmentId, setDepartmentId] = useState(person.departmentId ?? "none");
   const [isActive, setActive] = useState(person.isActive);
   const [error, setError] = useState("");
+  const [scope, setScope] = useState(person.reviewerCampusIds ?? []);
+  const [adminCampusId, setAdminCampusId] = useState(person.adminCampusId ?? "");
+  const campuses = useApiResource(getPublicMasterData, open && person.campusId !== undefined);
+  const options =
+    campuses.result.status === "ready"
+      ? (campuses.result.value.campuses ?? []).map((campus) => ({
+          value: campus.id,
+          label: campus.nameTh,
+        }))
+      : [];
+  function openEditor(value: boolean) {
+    setOpen(value);
+    if (!value) return;
+    setRoles(person.roles);
+    setScope(person.reviewerCampusIds ?? []);
+    setAdminCampusId(person.adminCampusId ?? "");
+    setDepartmentId(person.departmentId ?? "none");
+    setActive(person.isActive);
+    setError("");
+  }
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(value) => {
-        setOpen(value);
-        if (value) {
-          setRoles(person.roles);
-          setDepartmentId(person.departmentId ?? "none");
-          setActive(person.isActive);
-          setError("");
-        }
-      }}
-    >
+    <Dialog open={open} onOpenChange={openEditor}>
       <DialogTrigger asChild>
         <Button
           disabled={disabled}
@@ -81,19 +92,10 @@ export function UserDialog({
             selected={roles}
             onChange={setRoles}
           />
-          <Choice
-            label="หน่วยงานที่สังกัด"
-            searchable
-            searchPlaceholder="ค้นหาหน่วยงาน…"
-            options={[
-              noDepartment,
-              ...namedOptions(
-                departments.filter((item) => item.isActive || item.id === person.departmentId),
-              ),
-            ]}
-            value={departmentId}
-            onChange={setDepartmentId}
+          <UserCampusFields
+            {...{ options, roles, scope, setScope, adminCampusId, setAdminCampusId }}
           />
+          <UserDepartmentField {...{ departments, person, departmentId, setDepartmentId }} />
           <Label className="min-h-11">
             <Switch checked={isActive} onCheckedChange={setActive} /> เปิดใช้งานบัญชี
           </Label>
@@ -109,6 +111,7 @@ export function UserDialog({
                     roles: roles as Role[],
                     departmentId: departmentId === "none" ? null : departmentId,
                     isActive,
+                    ...campusAccessPatch(person, roles, adminCampusId, scope, options.length > 0),
                   }),
                 (result) => {
                   if (result.ok) {
@@ -125,4 +128,87 @@ export function UserDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+function UserDepartmentField({
+  departments,
+  person,
+  departmentId,
+  setDepartmentId,
+}: {
+  departments: Department[];
+  person: Account;
+  departmentId: string;
+  setDepartmentId: (id: string) => void;
+}) {
+  return (
+    <Choice
+      label="หน่วยงานที่สังกัด"
+      searchable
+      searchPlaceholder="ค้นหาหน่วยงาน…"
+      options={[
+        noDepartment,
+        ...namedOptions(
+          departments.filter((item) => item.isActive || item.id === person.departmentId),
+        ),
+      ]}
+      value={departmentId}
+      onChange={setDepartmentId}
+    />
+  );
+}
+
+function UserCampusFields({
+  options,
+  roles,
+  scope,
+  setScope,
+  adminCampusId,
+  setAdminCampusId,
+}: {
+  options: { value: string; label: string }[];
+  roles: string[];
+  scope: string[];
+  setScope: (scope: string[]) => void;
+  adminCampusId: string;
+  setAdminCampusId: (id: string) => void;
+}) {
+  return (
+    <>
+      {options.length > 0 && roles.includes("REVIEWER") && (
+        <MultiChoice
+          legend="วิทยาเขตที่ตรวจสอบ"
+          options={options}
+          selected={scope}
+          onChange={setScope}
+        />
+      )}
+      {roles.includes("CAMPUS_ADMINISTRATOR") && (
+        <Choice
+          label="วิทยาเขตที่ดูแล"
+          options={options}
+          value={adminCampusId}
+          onChange={setAdminCampusId}
+        />
+      )}
+    </>
+  );
+}
+
+function campusAccessPatch(
+  person: Profile,
+  roles: string[],
+  adminCampusId: string,
+  scope: string[],
+  ready: boolean,
+): UserUpdate {
+  const result: UserUpdate = {};
+  const id = roles.includes("CAMPUS_ADMINISTRATOR") ? adminCampusId || null : null;
+  if (id !== (person.adminCampusId ?? null)) result.adminCampusId = id;
+  if (ready && roles.includes("REVIEWER")) {
+    const before = person.reviewerCampusIds ?? [];
+    if (scope.length !== before.length || scope.some((value) => !before.includes(value)))
+      result.reviewerCampusIds = scope;
+  }
+  return result;
 }

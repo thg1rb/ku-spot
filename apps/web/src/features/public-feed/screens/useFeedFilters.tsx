@@ -26,9 +26,10 @@ const emptyMaster: PublicMasterData = { categories: [], departments: [], locatio
 
 const availableStatuses = Object.keys(ticketStatusLabels);
 
-export function useFeedFilters() {
+export function useFeedFilters(map: boolean, homeCampusId?: string | null) {
   const [selectedKey, setSelectedKey] = useState<string>();
   const params = useSearchParams();
+  const [campusSelection, setCampusSelection] = useState(() => params.get("campusId") ?? "");
   const [query, setQuery] = useState(() => params.get("q") ?? "");
   const [filters, setFilters] = useState<Filters>(() => {
     const statuses = params
@@ -52,8 +53,20 @@ export function useFeedFilters() {
   const search = useDebouncedValue(query.trim());
   const master = useApiResource(getPublicMasterData);
   const state = master.result.status === "ready" ? master.result.value : emptyMaster;
+  const campuses = state.campuses ?? [];
+  const defaultCampus =
+    campuses.find((campus) => campus.id === homeCampusId && campus.isActive) ??
+    campuses.find((campus) => campus.isActive);
+  const selectedCampus =
+    campuses.find((campus) => campus.id === campusSelection) ??
+    (!map && campusSelection === "all" ? undefined : defaultCampus);
+  function selectCampus(id: string) {
+    setCampusSelection(id);
+    update({ ...filters, department: "any", location: "any" });
+  }
   const filterQuery = useMemo<PublicFilters>(
     () => ({
+      campusId: selectedCampus?.id,
       q: search,
       status: filters.statuses.join(","),
       severity: filters.severity === "any" ? undefined : (filters.severity as Severity),
@@ -63,7 +76,7 @@ export function useFeedFilters() {
       dateFrom: filters.from,
       dateTo: filters.to,
     }),
-    [filters, search],
+    [filters, search, selectedCampus?.id],
   );
   const count =
     [filters.severity, filters.category, filters.department, filters.location].filter(
@@ -99,6 +112,9 @@ export function useFeedFilters() {
     master,
     state,
     filterQuery,
+    campuses,
+    selectedCampus,
+    selectCampus,
     count,
     update,
     clear,

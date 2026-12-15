@@ -9,14 +9,8 @@ import {
   useMap,
   useMapEvents,
 } from "react-leaflet";
-import { campusBounds } from "@/lib/domain/validation";
+import { boundsForCampus } from "@/lib/domain/validation";
 import type { CanvasProps } from "./CampusMap";
-
-const center = { lat: 13.8476, lng: 100.5696 };
-const bounds = [
-  [campusBounds.south, campusBounds.west],
-  [campusBounds.north, campusBounds.east],
-] as [[number, number], [number, number]];
 
 function Interaction({ point, onPoint }: Pick<CanvasProps, "point" | "onPoint">) {
   const map = useMap();
@@ -38,13 +32,26 @@ function Interaction({ point, onPoint }: Pick<CanvasProps, "point" | "onPoint">)
   return null;
 }
 
-export default function LeafletCanvas({ pins, point, onPoint, onSelect, onOffline }: CanvasProps) {
+export default function LeafletCanvas({
+  campus,
+  pins,
+  point,
+  onPoint,
+  onSelect,
+  onOffline,
+}: CanvasProps) {
+  const { south, north, west, east } = boundsForCampus(campus);
+  const center = { lat: campus?.centerLat ?? 13.8476, lng: campus?.centerLng ?? 100.5696 };
+  const zoom = campus?.defaultZoom ?? 16;
   return (
     <MapContainer
       center={point ?? center}
-      zoom={16}
-      minZoom={14}
-      maxBounds={bounds}
+      zoom={zoom}
+      minZoom={Math.max(1, zoom - 2)}
+      maxBounds={[
+        [south, west],
+        [north, east],
+      ]}
       scrollWheelZoom={false}
       attributionControl={false}
       className="h-full w-full"

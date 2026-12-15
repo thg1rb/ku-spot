@@ -10,7 +10,7 @@ import { publicFeedPath } from "@/features/auth";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageFrame } from "@/components/shared/Controls";
 import { ReportStatusBadge } from "@/components/shared/Badges";
-import { CampusMap } from "@/features/map";
+import { IncidentMap } from "@/features/map/components/IncidentMap";
 import { ApiError } from "@/lib/api/client";
 import { asReportImage, getPublicReport } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
@@ -79,6 +79,9 @@ export default function PublicReportDetailScreen({ reportNumber }: { reportNumbe
               {report.reportNumber}
             </span>
             <ReportStatusBadge status="CONFIRMED" />
+            {report.campusName && (
+              <span className="rounded-md border px-1.5 py-0.5 text-xs">{report.campusName}</span>
+            )}
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
             {report.aiGeneratedTitle || report.title}
@@ -112,7 +115,7 @@ export default function PublicReportDetailScreen({ reportNumber }: { reportNumbe
                 {report.location.locationName} {report.location.detailNote}
               </span>
             </p>
-            <CampusMap point={report.location} />
+            <IncidentMap campusId={report.campusId} point={report.location} />
           </section>
         )}
       </div>

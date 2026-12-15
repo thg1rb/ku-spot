@@ -1,3 +1,4 @@
+import type { Campus } from "@/types/domain";
 import Image from "next/image";
 import Link from "next/link";
 import { CampusMap } from "@/features/map";
@@ -58,10 +59,12 @@ function MapTicketPreviewCard({ ticket }: { ticket: PublicMapMarker }) {
 }
 
 export function FeedMapResults({
+  campus,
   mapPins,
   setSelectedKey,
   selectedGroup,
 }: {
+  campus?: Campus;
   mapPins: {
     id: string;
     lat: number;
@@ -78,7 +81,7 @@ export function FeedMapResults({
 }) {
   return (
     <section className="campus-panel grid gap-3 p-3">
-      <CampusMap pins={mapPins} onSelect={setSelectedKey} />
+      <CampusMap campus={campus} pins={mapPins} onSelect={setSelectedKey} />
       <ul
         aria-label="คำอธิบายสีหมุดบนแผนที่"
         className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground"

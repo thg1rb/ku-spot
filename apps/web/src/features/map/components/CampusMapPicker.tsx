@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Choice, namedOptions } from "@/components/shared/Controls";
 import { CampusMap } from "./CampusMap";
 import { inCampus } from "@/lib/domain/validation";
-import type { CampusLocation, ReportLocation } from "@/types/domain";
+import type { Campus, CampusLocation, ReportLocation } from "@/types/domain";
 
 const PIN_PLACEHOLDER_NAME = "จุดที่ปักหมุดในวิทยาเขตบางเขน";
 const EXACT_LOCATION_RADIUS_METERS = 35;
@@ -41,11 +41,13 @@ function nearestActiveLocation(
 }
 
 export function CampusMapPicker({
+  campus,
   locations,
   value,
   onChange,
   error,
 }: {
+  campus?: Campus;
   locations: CampusLocation[];
   value: ReportLocation | null;
   onChange: (value: ReportLocation) => void;
@@ -62,7 +64,7 @@ export function CampusMapPicker({
     const nearest = nearestActiveLocation(point, locations);
     onChange({
       locationId: nearest ? nearest.id : null,
-      locationName: nearest ? nearest.name : PIN_PLACEHOLDER_NAME,
+      locationName: nearest?.name ?? (campus ? `จุดที่ปักหมุดใน${campus.nameTh}` : PIN_PLACEHOLDER_NAME),
       lat: point.lat,
       lng: point.lng,
     });
@@ -87,9 +89,13 @@ export function CampusMapPicker({
         }}
         error={error}
       />
-      <CampusMap point={value && inCampus(value) ? value : undefined} onPoint={pick} />
+      <CampusMap
+        campus={campus}
+        point={value && inCampus(value, campus) ? value : undefined}
+        onPoint={pick}
+      />
       <p aria-live="polite" className="text-sm text-muted-foreground">
-        {value && inCampus(value) ? (
+        {value && inCampus(value, campus) ? (
           <Badge
             variant="outline"
             data-tone="success"

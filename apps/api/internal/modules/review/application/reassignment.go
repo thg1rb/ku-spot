@@ -83,7 +83,7 @@ type ReassignmentStore interface {
 	SelectedConfirmedReports(context.Context, string, []string) ([]report.Report, error)
 	SelfReportedTicketIDs(context.Context, string, []string) ([]string, error)
 	ReassignReports(context.Context, string, string, []string, time.Time) error
-	ActiveSynthesisReferences(context.Context) ([]MergePreviewCategory, []ReevaluationDepartment, error)
+	ActiveSynthesisReferences(context.Context, string) ([]MergePreviewCategory, []ReevaluationDepartment, error)
 }
 
 type SplitPreviewer interface {
@@ -116,7 +116,7 @@ func (s *Service) ListMoveCandidates(ctx context.Context, actor identity.User, s
 func (s *Service) rankMoveCandidates(
 	ctx context.Context, actorID, sourceID string, moved report.Report, run *report.AIAnalysisRun,
 ) ([]MoveCandidate, error) {
-	eligible, err := s.eligibleMoveCandidates(ctx, actorID, sourceID)
+	eligible, err := s.eligibleMoveCandidates(ctx, actorID, sourceID, moved.CampusID)
 	if err != nil {
 		return nil, err
 	}
@@ -198,6 +198,9 @@ func (s *Service) lockMoveTickets(ctx context.Context, sourceID, targetID, actor
 	if err := s.checkTicketSoD(ctx, target.ID, actorID); err != nil {
 		return source, target, err
 	}
+	if source.CampusID != target.CampusID {
+		return source, target, CampusMismatch
+	}
 	if err := source.RequireActive(); err != nil {
 		return source, target, err
 	}
@@ -248,7 +251,7 @@ func (s *Service) PreviewSplit(ctx context.Context, actor identity.User, sourceI
 			return apperror.Unavailable
 		}
 		input.Reports = splitEvidence(selected)
-		input.ActiveCategories, input.ActiveDepts, err = s.reassignment.ActiveSynthesisReferences(snapshot)
+		input.ActiveCategories, input.ActiveDepts, err = s.reassignment.ActiveSynthesisReferences(snapshot, selected[0].CampusID)
 		return err
 	})
 	if err != nil {
@@ -342,8 +345,8 @@ func (s *Service) checkReassignmentSource(ctx context.Context, sourceID, actorID
 	return nil
 }
 
-func (s *Service) eligibleMoveCandidates(ctx context.Context, actorID, sourceID string) ([]report.ActiveTicketCandidate, error) {
-	pool, err := s.matcher.ListActiveMatchCandidates(ctx)
+func (s *Service) eligibleMoveCandidates(ctx context.Context, actorID, sourceID, campusID string) ([]report.ActiveTicketCandidate, error) {
+	pool, err := s.matcher.ListActiveMatchCandidates(ctx, campusID)
 	if err != nil {
 		return nil, err
 	}
@@ -515,7 +518,8 @@ func (s *Service) insertSplitTicket(ctx context.Context, actorID string, in Spli
 		return ticket.Ticket{}, err
 	}
 	newTicket := ticket.Ticket{
-		ID: uuid.NewString(), TicketNumber: number, Title: fields.title, Summary: fields.summary, Status: ticket.Confirmed,
+		CampusID: primary.CampusID,
+		ID:       uuid.NewString(), TicketNumber: number, Title: fields.title, Summary: fields.summary, Status: ticket.Confirmed,
 		CategoryID: in.CategoryID, Location: primary.Location,
 		ConfirmedBy: actorID, ConfirmedAt: now, CreatedAt: now, UpdatedAt: now,
 	}

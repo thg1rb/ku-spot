@@ -5,6 +5,10 @@ import { listAdminDepartmentsPage } from "./masterdata";
 export type { PageResult } from "./client";
 
 export type Profile = Omit<User, "providerSubjectId" | "authProvider" | "hostedDomain"> & {
+  campusId?: string | null;
+  adminCampusId?: string | null;
+  departmentCampusId?: string | null;
+  reviewerCampusIds?: string[];
   authProvider: string;
   hostedDomain: string | null;
 };
@@ -15,9 +19,22 @@ export type AuditEntry = Omit<AuditLogEntry, "actorId" | "actorRoles"> & {
   actorRoles: Role[];
 };
 
-export type UserUpdate = { roles?: Role[]; departmentId?: string | null; isActive?: boolean };
-export type UserQuery = PageQuery & { q?: string; role?: Role; isActive?: boolean };
+export type UserUpdate = {
+  roles?: Role[];
+  departmentId?: string | null;
+  isActive?: boolean;
+  adminCampusId?: string | null;
+  reviewerCampusIds?: string[];
+  reviewer?: boolean;
+};
+export type UserQuery = PageQuery & {
+  campusId?: string;
+  q?: string;
+  role?: Role;
+  isActive?: boolean;
+};
 export type AuditQuery = PageQuery & {
+  campusId?: string;
   entityType?: AuditEntry["entityType"];
   action?: string;
   actorUserId?: string;
@@ -41,6 +58,10 @@ export function logout() {
 
 export function updateUsername(username: string) {
   return apiFetch<Profile>("/me/username", { method: "PATCH", body: JSON.stringify({ username }) });
+}
+
+export function updateProfileCampus(campusId: string) {
+  return apiFetch<Profile>("/me/campus", { method: "PATCH", body: JSON.stringify({ campusId }) });
 }
 
 export function listAdminUsers(filters: UserQuery, signal?: AbortSignal) {

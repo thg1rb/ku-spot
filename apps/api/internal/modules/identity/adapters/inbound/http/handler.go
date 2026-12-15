@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,24 +38,29 @@ func (h *Handler) Register(router fiber.Router) {
 	router.Get("/auth/callback", h.callback)
 	router.Post("/auth/logout", h.CheckWriteOrigin, h.OptionalAuth, RequireAuth, h.logout)
 	router.Get("/me", h.OptionalAuth, RequireAuth, h.me)
+	router.Patch("/me/campus", h.CheckWriteOrigin, h.OptionalAuth, RequireAuth, h.updateCampus)
 	router.Patch("/me/username", h.CheckWriteOrigin, h.OptionalAuth, RequireAuth, h.updateUsername)
-	router.Get("/admin/users", h.OptionalAuth, RequireExclusiveAdmin, h.listUsers)
-	router.Patch("/admin/users/:id", h.CheckWriteOrigin, h.OptionalAuth, RequireExclusiveAdmin, h.updateUser)
+	router.Get("/admin/users", h.OptionalAuth, RequireAnyAdmin, h.listUsers)
+	router.Patch("/admin/users/:id", h.CheckWriteOrigin, h.OptionalAuth, RequireAnyAdmin, h.updateUser)
 }
 
 type profile struct {
-	ID            string        `json:"id"`
-	Username      string        `json:"username"`
-	RealName      string        `json:"realName"`
-	Email         string        `json:"email"`
-	EmailVerified bool          `json:"emailVerified"`
-	HostedDomain  *string       `json:"hostedDomain"`
-	AvatarURL     *string       `json:"avatarUrl"`
-	AuthProvider  string        `json:"authProvider"`
-	Roles         []domain.Role `json:"roles"`
-	DepartmentID  *string       `json:"departmentId"`
-	IsActive      bool          `json:"isActive"`
-	CreatedAt     time.Time     `json:"createdAt"`
+	CampusID           *string       `json:"campusId"`
+	AdminCampusID      *string       `json:"adminCampusId"`
+	DepartmentCampusID *string       `json:"departmentCampusId"`
+	ReviewerCampusIDs  []string      `json:"reviewerCampusIds"`
+	ID                 string        `json:"id"`
+	Username           string        `json:"username"`
+	RealName           string        `json:"realName"`
+	Email              string        `json:"email"`
+	EmailVerified      bool          `json:"emailVerified"`
+	HostedDomain       *string       `json:"hostedDomain"`
+	AvatarURL          *string       `json:"avatarUrl"`
+	AuthProvider       string        `json:"authProvider"`
+	Roles              []domain.Role `json:"roles"`
+	DepartmentID       *string       `json:"departmentId"`
+	IsActive           bool          `json:"isActive"`
+	CreatedAt          time.Time     `json:"createdAt"`
 }
 
 func (h *Handler) logout(c fiber.Ctx) error {
@@ -91,6 +97,24 @@ func parseDepartmentPatch(raw json.RawMessage) (**string, error) {
 	return &department, nil
 }
 
+func parseReviewerCampuses(input *[]string) (*[]string, error) {
+	if input != nil {
+		campuses := make([]string, 0, len(*input))
+		if len(*input) > 100 {
+			return nil, apperror.Invalid
+		}
+		for _, raw := range *input {
+			id, err := uuid.Parse(raw)
+			if err != nil || slices.Contains(campuses, id.String()) {
+				return nil, apperror.Invalid
+			}
+			campuses = append(campuses, id.String())
+		}
+		return &campuses, nil
+	}
+	return nil, nil
+}
+
 func (h *Handler) updateUsername(c fiber.Ctx) error {
 	var input struct {
 		Username string `json:"username"`
@@ -106,12 +130,38 @@ func (h *Handler) updateUsername(c fiber.Ctx) error {
 	return c.JSON(profile(user))
 }
 
+func (h *Handler) updateCampus(c fiber.Ctx) error {
+	var input struct {
+		CampusID string `json:"campusId"`
+	}
+	if err := platform.DecodeJSON(c, &input); err != nil {
+		return err
+	}
+	id, err := uuid.Parse(input.CampusID)
+	if err != nil {
+		return apperror.Invalid
+	}
+	actor, _ := Actor(c)
+	user, err := h.service.UpdateMyCampus(c.Context(), actor, id.String())
+	if err != nil {
+		return err
+	}
+	return c.JSON(profile(user))
+}
+
 func (h *Handler) listUsers(c fiber.Ctx) error {
 	page, err := pagination.Parse(c.Query("page"), c.Query("pageSize"))
 	if err != nil {
 		return err
 	}
 	filter := application.UserFilter{Search: strings.TrimSpace(c.Query("q")), Role: domain.Role(c.Query("role"))}
+	if raw := c.Query("campusId"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			return apperror.Invalid
+		}
+		filter.CampusID = id.String()
+	}
 	if filter.Role != "" && !domain.ValidRole(filter.Role) {
 		return apperror.Invalid
 	}
@@ -137,9 +187,12 @@ func (h *Handler) listUsers(c fiber.Ctx) error {
 func parsePatch(c fiber.Ctx) (application.UserPatch, error) {
 	var patch application.UserPatch
 	var input struct {
-		Roles        json.RawMessage `json:"roles"`
-		DepartmentID json.RawMessage `json:"departmentId"`
-		IsActive     json.RawMessage `json:"isActive"`
+		AdminCampusID     json.RawMessage `json:"adminCampusId"`
+		ReviewerCampusIDs *[]string       `json:"reviewerCampusIds"`
+		Reviewer          *bool           `json:"reviewer"`
+		Roles             json.RawMessage `json:"roles"`
+		DepartmentID      json.RawMessage `json:"departmentId"`
+		IsActive          json.RawMessage `json:"isActive"`
 	}
 	if err := platform.DecodeJSON(c, &input); err != nil {
 		return patch, err
@@ -155,7 +208,16 @@ func parsePatch(c fiber.Ctx) (application.UserPatch, error) {
 	if err != nil {
 		return patch, err
 	}
-	if patch.Roles == nil && patch.DepartmentID == nil && patch.IsActive == nil {
+	patch.AdminCampusID, err = parseDepartmentPatch(input.AdminCampusID)
+	if err != nil {
+		return patch, err
+	}
+	patch.Reviewer = input.Reviewer
+	patch.ReviewerCampusIDs, err = parseReviewerCampuses(input.ReviewerCampusIDs)
+	if err != nil {
+		return patch, err
+	}
+	if patch.Roles == nil && patch.DepartmentID == nil && patch.IsActive == nil && patch.AdminCampusID == nil && patch.ReviewerCampusIDs == nil && patch.Reviewer == nil {
 		return patch, apperror.Invalid
 	}
 	return patch, nil

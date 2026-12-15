@@ -111,6 +111,7 @@ class TriageAnalyzeRequest(BaseModel):
         allow_inf_nan=False,
         json_schema_extra={
             "example": {
+                "campus_name": "วิทยาเขตบางเขน",
                 "domain": "campus_facilities",
                 "language": "th",
                 "model": "gemini-3.5-flash-lite",
@@ -134,6 +135,7 @@ class TriageAnalyzeRequest(BaseModel):
         },
     )
 
+    campus_name: str | None = Field(default=None, min_length=1, max_length=200)
     domain: str = Field(
         default="campus_facilities",
         min_length=1,

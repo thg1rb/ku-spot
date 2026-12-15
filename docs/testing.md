@@ -137,3 +137,7 @@ counts and file-level evidence. The Markdown summaries are review guides.
 Use analyzer-specific JSON for original diagnostics and inspect the source
 before classifying a finding. The exporter tests run with
 `python3 -m unittest discover -s scripts -p 'test_*.py' -v`.
+
+## Multi-campus acceptance
+
+Cover legacy migration, backfill, rollback and reapply in PostgreSQL. Exercise all five roles, invalid role and scope combinations, cross-campus direct access, same-campus relationship checks, bounds, and per-campus name uniqueness. Verify disabled-campus creation denial alongside existing work completion and historical access. Test both kinds of report campus switch, version and AI invalidation, duplicate fallback, and confirmed immutability. Verify campus-scoped matching and taxonomy, AI backward compatibility, and unchanged outage behavior. Web tests cover onboarding, profile fallback, feed and map switching, ticket-originated report defaults, and scoped administration. Validate OpenAPI schema, operation completeness and route parity.

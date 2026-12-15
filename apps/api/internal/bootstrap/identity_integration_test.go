@@ -116,7 +116,7 @@ func TestUserAccessPostgres(t *testing.T) {
 	addRole := func(t *testing.T, ctx context.Context, id string, role domain.Role) {
 		t.Helper()
 		if err := db.DB(ctx).Exec(
-			"INSERT INTO user_roles (user_id, role) VALUES (?, ?)", id, role,
+			"WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, ?) RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER'", id, role,
 		).Error; err != nil {
 			t.Fatalf("insert role: %v", err)
 		}

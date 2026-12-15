@@ -49,7 +49,7 @@ func (f reassignmentFixture) ReassignReports(context.Context, string, string, []
 	return nil
 }
 
-func (f reassignmentFixture) ActiveSynthesisReferences(context.Context) ([]MergePreviewCategory, []ReevaluationDepartment, error) {
+func (f reassignmentFixture) ActiveSynthesisReferences(context.Context, string) ([]MergePreviewCategory, []ReevaluationDepartment, error) {
 	return f.categories, nil, nil
 }
 

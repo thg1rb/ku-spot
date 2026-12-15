@@ -31,6 +31,7 @@ func (s Status) Valid() bool {
 var (
 	ErrTransition          = errors.New("report status does not allow this action")
 	ErrInvalid             = errors.New("report fields or attachments are invalid")
+	ErrCampusMismatch      = errors.New("the selected records must belong to the same campus")
 	ErrLocationUnavailable = errors.New("campus location is unavailable")
 	ErrNotFound            = errors.New("report not found")
 	ErrAdmin               = errors.New("administrators cannot perform operational actions")
@@ -46,10 +47,11 @@ const (
 )
 
 type CampusPoint struct {
-	ID   string
-	Name string
-	Lat  float64
-	Lng  float64
+	CampusID string
+	ID       string
+	Name     string
+	Lat      float64
+	Lng      float64
 }
 
 // NearestCampusLocation finds the closest named CampusPoint to (lat, lng) in a single pass.
@@ -124,11 +126,12 @@ func haversineMeters(lat1, lng1, lat2, lng2 float64) float64 {
 }
 
 type RephraseInput struct {
-	Title              string
-	Description        string
-	LocationName       *string
-	LocationDetailNote *string
-	Lat, Lng           *float64
+	CampusID, CampusName string
+	Title                string
+	Description          string
+	LocationName         *string
+	LocationDetailNote   *string
+	Lat, Lng             *float64
 }
 
 type RephraseResult struct {
@@ -147,7 +150,7 @@ func (in *RephraseInput) Validate() error {
 	if (in.Lat == nil) != (in.Lng == nil) {
 		return ErrInvalid
 	}
-	if in.Lat != nil && !(*in.Lat >= 13.839 && *in.Lat <= 13.858 && *in.Lng >= 100.557 && *in.Lng <= 100.580) {
+	if in.Lat != nil && !(Report{CampusID: in.CampusID}).validCoordinateRange(*in.Lat, *in.Lng) {
 		return ErrInvalid
 	}
 	return nil
@@ -170,6 +173,8 @@ type AttachedImage struct {
 }
 
 type Report struct {
+	CampusName                                                                                     string
+	CampusID                                                                                       string
 	ID, ReporterID                                                                                 string
 	ReportNumber                                                                                   *string
 	Status                                                                                         Status
@@ -226,13 +231,20 @@ func (r *Report) ValidateContent(draft bool) error {
 	if (l.Lat == nil) != (l.Lng == nil) {
 		return ErrInvalid
 	}
-	if l.Lat != nil && !(*l.Lat >= 13.839 && *l.Lat <= 13.858 && *l.Lng >= 100.557 && *l.Lng <= 100.580) {
+	if l.Lat != nil && !r.validCoordinateRange(*l.Lat, *l.Lng) {
 		return ErrInvalid
 	}
 	if !draft && (r.Title == "" || r.Description == "" || l.Name == nil || *l.Name == "" || l.Lat == nil) {
 		return ErrInvalid
 	}
 	return nil
+}
+
+func (r Report) validCoordinateRange(lat, lng float64) bool {
+	if r.CampusID == "" {
+		return lat >= 13.839 && lat <= 13.858 && lng >= 100.557 && lng <= 100.580
+	}
+	return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180
 }
 
 func normalize(value *string, limit int) bool {

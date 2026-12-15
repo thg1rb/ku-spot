@@ -13,6 +13,7 @@ import (
 	app "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/application"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/review/domain"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
 	"gorm.io/gorm"
@@ -41,6 +42,7 @@ func (p PlaceColumns) location() app.Location {
 }
 
 type ReportColumns struct {
+	CampusID                                               string
 	ID, ReportNumber, Title, Description, ReporterUsername string
 	AIGeneratedTitle                                       *string
 	Version                                                int
@@ -68,7 +70,7 @@ func reportEntry(row ReportColumns, images map[string][]app.Image) app.ReportEnt
 	if evidence == nil {
 		evidence = []app.Image{}
 	}
-	return app.ReportEntry{ID: row.ID, ReportNumber: row.ReportNumber, Version: row.Version, Title: row.Title,
+	return app.ReportEntry{ID: row.ID, CampusID: row.CampusID, ReportNumber: row.ReportNumber, Version: row.Version, Title: row.Title,
 		AIGeneratedTitle: row.AIGeneratedTitle, Description: row.Description, ReporterUsername: row.ReporterUsername,
 		SubmittedAt: row.SubmittedAt.UTC(), Location: row.location(), Images: evidence}
 }
@@ -77,7 +79,7 @@ func (r *Repository) reportQuery(ctx context.Context) *gorm.DB {
 	return r.db.DB(ctx).Table("reports r").Joins("JOIN users u ON u.id = r.reporter_id")
 }
 
-const reportColumns = "r.id, r.report_number, r.version, r.title, r.ai_generated_title, r.description, r.location_id, r.location_name, r.location_detail_note, r.lat, r.lng, u.username AS reporter_username, r.submitted_at"
+const reportColumns = "r.id, r.campus_id, r.report_number, r.version, r.title, r.ai_generated_title, r.description, r.location_id, r.location_name, r.location_detail_note, r.lat, r.lng, u.username AS reporter_username, r.submitted_at"
 
 func (r *Repository) Queue(ctx context.Context, actor string, filter app.QueueFilter, page pagination.Query) ([]app.QueueItem, int64, error) {
 	q, err := r.queueQuery(ctx, actor, filter)
@@ -125,6 +127,14 @@ func (r *Repository) Queue(ctx context.Context, actor string, filter app.QueueFi
 
 func (r *Repository) queueQuery(ctx context.Context, actor string, filter app.QueueFilter) (*gorm.DB, error) {
 	q := r.reportQuery(ctx).Where("r.status = 'PENDING_REVIEW'")
+	if err := guardReportNumber(q, actor, filter.ReportNumber); err != nil {
+		return nil, err
+	}
+	q = q.Where(reportCampusScope, actor)
+	if filter.CampusID != "" {
+		q = q.Where("r.campus_id = ?", filter.CampusID)
+	}
+
 	if filter.ReportNumber != "" {
 		q = q.Where("r.report_number = ?", filter.ReportNumber)
 		// Check the exact pending Report before list filters or pagination can hide it.
@@ -160,6 +170,19 @@ func (r *Repository) queueQuery(ctx context.Context, actor string, filter app.Qu
 	return q, nil
 }
 
+func guardReportNumber(query *gorm.DB, actor, number string) error {
+	if number == "" {
+		return nil
+	}
+	var outside bool
+	err := query.Session(&gorm.Session{}).Select("NOT "+reportCampusScope, actor).
+		Where("r.report_number = ?", number).Scan(&outside).Error
+	if err == nil && outside {
+		return apperror.Forbidden
+	}
+	return err
+}
+
 func usernameSearch(q string) string {
 	if q == "@" {
 		return q
@@ -171,11 +194,32 @@ const activeStatuses = "('CONFIRMED','IN_PROGRESS','WAITING_INFORMATION')"
 
 const confirmedReporter = `EXISTS (SELECT 1 FROM reports r WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED' AND r.reporter_id = ?)`
 
+const reportCampusScope = `EXISTS (SELECT 1 FROM reviewer_campuses rc WHERE rc.user_id = ? AND rc.campus_id = r.campus_id)`
+const ticketCampusScope = `EXISTS (SELECT 1 FROM reviewer_campuses rc WHERE rc.user_id = ? AND rc.campus_id = t.campus_id)`
+
+func (r *Repository) RequireTicketCampus(ctx context.Context, id, actor string) error {
+	var row struct{ Allowed bool }
+	err := r.db.DB(ctx).Table("tickets t").
+		Select(ticketCampusScope+" AS allowed", actor).
+		Where("t.id = ?", id).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ticket.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !row.Allowed {
+		return apperror.Forbidden
+	}
+	return nil
+}
+
 func (r *Repository) Counts(ctx context.Context, actor string) (app.QueueCounts, error) {
 	var counts app.QueueCounts
 	err := r.db.DB(ctx).Raw(`SELECT count(*) AS pending_count, count(*) AS reviewable_count,
-		(SELECT count(*) FROM tickets t WHERE t.status IN `+activeStatuses+` AND NOT `+confirmedReporter+`) AS active_ticket_count
-		FROM reports WHERE status='PENDING_REVIEW' AND reporter_id <> ?`, actor, actor).Scan(&counts).Error
+		(SELECT count(*) FROM tickets t WHERE t.status IN `+activeStatuses+` AND NOT `+confirmedReporter+` AND `+ticketCampusScope+`) AS active_ticket_count
+		FROM reports r WHERE status='PENDING_REVIEW' AND reporter_id <> ? AND `+reportCampusScope, actor, actor, actor, actor).Scan(&counts).Error
 	return counts, err
 }
 
@@ -221,6 +265,7 @@ func (r *Repository) images(ctx context.Context, ids []string) (map[string][]app
 }
 
 type ticketRow struct {
+	CampusID                                                   string
 	ticketdb.SeveritySnapshot                                  `gorm:"embedded"`
 	ID, TicketNumber, Title, Summary, CategoryID, CategoryName string
 	Status                                                     ticket.TicketStatus
@@ -247,7 +292,7 @@ func summary(row ticketRow, assignments map[string][]app.TicketDepartment, reeva
 	if departments == nil {
 		departments = []app.TicketDepartment{}
 	}
-	return app.TicketSummary{ID: row.ID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
+	return app.TicketSummary{ID: row.ID, CampusID: row.CampusID, TicketNumber: row.TicketNumber, Title: row.Title, Summary: row.Summary,
 		Status: row.Status, Severity: row.Severity, SeverityAssessment: row.Assessment(row.Severity), CategoryID: row.CategoryID, CategoryName: row.CategoryName, Location: row.location(), Departments: departments,
 		ConfirmedReportCount: row.ConfirmedReportCount, IsSelfReported: row.IsSelfReported, ThumbnailURL: row.ThumbnailURL, ConfirmedAt: row.ConfirmedAt.UTC(),
 		PendingReevaluation: reevals[row.ID]}
@@ -290,7 +335,10 @@ func (r *Repository) assignments(ctx context.Context, ids []string) (map[string]
 
 func (r *Repository) Tickets(ctx context.Context, actor string, filter app.TicketFilter, page pagination.Query) ([]app.TicketSummary, int64, error) {
 	q := r.db.DB(ctx).Table("tickets t").Joins("JOIN categories c ON c.id = t.category_id").
-		Where("NOT "+confirmedReporter, actor)
+		Where("NOT "+confirmedReporter, actor).Where(ticketCampusScope, actor)
+	if filter.CampusID != "" {
+		q = q.Where("t.campus_id = ?", filter.CampusID)
+	}
 	if len(filter.IDs) > 0 {
 		q = q.Where("t.id IN ?", filter.IDs)
 	}
@@ -341,6 +389,9 @@ func (r *Repository) Ticket(ctx context.Context, actor, number string) (app.Tick
 		return app.TicketDetail{}, ticket.ErrNotFound
 	}
 	if err != nil {
+		return app.TicketDetail{}, err
+	}
+	if err := r.RequireTicketCampus(ctx, row.ID, actor); err != nil {
 		return app.TicketDetail{}, err
 	}
 	assignments, err := r.assignments(ctx, []string{row.ID})

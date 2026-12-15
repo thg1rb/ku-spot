@@ -3,7 +3,7 @@ package domain
 import "strings"
 
 type Filter struct {
-	Period, DepartmentQ string
+	Period, DepartmentQ, CampusID string
 }
 
 func (f Filter) Days() (int, bool) {

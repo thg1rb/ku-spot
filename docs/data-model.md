@@ -8,13 +8,13 @@ This document is the single source of truth for **Enums**, **Record Numbering**,
 
 | Enum | Canonical Values | Notes |
 | --- | --- | --- |
-| `Role` | `REPORTER`, `REVIEWER`, `DEPARTMENT_STAFF`, `ADMINISTRATOR` | `ADMINISTRATOR` is exclusive (`BR-ROLE-002`) |
+| `Role` | `REPORTER`, `REVIEWER`, `DEPARTMENT_STAFF`, `CAMPUS_ADMINISTRATOR`, `ADMINISTRATOR` | Both administrator roles are exclusive (`BR-ROLE-002`) |
 | `ReportStatus` | `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED` | `CONFIRMED`, `REJECTED`, `CANCELLED` are final workflow states subject to the audited Confirmed-to-Rejected transition in UC-REV-011 |
 | `TicketStatus` | `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED` | Active: first 3; Sole Final: `RESOLVED` |
 | `Severity` | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW` | Report count never auto-escalates (`BR-AI-013`) |
 | `AIAnalysisStatus` | `PENDING`, `COMPLETED`, `FAILED` | `FAILED` never blocks submission/review (`BR-AI-020`) |
 | `AIMatchDecision` | `MATCHED`, `NO_MATCH` | `NO_MATCH` produces unpublished `Ticket Candidate` |
-| `CampusLocationType` | `BUILDING`, `COMMON_AREA`, `ROAD`, `ACTIVITY_PLAZA`, `SERVICE_POINT`, `LANDMARK` | KU Bangkhen master data |
+| `CampusLocationType` | `BUILDING`, `COMMON_AREA`, `ROAD`, `ACTIVITY_PLAZA`, `SERVICE_POINT`, `LANDMARK` | Campus-scoped master data |
 | `PublicActivityType` | `TICKET_CONFIRMED`, `TICKET_UPDATED`, `REPORT_ATTACHED`, `REPORT_DETACHED`, `STATUS_CHANGED`, `DEPARTMENT_ADDED`, `DEPARTMENT_REMOVED`, `DEPARTMENT_ACTION`, `DEPARTMENT_COMPLETED`, `DEPARTMENT_COMPLETION_REVERTED`, `AUTO_RESOLVED` | Public timeline events only (never private thread text) |
 | `MajorEmailEventType` | `CONFIRMED_NEW_TICKET`, `CONFIRMED_EXISTING_TICKET`, `REPORT_REJECTED`, `REPORT_REASSIGNED`, `WAITING_INFORMATION`, `DEPARTMENT_ACTION`, `RESOLVED` | Sent to eligible Reporters only (`BR-NOT-003`..`005`) |
 | `AuthProvider` | `GOOGLE` *(extensible via `AuthProvider` boundary, e.g., future `KU_ALL`)* | Initial MVP provider is Google OAuth 2.0 (`@ku.th`) (`BR-AUTH-001`, `BR-AUTH-004`) |
@@ -99,7 +99,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 * **`campus_locations`**
   * `id` UUID PK, `name` TEXT NOT NULL, `type` TEXT NOT NULL (`CampusLocationType`), `lat` DOUBLE PRECISION NOT NULL, `lng` DOUBLE PRECISION NOT NULL, `is_active` BOOLEAN NOT NULL DEFAULT TRUE, `created_at`, `updated_at`
   * `campus_locations_name_key` is a case-insensitive unique index on `LOWER(name)` across active and disabled rows.
-  * `CHECK` constraints enforce the inclusive KU Bangkhen bounds (`lat BETWEEN 13.839 AND 13.858` and `lng BETWEEN 100.557 AND 100.580`).
+  * Coordinates must fall within the parent campus’s inclusive bounds.
 
 ### 4.2 Reports, Media & AI Triage
 
@@ -299,3 +299,10 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 * **Ticket Aging:** `NOW() - tickets.confirmed_at` (for Active Tickets only)
 * **Satisfaction Rate** equals 100 × satisfied feedback sets ÷ all feedback sets for each dimension. The headline uses the overall dimension. Empty samples have zero counts and null rates.
 * **Top Dissatisfaction Reasons** count reason rows for scoped resolved tickets by dimension and code, ordered by frequency descending and then dimension and code ascending.
+
+## Multi-campus schema
+
+- `campuses` has a UUID primary key, case-insensitive unique code and Thai name, English name, center, bounding box, default zoom, active flag, and timestamps. Bounds must be ordered and include the center.
+- `campus_locations`, `departments`, `reports`, and `tickets` have a required campus foreign key. Location and Department names are case-insensitively unique per campus. Campus bounds constrain locations and incident pins. Location, target hint, Report-to-Ticket, and Ticket-to-Department relationships require matching campuses.
+- `users.campus_id` and `users.admin_campus_id` are nullable. `reviewer_campuses` has a composite key on user and campus, with assignment timestamp and actor. Deferred access checks require Reviewer role iff there is a campus assignment and Department Staff role iff there is a department. Administrator roles are exclusive. Only Campus Administrator has a non-null admin campus.
+- Backfill existing operational records and reviewer memberships to Bangkhen. Add campus-aware audit entries with the `CAMPUS` entity type. Keep existing global Report and Ticket sequences.

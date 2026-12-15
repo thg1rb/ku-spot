@@ -14,8 +14,12 @@ INSERT INTO email_notification_logs
  (event_type, ticket_id, report_id, recipient_user_id, recipient_email, subject, body_preview, payload)
 SELECT ?, ticket_id, report_id, recipient_id, email,
        '[KU Spot] ' || (? || number || ?), preview,
-       data || jsonb_build_object('baseURL', ?::text, 'ctaURL', preview || ?)
-FROM snapshot`
+       data || jsonb_build_object('baseURL', ?::text, 'ctaURL', preview || ?, 'campusName', campus.name_th)
+FROM snapshot
+LEFT JOIN campuses campus ON campus.id = COALESCE(
+ (SELECT campus_id FROM tickets WHERE id = snapshot.ticket_id),
+ (SELECT campus_id FROM reports WHERE id = snapshot.report_id)
+)`
 
 const confirmationSnapshot = `
 WITH snapshot AS (

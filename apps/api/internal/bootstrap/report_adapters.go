@@ -22,7 +22,7 @@ func (m reportMasterData) ActiveLocations(ctx context.Context) ([]reportDomain.C
 	}
 	points := make([]reportDomain.CampusPoint, 0, len(rows))
 	for _, row := range rows {
-		points = append(points, reportDomain.CampusPoint{ID: row.ID, Name: row.Name, Lat: row.Lat, Lng: row.Lng})
+		points = append(points, reportDomain.CampusPoint{ID: row.ID, CampusID: row.CampusID, Name: row.Name, Lat: row.Lat, Lng: row.Lng})
 	}
 	return points, nil
 }
@@ -46,7 +46,7 @@ func (m reportMasterData) ActiveDepartments(ctx context.Context) ([]reports.Taxo
 	}
 	out := make([]reports.TaxonomyDepartment, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, reports.TaxonomyDepartment{ID: row.ID, Name: row.Name, ResponsibilityScope: row.ResponsibilityScope})
+		out = append(out, reports.TaxonomyDepartment{ID: row.ID, CampusID: row.CampusID, Name: row.Name, ResponsibilityScope: row.ResponsibilityScope})
 	}
 	return out, nil
 }
@@ -62,7 +62,7 @@ func (r reportVisibility) ResolveReportVisibility(ctx context.Context, id string
 	if errors.Is(err, reportDomain.ErrNotFound) {
 		return mediaDomain.Visibility{}, mediaDomain.ErrNotFound
 	}
-	return mediaDomain.Visibility{OwnerID: report.ReporterID, Status: mediaDomain.ReportStatus(report.Status)}, err
+	return mediaDomain.Visibility{OwnerID: report.ReporterID, CampusID: report.CampusID, Status: mediaDomain.ReportStatus(report.Status)}, err
 }
 
 type reportMedia struct{ *media.Service }

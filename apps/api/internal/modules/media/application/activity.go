@@ -47,7 +47,7 @@ func (s *ActivityService) StageActivityImage(ctx context.Context, actor identity
 	if !actor.IsActive || actor.ID == "" {
 		return domain.ReportImage{}, domain.ErrUnauthenticated
 	}
-	if slices.Contains(actor.Roles, identity.Administrator) {
+	if actor.IsAnyAdmin() {
 		return domain.ReportImage{}, ErrAdminOperational
 	}
 	if !slices.Contains(actor.Roles, identity.Staff) || actor.DepartmentID == nil {

@@ -46,6 +46,7 @@ func (queueStore) Counts(context.Context, string) (app.QueueCounts, error) {
 	return app.QueueCounts{}, nil
 }
 
+func (queueStore) RequireTicketCampus(context.Context, string, string) error { return nil }
 func (queueStore) ConfirmedReporterIDs(context.Context, string) ([]string, error) {
 	return nil, nil
 }

@@ -206,7 +206,7 @@ func (r *Repository) UpsertEmbedding(ctx context.Context, emb app.TicketEmbeddin
 	).Error
 }
 
-func (r *Repository) ListActiveMatchCandidates(ctx context.Context) ([]report.ActiveTicketCandidate, error) {
+func (r *Repository) ListActiveMatchCandidates(ctx context.Context, campusID string) ([]report.ActiveTicketCandidate, error) {
 	var rows []struct {
 		ID                   string
 		Title                string
@@ -228,10 +228,10 @@ func (r *Repository) ListActiveMatchCandidates(ctx context.Context) ([]report.Ac
 			to_json(te.keywords) AS keywords
 		FROM tickets t
 		LEFT JOIN ticket_embeddings te ON te.ticket_id = t.id
-		WHERE t.status IN ('CONFIRMED', 'IN_PROGRESS', 'WAITING_INFORMATION')
+		WHERE t.campus_id = NULLIF(?, '')::uuid AND t.status IN ('CONFIRMED', 'IN_PROGRESS', 'WAITING_INFORMATION')
 		ORDER BY t.confirmed_at DESC, t.id DESC
 		LIMIT 500
-	`).Scan(&rows).Error
+	`, campusID).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}

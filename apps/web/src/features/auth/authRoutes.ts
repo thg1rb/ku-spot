@@ -1,4 +1,4 @@
-import { isExclusiveAdmin } from "@/lib/domain/permissions";
+import { isAnyAdmin } from "@/lib/domain/permissions";
 import type { User } from "@/types/domain";
 
 export const publicFeedPath = "/feed";
@@ -34,7 +34,7 @@ export function authLink(path: typeof signInPath, next?: string) {
 }
 
 export function signedInDestination(user: Pick<User, "roles">, next?: string) {
-  return safeReturnPath(next) ?? (isExclusiveAdmin(user) ? "/admin" : publicFeedPath);
+  return safeReturnPath(next) ?? (isAnyAdmin(user) ? "/admin" : publicFeedPath);
 }
 
 function stripTrailingSlashes(path: string) {

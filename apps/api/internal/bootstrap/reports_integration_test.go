@@ -220,7 +220,7 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("UPDATE user_roles SET role = 'REVIEWER' WHERE user_id = ?", reviewerID)
+	exec("WITH updated AS (UPDATE user_roles SET role = 'REVIEWER' WHERE user_id = ? RETURNING user_id) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM updated", reviewerID)
 
 	const reports = "/api/v1/reports"
 	const drafts = reports + "/drafts"
@@ -250,8 +250,8 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 	}
 	geo.set("", nil)
 	send(t, app, "POST", rephrasePath, `{"title":" ไฟดับ ","description":" มืดมาก ","locationName":"จุดที่ปักหมุดในวิทยาเขตบางเขน","lat":13.8570,"lng":100.5790}`, owner).want(t, 200, `"title":"Rephrased: ไฟดับ"`)
-	if rephraser.lastInput.LocationName != nil {
-		t.Fatalf("expected nil locationName when no specific match, got %q", *rephraser.lastInput.LocationName)
+	if rephraser.lastInput.LocationName == nil || *rephraser.lastInput.LocationName != "วิทยาเขตบางเขน" {
+		t.Fatalf("expected campus fallback when no specific match, got %v", rephraser.lastInput.LocationName)
 	}
 	rephraser.fail = true
 	send(t, app, "POST", rephrasePath, `{"title":"ไฟดับ","description":"มืดมาก"}`, owner).want(t, 503, "SERVICE_UNAVAILABLE")

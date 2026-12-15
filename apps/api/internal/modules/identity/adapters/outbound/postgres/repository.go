@@ -21,6 +21,11 @@ type Repository struct{ db *database.Connection }
 func New(db *database.Connection) *Repository { return &Repository{db: db} }
 
 type userRow struct {
+	CampusID           *string
+	AdminCampusID      *string
+	DepartmentCampusID *string
+	ReviewerCampusIDs  []string `gorm:"serializer:json"`
+
 	ID, Username, RealName, Email, AuthProvider string
 	EmailVerified, IsActive                     bool
 	HostedDomain, AvatarURL, DepartmentID       *string
@@ -30,12 +35,16 @@ type userRow struct {
 
 const userProjection = `u.id, u.username, u.real_name, u.email, u.auth_provider,
 	u.email_verified, u.is_active, u.hosted_domain, u.avatar_url, u.department_id, u.created_at,
+	u.campus_id, u.admin_campus_id,
+	(SELECT d.campus_id FROM departments d WHERE d.id = u.department_id) AS department_campus_id,
+	COALESCE((SELECT jsonb_agg(campus_id ORDER BY campus_id) FROM reviewer_campuses WHERE user_id = u.id), '[]') AS reviewer_campus_ids,
 	COALESCE((SELECT jsonb_agg(role ORDER BY role) FROM user_roles WHERE user_id = u.id), '[]') AS roles`
 
 func (row userRow) user() domain.User {
 	return domain.User{
 		ID: row.ID, Username: row.Username, RealName: row.RealName, Email: row.Email, AuthProvider: row.AuthProvider,
 		EmailVerified: row.EmailVerified, IsActive: row.IsActive, HostedDomain: row.HostedDomain, AvatarURL: row.AvatarURL,
+		CampusID: row.CampusID, AdminCampusID: row.AdminCampusID, DepartmentCampusID: row.DepartmentCampusID, ReviewerCampusIDs: row.ReviewerCampusIDs,
 		DepartmentID: row.DepartmentID, CreatedAt: row.CreatedAt.UTC(), Roles: row.Roles,
 	}
 }
@@ -129,6 +138,21 @@ func (r *Repository) RevokeUserSessions(ctx context.Context, id string) error {
 	return r.db.DB(ctx).Exec("UPDATE sessions SET revoked_at = now() WHERE user_id = ? AND revoked_at IS NULL", id).Error
 }
 
+func (r *Repository) SetProfileCampus(ctx context.Context, userID, campusID string) (domain.User, error) {
+	db := r.db.DB(ctx)
+	var active bool
+	if err := db.Raw("SELECT is_active FROM campuses WHERE id = ? FOR SHARE", campusID).Scan(&active).Error; err != nil {
+		return domain.User{}, err
+	}
+	if !active {
+		return domain.User{}, apperror.New(422, "VALIDATION_ERROR", "Choose an active campus.")
+	}
+	if err := db.Exec("UPDATE users SET campus_id = ?, updated_at = now() WHERE id = ? AND campus_id IS DISTINCT FROM ?", campusID, userID, campusID).Error; err != nil {
+		return domain.User{}, err
+	}
+	return r.ByID(ctx, userID, false)
+}
+
 func (r *Repository) UpdateUsername(ctx context.Context, id, name string) (domain.User, error) {
 	err := r.db.DB(ctx).Exec("UPDATE users SET username = ?, updated_at = now() WHERE id = ?", name, id).Error
 	var pgErr *pgconn.PgError
@@ -143,10 +167,22 @@ func (r *Repository) UpdateUsername(ctx context.Context, id, name string) (domai
 
 func (r *Repository) ListUsers(ctx context.Context, f application.UserFilter, p pagination.Query) ([]domain.User, int64, error) {
 	query := r.db.DB(ctx).Table("users AS u")
+	if f.CampusID != "" && !f.CampusAdminSearch {
+		query = query.Where(`(u.campus_id = ? OR u.admin_campus_id = ? OR
+			EXISTS (SELECT 1 FROM reviewer_campuses rc WHERE rc.user_id = u.id AND rc.campus_id = ?) OR
+			EXISTS (SELECT 1 FROM departments d WHERE d.id = u.department_id AND d.campus_id = ?))`, f.CampusID, f.CampusID, f.CampusID, f.CampusID)
+	}
+	if f.CampusAdminSearch {
+		query = query.Where("u.is_active AND lower(u.email) LIKE '%@ku.th' AND NOT EXISTS (SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role IN ('ADMINISTRATOR','CAMPUS_ADMINISTRATOR'))")
+	}
 	if f.Search != "" {
 		escaped := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.Search)
 		pattern := "%" + escaped + "%"
-		query = query.Where("(u.username ILIKE ? OR u.real_name ILIKE ? OR u.email ILIKE ?)", pattern, pattern, pattern)
+		if f.CampusAdminSearch {
+			query = query.Where("(u.username ILIKE ? OR u.email ILIKE ?)", pattern, pattern)
+		} else {
+			query = query.Where("(u.username ILIKE ? OR u.real_name ILIKE ? OR u.email ILIKE ?)", pattern, pattern, pattern)
+		}
 	}
 	if f.Role != "" {
 		query = query.Where("EXISTS (SELECT 1 FROM user_roles WHERE user_id = u.id AND role = ?)", f.Role)
@@ -189,8 +225,8 @@ func (r *Repository) CountActiveAdmins(ctx context.Context) (int64, error) {
 
 func (r *Repository) UpdateAccess(ctx context.Context, before, after domain.User, actorID string) error {
 	db := r.db.DB(ctx)
-	if err := db.Exec("UPDATE users SET department_id = ?, is_active = ?, updated_at = now() WHERE id = ?",
-		after.DepartmentID, after.IsActive, after.ID).Error; err != nil {
+	if err := db.Exec("UPDATE users SET department_id = ?, admin_campus_id = ?, is_active = ?, updated_at = now() WHERE id = ?",
+		after.DepartmentID, after.AdminCampusID, after.IsActive, after.ID).Error; err != nil {
 		return err
 	}
 	for _, role := range before.Roles {
@@ -208,7 +244,40 @@ func (r *Repository) UpdateAccess(ctx context.Context, before, after domain.User
 			}
 		}
 	}
+	return updateReviewerMemberships(db, before, after, actorID)
+}
+
+func updateReviewerMemberships(db *gorm.DB, before, after domain.User, actorID string) error {
+	for _, id := range before.ReviewerCampusIDs {
+		if !slices.Contains(after.ReviewerCampusIDs, id) {
+			if err := db.Exec("DELETE FROM reviewer_campuses WHERE user_id = ? AND campus_id = ?", after.ID, id).Error; err != nil {
+				return err
+			}
+		}
+	}
+	for _, id := range after.ReviewerCampusIDs {
+		if !slices.Contains(before.ReviewerCampusIDs, id) {
+			if err := db.Exec("INSERT INTO reviewer_campuses (user_id, campus_id, assigned_by) VALUES (?, ?, ?)", after.ID, id, actorID).Error; err != nil {
+				return err
+			}
+		}
+	}
 	return nil
+}
+
+func (r *Repository) CampusExists(ctx context.Context, id string) (bool, error) {
+	var exists bool
+	err := r.db.DB(ctx).Raw("SELECT EXISTS (SELECT 1 FROM campuses WHERE id = ?)", id).Scan(&exists).Error
+	return exists, err
+}
+
+func (r *Repository) DepartmentCampus(ctx context.Context, id string) (string, error) {
+	var campus string
+	err := r.db.DB(ctx).Raw("SELECT campus_id FROM departments WHERE id = ? FOR SHARE", id).Scan(&campus).Error
+	if err == nil && campus == "" {
+		return "", domain.ErrDepartmentUnavailable
+	}
+	return campus, err
 }
 
 func (r *Repository) PurgeExpiredSessions(ctx context.Context, now, revokedBefore time.Time) (int64, error) {

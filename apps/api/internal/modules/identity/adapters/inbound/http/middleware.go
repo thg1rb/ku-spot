@@ -81,6 +81,17 @@ func RequireExclusiveAdmin(c fiber.Ctx) error {
 	return c.Next()
 }
 
+func RequireAnyAdmin(c fiber.Ctx) error {
+	actor, ok := Actor(c)
+	if !ok {
+		return apperror.Unauthenticated
+	}
+	if !actor.IsExclusiveAdmin() && !actor.IsCampusAdmin() {
+		return apperror.Forbidden
+	}
+	return c.Next()
+}
+
 var AdminNonOperational = apperror.New(403, "ADMIN_NON_OPERATIONAL", "Administrators cannot perform operational actions.")
 
 func RejectAdminOperational(c fiber.Ctx) error {
@@ -88,7 +99,7 @@ func RejectAdminOperational(c fiber.Ctx) error {
 	if !ok {
 		return apperror.Unauthenticated
 	}
-	if slices.Contains(actor.Roles, domain.Administrator) {
+	if actor.IsAnyAdmin() {
 		return AdminNonOperational
 	}
 	return c.Next()
@@ -141,7 +152,7 @@ func RequireDepartmentStaff(c fiber.Ctx) error {
 	if !ok || !actor.IsActive {
 		return apperror.Unauthenticated
 	}
-	if slices.Contains(actor.Roles, domain.Administrator) {
+	if actor.IsAnyAdmin() {
 		return AdminNonOperational
 	}
 	if !slices.Contains(actor.Roles, domain.Staff) || actor.DepartmentID == nil {

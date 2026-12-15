@@ -56,7 +56,7 @@ export function ReportForm({
           />
         </form>
       </div>
-      <ReportFormGuidance fields={fields} />
+      <ReportFormGuidance fields={fields} campus={model.campus} />
     </div>
   );
 }
@@ -156,6 +156,27 @@ function ReportTargetNotice({
   );
 }
 
+function ReportCampusSelector({ model }: { model: ReportFormModel }) {
+  if (!model.campusChoices.length) return null;
+  return (
+    <label className="grid gap-1.5 text-sm font-medium">
+      วิทยาเขต
+      <select
+        className="min-h-11 rounded-md border bg-background px-3"
+        value={model.campus?.id}
+        disabled={model.busy || model.rephrasing}
+        onChange={(event) => model.selectCampus(event.target.value)}
+      >
+        {model.campusChoices.map((campus) => (
+          <option key={campus.id} value={campus.id} disabled={!campus.isActive}>
+            {campus.nameTh}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function ReportFieldsGroup({ model }: { model: ReportFormModel }) {
   const {
     errors,
@@ -216,7 +237,9 @@ function ReportFieldsGroup({ model }: { model: ReportFormModel }) {
           title="ระบุสถานที่และปักหมุดบนแผนที่"
           hint="เลือกสถานที่ในวิทยาเขต หรือปักหมุดตรงจุดที่เกิดปัญหา"
         >
+          <ReportCampusSelector model={model} />
           <CampusMapPicker
+            campus={model.campus}
             locations={locations}
             value={fields.location}
             error={errors.location}
@@ -275,7 +298,7 @@ function ReportRephrase({ model }: { model: ReportFormModel }) {
       <RephraseAssistant
         title={fields.title}
         description={fields.description}
-        hasPin={!!fields.location && inCampus(fields.location)}
+        hasPin={!!fields.location && inCampus(fields.location, model.campus)}
         hasRequiredText={!!trimmedTitle && !!trimmedDescription}
         descriptionTooLong={descriptionTooLongForAI}
         canRephrase={canRephrase}

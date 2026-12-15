@@ -70,7 +70,7 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 	reviewerID, _ := me(t, app, reviewer)
 	ownerID, _ := me(t, app, owner)
 	otherID, _ := me(t, app, other)
-	run(t, "INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER')", reviewerID)
+	run(t, "WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", reviewerID)
 
 	var objects media.ObjectStore = storage.NewMemory()
 	if endpoint := os.Getenv("KU_SPOT_TEST_S3_ENDPOINT"); endpoint != "" {

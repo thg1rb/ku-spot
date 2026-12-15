@@ -110,7 +110,7 @@ func (h *Handler) callback(c fiber.Ctx) error {
 	next := safeNext(state.Next)
 	if next == "" {
 		next = "/feed"
-		if user.IsExclusiveAdmin() {
+		if user.IsAnyAdmin() {
 			next = "/admin"
 		}
 	}

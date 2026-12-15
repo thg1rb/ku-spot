@@ -50,7 +50,7 @@ type Message struct {
 }
 
 func Author(actor identity.User, reporter, assigned, request bool) (identity.Role, *string, error) {
-	if !actor.IsActive || slices.Contains(actor.Roles, identity.Administrator) {
+	if !actor.IsActive || actor.IsAnyAdmin() {
 		return "", nil, ErrDenied
 	}
 	staff := slices.Contains(actor.Roles, identity.Staff) && actor.DepartmentID != nil && assigned

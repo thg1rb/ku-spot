@@ -41,7 +41,7 @@ func TestEventLayouts(t *testing.T) {
 				"baseURL": base, "ctaURL": preview + tc.fragment, "reportNumber": reportNumber,
 				"ticketNumber": ticketNumber, "ticketTitle": malicious, "reportTitle": malicious,
 				"status": "IN_PROGRESS", "severity": "HIGH", "category": "Electrical", "location": "Gate",
-				"departments": []string{"Maintenance", "Campus Operations"}, "role": tc.role, "username": "public_name",
+				"campusName": "วิทยาเขตศรีราชา", "departments": []string{"Maintenance", "Campus Operations"}, "role": tc.role, "username": "public_name",
 				"excerpt": "PRIVATE_EXCERPT", "reason": malicious, "resolutionSummary": malicious,
 				"departmentName": "Maintenance", "activityAt": date, "activitySummary": malicious,
 				"completionNotes": []map[string]string{{"name": "Maintenance", "note": malicious}},
@@ -53,7 +53,7 @@ func TestEventLayouts(t *testing.T) {
 				fields["authorDepartment"] = "Maintenance"
 			}
 			plain, rich := renderFixture(t, tc.event, preview, fields)
-			for _, item := range []string{"KU Spot", "Kasetsart University Bangkhen Campus", preview + tc.fragment, tc.expected, tc.statusLabel} {
+			for _, item := range []string{"KU Spot", "Kasetsart University", "วิทยาเขตศรีราชา", preview + tc.fragment, tc.expected, tc.statusLabel} {
 				if !strings.Contains(plain, item) || !strings.Contains(rich, item) {
 					t.Errorf("missing %q in one or both formats", item)
 				}

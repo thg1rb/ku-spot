@@ -2,6 +2,9 @@ package application
 
 import (
 	"context"
+	"errors"
+	masterdata "github.com/thg1rb/ku-spot/apps/api/internal/modules/masterdata/domain"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 
 	"github.com/google/uuid"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
@@ -30,13 +33,13 @@ func (s *Service) DuplicateDraft(ctx context.Context, actor identity.User, id st
 		if err := source.Guard(actor.ID, domain.Rejected, domain.Cancelled); err != nil {
 			return err
 		}
-		location, err := s.locationForDuplicate(tx, source.Location)
+		campusID, location, err := s.duplicateLocation(tx, actor, source)
 		if err != nil {
 			return err
 		}
 		now := s.now().UTC()
 		draft = domain.Report{
-			ID: uuid.NewString(), ReporterID: actor.ID, Status: domain.Draft, Version: 1,
+			ID: uuid.NewString(), CampusID: campusID, ReporterID: actor.ID, Status: domain.Draft, Version: 1,
 			Title: source.Title, Description: source.Description, Location: location,
 			CreatedAt: now, UpdatedAt: now,
 		}
@@ -54,6 +57,21 @@ func (s *Service) DuplicateDraft(ctx context.Context, actor identity.User, id st
 	}
 	committed = true
 	return draft, nil
+}
+
+func (s *Service) duplicateLocation(ctx context.Context, actor identity.User, source domain.Report) (string, domain.Location, error) {
+	if s.campuses != nil {
+		campus, err := s.campuses.ReportCampus(ctx, source.CampusID)
+		if err != nil {
+			return "", domain.Location{}, err
+		}
+		if !campus.IsActive {
+			fallback, err := s.activeDuplicateCampus(ctx, actor.CampusID)
+			return fallback.ID, domain.Location{}, err
+		}
+	}
+	location, err := s.locationForDuplicate(ctx, source.Location)
+	return source.CampusID, location, err
 }
 
 func (s *Service) locationForDuplicate(ctx context.Context, original domain.Location) (domain.Location, error) {
@@ -77,4 +95,17 @@ func (s *Service) finishDraftDuplicate(ctx context.Context, actor identity.User,
 	return s.recordReportAudit(ctx, actor, draft.ID, "DUPLICATE_DRAFT", map[string]any{
 		"sourceReportId": source.ID, "sourceStatus": source.Status, "clonedImageCount": len(draft.Images),
 	})
+}
+
+func (s *Service) activeDuplicateCampus(ctx context.Context, profile *string) (masterdata.Campus, error) {
+	if profile != nil {
+		campus, err := s.campuses.ReportCampus(ctx, *profile)
+		if err != nil && !errors.Is(err, apperror.NotFound) {
+			return campus, err
+		}
+		if campus.IsActive {
+			return campus, nil
+		}
+	}
+	return s.campuses.ReportCampus(ctx, "")
 }

@@ -21,7 +21,7 @@ import { PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { PaginationBar, type PageSize } from "@/components/shared/PaginationBar";
-import { isExclusiveAdmin } from "@/lib/domain/permissions";
+import { isAnyAdmin } from "@/lib/domain/permissions";
 import { TicketCard, ticketGrid } from "../components/TicketCard";
 import { FeedMapResults } from "./FeedMapResults";
 import { type Filters, useFeedFilters } from "./useFeedFilters";
@@ -61,7 +61,7 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
   const map = mode === "map";
   const { session } = useLiveSession();
   const user = session.user;
-  const filtersModel = useFeedFilters();
+  const filtersModel = useFeedFilters(map, user?.campusId);
   const {
     query,
     setQuery,
@@ -81,10 +81,16 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
   } = filtersModel;
   const data = useFeedData(map, filterQuery, page, size, filters, filtersModel.selectedKey);
   const { enabled, feedPage, pins, total, mapTruncated } = data;
-  const { setSelectedKey } = filtersModel;
+  const { setSelectedKey, campuses, selectedCampus, selectCampus } = filtersModel;
   return (
     <PageFrame wide>
       <FeedHeader map={map} query={query} filterQuery={filterQuery} user={user} />
+      <FeedCampusSelector
+        map={map}
+        campuses={campuses}
+        selectedCampus={selectedCampus}
+        selectCampus={selectCampus}
+      />
       <FeedFilterBar
         query={query}
         setQuery={setQuery}
@@ -117,7 +123,13 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
           </AlertDescription>
         </Alert>
       )}
-      <FeedResults map={map} data={data} clear={clear} setSelectedKey={setSelectedKey} />
+      <FeedResults
+        campus={selectedCampus}
+        map={map}
+        data={data}
+        clear={clear}
+        setSelectedKey={setSelectedKey}
+      />
       {!map && enabled && feedPage && (
         <PaginationBar
           page={page}
@@ -131,6 +143,37 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
         />
       )}
     </PageFrame>
+  );
+}
+
+function FeedCampusSelector({
+  map,
+  campuses,
+  selectedCampus,
+  selectCampus,
+}: Pick<ReturnType<typeof useFeedFilters>, "campuses" | "selectedCampus" | "selectCampus"> & {
+  map: boolean;
+}) {
+  if (!campuses.length) return null;
+  const fallback = map ? "" : "all";
+  return (
+    <label className="grid max-w-sm gap-1.5 text-sm font-medium">
+      วิทยาเขต
+      <select
+        className="min-h-11 rounded-md border bg-background px-3"
+        value={selectedCampus?.id ?? fallback}
+        onChange={(event) => selectCampus(event.target.value)}
+      >
+        <option value={fallback} disabled={map}>
+          {map ? "เลือกวิทยาเขต" : "ทุกวิทยาเขต"}
+        </option>
+        {campuses.map((campus) => (
+          <option key={campus.id} value={campus.id}>
+            {campus.nameTh}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -157,7 +200,14 @@ function useFeedData(
   const current = map ? markers : feed;
   const feedPage = visibleFeedPage(feed);
   const mapResult = visibleFeedPage(markers);
-  const { pins, mapPins, selectedGroup } = useMapPins(mapResult?.items, selectedKey);
+  const scopedMarkers = useMemo(
+    () =>
+      filterQuery.campusId
+        ? mapResult?.items.filter((marker) => marker.campusId === filterQuery.campusId)
+        : mapResult?.items,
+    [filterQuery.campusId, mapResult],
+  );
+  const { pins, mapPins, selectedGroup } = useMapPins(scopedMarkers, selectedKey);
   const { total, mapTruncated } = feedTotals(map, mapResult, feedPage, pins.length);
   return {
     validRange,
@@ -175,7 +225,15 @@ function useFeedData(
   };
 }
 
+function hasMapContent(
+  campus: ReturnType<typeof useFeedFilters>["selectedCampus"],
+  pins: PublicMapMarker[],
+) {
+  return Boolean(campus || pins.length);
+}
+
 function FeedResults({
+  campus,
   map,
   data,
   clear,
@@ -183,6 +241,7 @@ function FeedResults({
 }: {
   map: boolean;
   data: ReturnType<typeof useFeedData>;
+  campus: ReturnType<typeof useFeedFilters>["selectedCampus"];
   clear: () => void;
   setSelectedKey: (key: string | undefined) => void;
 }) {
@@ -206,7 +265,7 @@ function FeedResults({
         </Button>
       </EmptyState>
     );
-  const previousResult = map ? markers.previousValue : feed.previousValue;
+  const previousResult = (map ? markers : feed).previousValue;
   if (enabled && result.status === "loading" && !previousResult) return <FeedLoading map={map} />;
   if (enabled && result.status === "error")
     return (
@@ -217,9 +276,10 @@ function FeedResults({
         </Button>
       </div>
     );
-  if (map && pins.length)
+  if (map && hasMapContent(campus, pins))
     return (
       <FeedMapResults
+        campus={campus}
         mapPins={mapPins}
         setSelectedKey={setSelectedKey}
         selectedGroup={selectedGroup}
@@ -279,9 +339,9 @@ function FeedHeader({
     <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
       <div className="grid gap-1">
         <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
-          {map ? "แผนที่ปัญหาวิทยาเขตบางเขน" : "รายการปัญหาในมหาวิทยาลัย"}
+          {map ? "แผนที่ปัญหาในวิทยาเขต" : "รายการปัญหาในมหาวิทยาลัย"}
         </h1>
-        <p className="text-sm text-muted-foreground">มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน</p>
+        <p className="text-sm text-muted-foreground">มหาวิทยาลัยเกษตรศาสตร์</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" asChild>
@@ -290,7 +350,7 @@ function FeedHeader({
             {map ? "รายการปัญหา" : "แผนที่ปัญหา"}
           </Link>
         </Button>
-        {!isExclusiveAdmin(user) && (
+        {!isAnyAdmin(user) && (
           <Button asChild>
             <Link href={"/reports/new"}>
               <Plus aria-hidden="true" /> แจ้งปัญหา

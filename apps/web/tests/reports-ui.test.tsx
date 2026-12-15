@@ -582,7 +582,7 @@ it("renders the my-reports loading skeleton, flat header, and status counts", as
   expect(await screen.findByText("กำลังโหลดรายงานของฉัน…")).toBeTruthy();
   pendingList.resolve(list([pending]));
   expect(await screen.findByRole("heading", { name: "รายงานของฉัน" })).toBeTruthy();
-  expect(screen.getByText("มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน")).toBeTruthy();
+  expect(screen.getByText("มหาวิทยาลัยเกษตรศาสตร์")).toBeTruthy();
   expect(screen.getByRole("link", { name: /แจ้งปัญหา/ }).getAttribute("href")).toBe("/reports/new");
   expect(screen.getByText("รอตรวจสอบ")).toBeTruthy();
   expect(screen.getByText("42")).toBeTruthy();

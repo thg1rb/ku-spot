@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { CampusHistoryFilter } from "@/features/reports/components/CampusHistoryFilter";
 import { BackButton } from "@/components/shared/BackButton";
 import { CampusHeading } from "@/components/shared/CampusHeading";
 import { UserRound } from "lucide-react";
@@ -16,14 +17,16 @@ import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { ReportLoading } from "@/features/reports/components/ReporterAccess";
 
 export default function PublicProfileScreen({ username }: { username: string }) {
+  const [campusId, setCampusId] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>(25);
   const load = useCallback(
-    (signal: AbortSignal) => getPublicUserProfile(username, { page, pageSize }, signal),
-    [username, page, pageSize],
+    (signal: AbortSignal) =>
+      getPublicUserProfile(username, { page, pageSize, campusId: campusId || undefined }, signal),
+    [username, page, pageSize, campusId],
   );
-  const { result, reload } = useApiResource(load);
-  if (result.status === "loading") return <ReportLoading />;
+  const { result, reload, previousValue } = useApiResource(load);
+  if (result.status === "loading" && !previousValue) return <ReportLoading />;
   if (result.status === "error") {
     if (!(result.error instanceof ApiError && result.error.status === 404))
       return (
@@ -43,7 +46,8 @@ export default function PublicProfileScreen({ username }: { username: string }) 
       </PageFrame>
     );
   }
-  const person = result.value;
+  const person = result.status === "ready" ? result.value : previousValue;
+  if (!person) return <ReportLoading />;
   const reports = person.items;
   return (
     <PageFrame>
@@ -53,6 +57,13 @@ export default function PublicProfileScreen({ username }: { username: string }) 
         breadcrumb={{ parent: "รายการปัญหา", current: `@${person.username}` }}
       />
       <CampusHeading title={`@${person.username}`} context="โปรไฟล์ผู้ใช้งาน" icon={UserRound} />
+      <CampusHistoryFilter
+        value={campusId}
+        onChange={(value) => {
+          setCampusId(value);
+          setPage(1);
+        }}
+      />
       <h2>รายงานที่ยืนยันแล้ว ({person.confirmedReportCount})</h2>
       {reports.length ? (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

@@ -42,10 +42,32 @@ func TestSeveritySnapshotMigrationBackfillPostgres(t *testing.T) {
 		t.Run(phase, func(t *testing.T) {
 			assertBackfilledSeverity(t, db)
 			assertBackfilledReevaluationSeverity(t, db)
+			assertLegacyCampusBackfill(t, db)
 		})
 		if phase == "upgrade" {
 			requireGoose("down")
 		}
+	}
+}
+
+func assertLegacyCampusBackfill(t *testing.T, db *database.Connection) {
+	t.Helper()
+	var result struct {
+		Campuses, OtherRecords, ReviewerMemberships int
+	}
+	err := db.DB(t.Context()).Raw(`
+		WITH bangkhen AS (SELECT id FROM campuses WHERE code = 'BKN')
+		SELECT
+		  (SELECT count(*) FROM campuses) AS campuses,
+		  (SELECT count(*) FROM (
+		    SELECT campus_id FROM campus_locations UNION ALL SELECT campus_id FROM departments
+		    UNION ALL SELECT campus_id FROM reports UNION ALL SELECT campus_id FROM tickets
+		  ) AS scoped WHERE campus_id IS DISTINCT FROM (SELECT id FROM bangkhen)) AS other_records,
+		  (SELECT count(*) FROM reviewer_campuses rc JOIN users u ON u.id = rc.user_id
+		   WHERE u.username = 'legacy_reviewer' AND rc.campus_id = (SELECT id FROM bangkhen)) AS reviewer_memberships
+	`).Scan(&result).Error
+	if err != nil || result.Campuses != 4 || result.OtherRecords != 0 || result.ReviewerMemberships != 1 {
+		t.Fatalf("campus backfill = %+v, error = %v", result, err)
 	}
 }
 
@@ -210,7 +232,7 @@ func TestSeveritySnapshotConstraintsPostgres(t *testing.T) {
 		`, reviewerID).Error; err != nil {
 			return err
 		}
-		return db.DB(tx).Exec("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER'), (?, 'REPORTER')", reviewerID, reviewerID).Error
+		return db.DB(tx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER'), (?, 'REPORTER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", reviewerID, reviewerID).Error
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -31,10 +31,13 @@ import {
   updateAdminCategory,
   updateAdminDepartment,
   updateAdminLocation,
+  getPublicMasterData,
 } from "@/lib/api/masterdata";
 import { AdminRequestStatus } from "./AdminRequestStatus";
 import { AccountStatus, AdminCell, AdminTable, statusOptions } from "./AdminTable";
+import { isExclusiveAdmin, isCampusAdmin } from "@/lib/domain/permissions";
 import { Choice, labelOptions } from "@/components/shared/Controls";
+import { MasterCampusFilter } from "./MasterCampusFilter";
 import type { CampusLocation, CampusLocationType, Category } from "@/types/domain";
 import {
   type MasterAction,
@@ -75,7 +78,7 @@ function changedFields<T extends object>(input: T, previous: Partial<T>): Partia
   ) as Partial<T>;
 }
 
-function saveLive(action: MasterAction, previous?: Item) {
+function saveLive(action: MasterAction, previous?: Item, campusId?: string) {
   const { item } = action;
   const status = previous && item.isActive !== previous.isActive ? { isActive: item.isActive } : {};
   switch (action.collection) {
@@ -88,7 +91,7 @@ function saveLive(action: MasterAction, previous?: Item) {
     }
     case "departments": {
       const input = { name: item.name, responsibilityScope: action.item.responsibilityScope };
-      if (!previous) return createAdminDepartment(input);
+      if (!previous) return createAdminDepartment({ ...input, campusId });
       const patch = { ...changedFields(input, previous), ...status };
       if (Object.keys(patch).length) return updateAdminDepartment(item.id, patch);
       return;
@@ -96,7 +99,7 @@ function saveLive(action: MasterAction, previous?: Item) {
     case "locations": {
       const { name, type, lat, lng } = action.item;
       const input = { name, type, lat, lng };
-      if (!previous) return createAdminLocation(input);
+      if (!previous) return createAdminLocation({ ...input, campusId });
       const patch = { ...changedFields(input, previous), ...status };
       if (Object.keys(patch).length) return updateAdminLocation(item.id, patch);
     }
@@ -110,25 +113,21 @@ const collectionDescriptions = {
 };
 
 export function MasterDataScreen({ collection }: { collection: Collection }) {
-  const { session } = useLiveSession();
-  const admin = session.user;
-  const authorized =
-    session.status === "authenticated" &&
-    admin !== null &&
-    admin.isActive &&
-    admin.departmentId === null &&
-    admin.roles.length === 1 &&
-    admin.roles[0] === "ADMINISTRATOR";
+  const { authorized, global, campuses, campusId, setCampusId, filterCampus } =
+    useMasterCampus(collection);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [type, setType] = useState("all");
   const debouncedQuery = useDebouncedValue(query.trim());
-  const pager = usePagination(JSON.stringify([collection, debouncedQuery, status, type]));
+  const pager = usePagination(
+    JSON.stringify([collection, debouncedQuery, status, type, filterCampus]),
+  );
   const { requestedPage, size, setPage } = pager;
   const load = useCallback(
     async (signal: AbortSignal) => {
       const result = await listItems[collection](
         {
+          campusId: filterCampus,
           page: requestedPage,
           pageSize: size,
           q: debouncedQuery,
@@ -143,7 +142,7 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
       }
       return result;
     },
-    [collection, debouncedQuery, requestedPage, size, status, type, setPage],
+    [collection, debouncedQuery, requestedPage, size, status, type, setPage, filterCampus],
   );
   const request = useApiResource(load, authorized);
   const noun = nouns[collection];
@@ -160,7 +159,7 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
 
   const saveItem: SaveItem = async (action, previous) => {
     try {
-      const mutation = saveLive(action, previous);
+      const mutation = saveLive(action, previous, filterCampus);
       if (!mutation) return { ok: true };
       await mutation;
       request.reload();
@@ -177,7 +176,15 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
         description={collectionDescriptions[collection]}
         total={page?.controls.total}
       >
-        <ItemEditor collection={collection} saveItem={saveItem} disabled={stale} />
+        <ItemEditor
+          campus={
+            campuses.find((record) => record.id === filterCampus) ??
+            campuses.find((record) => record.code === "BKN")
+          }
+          collection={collection}
+          saveItem={saveItem}
+          disabled={stale}
+        />
       </AdminPageHeader>
       <MasterDataFilters
         noun={noun}
@@ -189,10 +196,12 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
         collection={collection}
         type={type}
       />
+      <MasterCampusFilter {...{ global, campuses, campusId, setCampusId }} />
       <AdminRequestStatus request={remote} retry={request.reload} hasData={!!page} />
       {page && (
         <MasterDataTable
           request={request}
+          campuses={campuses}
           noun={noun}
           page={page}
           collection={collection}
@@ -202,6 +211,20 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
       )}
     </>
   );
+}
+
+function useMasterCampus(collection: Collection) {
+  const { session } = useLiveSession();
+  const admin = session.user;
+  const global = isExclusiveAdmin(admin);
+  const scoped = isCampusAdmin(admin) && collection !== "categories";
+  const authorized = session.status === "authenticated" && (global || scoped);
+  const [campusId, setCampusId] = useState("");
+  const campusData = useApiResource(getPublicMasterData, authorized && collection !== "categories");
+  const campuses =
+    campusData.result.status === "ready" ? (campusData.result.value.campuses ?? []) : [];
+  const filterCampus = scoped ? (admin?.adminCampusId ?? undefined) : campusId || undefined;
+  return { authorized, global, campuses, campusId, setCampusId, filterCampus };
 }
 
 function MasterDataFilters({
@@ -264,6 +287,7 @@ function MasterDataFilters({
 }
 
 function MasterDataTable({
+  campuses,
   request,
   noun,
   page,
@@ -271,6 +295,7 @@ function MasterDataTable({
   saveItem,
   stale,
 }: {
+  campuses: ReturnType<typeof useMasterCampus>["campuses"];
   request: ReturnType<
     typeof useApiResource<
       PageResult<Category> | PageResult<AdminDepartment> | PageResult<CampusLocation>
@@ -322,6 +347,9 @@ function MasterDataTable({
               >
                 <div className="grid grid-cols-2 gap-2 md:inline-flex md:items-center">
                   <ItemEditor
+                    campus={campuses.find(
+                      (campus) => "campusId" in item && item.campusId === campus.id,
+                    )}
                     collection={collection}
                     item={item}
                     saveItem={saveItem}

@@ -130,6 +130,7 @@ const ticketURL = publicPath + "/tickets/" + ticket.ticketNumber;
 function fetchWith(
   handler: (path: string, options: RequestInit) => Response,
   auth: boolean | (() => boolean) = false,
+  campuses?: import("@/types/domain").Campus[],
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
@@ -140,11 +141,12 @@ function fetchWith(
             username: "viewer",
             roles: ["REPORTER"],
             isActive: true,
+            campusId: campuses?.[0]?.id,
           });
         return new Response(null, { status: 401 });
       })();
     if (path === publicPath + "/master-data")
-      return Response.json({ categories: [], departments: [], locations: [] });
+      return Response.json({ campuses, categories: [], departments: [], locations: [] });
     return handler(path, options);
   });
   vi.stubGlobal("fetch", fetch);
@@ -165,7 +167,7 @@ it("renders feed loading skeleton and full ticket card metadata on /feed", async
   fetchWith(() => pending.promise as unknown as Response);
   open(<PublicFeedScreen />);
   expect(screen.getByRole("heading", { name: "รายการปัญหาในมหาวิทยาลัย" })).toBeTruthy();
-  expect(screen.getByText("มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน")).toBeTruthy();
+  expect(screen.getByText("มหาวิทยาลัยเกษตรศาสตร์")).toBeTruthy();
   expect(screen.getByRole("link", { name: /แจ้งปัญหา/ }).getAttribute("href")).toBe("/reports/new");
   expect(screen.getByRole("status").textContent).toContain("กำลังโหลดรายการปัญหา");
   pending.resolve(Response.json({ items: [ticket], pagination }));
@@ -425,6 +427,65 @@ it("uses the server count when a signed-in viewer marks and unmarks the Ticket",
     "disabled",
     false,
   );
+});
+
+it("defaults a targeted report to the ticket campus and clears the pin and hint on a switch", async () => {
+  const home = {
+    id: "bkn",
+    code: "BKN",
+    nameTh: "วิทยาเขตบางเขน",
+    nameEn: "Bangkhen Campus",
+    centerLat: 13.8476,
+    centerLng: 100.5696,
+    minLat: 13.839,
+    maxLat: 13.858,
+    minLng: 100.557,
+    maxLng: 100.58,
+    defaultZoom: 15,
+    isActive: true,
+  };
+  const sriracha = {
+    ...home,
+    id: "src",
+    code: "SRC",
+    nameTh: "วิทยาเขตศรีราชา",
+    nameEn: "Sriracha Campus",
+    centerLat: 13.12089,
+    centerLng: 100.9194,
+    minLat: 13.1149,
+    maxLat: 13.1261,
+    minLng: 100.9172,
+    maxLng: 100.9237,
+  };
+  const fetch = fetchWith(
+    (path) => {
+      if (path === ticketURL)
+        return Response.json({
+          ...ticket,
+          campusId: sriracha.id,
+          location: { ...ticket.location, lat: sriracha.centerLat, lng: sriracha.centerLng },
+        });
+      return Response.json({ id: report.id });
+    },
+    true,
+    [home, sriracha],
+  );
+  open(<CreateReportScreen targetId={ticket.ticketNumber} />);
+  const campus = await screen.findByRole<HTMLSelectElement>("combobox", { name: "วิทยาเขต" });
+  expect(campus.value).toBe(sriracha.id);
+  expect(screen.getByText(/หากบันทึกฉบับร่าง/)).toBeTruthy();
+  fireEvent.change(campus, { target: { value: home.id } });
+  expect(screen.queryByText(/หากบันทึกฉบับร่าง/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "บันทึกฉบับร่าง" }));
+  await waitFor(() => {
+    const request = fetch.mock.calls.find(([path]) => path === "/api/v1/reports/drafts");
+    expect(JSON.parse(request?.[1].body as string)).toMatchObject({
+      campusId: home.id,
+      locationId: null,
+      lat: null,
+      lng: null,
+    });
+  });
 });
 
 it("submits the resolved live Ticket UUID as an advisory target", async () => {

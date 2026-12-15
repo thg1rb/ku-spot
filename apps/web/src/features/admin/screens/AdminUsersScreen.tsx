@@ -28,10 +28,37 @@ import {
 } from "@/lib/api/identity";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { AdminRequestStatus } from "../components/AdminRequestStatus";
+import { isCampusAdmin } from "@/lib/domain/permissions";
+import CampusAdminUsers from "./CampusAdminUsers";
 import type { Department, Role } from "@/types/domain";
 import { type SaveUser, UserDialog } from "./UserDialog";
 
 export default function AdminUsersScreen() {
+  const { session } = useLiveSession();
+  const user = session.user;
+  if (isCampusAdmin(user) && user?.adminCampusId) {
+    return <CampusAdminUsers campusId={user.adminCampusId} />;
+  }
+  return <GlobalAdminUsers />;
+}
+
+function userAccessChanges(person: Profile, changes: Parameters<SaveUser>[1]): UserUpdate {
+  const patch: UserUpdate = {
+    adminCampusId: changes.adminCampusId,
+    reviewerCampusIds: changes.reviewerCampusIds,
+  };
+  if (
+    changes.roles.length !== person.roles.length ||
+    changes.roles.some((value) => !person.roles.includes(value))
+  ) {
+    patch.roles = changes.roles;
+  }
+  if (changes.departmentId !== person.departmentId) patch.departmentId = changes.departmentId;
+  if (changes.isActive !== person.isActive) patch.isActive = changes.isActive;
+  return patch;
+}
+
+function GlobalAdminUsers() {
   const { session, refresh } = useLiveSession();
   const authorized = session.status === "authenticated";
   const [query, setQuery] = useState("");
@@ -75,16 +102,8 @@ export default function AdminUsersScreen() {
     : undefined;
 
   const save: SaveUser = async (person, changes) => {
-    const patch: UserUpdate = {};
-    if (
-      changes.roles.length !== person.roles.length ||
-      changes.roles.some((value) => !person.roles.includes(value))
-    ) {
-      patch.roles = changes.roles;
-    }
-    if (changes.departmentId !== person.departmentId) patch.departmentId = changes.departmentId;
-    if (changes.isActive !== person.isActive) patch.isActive = changes.isActive;
-    if (!Object.keys(patch).length) return { ok: true };
+    const patch = userAccessChanges(person, changes);
+    if (Object.values(patch).every((field) => field === undefined)) return { ok: true };
     try {
       await updateAdminUser(person.id, patch);
       if (person.id === session.user?.id) await refresh();

@@ -63,8 +63,9 @@ const (
 )
 
 type Visibility struct {
-	OwnerID string
-	Status  ReportStatus
+	CampusID string
+	OwnerID  string
+	Status   ReportStatus
 }
 
 // CanRead is a pure visibility predicate for report images. Callers distinguish
@@ -84,7 +85,7 @@ func CanRead(img ReportImage, parent Visibility, viewer *identity.User) bool {
 	case Draft, Cancelled:
 		return viewer.ID == parent.OwnerID
 	case PendingReview, Rejected:
-		return viewer.ID == parent.OwnerID || slices.Contains(viewer.Roles, identity.Reviewer)
+		return viewer.ID == parent.OwnerID || (parent.CampusID == "" && slices.Contains(viewer.Roles, identity.Reviewer) || viewer.CanReviewCampus(parent.CampusID))
 	default:
 		return false
 	}

@@ -11,10 +11,11 @@ import (
 type Role string
 
 const (
-	Reporter      Role = "REPORTER"
-	Reviewer      Role = "REVIEWER"
-	Staff         Role = "DEPARTMENT_STAFF"
-	Administrator Role = "ADMINISTRATOR"
+	Reporter            Role = "REPORTER"
+	Reviewer            Role = "REVIEWER"
+	Staff               Role = "DEPARTMENT_STAFF"
+	Administrator       Role = "ADMINISTRATOR"
+	CampusAdministrator Role = "CAMPUS_ADMINISTRATOR"
 )
 
 var (
@@ -30,6 +31,11 @@ var (
 )
 
 type User struct {
+	CampusID           *string
+	AdminCampusID      *string
+	DepartmentCampusID *string
+	ReviewerCampusIDs  []string
+
 	ID            string
 	Username      string
 	RealName      string
@@ -56,10 +62,29 @@ type ExternalIdentity struct {
 
 func ValidRole(role Role) bool {
 	switch role {
-	case Reporter, Reviewer, Staff, Administrator:
+	case Reporter, Reviewer, Staff, Administrator, CampusAdministrator:
 		return true
 	}
 	return false
+}
+
+func (u User) CanReviewCampus(campusID string) bool {
+	return u.IsActive && slices.Contains(u.Roles, Reviewer) && slices.Contains(u.ReviewerCampusIDs, campusID)
+}
+
+func (u User) IsAnyAdmin() bool {
+	return slices.Contains(u.Roles, Administrator) || slices.Contains(u.Roles, CampusAdministrator)
+}
+
+func (u User) IsCampusAdmin() bool {
+	return u.IsActive && len(u.Roles) == 1 && u.Roles[0] == CampusAdministrator && u.AdminCampusID != nil && u.DepartmentID == nil
+}
+
+func (u User) ManagedCampus() *string {
+	if u.IsCampusAdmin() {
+		return u.AdminCampusID
+	}
+	return nil
 }
 
 func (u User) IsExclusiveAdmin() bool {
@@ -67,7 +92,7 @@ func (u User) IsExclusiveAdmin() bool {
 }
 
 func ValidateAccess(roles []Role, departmentID *string) error {
-	if slices.Contains(roles, Administrator) && (len(roles) != 1 || departmentID != nil) {
+	if (slices.Contains(roles, Administrator) || slices.Contains(roles, CampusAdministrator)) && (len(roles) != 1 || departmentID != nil) {
 		return ErrExclusiveAdmin
 	}
 	if len(roles) == 0 {

@@ -1,3 +1,4 @@
+import type { Campus } from "@/types/domain";
 import { inCampus } from "@/lib/domain/validation";
 import type { Collection, Item } from "./MasterDataDialogs";
 
@@ -11,13 +12,14 @@ export function validateCoordinates(
   lat: string,
   lng: string,
   coordinates: { lat: number; lng: number },
+  campus?: Campus,
 ) {
   const hasCoordinates =
     lat.trim() !== "" &&
     lng.trim() !== "" &&
     Number.isFinite(coordinates.lat) &&
     Number.isFinite(coordinates.lng);
-  const point = hasCoordinates && inCampus(coordinates) ? coordinates : undefined;
+  const point = hasCoordinates && inCampus(coordinates, campus) ? coordinates : undefined;
 
   return { point, hasCoordinates };
 }

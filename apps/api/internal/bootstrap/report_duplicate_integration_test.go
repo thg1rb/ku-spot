@@ -95,7 +95,7 @@ func TestDuplicateReportDraftPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("UPDATE user_roles SET role='REVIEWER' WHERE user_id=?", reviewerID)
+	exec("WITH updated AS (UPDATE user_roles SET role='REVIEWER' WHERE user_id=? RETURNING user_id) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM updated", reviewerID)
 	const reports = "/api/v1/reports"
 	const duplicate = "/duplicate-draft"
 	locationID := uuid.NewString()

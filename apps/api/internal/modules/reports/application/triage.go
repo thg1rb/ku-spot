@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"log/slog"
 	"math"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -41,6 +42,7 @@ type TaxonomyCategory struct {
 }
 
 type TaxonomyDepartment struct {
+	CampusID            string
 	ID                  string
 	Name                string
 	ResponsibilityScope string
@@ -66,6 +68,7 @@ type AnalyzeImage struct {
 }
 
 type AnalyzeInput struct {
+	CampusName   string
 	Title        string
 	Description  string
 	LocationName *string
@@ -175,6 +178,9 @@ func (r *TriageRunner) AnalyzeRun(ctx context.Context, report domain.Report, run
 		}
 	}
 
+	departments = slices.DeleteFunc(slices.Clone(departments), func(dept TaxonomyDepartment) bool {
+		return report.CampusID != "" && report.CampusID != dept.CampusID
+	})
 	tasks := make([]string, 0, 5)
 	if len(categories) > 0 {
 		tasks = append(tasks, "classify")
@@ -187,7 +193,7 @@ func (r *TriageRunner) AnalyzeRun(ctx context.Context, report domain.Report, run
 
 	encodedImages := r.encodeReportImages(ctx, report.ID)
 
-	locationName := resolveLocationContext(ctx, report.Location.Name, report.Location.DetailNote, report.Location.Lat, report.Location.Lng, r.locations, r.geocoder)
+	locationName := resolveLocationContext(ctx, report.Location.Name, report.Location.DetailNote, report.Location.Lat, report.Location.Lng, r.locations, r.geocoder, report.CampusID, report.CampusName)
 	description := truncateRunes(report.Description, maxAnalyzeDescRunes)
 
 	// Normalize and bound taxonomy options to match apps/ai Pydantic validation limits.
@@ -195,6 +201,7 @@ func (r *TriageRunner) AnalyzeRun(ctx context.Context, report domain.Report, run
 	normalizedDepts, validDepartments := normalizeDepartments(departments)
 
 	output, err := r.analyzer.Analyze(ctx, AnalyzeInput{
+		CampusName:   report.CampusName,
 		Title:        report.Title,
 		Description:  description,
 		LocationName: locationName,
@@ -507,6 +514,7 @@ func resolveLocationContext(
 	lat, lng *float64,
 	locations LocationLookup,
 	geocoder ReverseGeocoder,
+	campusID, campusName string,
 ) *string {
 	if lat == nil || lng == nil {
 		return originalPinLocation(origName, origDetail)
@@ -519,6 +527,7 @@ func resolveLocationContext(
 			slog.Warn("load active locations for AI context", "error", apperror.Diagnostic(err))
 		}
 	}
+	points = slices.DeleteFunc(slices.Clone(points), func(point domain.CampusPoint) bool { return campusID != "" && campusID != point.CampusID })
 	nearest, dist, found := domain.NearestCampusLocation(*lat, *lng, points)
 	var nearestPtr *domain.CampusPoint
 	if found {
@@ -530,6 +539,8 @@ func resolveLocationContext(
 	if !hasResolvedPlace {
 		if name := originalPinLocation(origName, origDetail); name != nil {
 			resolved = *name
+		} else if campusName != "" {
+			resolved = campusName
 		} else if validOriginalLocation(origName) {
 			resolved = ""
 		}

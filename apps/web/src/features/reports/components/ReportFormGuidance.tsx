@@ -1,3 +1,4 @@
+import type { Campus } from "@/types/domain";
 import { AlertTriangle, CheckCircle2, Circle, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -45,8 +46,8 @@ export function ReportStep({
   );
 }
 
-export function ReportFormGuidance({ fields }: { fields: ReportFields }) {
-  const errors = reportErrors(fields);
+export function ReportFormGuidance({ fields, campus }: { fields: ReportFields; campus?: Campus }) {
+  const errors = reportErrors(fields, false, campus);
   const checklist = [
     { label: "หัวข้อและรายละเอียดปัญหา", ready: !errors.title && !errors.description },
     { label: "รูปภาพอย่างน้อย 1 ภาพ", ready: !errors.images, count: fields.images.length },

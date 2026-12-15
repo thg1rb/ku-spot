@@ -1,4 +1,5 @@
 "use client";
+import { useLiveSession } from "@/features/auth/LiveSession";
 
 import Link from "next/link";
 import { useCallback, useState, type ReactNode } from "react";
@@ -10,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { usePagination } from "@/hooks/usePagination";
+import { getPublicMasterData } from "@/lib/api/masterdata";
 import { listReviewerQueue, listReviewerTickets } from "@/lib/api/reviewer";
 import { useApiResource } from "@/lib/api/useApiResource";
 import type { AIAnalysisStatus, Severity, TicketStatus } from "@/types/domain";
@@ -45,9 +47,7 @@ function ReviewerQueueHeader({
             <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
               คิวตรวจสอบรายงาน
             </h1>
-            <p className="text-sm text-muted-foreground">
-              ศูนย์กลางการตรวจสอบ · มหาวิทยาลัยเกษตรศาสตร์ วิทยาเขตบางเขน
-            </p>
+            <p className="text-sm text-muted-foreground">ศูนย์กลางการตรวจสอบ · มหาวิทยาลัยเกษตรศาสตร์</p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             {tabs}
@@ -80,6 +80,7 @@ function ReviewerQueueHeader({
 }
 
 export function LiveReviewerQueue() {
+  const [campusId, setCampusId] = useState("");
   const {
     showTickets,
     ticketQuery,
@@ -101,7 +102,7 @@ export function LiveReviewerQueue() {
     ticketsPageData,
     ticketControls,
     counts,
-  } = useReviewerQueue();
+  } = useReviewerQueue(campusId);
 
   return (
     <PageFrame wide>
@@ -127,6 +128,7 @@ export function LiveReviewerQueue() {
             </Button>
           }
         />
+        <ReviewerCampusFilter value={campusId} onChange={setCampusId} />
         <QueueFilters
           {...{
             showTickets,
@@ -149,7 +151,7 @@ export function LiveReviewerQueue() {
   );
 }
 
-function useReviewerQueue() {
+function useReviewerQueue(campusId: string) {
   const [tab, setTab] = useState("pending");
   const [queueQuery, setQueueQuery] = useState("");
   const [ticketQuery, setTicketQuery] = useState("");
@@ -162,18 +164,19 @@ function useReviewerQueue() {
     requestedPage: queuePage,
     size: queueSize,
     controls: queueControls,
-  } = usePagination(JSON.stringify([reportSearch, ai]));
+  } = usePagination(JSON.stringify([reportSearch, ai, campusId]));
   const {
     requestedPage: ticketPage,
     size: ticketSize,
     controls: ticketControls,
-  } = usePagination(JSON.stringify([ticketSearch, status, severity]));
+  } = usePagination(JSON.stringify([ticketSearch, status, severity, campusId]));
   const showTickets = tab === "tickets";
   const queue = useApiResource(
     useCallback(
       (signal: AbortSignal) =>
         listReviewerQueue(
           {
+            campusId: campusId || undefined,
             q: reportSearch,
             page: queuePage,
             pageSize: queueSize,
@@ -181,7 +184,7 @@ function useReviewerQueue() {
           },
           signal,
         ),
-      [reportSearch, queuePage, queueSize, ai],
+      [reportSearch, queuePage, queueSize, ai, campusId],
     ),
   );
   const tickets = useApiResource(
@@ -189,6 +192,7 @@ function useReviewerQueue() {
       (signal: AbortSignal) =>
         listReviewerTickets(
           {
+            campusId: campusId || undefined,
             q: ticketSearch,
             page: ticketPage,
             pageSize: ticketSize,
@@ -197,7 +201,7 @@ function useReviewerQueue() {
           },
           signal,
         ),
-      [ticketSearch, ticketPage, ticketSize, status, severity],
+      [ticketSearch, ticketPage, ticketSize, status, severity, campusId],
     ),
     showTickets,
   );
@@ -299,5 +303,36 @@ function QueueFilters({
         </div>
       )}
     </ResultFilters>
+  );
+}
+
+function ReviewerCampusFilter({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (id: string) => void;
+}) {
+  const { session } = useLiveSession();
+  const ids = session.user?.reviewerCampusIds ?? [];
+  const master = useApiResource(getPublicMasterData, ids.length > 1);
+  if (ids.length < 2 || master.result.status !== "ready") return null;
+  const campuses = master.result.value.campuses?.filter((campus) => ids.includes(campus.id)) ?? [];
+  return (
+    <label className="grid max-w-sm gap-1 text-sm font-medium">
+      วิทยาเขตที่ตรวจสอบ
+      <select
+        className="min-h-11 rounded-md border bg-background px-3"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">ทุกวิทยาเขตที่ได้รับมอบหมาย</option>
+        {campuses.map((campus) => (
+          <option key={campus.id} value={campus.id}>
+            {campus.nameTh}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

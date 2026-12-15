@@ -7,3 +7,11 @@ export function isActiveTicket(status: unknown): status is ActiveTicketStatus {
 export function isExclusiveAdmin(user: Pick<User, "roles"> | null): boolean {
   return !!user && user.roles.includes("ADMINISTRATOR");
 }
+
+export function isCampusAdmin(user: Pick<User, "roles"> | null): boolean {
+  return !!user && user.roles.includes("CAMPUS_ADMINISTRATOR");
+}
+
+export function isAnyAdmin(user: Pick<User, "roles"> | null): boolean {
+  return isExclusiveAdmin(user) || isCampusAdmin(user);
+}

@@ -26,6 +26,7 @@ type category struct {
 }
 
 type department struct {
+	CampusID            string `json:"campusId"`
 	ID                  string `json:"id"`
 	Name                string `json:"name"`
 	ResponsibilityScope string `json:"responsibilityScope"`
@@ -38,6 +39,7 @@ type adminDepartment struct {
 }
 
 type location struct {
+	CampusID string              `json:"campusId"`
 	ID       string              `json:"id"`
 	Name     string              `json:"name"`
 	Type     domain.LocationType `json:"type"`
@@ -73,27 +75,34 @@ func (f categoryFields) apply(c *domain.Category) {
 }
 
 type departmentFields struct {
-	Name  field[string] `json:"name"`
-	Scope field[string] `json:"responsibilityScope"`
+	CampusID field[string] `json:"campusId"`
+	Name     field[string] `json:"name"`
+	Scope    field[string] `json:"responsibilityScope"`
 }
 
-func (f departmentFields) empty() bool { return f.Name.value == nil && f.Scope.value == nil }
+func (f departmentFields) empty() bool {
+	return f.CampusID.value == nil && f.Name.value == nil && f.Scope.value == nil
+}
 func (f departmentFields) apply(d *domain.Department) {
+	f.CampusID.apply(&d.CampusID)
 	f.Name.apply(&d.Name)
 	f.Scope.apply(&d.ResponsibilityScope)
 }
 
 type locationFields struct {
-	Name field[string]              `json:"name"`
-	Type field[domain.LocationType] `json:"type"`
-	Lat  field[float64]             `json:"lat"`
-	Lng  field[float64]             `json:"lng"`
+	CampusID field[string]              `json:"campusId"`
+	Name     field[string]              `json:"name"`
+	Type     field[domain.LocationType] `json:"type"`
+	Lat      field[float64]             `json:"lat"`
+	Lng      field[float64]             `json:"lng"`
 }
 
 func (f locationFields) empty() bool {
-	return f.Name.value == nil && f.Type.value == nil && f.Lat.value == nil && f.Lng.value == nil
+	return f.CampusID.value == nil && f.Name.value == nil && f.Type.value == nil &&
+		f.Lat.value == nil && f.Lng.value == nil
 }
 func (f locationFields) apply(l *domain.CampusLocation) {
+	f.CampusID.apply(&l.CampusID)
 	f.Name.apply(&l.Name)
 	f.Type.apply(&l.Type)
 	f.Lat.apply(&l.Lat)
@@ -139,26 +148,41 @@ type actorMiddleware interface {
 func Register(router fiber.Router, service *application.Service, auth actorMiddleware) {
 	asCategory := func(c domain.Category) category { return category(c) }
 	asDepartment := func(d domain.Department) department {
-		return department{ID: d.ID, Name: d.Name, ResponsibilityScope: d.ResponsibilityScope, IsActive: d.IsActive}
+		return department{ID: d.ID, CampusID: d.CampusID, Name: d.Name, ResponsibilityScope: d.ResponsibilityScope, IsActive: d.IsActive}
 	}
 	asLocation := func(l domain.CampusLocation) location { return location(l) }
 	router.Get("/campus/master-data", auth.OptionalAuth, identity.RequireAuth, func(c fiber.Ctx) error {
-		result, err := service.GetPublicMasterData(c.Context())
+		campusID := c.Query("campusId")
+		if campusID != "" {
+			id, err := uuid.Parse(campusID)
+			if err != nil {
+				return apperror.Invalid
+			}
+			campusID = id.String()
+		}
+		result, err := service.GetPublicMasterData(c.Context(), campusID)
 		if err != nil {
 			return err
 		}
 		return c.JSON(struct {
+			Campuses    []campus     `json:"campuses"`
 			Categories  []category   `json:"categories"`
 			Departments []department `json:"departments"`
 			Locations   []location   `json:"locations"`
-		}{project(result.Categories, asCategory), project(result.Departments, asDepartment), project(result.Locations, asLocation)})
+		}{project(result.Campuses, asCampus), project(result.Categories, asCategory), project(result.Departments, asDepartment), project(result.Locations, asLocation)})
 	})
 	admin := router.Group("/admin")
+	registerResource(admin, "/campuses", auth, operations[domain.Campus]{service.ListCampuses, service.CreateCampus, service.UpdateCampus},
+		decodeCampusCreate, decode[campusPatch], func(c *domain.Campus) *bool { return &c.IsActive }, asCampus, asCampus)
 	registerResource(admin, "/categories", auth, operations[domain.Category]{service.ListCategories, service.CreateCategory, service.UpdateCategory}, func(c fiber.Ctx) (categoryFields, error) {
 		return decode[categoryFields](c)
 	}, decode[categoryPatch], func(c *domain.Category) *bool { return &c.IsActive }, asCategory, asCategory)
 	registerResource(admin, "/departments", auth, operations[domain.Department]{service.ListDepartments, service.CreateDepartment, service.UpdateDepartment}, func(c fiber.Ctx) (departmentFields, error) {
-		return decode[departmentFields](c)
+		input, err := decode[departmentFields](c)
+		if err == nil {
+			err = normalizeCampusID(input.CampusID)
+		}
+		return input, err
 	}, decode[departmentPatch], func(d *domain.Department) *bool { return &d.IsActive }, func(d domain.Department) adminDepartment {
 		return adminDepartment{asDepartment(d), d.StaffUsernames}
 	}, asDepartment)
@@ -166,6 +190,9 @@ func Register(router fiber.Router, service *application.Service, auth actorMiddl
 		input, err := decode[locationFields](c)
 		if err == nil && (input.Lat.value == nil || input.Lng.value == nil) {
 			err = apperror.New(422, "VALIDATION_ERROR", "Latitude and longitude are required.")
+		}
+		if err == nil {
+			err = normalizeCampusID(input.CampusID)
 		}
 		return input, err
 	}, decode[locationPatch], func(l *domain.CampusLocation) *bool { return &l.IsActive }, asLocation, asLocation)
@@ -201,9 +228,13 @@ func registerResource[T any, F fields[T], P patchFields[T], Row, DTO any](
 	router fiber.Router, path string, auth actorMiddleware, resource operations[T],
 	createInput func(fiber.Ctx) (F, error), patchInput func(fiber.Ctx) (P, error), active func(*T) *bool, listDTO func(T) Row, writeDTO func(T) DTO,
 ) {
-	router.Get(path, auth.OptionalAuth, identity.RequireExclusiveAdmin, listResource(path, resource, listDTO))
-	router.Post(path, auth.CheckWriteOrigin, auth.OptionalAuth, identity.RequireExclusiveAdmin, createResource(resource, createInput, writeDTO))
-	router.Patch(path+"/:id", auth.CheckWriteOrigin, auth.OptionalAuth, identity.RequireExclusiveAdmin, patchResource(resource, patchInput, active, writeDTO))
+	guard := identity.RequireExclusiveAdmin
+	if path == "/locations" || path == "/departments" {
+		guard = requireMasterDataAdmin
+	}
+	router.Get(path, auth.OptionalAuth, guard, listResource(path, resource, listDTO))
+	router.Post(path, auth.CheckWriteOrigin, auth.OptionalAuth, guard, createResource(resource, createInput, writeDTO))
+	router.Patch(path+"/:id", auth.CheckWriteOrigin, auth.OptionalAuth, guard, patchResource(resource, patchInput, active, writeDTO))
 }
 
 func listResource[T, Row any](path string, resource operations[T], listDTO func(T) Row) fiber.Handler {
@@ -268,8 +299,38 @@ func patchResource[T any, P patchFields[T], DTO any](resource operations[T], pat
 	}
 }
 
+func requireMasterDataAdmin(c fiber.Ctx) error {
+	actor, ok := identity.Actor(c)
+	if !ok {
+		return apperror.Unauthenticated
+	}
+	if !actor.IsExclusiveAdmin() && !actor.IsCampusAdmin() {
+		return apperror.Forbidden
+	}
+	return c.Next()
+}
+
+func normalizeCampusID(f field[string]) error {
+	if f.value == nil {
+		return nil
+	}
+	id, err := uuid.Parse(*f.value)
+	if err != nil || id == uuid.Nil {
+		return apperror.Invalid
+	}
+	*f.value = id.String()
+	return nil
+}
+
 func parseFilter(c fiber.Ctx, locations bool) (application.Filter, error) {
 	result := application.Filter{Search: strings.TrimSpace(c.Query("q"))}
+	if raw := c.Query("campusId"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil || id == uuid.Nil {
+			return result, apperror.Invalid
+		}
+		result.CampusID = id.String()
+	}
 	if strings.ContainsRune(result.Search, 0) {
 		return result, apperror.Invalid
 	}
@@ -299,7 +360,9 @@ func mapError(err error) error {
 	case errors.Is(err, domain.ErrCoordinatesOutOfBounds):
 		return apperror.New(422, "COORDINATES_OUT_OF_BOUNDS", err.Error())
 	case errors.Is(err, domain.ErrNameRequired), errors.Is(err, domain.ErrNameTooLong), errors.Is(err, domain.ErrNameControl),
-		errors.Is(err, domain.ErrLocationType), errors.Is(err, domain.ErrDetails):
+		errors.Is(err, domain.ErrLocationType), errors.Is(err, domain.ErrDetails),
+		errors.Is(err, domain.ErrCampusRequired), errors.Is(err, domain.ErrCampusUnavailable),
+		errors.Is(err, domain.ErrCampusCode), errors.Is(err, domain.ErrCampusZoom), errors.Is(err, domain.ErrCampusBounds):
 		return apperror.New(422, "VALIDATION_ERROR", err.Error())
 	default:
 		return err

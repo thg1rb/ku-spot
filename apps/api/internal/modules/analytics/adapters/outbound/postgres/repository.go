@@ -82,15 +82,15 @@ func (r Repository) Admin(ctx context.Context, days int, f domain.Filter) (json.
 	query := `WITH filters AS (
   SELECT CASE WHEN CAST(? AS integer)=0 THEN '-infinity'::timestamptz
     ELSE now() - CAST(? AS integer) * interval '24 hours' END AS cutoff,
-   CAST(? AS text) AS period, lower(CAST(? AS text)) AS department_q
+   CAST(? AS text) AS period, lower(CAST(? AS text)) AS department_q, NULLIF(?, '')::uuid AS campus_id
  ), scoped_tickets AS (
-  SELECT t.* FROM tickets t CROSS JOIN filters f WHERE t.confirmed_at >= f.cutoff
+  SELECT t.* FROM tickets t CROSS JOIN filters f WHERE t.confirmed_at >= f.cutoff AND (f.campus_id IS NULL OR t.campus_id=f.campus_id)
  )` + metrics + `,
  decided AS (
   SELECT submitted_at,reviewed_at FROM confirmed_reports
   UNION ALL
   SELECT submitted_at,reviewed_at FROM reports CROSS JOIN filters
-   WHERE status='REJECTED' AND reviewed_at >= cutoff
+   WHERE status='REJECTED' AND reviewed_at >= cutoff AND (filters.campus_id IS NULL OR reports.campus_id=filters.campus_id)
  ),
  first_reports AS (SELECT ticket_id,min(submitted_at) AS first_submit FROM confirmed_reports GROUP BY ticket_id),
  report_counts AS (SELECT ticket_id,count(*) AS count FROM confirmed_reports GROUP BY ticket_id),
@@ -105,7 +105,8 @@ func (r Repository) Admin(ctx context.Context, days int, f domain.Filter) (json.
   LEFT JOIN ticket_department_assignments a ON a.department_id=d.id
   LEFT JOIN scoped_tickets t ON t.id=a.ticket_id
   LEFT JOIN report_counts p ON p.ticket_id=t.id LEFT JOIN feedback_counts f ON f.ticket_id=t.id
-  WHERE strpos(lower(d.name),params.department_q)>0 OR strpos(lower(d.responsibility_scope),params.department_q)>0
+  WHERE (params.campus_id IS NULL OR d.campus_id=params.campus_id)
+  AND (strpos(lower(d.name),params.department_q)>0 OR strpos(lower(d.responsibility_scope),params.department_q)>0)
   GROUP BY d.id,d.name
  ),
  category_rows AS (
@@ -118,11 +119,18 @@ func (r Repository) Admin(ctx context.Context, days int, f domain.Filter) (json.
  ),
  location_rows AS (
   SELECT l.id::text,l.name,COALESCE(p.reports,0) AS reports
-   FROM campus_locations l LEFT JOIN report_locations p ON p.location_id=l.id
+   FROM campus_locations l CROSS JOIN filters f LEFT JOIN report_locations p ON p.location_id=l.id
+   WHERE f.campus_id IS NULL OR l.campus_id=f.campus_id
   UNION ALL
   SELECT 'unlisted','จุดปักหมุดอื่นในวิทยาเขต',COALESCE((SELECT reports FROM report_locations WHERE location_id IS NULL),0)
  )
  SELECT jsonb_build_object(
+  'campuses',COALESCE((SELECT jsonb_agg(jsonb_build_object(
+    'campusId',c.id,'name',c.name_th,
+    'ticketCount',(SELECT count(*) FROM scoped_tickets t WHERE t.campus_id=c.id),
+    'reportCount',(SELECT count(*) FROM confirmed_reports r WHERE r.campus_id=c.id),
+    'affectedUserCount',(SELECT count(*) FROM ticket_affected_users a JOIN scoped_tickets t ON t.id=a.ticket_id WHERE t.campus_id=c.id)
+  ) ORDER BY c.name_th,c.id) FROM campuses c WHERE filters.campus_id IS NULL OR filters.campus_id=c.id), '[]'::jsonb),
   'period',filters.period,'summary',summary.value,'satisfaction',satisfaction.value,
   'timeMetrics',jsonb_build_object(
    'avgReviewTimeMs',(SELECT avg(extract(epoch FROM reviewed_at-submitted_at)*1000) FROM decided),
@@ -145,9 +153,9 @@ func (r Repository) Admin(ctx context.Context, days int, f domain.Filter) (json.
   'retention',(SELECT jsonb_build_object(
    'expiredDraftCount',count(*) FILTER (WHERE status='DRAFT' AND created_at<=now()-interval '30 days'),
    'expiredCancelledCount',count(*) FILTER (WHERE status='CANCELLED' AND cancelled_at<=now()-interval '30 days')
-  ) FROM reports WHERE status IN ('DRAFT','CANCELLED'))
+  ) FROM reports WHERE status IN ('DRAFT','CANCELLED') AND (filters.campus_id IS NULL OR reports.campus_id=filters.campus_id))
  ) FROM filters CROSS JOIN summary CROSS JOIN satisfaction CROSS JOIN ticket_metrics`
-	return r.query(ctx, query, days, days, f.Period, f.DepartmentQ)
+	return r.query(ctx, query, days, days, f.Period, f.DepartmentQ, f.CampusID)
 }
 
 func (r Repository) query(ctx context.Context, query string, args ...any) (json.RawMessage, error) {
