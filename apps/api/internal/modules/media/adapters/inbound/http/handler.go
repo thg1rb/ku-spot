@@ -151,6 +151,8 @@ func mapError(err error) error {
 	case errors.Is(err, domain.ErrInvalidMediaFormat), errors.Is(err, domain.ErrImageCorrupt),
 		errors.Is(err, domain.ErrImageDimensionsExceeded):
 		return invalidFormat
+	case errors.Is(err, domain.ErrUnauthenticated):
+		return apperror.Unauthenticated
 	case errors.Is(err, domain.ErrNotFound), errors.Is(err, domain.ErrForbidden):
 		return apperror.NotFound
 	case errors.Is(err, application.ErrAdminOperational):

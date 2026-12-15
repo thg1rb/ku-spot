@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/media/domain"
-	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
 )
 
 type ActivityImage struct {
@@ -46,7 +45,7 @@ func ActivityPreviewURL(id string) string { return "/api/v1/media/activity-image
 
 func (s *ActivityService) StageActivityImage(ctx context.Context, actor identity.User, name string, data []byte) (domain.ReportImage, error) {
 	if !actor.IsActive || actor.ID == "" {
-		return domain.ReportImage{}, apperror.Unauthenticated
+		return domain.ReportImage{}, domain.ErrUnauthenticated
 	}
 	if slices.Contains(actor.Roles, identity.Administrator) {
 		return domain.ReportImage{}, ErrAdminOperational
@@ -59,7 +58,7 @@ func (s *ActivityService) StageActivityImage(ctx context.Context, actor identity
 
 func (s *ActivityService) GetActivityImage(ctx context.Context, viewer *identity.User, id string) (ImageContent, error) {
 	if viewer == nil || !viewer.IsActive {
-		return ImageContent{}, domain.ErrNotFound
+		return ImageContent{}, domain.ErrUnauthenticated
 	}
 	image, err := s.repo.ActivityByID(ctx, id)
 	if err != nil {

@@ -342,7 +342,11 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	actionRes.want(t, 201, imageID)
 	actionActivityID := reviewJSON[struct{ Activity struct{ ID string } }](t, actionRes).Activity.ID
 	bindAction(imageID).want(t, 422, "VALIDATION_ERROR")
-	for _, route := range []string{images + "/" + imageID, api + "/media/report-images/" + uuid.NewString()} {
+	if err := objects.Put(ctx, "reports/"+reportImgID+".jpg", "image/jpeg", encoded.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	reportImgRoute := api + "/media/report-images/" + reportImgID
+	for _, route := range []string{images + "/" + imageID, reportImgRoute} {
 		for _, cookie := range deniedSessions {
 			send(t, app, "GET", route, "", cookie...).want(t, 401, "UNAUTHENTICATED")
 		}
@@ -351,6 +355,13 @@ func TestDepartmentPublicPostgres(t *testing.T) {
 	res.want(t, 200, "")
 	if bytes.Contains(res.body, []byte("Exif")) || res.Header.Get("Cache-Control") != "private, no-store" || res.Header.Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatal("incorrect public image response")
+	}
+	for _, reader := range []string{"admin", "outsider"} {
+		reportImgRes := send(t, app, "GET", reportImgRoute, "", cookies[reader])
+		reportImgRes.want(t, 200, "")
+		if reportImgRes.Header.Get("Cache-Control") != "private, no-store" || reportImgRes.Header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("incorrect confirmed report image headers for %s: %v", reader, reportImgRes.Header)
+		}
 	}
 	var expiredKey string
 	if err := db.DB(ctx).Table("activity_evidence_images").Select("storage_key").Where("id=?", expiredID).Scan(&expiredKey).Error; err != nil {
