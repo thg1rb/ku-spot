@@ -5,6 +5,7 @@ import (
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
 	"time"
 
+	"github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/application"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/domain"
 	tickets "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
@@ -52,8 +53,24 @@ func (row messageRow) message() domain.Message {
 }
 
 func (r Repository) List(ctx context.Context, id string) ([]domain.Message, error) {
+	return r.list(ctx, " WHERE m.ticket_id=?", id)
+}
+
+func (r Repository) ListAfter(ctx context.Context, id, afterID string) ([]domain.Message, error) {
+	var cursor struct{ CreatedAt time.Time }
+	result := r.DB(ctx).Raw("SELECT created_at FROM thread_messages WHERE ticket_id=? AND id=?", id, afterID).Scan(&cursor)
+	if result.Error != nil {
+		return nil, result.Error
+	}
+	if result.RowsAffected == 0 {
+		return nil, application.ErrUnknownCursor
+	}
+	return r.list(ctx, " WHERE m.ticket_id=? AND (m.created_at,m.id)>(?,?)", id, cursor.CreatedAt, afterID)
+}
+
+func (r Repository) list(ctx context.Context, where string, args ...any) ([]domain.Message, error) {
 	rows := []messageRow{}
-	if err := r.DB(ctx).Raw(projection+" WHERE m.ticket_id=? ORDER BY m.created_at,m.id", id).Scan(&rows).Error; err != nil {
+	if err := r.DB(ctx).Raw(projection+where+" ORDER BY m.created_at,m.id", args...).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	messages := make([]domain.Message, 0, len(rows))

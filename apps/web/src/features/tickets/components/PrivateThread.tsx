@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-import { useCallback, useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { LockKeyhole, MessageCircle } from "lucide-react";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -13,8 +13,8 @@ import { roleLabels } from "@/features/auth/roleLabels";
 import { formatThaiDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/lib/api/client";
-import { getTicketThread, postThreadMessage, type PrivateMessage } from "@/lib/api/threads";
-import { useApiResource } from "@/lib/api/useApiResource";
+import { postThreadMessage, type PrivateMessage } from "@/lib/api/threads";
+import { useLiveThread } from "./useLiveThread";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import type { TicketStatus } from "@/types/domain";
 
@@ -26,40 +26,76 @@ const threadTones = {
 
 function ThreadMessages({ messages, userId }: { messages: PrivateMessage[]; userId: string }) {
   const viewportRef = useRef<HTMLDivElement>(null);
-  const previousLastId = useRef<string | undefined>(undefined);
-  const lastId = messages.at(-1)?.id;
+  const nearBottom = useRef(true);
+  const displayedIds = useRef(new Set<string>());
+  const [unread, setUnread] = useState(false);
+
+  function scrollToBottom(smooth: boolean) {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    viewport.scrollTo?.({
+      top: viewport.scrollHeight,
+      behavior: smooth && !reduceMotion ? "smooth" : "instant",
+    });
+    setUnread(false);
+  }
 
   useEffect(() => {
-    const viewport = viewportRef.current;
-    if (!viewport || !lastId || lastId === previousLastId.current) return;
-    const smooth =
-      previousLastId.current && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    viewport.scrollTo?.({ top: viewport.scrollHeight, behavior: smooth ? "smooth" : "instant" });
-    previousLastId.current = lastId;
-  }, [lastId]);
+    const previous = displayedIds.current;
+    const added = messages.filter(({ id }) => !previous.has(id));
+    displayedIds.current = new Set(messages.map(({ id }) => id));
+    if (added.length === 0) return;
+    const initial = previous.size === 0;
+    const sentByViewer = added.some(
+      (message) => message.messageType === "USER_MESSAGE" && message.authorId === userId,
+    );
+    if (initial || nearBottom.current || sentByViewer) scrollToBottom(!initial);
+    else setUnread(true);
+  }, [messages, userId]);
 
   return (
-    <div
-      ref={viewportRef}
-      role="log"
-      aria-label="ข้อความในการสนทนา"
-      aria-live="polite"
-      tabIndex={0}
-      className="max-h-[420px] min-h-24 min-w-0 overflow-y-auto overscroll-contain bg-muted/15 px-4 py-4 focus-visible:-outline-offset-2 sm:px-5"
-    >
-      {messages.length === 0 ? (
-        <p className="py-6 text-center text-sm text-muted-foreground">ยังไม่มีข้อความในบทสนทนา</p>
-      ) : (
-        <ol className="grid gap-3.5">
-          {messages.map((message, index) => (
-            <ThreadEntry
-              key={message.id}
-              message={message}
-              previous={messages[index - 1]}
-              userId={userId}
-            />
-          ))}
-        </ol>
+    <div className="relative min-w-0">
+      <div
+        ref={viewportRef}
+        role="log"
+        aria-label="ข้อความในการสนทนา"
+        aria-live="polite"
+        tabIndex={0}
+        onScroll={({ currentTarget }) => {
+          nearBottom.current =
+            currentTarget.scrollHeight - currentTarget.scrollTop - currentTarget.clientHeight <= 80;
+          if (nearBottom.current) setUnread(false);
+        }}
+        className="max-h-[420px] min-h-24 min-w-0 overflow-y-auto overscroll-contain bg-muted/15 px-4 py-4 focus-visible:-outline-offset-2 sm:px-5"
+      >
+        {messages.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted-foreground">ยังไม่มีข้อความในบทสนทนา</p>
+        ) : (
+          <ol className="grid gap-3.5">
+            {messages.map((message, index) => (
+              <ThreadEntry
+                key={message.id}
+                message={message}
+                previous={messages[index - 1]}
+                userId={userId}
+              />
+            ))}
+          </ol>
+        )}
+      </div>
+      {unread && (
+        <Button
+          type="button"
+          variant="outline"
+          className="absolute right-4 bottom-3 min-h-11"
+          onClick={() => {
+            viewportRef.current?.focus({ preventScroll: true });
+            scrollToBottom(true);
+          }}
+        >
+          มีข้อความใหม่ ↓
+        </Button>
       )}
     </div>
   );
@@ -201,9 +237,11 @@ function OtherThreadMessage({ message, grouped, gallery, timestamp }: ThreadMess
 export function LivePrivateThread({
   ticketId,
   status,
+  onTicketStateChange,
 }: {
   ticketId: string;
   status: TicketStatus;
+  onTicketStateChange?: () => void;
 }) {
   const { session } = useLiveSession();
   if (
@@ -216,16 +254,25 @@ export function LivePrivateThread({
       key={`${ticketId}:${session.user.id}:${status}`}
       ticketId={ticketId}
       userId={session.user.id}
+      onTicketStateChange={onTicketStateChange}
     />
   );
 }
 
-function LiveThreadResource({ ticketId, userId }: { ticketId: string; userId: string }) {
-  const load = useCallback((signal: AbortSignal) => getTicketThread(ticketId, signal), [ticketId]);
-  const { result, reload, previousValue } = useApiResource(load);
-  if (result.status === "error") {
-    const error = result.error;
-    if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return null;
+function LiveThreadResource({
+  ticketId,
+  userId,
+  onTicketStateChange,
+}: {
+  ticketId: string;
+  userId: string;
+  onTicketStateChange?: () => void;
+}) {
+  const { thread, connection, error, reload, append } = useLiveThread(
+    ticketId,
+    onTicketStateChange,
+  );
+  if (error) {
     return (
       <div className="grid gap-2">
         <ErrorNotice message="ไม่สามารถโหลดบทสนทนาได้" />
@@ -235,21 +282,23 @@ function LiveThreadResource({ ticketId, userId }: { ticketId: string; userId: st
       </div>
     );
   }
-  const thread = result.status === "ready" ? result.value : previousValue;
   if (!thread?.canView) return null;
   return (
     <ThreadPanel
       userId={userId}
       ticketId={ticketId}
       messages={thread.messages}
+      connection={connection}
       onSend={
         thread.canPost
           ? async (input) => {
               try {
-                await postThreadMessage(ticketId, input);
-                reload();
+                append(await postThreadMessage(ticketId, input));
               } catch (error) {
-                if (error instanceof ApiError && [401, 403, 409].includes(error.status)) reload();
+                if (error instanceof ApiError && [401, 403, 404, 409].includes(error.status)) {
+                  reload();
+                  onTicketStateChange?.();
+                }
                 return "ส่งข้อความไม่ได้ กรุณาตรวจสอบสิทธิ์และสถานะเรื่อง แล้วลองอีกครั้ง";
               }
             }
@@ -259,15 +308,23 @@ function LiveThreadResource({ ticketId, userId }: { ticketId: string; userId: st
   );
 }
 
+const connectionLabels = {
+  live: "สด",
+  reconnecting: "กำลังเชื่อมต่อใหม่…",
+  polling: "อัปเดตเป็นระยะ",
+};
+
 function ThreadPanel({
   userId,
   ticketId,
   messages,
+  connection,
   onSend,
 }: {
   userId: string;
   messages: PrivateMessage[];
   ticketId: string;
+  connection: ReturnType<typeof useLiveThread>["connection"];
   onSend?: SendMessage;
 }) {
   const headingId = useId();
@@ -290,6 +347,11 @@ function ThreadPanel({
               <LockKeyhole className="size-3.5 shrink-0" aria-hidden="true" />
             )}
             {canPost ? "เปิดสนทนา · รอข้อมูลเพิ่มเติม" : "ประวัติการสนทนา · อ่านอย่างเดียว"}
+            {canPost && (
+              <span role="status" className="text-muted-foreground">
+                · {connectionLabels[connection]}
+              </span>
+            )}
           </span>
         </div>
         <p className="border-b border-border/70 bg-muted/20 px-4 py-2 text-xs leading-relaxed text-muted-foreground sm:px-5">

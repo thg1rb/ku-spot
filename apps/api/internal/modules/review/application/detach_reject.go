@@ -69,6 +69,7 @@ func (s *Service) DetachAndReject(
 		return DetachRejectResult{}, err
 	}
 
+	s.publishThreadChanges(ticketID)
 	if result.TicketVoided {
 		if len(objectKeys) > 0 && s.objectDeleter != nil {
 			s.objectDeleter.DeleteObjects(ctx, objectKeys)

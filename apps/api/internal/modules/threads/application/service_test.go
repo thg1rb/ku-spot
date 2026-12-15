@@ -102,3 +102,50 @@ func TestWriteThreadWithoutImageService(t *testing.T) {
 		t.Fatalf("failed post inserted a message: got %d messages, want 2", len(store.messages))
 	}
 }
+
+type commitThreadStore struct {
+	*threadStore
+	commitErr error
+	committed bool
+}
+
+func (s *commitThreadStore) WithTx(ctx context.Context, run func(context.Context) error) error {
+	if err := run(ctx); err != nil {
+		return err
+	}
+	s.committed = s.commitErr == nil
+	return s.commitErr
+}
+
+type publisherFunc func(string)
+
+func (p publisherFunc) Publish(ticketID string) { p(ticketID) }
+
+func TestPostPublishesAfterSuccessfulCommit(t *testing.T) {
+	rollback := errors.New("transaction commit failed")
+	for _, tc := range []struct {
+		name     string
+		err      error
+		expected int
+	}{{"commit", nil, 1}, {"rollback", rollback, 0}} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &commitThreadStore{
+				threadStore: &threadStore{current: ticket.Ticket{Status: ticket.WaitingInformation}},
+				commitErr:   tc.err,
+			}
+			published := 0
+			service := application.Service{Store: store, Audit: threadEvents{}, Now: time.Now}
+			service.Live = publisherFunc(func(id string) {
+				if id != "ticket" || !store.committed {
+					t.Fatalf("published before commit: %q", id)
+				}
+				published++
+			})
+			actor := identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{identity.Reviewer}}
+			_, err := service.PostMessage(t.Context(), "ticket", actor, "More context", nil)
+			if !errors.Is(err, tc.err) || published != tc.expected {
+				t.Fatalf("err=%v, published=%d", err, published)
+			}
+		})
+	}
+}

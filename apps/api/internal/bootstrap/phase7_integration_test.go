@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -37,6 +38,7 @@ import (
 	notification "github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/modules/notifications/templates"
 	threadsHTTP "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/adapters/inbound/http"
+	threadMemory "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/adapters/outbound/memory"
 	threadsDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/adapters/outbound/postgres"
 	threads "github.com/thg1rb/ku-spot/apps/api/internal/modules/threads/application"
 	ticketDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/adapters/outbound/postgres"
@@ -99,13 +101,16 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	api := app.Group("/api/v1")
 	threadNotifications := &observedThreadNotifications{Service: notify}
 	threadRepo := threadsDB.Repository{Repository: repo, Connection: db}
-	threadService := threads.Service{Store: threadRepo, Audit: audit, Notifications: threadNotifications, Now: clock}
+	hub := threadMemory.NewHub()
+	threadService := threads.Service{Live: hub, Store: threadRepo, Audit: audit, Notifications: threadNotifications, Now: clock}
 	images := media.NewThreadImages(mediaDB.ThreadRepository{Connection: db}, objects, &threadService, clock)
 	threadService.Images = images
 	purger := threads.NewPurger(threadRepo, images, audit)
 	purger.SetBaseContext(ctx)
 	tickets.SetThreadHooks(&threadService, purger)
 	threadsHTTP.Register(api, threadService, auth)
+	threadsHTTP.RegisterEvents(api, threads.LiveReader{Thread: threadService, Cursors: threadRepo}, hub, auth)
+	tickets.SetThreadPublisher(hub.Publish)
 	mediaHTTP.RegisterThread(api, images, auth)
 	feedbackHTTP.Register(api, feedbackService, auth)
 	analyticsHTTP.Register(api, analytics.Service{Store: analyticsDB.Repository{DB: db}}, auth)
@@ -164,6 +169,7 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	public := "/api/v1/public/tickets/TKT-2026-00001"
 	thread := path + "/thread"
 	body := `{"body":"PRIVATE_QUESTION"}`
+	testLiveAdmission(t, app, thread, cookies)
 	send(t, app, "GET", thread, "").want(t, 401, "UNAUTHENTICATED")
 	for _, name := range []string{"admin", "outsider", "affected", "inactive"} {
 		send(t, app, "GET", thread, "", cookies[name]).want(t, 403, "THREAD_ACCESS_DENIED")
@@ -219,7 +225,26 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 	send(t, app, "GET", mediaPath, "").want(t, 404, "NOT_FOUND")
 	send(t, app, "POST", thread+"/messages", "{}", cookies["reporter"]).want(t, 422, "VALIDATION_ERROR")
 	send(t, app, "POST", thread+"/messages", fmt.Sprintf(`{"imageIds":[%q]}`, imageID), cookies["staff"]).want(t, 422, "VALIDATION_ERROR")
+	address := liveListener(t, app, hub.Close)
+	var lastID string
+	if err := db.DB(ctx).Raw("SELECT id FROM thread_messages WHERE ticket_id=? ORDER BY created_at DESC,id DESC LIMIT 1", id).Scan(&lastID).Error; err != nil {
+		t.Fatal(err)
+	}
+	stream := openLive(ctx, t, address+thread+"/events?afterId=ignored", cookies["reviewer"], lastID)
+	testLiveLimit(t, app, address, thread, lastID, cookies["reviewer"])
+	unknown := openLive(ctx, t, address+thread+"/events", cookies["reporter"], uuid.NewString())
+	wantLiveTerminal(t, unknown, "event: resync")
 	send(t, app, "POST", thread+"/messages", fmt.Sprintf(`{"imageIds":[%q]}`, imageID), cookies["reporter"]).want(t, 201, "USER_MESSAGE")
+	frame := liveFrame(t, stream)
+	if !strings.Contains(frame, "event: message.created") || !strings.Contains(frame, imageID) ||
+		strings.Contains(frame, "email") || strings.Contains(frame, "realName") || strings.Contains(frame, "storageKey") {
+		t.Fatalf("unexpected private message frame: %s", frame)
+	}
+	replay := openLive(ctx, t, address+thread+"/events?afterId="+lastID, cookies["reporter"], "")
+	if caughtUp := liveFrame(t, replay); caughtUp != frame {
+		t.Fatalf("unexpected catch-up frame: %s", caughtUp)
+	}
+
 	for _, name := range []string{"admin", "outsider", "affected"} {
 		send(t, app, "GET", mediaPath, "", cookies[name]).want(t, 404, "NOT_FOUND")
 	}
@@ -259,6 +284,18 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	send(t, app, "POST", path+"/resume", "", cookies["staff"]).want(t, 200, "IN_PROGRESS")
+	for _, subscriber := range []*bufio.Reader{stream, replay} {
+		frame := liveFrame(t, subscriber)
+		if strings.Contains(frame, "Extra context") {
+			frame = liveFrame(t, subscriber)
+		}
+		if !strings.Contains(frame, "event: thread.state_changed") || !strings.Contains(frame, "SESSION_CLOSED") {
+			t.Fatalf("unexpected Resume frame: %s", frame)
+		}
+		requireClosedStream(t, subscriber)
+	}
+	send(t, app, "GET", thread+"/events", "", cookies["reviewer"]).want(t, 409, "THREAD_READ_ONLY")
+
 	send(t, app, "GET", thread, "", cookies["reporter"]).want(t, 200, "SESSION_CLOSED")
 	send(t, app, "GET", mediaPath, "", cookies["reporter"]).want(t, 200, "")
 	send(t, app, "GET", "/api/v1/media/thread-images/"+stagedID, "", cookies["reporter"]).want(t, 404, "NOT_FOUND")

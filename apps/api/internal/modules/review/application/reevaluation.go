@@ -184,6 +184,9 @@ func (s *Service) ApplyReevaluation(ctx context.Context, actor identity.User, ti
 	if err != nil {
 		return DepartmentResult{}, err
 	}
+	if applied {
+		s.publishThreadChanges(ticketID)
+	}
 	if applied && result.Status == ticket.Resolved {
 		s.wakeThreadPurger()
 		s.dispatchNotification(ctx, MajorEvent{Type: notifications.Resolved, TicketID: ticketID})

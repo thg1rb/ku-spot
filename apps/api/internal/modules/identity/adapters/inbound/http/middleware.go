@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"errors"
 	"net/url"
 	"slices"
@@ -151,4 +152,12 @@ func RequireDepartmentStaff(c fiber.Ctx) error {
 
 func (h *Handler) OptionalThreadAuth(c fiber.Ctx) error {
 	return h.optionalAuth(c, true)
+}
+
+// StreamSession captures only the session token and service for checks after the request handler returns.
+func (h *Handler) StreamSession(c fiber.Ctx) func(context.Context) (domain.User, error) {
+	token := strings.Clone(h.cookies.read(c, sessionCookie))
+	return func(ctx context.Context) (domain.User, error) {
+		return h.service.GetMe(ctx, token)
+	}
 }

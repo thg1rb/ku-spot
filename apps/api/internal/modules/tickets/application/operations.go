@@ -49,6 +49,7 @@ func (NoopNotification) Enqueue(context.Context, notifications.Event) error { re
 func (NoopNotification) OnMajorEvent(context.Context, notifications.Event)  {}
 
 type Service struct {
+	threadChanged  func(string)
 	threadSessions ThreadSessions
 	threadPurger   interface{ Wake() }
 	feedback       FeedbackReader
@@ -207,6 +208,8 @@ type ThreadSessions interface {
 	RecordSessionClosed(context.Context, string, identity.User, time.Time) error
 }
 
+func (s *Service) SetThreadPublisher(publish func(string)) { s.threadChanged = publish }
+
 func (s *Service) SetThreadHooks(sessions ThreadSessions, purger interface{ Wake() }) {
 	s.threadSessions, s.threadPurger = sessions, purger
 }
@@ -244,6 +247,9 @@ func (s *Service) Operate(ctx context.Context, actor identity.User, id string, o
 	err := s.tx.WithTx(ctx, func(tx context.Context) error {
 		return s.operateLockedTicket(tx, actor, id, op, text, ids, &result, &notification)
 	})
+	if err == nil && (op == Resume || result.AutoResolved) && s.threadChanged != nil {
+		s.threadChanged(id)
+	}
 	if err == nil && result.AutoResolved && s.threadPurger != nil {
 		s.threadPurger.Wake()
 	}

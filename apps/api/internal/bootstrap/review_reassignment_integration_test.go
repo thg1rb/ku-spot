@@ -162,6 +162,8 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 	threadStore := threadsDB.Repository{Repository: ticketDB.New(db), Connection: db}
 	threadsHTTP.Register(app.Group("/api/v1"), threads.Service{Store: threadStore, Audit: audit, Now: clock}, auth)
 
+	address := reviewLiveListener(t, app, auth, service, db)
+
 	move := func(from, reportID, to string, user *http.Cookie) response {
 		return send(t, app, "POST", "/api/v1/reviewer/tickets/"+from+"/reports/"+reportID+"/move",
 			fmt.Sprintf(`{"targetTicketId":%q}`, to), user)
@@ -218,7 +220,9 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 	move(source, moved, target, reviewer).want(t, 500, "INTERNAL_ERROR")
 	thread(source, owner).want(t, 200, `"canPost":true`)
 	outbox.fail.Store(false)
+	moveStream := reviewLiveStream(ctx, t, address, source, owner)
 	move(source, moved, target, reviewer).want(t, 200, "TKT-2026-90002")
+	wantLiveTerminal(t, moveStream, "event: access.revoked")
 	thread(source, owner).want(t, 403, "THREAD_ACCESS_DENIED")
 	thread(target, owner).want(t, 200, `"canPost":true`)
 	send(t, app, "GET", "/api/v1/public/tickets/TKT-2026-90001", "").want(t, 200, "REPORT_DETACHED")
@@ -370,7 +374,9 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 	move(source, remaining, target, reviewer).want(t, 409, "LAST_REPORT_USE_MERGE")
 
 	inputSplit.ReportIDs, inputSplit.PrimaryLocationReportID = []string{moved}, moved
+	splitStream := reviewLiveStream(ctx, t, address, target, owner)
 	postSplit(target, "", inputSplit, reviewer).want(t, 201, `"movedReportCount":1`)
+	wantLiveTerminal(t, splitStream, "event: access.revoked")
 	wait()
 	var deliveries []notification.Delivery
 	for range 5 {

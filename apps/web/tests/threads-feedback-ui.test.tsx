@@ -30,23 +30,22 @@ const message = {
   createdAt: "2026-11-30T10:00:00Z",
 };
 
-it("posts a private reply, refreshes the thread, and hides a denied thread", async () => {
-  let reply = false;
+it("appends the saved private reply and hides a denied thread", async () => {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me") return Response.json(me);
     if (path.endsWith("/messages")) {
       expect(options.body).toBe('{"body":"Private reply","imageIds":[]}');
-      reply = true;
-      return Response.json(message, { status: 201 });
+      return Response.json(
+        { ...message, id: "reply", authorId: "me", body: "Private reply" },
+        { status: 201 },
+      );
     }
     if (path.includes("/other/")) return new Response(null, { status: 403 });
     return Response.json({
       ticketStatus: "WAITING_INFORMATION",
       canView: true,
       canPost: true,
-      messages: reply
-        ? [message, { ...message, id: "reply", authorId: "me", body: "Private reply" }]
-        : [message],
+      messages: [message],
     });
   });
   vi.stubGlobal("fetch", fetch);
@@ -447,4 +446,58 @@ it("requires operational reasons, clears hidden chips and nudges overall-only co
   choose(speed, "ไม่พอใจ");
   expect(screen.getByRole("button", { name: "อื่นๆ" }).getAttribute("aria-pressed")).toBe("false");
   expect(submit.disabled).toBe(true);
+});
+
+it("keeps the reader's scroll position and offers a keyboard-accessible jump to new messages", async () => {
+  const stream = document.createElement("div");
+  const close = vi.fn();
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      constructor() {
+        Object.assign(stream, { close });
+        return stream;
+      }
+    },
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) =>
+      path === "/api/v1/me"
+        ? Response.json(me)
+        : Response.json({
+            ticketStatus: "WAITING_INFORMATION",
+            canView: true,
+            canPost: true,
+            messages: [message],
+          }),
+    ),
+  );
+  render(
+    <LiveSessionProvider>
+      <LivePrivateThread ticketId="id" status="WAITING_INFORMATION" />
+    </LiveSessionProvider>,
+  );
+  const log = await screen.findByRole("log");
+  const scrollTo = vi.fn();
+  Object.defineProperties(log, {
+    scrollHeight: { value: 700 },
+    clientHeight: { value: 100 },
+    scrollTo: { value: scrollTo },
+  });
+  log.scrollTop = 150;
+  fireEvent.scroll(log);
+  fireEvent(
+    stream,
+    new MessageEvent("message.created", {
+      data: JSON.stringify({ ...message, id: "second", body: "Another private message" }),
+    }),
+  );
+  const button = await screen.findByRole("button", { name: "มีข้อความใหม่ ↓" });
+  expect(log.scrollTop).toBe(150);
+  expect(scrollTo).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 700 }));
+  expect(document.activeElement).toBe(log);
+  expect(screen.queryByRole("button", { name: "มีข้อความใหม่ ↓" })).toBeNull();
 });

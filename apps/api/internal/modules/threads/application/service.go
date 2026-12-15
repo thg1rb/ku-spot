@@ -42,6 +42,7 @@ type Images interface {
 }
 
 type Service struct {
+	Live          LivePublisher
 	Images        Images
 	Store         Store
 	Audit         Audit
@@ -174,6 +175,9 @@ func (s Service) write(ctx context.Context, id string, actor identity.User, body
 	err := s.Store.WithTx(ctx, func(tx context.Context) error {
 		return s.writeLockedThread(tx, id, actor, body, imageIDs, request, &result)
 	})
+	if err == nil && s.Live != nil {
+		s.Live.Publish(id)
+	}
 	if err == nil && request {
 		s.Notifications.Wake()
 	}
