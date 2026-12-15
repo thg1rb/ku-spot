@@ -8,7 +8,6 @@ import { BackButton } from "@/components/shared/BackButton";
 import { ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LivePrivateThread } from "@/features/tickets/components/PrivateThread";
 import { TicketLifecycle } from "@/features/tickets/components/TicketLifecycle";
 import { DepartmentAssignmentProgress } from "@/features/tickets/components/DepartmentAssignmentProgress";
 import { PublicActivityTimeline } from "@/features/tickets/components/PublicActivityTimeline";
@@ -172,12 +171,6 @@ function LoadedReviewerTicket({
           ) : (
             <DepartmentAssignmentProgress departments={ticket.departments} />
           )}
-
-          <LivePrivateThread
-            ticketId={ticket.id}
-            status={ticket.status}
-            onTicketStateChange={reload}
-          />
 
           <PublicActivityTimeline
             events={ticket.publicActivities}

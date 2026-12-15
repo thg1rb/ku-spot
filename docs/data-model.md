@@ -217,7 +217,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `message_type`: `USER_MESSAGE`, `SESSION_OPENED`, or `SESSION_CLOSED`. Markers have an empty body.
   * `id` UUID PK, `ticket_id` UUID NOT NULL REFERENCES `tickets(id)` ON DELETE CASCADE
   * `author_id` UUID NOT NULL REFERENCES `users(id)`
-  * `author_role` TEXT NOT NULL (`REVIEWER` | `DEPARTMENT_STAFF` | `REPORTER`)
+  * `author_role` TEXT NOT NULL with CHECK constraint `thread_messages_author_role_check` accepting `DEPARTMENT_STAFF` and `REPORTER`
   * `author_department_id` UUID NULL REFERENCES `departments(id)`
   * `body` TEXT NOT NULL
   * `created_at` TIMESTAMPTZ NOT NULL
@@ -276,8 +276,8 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 | --- | --- | --- | --- |
 | *(Ticket Candidate)* | `CONFIRMED` | Reviewer (≠ Reporter) | ≥1 Responsible Dept, Category, Severity, Title/Summary; assign `ticket_number`; publish; email Reporter |
 | `CONFIRMED` | `IN_PROGRESS` | Assigned Dept Staff (≠ Reporter) | `UC-TKT-001`; audit + public activity |
-| `CONFIRMED` | `WAITING_INFORMATION` | Reviewer or Assigned Dept Staff (≠ Reporter) | Append private opening marker (`UC-THR-001`); email Reporters |
-| `IN_PROGRESS` | `WAITING_INFORMATION` | Reviewer or Assigned Dept Staff (≠ Reporter) | Append private opening marker (`UC-TKT-002`); email Reporters |
+| `CONFIRMED` | `WAITING_INFORMATION` | Assigned Dept Staff (≠ Reporter) | Append private opening marker (`UC-THR-001`); email Reporters |
+| `IN_PROGRESS` | `WAITING_INFORMATION` | Assigned Dept Staff (≠ Reporter) | Append private opening marker (`UC-TKT-002`); email Reporters |
 | `IN_PROGRESS` | `RESOLVED` | **System** (`UC-TKT-004`) | All assigned departments complete (`UC-DEP-003` completion or `UC-REV-006` removal); set `resolved_at`; sole Final State; email Reporters; open Feedback |
 | `WAITING_INFORMATION` | `IN_PROGRESS` | Assigned Dept Staff (≠ Reporter) | `UC-TKT-003`; private closing marker + audit + public activity |
 | `WAITING_INFORMATION` | `RESOLVED` | **System** (`UC-TKT-004`) | Reviewer removes incomplete department(s) via `UC-REV-006` leaving all remaining assigned departments already complete (`BR-DEP-007`); set `resolved_at`; sole Final State; email Reporters; open Feedback |

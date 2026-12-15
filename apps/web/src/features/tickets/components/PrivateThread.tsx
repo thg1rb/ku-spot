@@ -20,7 +20,6 @@ import type { TicketStatus } from "@/types/domain";
 
 const threadTones = {
   REPORTER: "info",
-  REVIEWER: "indigo",
   DEPARTMENT_STAFF: "teal",
 } as const;
 
@@ -189,13 +188,10 @@ function OwnThreadMessage({ message, grouped, gallery, timestamp }: ThreadMessag
 function OtherThreadMessage({ message, grouped, gallery, timestamp }: ThreadMessageProps) {
   const tone = threadTones[message.authorRole];
   const role = roleLabels[message.authorRole];
-  function authorDisplayName() {
-    if (message.authorRole === "DEPARTMENT_STAFF") return message.authorDepartmentName ?? role;
-    if (message.authorRole === "REPORTER") return message.authorUsername;
-    return role;
-  }
-
-  const sender = authorDisplayName();
+  const sender =
+    message.authorRole === "DEPARTMENT_STAFF"
+      ? (message.authorDepartmentName ?? role)
+      : message.authorUsername;
 
   return (
     <li
@@ -207,7 +203,7 @@ function OtherThreadMessage({ message, grouped, gallery, timestamp }: ThreadMess
       {!grouped && (
         <Avatar aria-hidden="true">
           <AvatarFallback data-tone={tone} className="border font-semibold">
-            {Array.from(sender ?? role)[0]}
+            {Array.from(sender || role)[0]}
           </AvatarFallback>
         </Avatar>
       )}
@@ -215,7 +211,7 @@ function OtherThreadMessage({ message, grouped, gallery, timestamp }: ThreadMess
         {!grouped && (
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 px-1 text-xs leading-normal">
             <span className="font-semibold text-foreground [overflow-wrap:anywhere]">
-              {message.authorRole === "REPORTER" && sender ? `@${sender}` : (sender ?? role)}
+              {message.authorRole === "REPORTER" && sender ? `@${sender}` : sender || role}
             </span>
             <span data-tone={tone} className="bg-transparent! font-medium">
               {role}
@@ -355,7 +351,7 @@ function ThreadPanel({
           </span>
         </div>
         <p className="border-b border-border/70 bg-muted/20 px-4 py-2 text-xs leading-relaxed text-muted-foreground sm:px-5">
-          แชทส่วนตัวระหว่างผู้แจ้ง หน่วยงานที่รับผิดชอบ และผู้ตรวจสอบ
+          แชทส่วนตัวระหว่างผู้แจ้งและหน่วยงานที่รับผิดชอบ
           ระบบจะลบบทสนทนาและรูปภาพทั้งหมดอย่างถาวรเมื่อดำเนินการแก้ไขเรื่องนี้เสร็จสิ้น
         </p>
       </header>

@@ -451,9 +451,9 @@ func TestReviewerTriagePostgres(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	view := reviewLiveStream(ctx, t, address, target.TicketID, reviewer)
+	view := reviewLiveStream(ctx, t, address, target.TicketID, dual)
 	staffView := reviewLiveStream(ctx, t, address, target.TicketID, staffSession)
-	targetKeys := seedThreadRetention(t, db, objects, target.TicketID, reviewerID)
+	targetKeys := seedThreadRetention(t, db, objects, target.TicketID, dualID)
 	start := make(chan struct{})
 	results := make(chan response, 2)
 	for range 2 {
@@ -1309,7 +1309,8 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 	}
 	purger := testThreadPurger(t, db, objects, audit)
 	reviewSvc.SetThreadPurger(purger)
-	keys := seedThreadRetention(t, db, objects, t1.TicketID, reviewerID)
+	ownerID, _ := me(t, app, owner)
+	keys := seedThreadRetention(t, db, objects, t1.TicketID, ownerID)
 	if err := db.DB(ctx).Exec("UPDATE tickets SET status='WAITING_INFORMATION' WHERE id=?", t1.TicketID).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -1318,7 +1319,7 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := reviewLiveListener(t, app, auth, reviewSvc, db)
-	stream := openLive(ctx, t, address+"/api/v1/tickets/"+t1.TicketID+"/thread/events", reviewer, cursor)
+	stream := openLive(ctx, t, address+"/api/v1/tickets/"+t1.TicketID+"/thread/events", owner, cursor)
 
 	applyRes := send(t, app, "POST", "/api/v1/reviewer/tickets/"+t1.TicketID+"/reevaluations/"+detail2.PendingReevaluation.ID+"/apply", `{"action":"apply"}`, reviewer)
 	applyRes.want(t, 200, "RESOLVED")
@@ -1491,7 +1492,7 @@ func TestMergeTicketsPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := reviewLiveListener(t, app, auth, reviewSvc, db)
-	sourceView := reviewLiveStream(ctx, t, address, srcTkt.TicketID, reviewerCookie)
+	sourceView := reviewLiveStream(ctx, t, address, srcTkt.TicketID, repACookie)
 
 	res := reviewJSON[review.MergeTicketsResult](t, send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, reviewerCookie))
 	wantLiveTerminal(t, sourceView, `"ticketStatus":"VOIDED"`)
@@ -1566,8 +1567,8 @@ func TestMergeTicketsPostgres(t *testing.T) {
 	}
 	purger := testThreadPurger(t, db, memStore, audit)
 	reviewSvc.SetThreadPurger(purger)
-	sourceKeys := seedThreadRetention(t, db, memStore, source.TicketID, reviewerID)
-	targetKeys := seedThreadRetention(t, db, memStore, target.TicketID, reviewerID)
+	sourceKeys := seedThreadRetention(t, db, memStore, source.TicketID, repAID)
+	targetKeys := seedThreadRetention(t, db, memStore, target.TicketID, repBID)
 	reservedKey := "threads/test/" + uuid.NewString() + ".png"
 	if err := db.DB(ctx).Exec(`
 		INSERT INTO thread_message_images (ticket_id,uploaded_by,storage_key,file_name,mime_type,size_bytes,expires_at,created_at)

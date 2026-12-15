@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 )
@@ -54,10 +55,34 @@ type SeverityDetails struct {
 	SafetyOverrideTriggered bool            `json:"safetyOverrideTriggered"`
 }
 
+type SeverityScoringPolicy struct {
+	Weights        SeverityWeights    `json:"weights"`
+	Thresholds     SeverityThresholds `json:"thresholds"`
+	SafetyOverride bool               `json:"safetyOverride"`
+}
+
 type SeverityAssessment struct {
 	Level Severity `json:"-"`
 	SeverityDetails
 	Policy SeverityPolicy `json:"policy"`
+}
+
+func (a SeverityAssessment) ScoringPolicy() SeverityScoringPolicy {
+	return SeverityScoringPolicy{
+		Weights:        a.Policy.Weights,
+		Thresholds:     a.Policy.Thresholds,
+		SafetyOverride: a.Policy.SafetyOverride,
+	}
+}
+
+func (a SeverityAssessment) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		SeverityDetails
+		Policy SeverityScoringPolicy `json:"policy"`
+	}{
+		SeverityDetails: a.SeverityDetails,
+		Policy:          a.ScoringPolicy(),
+	})
 }
 
 func DefaultSeverityPolicy() SeverityPolicy {
@@ -113,7 +138,11 @@ func ComputeSeverity(factors SeverityFactors, policy SeverityPolicy) (SeverityAs
 	return SeverityAssessment{
 		Level:           level,
 		SeverityDetails: SeverityDetails{RiskScore: score, Factors: factors, SafetyOverrideTriggered: override},
-		Policy:          policy,
+		Policy: SeverityPolicy{
+			Weights:        policy.Weights,
+			Thresholds:     policy.Thresholds,
+			SafetyOverride: policy.SafetyOverride,
+		},
 	}, nil
 }
 

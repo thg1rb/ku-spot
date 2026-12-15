@@ -31,7 +31,7 @@ func (row SeveritySnapshot) Assessment(level domain.Severity) domain.SeverityAss
 }
 
 func addSeveritySnapshot(values map[string]any, assessment domain.SeverityAssessment) error {
-	policy, err := json.Marshal(assessment.Policy)
+	policy, err := json.Marshal(assessment.ScoringPolicy())
 	if err != nil {
 		return err
 	}

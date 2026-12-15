@@ -20,7 +20,7 @@ func TestEventLayouts(t *testing.T) {
 		{name: "existing ticket", event: domain.ConfirmedExisting, statusLabel: "กำลังดำเนินการ", expected: "เรื่องที่กำลังดำเนินการอยู่แล้ว"},
 		{name: "rejection", event: domain.ReportRejected, statusLabel: "ไม่ผ่านการตรวจสอบ", expected: "เหตุผลประกอบการพิจารณา", accent: "#991B1B"},
 		{name: "reporter reply", event: domain.WaitingInformation, fragment: "#thread", role: "REPORTER", statusLabel: "รอข้อมูลเพิ่มเติม", expected: "ผู้แจ้งปัญหา", accent: "#92400E"},
-		{name: "reviewer request", event: domain.WaitingInformation, fragment: "#thread", role: "REVIEWER", statusLabel: "รอข้อมูลเพิ่มเติม", expected: "ผู้ตรวจสอบ", accent: "#1D4ED8", initial: true},
+		{name: "legacy reviewer fallback", event: domain.WaitingInformation, fragment: "#thread", role: "REVIEWER", statusLabel: "รอข้อมูลเพิ่มเติม", expected: "ผู้ดูแลเรื่อง", accent: "#1D4ED8", initial: true},
 		{name: "staff reply", event: domain.WaitingInformation, fragment: "#thread", role: "DEPARTMENT_STAFF", statusLabel: "รอข้อมูลเพิ่มเติม", expected: "Maintenance เปิดช่องทางสนทนาส่วนตัว", accent: "#006B54"},
 		{name: "progress", event: domain.DepartmentAction, statusLabel: "กำลังดำเนินการ", expected: "รายละเอียดการดำเนินงาน", accent: "#006B54"},
 		{name: "resolution", event: domain.Resolved, fragment: "#feedback", statusLabel: "แก้ไขเสร็จแล้ว", expected: "ความพึงพอใจโดยรวม", accent: "#006B54"},

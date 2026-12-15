@@ -1,4 +1,4 @@
-# 0030: Replace Overall Severity Rubric with Per-Factor Scoring Guide in AI Policy
+# 0032: Replace Overall Severity Rubric with Per-Factor Scoring Guide in AI Policy
 
 - **Status:** Accepted
 - **Date:** 2026-12-15

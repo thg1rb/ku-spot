@@ -1663,6 +1663,63 @@ def test_department_edge_cases_below_threshold_blank_reason_name_match_tie_break
     )
 
 
+def test_analyze_forwards_custom_factor_guide_and_rejects_over_400_chars() -> None:
+    fake = FakeProvider(
+        outputs={
+            ProviderAnalyzeOutput: ProviderAnalyzeOutput(
+                severity=ProviderSeverity(
+                    safety_risk=3,
+                    operational_impact=2,
+                    affected_scope=1,
+                    urgency=3,
+                    confidence=0.92,
+                    reason="Sparking electrical panel matches custom safety_risk=3 guide.",
+                )
+            )
+        }
+    )
+    client = TestClient(create_app(_anon_settings(), provider=fake))
+
+    res = client.post(
+        "/v1/triage/analyze",
+        json={
+            "domain": "campus_facilities",
+            "tasks": ["severity"],
+            "item": {
+                "title": "ตู้ไฟมีประกายไฟ",
+                "description": "ตู้ควบคุมไฟชั้น 2 มีประกายไฟและกลิ่นไหม้",
+            },
+            "taxonomy": {
+                "severity_factor_guide": {
+                    "safety_risk": {
+                        "3": "CUSTOM_ANALYZE_SAFETY_3",
+                        "0": "   ",
+                    }
+                }
+            },
+        },
+    )
+    assert res.status_code == 200
+    assert "severity_factor_guide" in fake.last_user
+    assert "CUSTOM_ANALYZE_SAFETY_3" in fake.last_user
+    assert "ไม่มีความเสี่ยงอันตราย (ความชำรุดเล็กน้อยหรือความสวยงาม)" in fake.last_user
+
+    over_400 = "ก" * 401
+    res_invalid = client.post(
+        "/v1/triage/analyze",
+        json={
+            "tasks": ["severity"],
+            "item": {"title": "ไฟดับ", "description": "ไฟทางเดินดับ"},
+            "taxonomy": {
+                "severity_factor_guide": {
+                    "urgency": {"3": over_400},
+                }
+            },
+        },
+    )
+    assert res_invalid.status_code == 422
+
+
 def test_summarize_ticket_optional_categories_classification_and_error_handling() -> None:
     sample_categories = [
         {"code": "ELECTRICAL", "name": "ไฟฟ้าและแสงสว่าง"},

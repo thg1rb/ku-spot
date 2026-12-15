@@ -103,12 +103,12 @@ func testLiveAdmission(t *testing.T, app *fiber.App, thread string, cookies map[
 	t.Helper()
 	path := thread + "/events"
 	send(t, app, "GET", path, "").want(t, 401, "UNAUTHENTICATED")
-	for _, user := range []string{"admin", "outsider", "affected", "inactive"} {
+	for _, user := range []string{"admin", "outsider", "affected", "inactive", "reviewer"} {
 		send(t, app, "GET", path, "", cookies[user]).want(t, 403, "THREAD_ACCESS_DENIED")
 	}
-	send(t, app, "GET", path, "", cookies["reviewer"]).want(t, 409, "THREAD_READ_ONLY")
-	send(t, app, "GET", path+"?afterId=bad", "", cookies["reviewer"]).want(t, 400, "INVALID_REQUEST")
-	send(t, app, "GET", "/api/v1/tickets/"+uuid.NewString()+"/thread/events", "", cookies["reviewer"]).want(t, 404, "NOT_FOUND")
+	send(t, app, "GET", path, "", cookies["staff"]).want(t, 409, "THREAD_READ_ONLY")
+	send(t, app, "GET", path+"?afterId=bad", "", cookies["staff"]).want(t, 400, "INVALID_REQUEST")
+	send(t, app, "GET", "/api/v1/tickets/"+uuid.NewString()+"/thread/events", "", cookies["staff"]).want(t, 404, "NOT_FOUND")
 }
 
 func testLiveLimit(t *testing.T, app *fiber.App, address, thread, afterID string, cookie *http.Cookie) {

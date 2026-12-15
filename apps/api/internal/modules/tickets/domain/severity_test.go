@@ -38,3 +38,35 @@ func TestSeverityRoundHalfEven(t *testing.T) {
 		}
 	}
 }
+
+func TestSeverityAssessmentOmitsNonScoringPolicyFields(t *testing.T) {
+	policy := DefaultSeverityPolicy()
+	policy.FactorGuide = &SeverityFactorGuide{
+		SafetyRisk: &FactorScoreGuide{Score3: "Immediate electrical fire risk"},
+	}
+	assessment, err := ComputeSeverity(SeverityFactors{SafetyRisk: 3}, policy)
+	if err != nil {
+		t.Fatalf("ComputeSeverity: %v", err)
+	}
+	if assessment.Policy.FactorGuide != nil || assessment.Policy.DepartmentMinConfidence != 0 || assessment.Policy.MaxRecommendedDepartments != 0 {
+		t.Fatalf("expected non-scoring fields stripped from SeverityAssessment.Policy, got %+v", assessment.Policy)
+	}
+	raw, err := json.Marshal(assessment)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	var decoded struct {
+		Policy map[string]any `json:"policy"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if len(decoded.Policy) != 3 {
+		t.Fatalf("expected strictly 3 keys in serialized policy, got %#v", decoded.Policy)
+	}
+	for _, key := range []string{"weights", "thresholds", "safetyOverride"} {
+		if _, ok := decoded.Policy[key]; !ok {
+			t.Fatalf("missing %q in serialized policy: %#v", key, decoded.Policy)
+		}
+	}
+}

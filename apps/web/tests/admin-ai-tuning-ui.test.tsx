@@ -209,7 +209,7 @@ it("clears stale comparison and omits metricsSnapshot when draft is edited after
   );
 });
 
-it("allows editing severity factor guide and sends factorGuide on apply", async () => {
+it("allows editing severity factor guide across tabs and sends factorGuide on apply", async () => {
   mockedApi.getAIPolicyState.mockResolvedValue({
     activePolicy: v1Record,
     history: [v1Record],
@@ -217,12 +217,32 @@ it("allows editing severity factor guide and sends factorGuide on apply", async 
   mockedApi.applyAIPolicy.mockResolvedValue({
     ...v1Record,
     version: 2,
-    policy: { ...v1Record.policy, factorGuide: { safetyRisk: { "3": "Live electrical hazard" } } },
+    policy: {
+      ...v1Record.policy,
+      factorGuide: {
+        safetyRisk: { "3": "Live electrical hazard" },
+        urgency: { "2": "Same-day repair" },
+      },
+    },
   });
 
   render(<AdminAITuningScreen />);
   const score3Input = await screen.findByLabelText(/คะแนน 3 \(สูงสุด\)/);
   fireEvent.change(score3Input, { target: { value: "Live electrical hazard" } });
+
+  const urgencyTab = screen.getByRole("tab", { name: /ความเร่งด่วน/ });
+  fireEvent.mouseDown(urgencyTab, { button: 0 });
+  fireEvent.click(urgencyTab);
+
+  const score2Input = await screen.findByLabelText(/คะแนน 2 \(ปานกลาง–สูง\)/);
+  fireEvent.change(score2Input, { target: { value: "Same-day repair" } });
+
+  const safetyTab = screen.getByRole("tab", { name: /ความเสี่ยงด้านความปลอดภัย/ });
+  fireEvent.mouseDown(safetyTab, { button: 0 });
+  fireEvent.click(safetyTab);
+  expect(((await screen.findByLabelText(/คะแนน 3 \(สูงสุด\)/)) as HTMLTextAreaElement).value).toBe(
+    "Live electrical hazard",
+  );
 
   const applyBtn = screen.getByRole("button", { name: /บันทึกและใช้งานจริง/ }) as HTMLButtonElement;
   expect(applyBtn.disabled).toBe(false);
@@ -233,6 +253,7 @@ it("allows editing severity factor guide and sends factorGuide on apply", async 
       expect.objectContaining({
         factorGuide: expect.objectContaining({
           safetyRisk: expect.objectContaining({ "3": "Live electrical hazard" }),
+          urgency: expect.objectContaining({ "2": "Same-day repair" }),
         }),
       }),
     ),
