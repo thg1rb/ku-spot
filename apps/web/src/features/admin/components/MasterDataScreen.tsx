@@ -1,7 +1,5 @@
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
-
 import type { AdminDepartment } from "@/lib/api/masterdata";
 
 import type { PageResult } from "@/lib/api/client";
@@ -14,7 +12,6 @@ import { TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { AdminPageHeader } from "./AdminPageHeader";
 import { PaginationBar } from "@/components/shared/PaginationBar";
-import { allResults, ResultFilters } from "@/components/shared/ResultFilters";
 import { usePagination } from "@/hooks/usePagination";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useLiveSession } from "@/features/auth/LiveSession";
@@ -34,10 +31,9 @@ import {
   getPublicMasterData,
 } from "@/lib/api/masterdata";
 import { AdminRequestStatus } from "./AdminRequestStatus";
-import { AccountStatus, AdminCell, AdminTable, statusOptions } from "./AdminTable";
+import { AccountStatus, AdminCell, AdminTable } from "./AdminTable";
 import { isExclusiveAdmin, isCampusAdmin } from "@/lib/domain/permissions";
-import { Choice, labelOptions } from "@/components/shared/Controls";
-import { MasterCampusFilter } from "./MasterCampusFilter";
+import { MasterDataFilters } from "./MasterDataFilters";
 import type { CampusLocation, CampusLocationType, Category } from "@/types/domain";
 import {
   type MasterAction,
@@ -157,9 +153,10 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
       }
     : undefined;
 
+  const editorCampus = campusForNewItem(campuses, filterCampus);
   const saveItem: SaveItem = async (action, previous) => {
     try {
-      const mutation = saveLive(action, previous, filterCampus);
+      const mutation = saveLive(action, previous, editorCampus?.id ?? filterCampus);
       if (!mutation) return { ok: true };
       await mutation;
       request.reload();
@@ -177,16 +174,16 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
         total={page?.controls.total}
       >
         <ItemEditor
-          campus={
-            campuses.find((record) => record.id === filterCampus) ??
-            campuses.find((record) => record.code === "BKN")
-          }
+          campus={editorCampus}
           collection={collection}
           saveItem={saveItem}
           disabled={stale}
         />
       </AdminPageHeader>
       <MasterDataFilters
+        campuses={global ? campuses : []}
+        campusId={campusId}
+        setCampusId={setCampusId}
         noun={noun}
         query={query}
         setQuery={setQuery}
@@ -196,7 +193,6 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
         collection={collection}
         type={type}
       />
-      <MasterCampusFilter {...{ global, campuses, campusId, setCampusId }} />
       <AdminRequestStatus request={remote} retry={request.reload} hasData={!!page} />
       {page && (
         <MasterDataTable
@@ -213,6 +209,17 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
   );
 }
 
+function campusForNewItem(
+  campuses: ReturnType<typeof useMasterCampus>["campuses"],
+  campusId?: string,
+) {
+  if (campusId) return campuses.find(({ id }) => id === campusId);
+  return (
+    campuses.find(({ code, isActive }) => code === "BKN" && isActive) ??
+    campuses.find(({ isActive }) => isActive)
+  );
+}
+
 function useMasterCampus(collection: Collection) {
   const { session } = useLiveSession();
   const admin = session.user;
@@ -225,65 +232,6 @@ function useMasterCampus(collection: Collection) {
     campusData.result.status === "ready" ? (campusData.result.value.campuses ?? []) : [];
   const filterCampus = scoped ? (admin?.adminCampusId ?? undefined) : campusId || undefined;
   return { authorized, global, campuses, campusId, setCampusId, filterCampus };
-}
-
-function MasterDataFilters({
-  noun,
-  query,
-  setQuery,
-  setStatus,
-  setType,
-  status,
-  collection,
-  type,
-}: {
-  noun: string;
-  query: string;
-  setQuery: Dispatch<SetStateAction<string>>;
-  setStatus: Dispatch<SetStateAction<string>>;
-  setType: Dispatch<SetStateAction<string>>;
-  status: string;
-  collection: "categories" | "departments" | "locations";
-  type: string;
-}) {
-  return (
-    <ResultFilters
-      label={`ค้นหา${noun}`}
-      placeholder={`ค้นหาชื่อ${noun}…`}
-      query={query}
-      onQuery={(value) => {
-        setQuery(value);
-      }}
-      onClear={() => {
-        setQuery("");
-        setStatus("all");
-        setType("all");
-      }}
-    >
-      <div className="w-full lg:w-48">
-        <Choice
-          label="สถานะการใช้งาน"
-          value={status}
-          options={statusOptions}
-          onChange={(value) => {
-            setStatus(value);
-          }}
-        />
-      </div>
-      {collection === "locations" && (
-        <div className="w-full lg:w-48">
-          <Choice
-            label="ประเภทสถานที่"
-            value={type}
-            options={[allResults, ...labelOptions(locationTypes)]}
-            onChange={(value) => {
-              setType(value);
-            }}
-          />
-        </div>
-      )}
-    </ResultFilters>
-  );
 }
 
 function MasterDataTable({

@@ -6,6 +6,7 @@ import { LiveAuditLogTable } from "../components/LiveAuditLogTable";
 import { AdminHeading, adminHeaderClass } from "../components/AdminPageHeader";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CampusHistoryChoice } from "@/components/shared/CampusChoice";
 import { Choice } from "@/components/shared/Controls";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatSatisfactionSample } from "@/lib/domain/analytics";
@@ -14,7 +15,6 @@ import { getAdminAnalytics, type AdminAnalytics, type AnalyticsPeriod } from "@/
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useApiResource } from "@/lib/api/useApiResource";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
-import { getPublicMasterData } from "@/lib/api/masterdata";
 import { isAnyAdmin, isExclusiveAdmin } from "@/lib/domain/permissions";
 import { volumeGrid, AnalyticsOverview } from "./AdminAnalyticsBreakdown";
 
@@ -34,7 +34,6 @@ const periods: { value: AnalyticsPeriod; label: string }[] = [
 
 function LiveAnalytics({ global }: { global: boolean }) {
   const [campusId, setCampusId] = useState("");
-  const master = useApiResource(getPublicMasterData, global);
   const [tab, setTab] = useState("overview");
   const [visit, setVisit] = useState(0);
   const [period, setPeriod] = useState<AnalyticsPeriod>("all");
@@ -65,19 +64,18 @@ function LiveAnalytics({ global }: { global: boolean }) {
         setTab(value);
         if (value === "audit") {
           setVisit((current) => current + 1);
-          setPeriod("all");
           setDepartmentQ("");
         }
       }}
     >
       <AnalyticsHeader
+        campusControl={global && <CampusHistoryChoice value={campusId} onChange={setCampusId} />}
         overview={overview}
         data={data}
         loading={result.status === "loading"}
         period={period}
         setPeriod={setPeriod}
       />
-      <AnalyticsCampusFilter master={master} campusId={campusId} select={setCampusId} />
       <TabsContent
         value="overview"
         className="min-w-0 space-y-5"
@@ -106,12 +104,14 @@ function LiveAnalytics({ global }: { global: boolean }) {
 }
 
 function AnalyticsHeader({
+  campusControl,
   overview,
   data,
   loading,
   period,
   setPeriod,
 }: {
+  campusControl: React.ReactNode;
   overview: boolean;
   data?: AdminAnalytics;
   loading: boolean;
@@ -133,7 +133,8 @@ function AnalyticsHeader({
               <TabsTrigger value="overview">ภาพรวม</TabsTrigger>
               <TabsTrigger value="audit">ประวัติการเปลี่ยนแปลง</TabsTrigger>
             </TabsList>
-            {overview && (
+            <div className="grid w-full gap-3 sm:w-auto sm:grid-flow-col sm:auto-cols-[12rem]">
+              {campusControl}
               <div className="w-full min-w-0 sm:w-48">
                 <Choice
                   label="ช่วงเวลาที่ยืนยันเรื่อง"
@@ -145,7 +146,7 @@ function AnalyticsHeader({
                   options={periods}
                 />
               </div>
-            )}
+            </div>
           </div>
         </div>
         {overview && <AnalyticsSummary data={data} loading={loading} />}
@@ -227,32 +228,6 @@ function AdminAnalyticsLoading() {
       </div>
       <Skeleton className="h-52 w-full rounded-lg" />
     </div>
-  );
-}
-
-function AnalyticsCampusFilter({
-  master,
-  campusId,
-  select,
-}: {
-  master: ReturnType<typeof useApiResource<Awaited<ReturnType<typeof getPublicMasterData>>>>;
-  campusId: string;
-  select: (id: string) => void;
-}) {
-  if (master.result.status !== "ready" || !master.result.value.campuses?.length) return null;
-  return (
-    <Choice
-      label="วิทยาเขต"
-      value={campusId || "all"}
-      onChange={(id) => select(id === "all" ? "" : id)}
-      options={[
-        { value: "all", label: "ทุกวิทยาเขต" },
-        ...master.result.value.campuses.map((campus) => ({
-          value: campus.id,
-          label: campus.nameTh,
-        })),
-      ]}
-    />
   );
 }
 

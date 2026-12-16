@@ -14,6 +14,7 @@ export function ReportEvidencePanel({ report }: { report: ReviewerQueueItem }) {
       requestedTargetTicketNumber={report.requestedTargetTicketNumber}
       description={report.description}
       images={reviewerImages(report.images)}
+      campusId={report.campusId}
       location={reviewerLocation(report.location)}
     />
   );

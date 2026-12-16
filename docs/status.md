@@ -25,6 +25,8 @@ Bangkhen retains its existing reporting bounds. The Kamphaeng Saen and Sriracha 
 
 Current clients can send the campus explicitly. Existing callers that omit a report campus use an active default during the transition. Reviewer assignments already stored in other campuses survive scoped Campus Administrator edits.
 
+The Web onboarding and profile settings share an active-campus preference control. Campus filters sit inside each workflow toolbar, and maps outline the incident or selected campus. Global Administrators manage campus records in the same table and dialog patterns as other master data, with a live bounds preview before saving.
+
 ## 2. Feature Vertical Slice Matrix
 
 | Slice | Web UI | Go API | AI Gateway | DB Migrations | End-to-End |

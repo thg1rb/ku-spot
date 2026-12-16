@@ -2,6 +2,7 @@
 
 import type { PublicMapMarker } from "@/lib/api/publicTickets";
 
+import { CampusChoice } from "@/components/shared/CampusChoice";
 import { useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useLiveSession } from "@/features/auth/LiveSession";
@@ -64,72 +65,44 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
   const filtersModel = useFeedFilters(map, user?.campusId);
   const {
     query,
-    setQuery,
     filters,
-    desktopFilters,
-    setDesktopFilters,
     size,
     setSize,
     page,
     setPage,
     master,
-    state,
     filterQuery,
     count,
-    update,
     clear,
+    setSelectedKey,
+    selectedCampus,
   } = filtersModel;
   const data = useFeedData(map, filterQuery, page, size, filters, filtersModel.selectedKey);
   const { enabled, feedPage, pins, total, mapTruncated } = data;
-  const { setSelectedKey, campuses, selectedCampus, selectCampus } = filtersModel;
+  const mapNeedsCampus = map && !selectedCampus;
   return (
     <PageFrame wide>
-      <FeedHeader map={map} query={query} filterQuery={filterQuery} user={user} />
-      <FeedCampusSelector
-        map={map}
-        campuses={campuses}
-        selectedCampus={selectedCampus}
-        selectCampus={selectCampus}
-      />
-      <FeedFilterBar
-        query={query}
-        setQuery={setQuery}
-        setSelectedKey={setSelectedKey}
-        setPage={setPage}
-        desktopFilters={desktopFilters}
-        setDesktopFilters={setDesktopFilters}
-        count={count}
-        state={state}
-        filters={filters}
-        update={update}
-        clear={clear}
-      />
+      <FeedHeader map={map} user={user} query={query} filterQuery={filterQuery} />
+      <CampusFeedFilters model={filtersModel} map={map} />
       {master.result.status === "error" && (
         <LoadErrorState resource="filters" error={master.result.error} reload={master.reload} />
       )}
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold text-foreground">
-          {count || query ? "ผลการค้นหา" : "เรื่องที่เปิดอยู่"}{" "}
-          <span className="text-sm font-normal text-muted-foreground tabular-nums">({total})</span>
-        </h2>
-        <p className="text-xs text-muted-foreground">เรียงตามเวลาที่ยืนยันล่าสุด</p>
-      </div>
-      {mapTruncated && (
-        <Alert>
-          <Info aria-hidden="true" />
-          <AlertDescription>
-            แสดงหมุดล่าสุด {pins.length} จากทั้งหมด {total} เรื่อง
-            ใช้ตัวกรองหรือสลับไปดูรายการปัญหาเพื่อดูเรื่องที่เก่ากว่า
-          </AlertDescription>
-        </Alert>
-      )}
-      <FeedResults
-        campus={selectedCampus}
-        map={map}
-        data={data}
-        clear={clear}
-        setSelectedKey={setSelectedKey}
+      <FeedResultHeading
+        searching={Boolean(count || query)}
+        total={total}
+        truncated={mapTruncated}
+        pins={pins.length}
       />
+      {mapNeedsCampus && <MapCampusState status={master.result.status} />}
+      {!mapNeedsCampus && (
+        <FeedResults
+          campus={selectedCampus}
+          map={map}
+          data={data}
+          clear={clear}
+          setSelectedKey={setSelectedKey}
+        />
+      )}
       {!map && enabled && feedPage && (
         <PaginationBar
           page={page}
@@ -146,35 +119,65 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
   );
 }
 
-function FeedCampusSelector({
+function CampusFeedFilters({
+  model,
   map,
-  campuses,
-  selectedCampus,
-  selectCampus,
-}: Pick<ReturnType<typeof useFeedFilters>, "campuses" | "selectedCampus" | "selectCampus"> & {
+}: {
+  model: ReturnType<typeof useFeedFilters>;
   map: boolean;
 }) {
-  if (!campuses.length) return null;
-  const fallback = map ? "" : "all";
+  const { campuses, selectedCampus, selectCampus } = model;
   return (
-    <label className="grid max-w-sm gap-1.5 text-sm font-medium">
-      วิทยาเขต
-      <select
-        className="min-h-11 rounded-md border bg-background px-3"
-        value={selectedCampus?.id ?? fallback}
-        onChange={(event) => selectCampus(event.target.value)}
-      >
-        <option value={fallback} disabled={map}>
-          {map ? "เลือกวิทยาเขต" : "ทุกวิทยาเขต"}
-        </option>
-        {campuses.map((campus) => (
-          <option key={campus.id} value={campus.id}>
-            {campus.nameTh}
-          </option>
-        ))}
-      </select>
-    </label>
+    <FeedFilterBar
+      campusControl={
+        <CampusChoice
+          campuses={campuses}
+          value={selectedCampus?.id ?? ""}
+          onChange={selectCampus}
+          allLabel={map ? false : undefined}
+        />
+      }
+      {...model}
+    />
   );
+}
+
+function FeedResultHeading({
+  searching,
+  total,
+  truncated,
+  pins,
+}: {
+  searching: boolean;
+  total: number;
+  truncated: boolean;
+  pins: number;
+}) {
+  return (
+    <>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-base font-semibold text-foreground">
+          {searching ? "ผลการค้นหา" : "เรื่องที่เปิดอยู่"}{" "}
+          <span className="text-sm font-normal text-muted-foreground tabular-nums">({total})</span>
+        </h2>
+        <p className="text-xs text-muted-foreground">เรียงตามเวลาที่ยืนยันล่าสุด</p>
+      </div>
+      {truncated && (
+        <Alert>
+          <Info aria-hidden="true" />
+          <AlertDescription>
+            แสดงหมุดล่าสุด {pins} จากทั้งหมด {total} เรื่อง ใช้ตัวกรองหรือสลับไปดูรายการปัญหาเพื่อดูเรื่องที่เก่ากว่า
+          </AlertDescription>
+        </Alert>
+      )}
+    </>
+  );
+}
+
+function MapCampusState({ status }: { status: "ready" | "loading" | "error" }) {
+  if (status === "ready") return <EmptyState title="ไม่มีวิทยาเขตสำหรับแสดงแผนที่" />;
+  if (status === "loading") return <FeedLoading map />;
+  return null;
 }
 
 function useFeedData(
@@ -196,7 +199,7 @@ function useFeedData(
   const validRange = !filters.from || !filters.to || filters.from <= filters.to;
   const enabled = filters.statuses.length > 0 && validRange;
   const feed = useApiResource(load, enabled && !map);
-  const markers = useApiResource(loadMap, enabled && map);
+  const markers = useApiResource(loadMap, enabled && map && !!filterQuery.campusId);
   const current = map ? markers : feed;
   const feedPage = visibleFeedPage(feed);
   const mapResult = visibleFeedPage(markers);
@@ -326,15 +329,16 @@ function useMapPins(items: PublicMapMarker[] | undefined, selectedKey?: string) 
 
 function FeedHeader({
   map,
+  user,
   query,
   filterQuery,
-  user,
 }: {
   map: boolean;
+  user: ReturnType<typeof useLiveSession>["session"]["user"];
   query: string;
   filterQuery: PublicFilters;
-  user: ReturnType<typeof useLiveSession>["session"]["user"];
 }) {
+  const switchHref = (map ? "/feed" : "/map") + queryString({ ...filterQuery, q: query.trim() });
   return (
     <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
       <div className="grid gap-1">
@@ -345,14 +349,14 @@ function FeedHeader({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="outline" asChild>
-          <Link href={(map ? "/feed" : "/map") + queryString({ ...filterQuery, q: query.trim() })}>
+          <Link href={switchHref}>
             {map ? <List aria-hidden="true" /> : <Map aria-hidden="true" />}
             {map ? "รายการปัญหา" : "แผนที่ปัญหา"}
           </Link>
         </Button>
         {!isAnyAdmin(user) && (
           <Button asChild>
-            <Link href={"/reports/new"}>
+            <Link href="/reports/new">
               <Plus aria-hidden="true" /> แจ้งปัญหา
             </Link>
           </Button>

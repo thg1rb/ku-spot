@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { bangkhen, sriracha } from "./campus-fixtures";
+import { selectOption } from "./select-option";
+
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import AdminAnalyticsScreen from "@/features/admin/screens/AdminAnalyticsScreen";
@@ -90,6 +93,7 @@ it("filters live admin analytics and opens the live audit history tab", async ()
         isActive: true,
         departmentId: null,
       });
+    if (path.endsWith("/master-data")) return Response.json({ campuses: [bangkhen, sriracha] });
     if (path.includes("/audit-logs"))
       return Response.json({
         items: [],
@@ -201,13 +205,15 @@ it("filters live admin analytics and opens the live audit history tab", async ()
   } finally {
     HTMLElement.prototype.scrollIntoView = scrollIntoView;
   }
+  const header = within(screen.getByRole("heading", { name: "ภาพรวมระบบ" }).closest("header")!);
+  await selectOption(await header.findByRole("combobox", { name: "วิทยาเขต" }), sriracha.nameTh);
   fireEvent.mouseDown(screen.getByRole("tab", { name: "ประวัติการเปลี่ยนแปลง" }), {
     button: 0,
     ctrlKey: false,
   });
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
-      "/api/v1/admin/audit-logs?page=1&pageSize=25",
+      expect.stringMatching(/\/api\/v1\/admin\/audit-logs\?.*campusId=src/),
       expect.anything(),
     ),
   );

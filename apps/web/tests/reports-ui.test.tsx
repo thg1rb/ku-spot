@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 
+import { bangkhen, sriracha } from "./campus-fixtures";
+import { selectOption } from "./select-option";
+
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
@@ -88,6 +91,7 @@ function open(element: ReactNode) {
 function installFetch(
   handle: (path: string, options: RequestInit) => Response | Promise<Response>,
   roles = ["REPORTER"],
+  campuses = [] as (typeof bangkhen)[],
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
@@ -99,6 +103,7 @@ function installFetch(
       });
     if (path === "/api/v1/campus/master-data")
       return Response.json({
+        campuses,
         categories: [],
         departments: [],
         locations: [
@@ -754,4 +759,14 @@ it("disables duplication during cancellation and the resulting list refresh", as
       false,
     );
   });
+});
+
+it("integrates campus in My Reports filters and clears it", async () => {
+  const fetch = installFetch(() => list([]), ["REPORTER"], [bangkhen, sriracha]);
+  open(<MyReportsScreen />);
+  const bar = within(await screen.findByRole("region", { name: "ตัวกรองค้นหารายงาน" }));
+  await selectOption(await bar.findByRole("combobox", { name: "วิทยาเขต" }), sriracha.nameTh);
+  await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).toContain("campusId=src"));
+  fireEvent.click(bar.getByRole("button", { name: "ล้างตัวกรอง" }));
+  await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).not.toContain("campusId"));
 });

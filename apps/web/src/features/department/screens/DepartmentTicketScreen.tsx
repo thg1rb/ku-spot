@@ -278,7 +278,7 @@ function DepartmentTicketDetails({
 
         <TicketLocationPanel
           position={ticket.location}
-          mapPoint={ticket.location}
+          campusId={ticket.campusId}
           locationText={locationText}
           summary={ticket.summary}
         />

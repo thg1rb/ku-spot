@@ -33,7 +33,7 @@ import { formatThaiDateTime } from "@/lib/format";
 import { useCallback, useRef, useState } from "react";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { CampusHistoryFilter } from "../components/CampusHistoryFilter";
+import { CampusHistoryChoice } from "@/components/shared/CampusChoice";
 import { cancelPendingReport, duplicateReportToDraft, listMyReports } from "@/lib/api/reports";
 import type { ReportStatus } from "@/types/domain";
 import { asReport, reportErrorMessage } from "../liveReport";
@@ -126,8 +126,14 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
   return (
     <PageFrame wide>
       <MyReportsHeader counts={counts} canWrite={canWrite} filter={filter} setFilter={setFilter} />
-      <CampusHistoryFilter value={campusId} onChange={setCampusId} />
-      <MyReportsFilters query={query} setQuery={setQuery} setFilter={setFilter} filter={filter} />
+      <MyReportsFilters
+        campusId={campusId}
+        setCampusId={setCampusId}
+        query={query}
+        setQuery={setQuery}
+        setFilter={setFilter}
+        filter={filter}
+      />
       {error && <ErrorNotice message={error} />}
       {resource.isRefreshing && (
         <p role="status" className="text-sm text-muted-foreground">
@@ -152,11 +158,15 @@ function ReportList({ canWrite }: { canWrite: boolean }) {
 }
 
 function MyReportsFilters({
+  campusId,
+  setCampusId,
   query,
   setQuery,
   setFilter,
   filter,
 }: {
+  campusId: string;
+  setCampusId: (id: string) => void;
   query: string;
   setQuery: Dispatch<SetStateAction<string>>;
   setFilter: Dispatch<SetStateAction<string>>;
@@ -173,8 +183,12 @@ function MyReportsFilters({
       onClear={() => {
         setQuery("");
         setFilter("all");
+        setCampusId("");
       }}
     >
+      <div className="w-full sm:w-52">
+        <CampusHistoryChoice value={campusId} onChange={setCampusId} />
+      </div>
       <div className="w-full sm:w-52">
         <Choice
           label="สถานะรายงาน"

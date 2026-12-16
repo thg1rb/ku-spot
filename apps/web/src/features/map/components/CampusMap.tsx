@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { MapPin } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import type { Campus } from "@/types/domain";
 import { boundsForCampus, inCampus } from "@/lib/domain/validation";
@@ -31,8 +32,9 @@ export interface CanvasProps {
 const LeafletCanvas = dynamic(() => import("./LeafletCanvas"), {
   ssr: false,
   loading: () => (
-    <div className="grid h-full place-items-center bg-muted text-muted-foreground" role="status">
-      กำลังโหลดแผนที่…
+    <div className="h-full" role="status">
+      <span className="sr-only">กำลังโหลดแผนที่…</span>
+      <Skeleton className="h-full w-full" />
     </div>
   ),
 });
@@ -53,7 +55,7 @@ export function CampusMap({
     : undefined;
   return (
     <div className="grid min-w-0 gap-2">
-      <div className="relative isolate h-64 w-full overflow-hidden rounded-xl border bg-muted sm:h-80">
+      <div className="relative isolate h-64 w-full overflow-hidden rounded-lg border bg-muted sm:h-80">
         {schematic ? (
           <SchematicLayer
             campus={campus}
@@ -64,7 +66,20 @@ export function CampusMap({
           />
         ) : (
           <LeafletCanvas
-            key={campus?.id}
+            key={
+              campus
+                ? [
+                    campus.id,
+                    campus.minLat,
+                    campus.maxLat,
+                    campus.minLng,
+                    campus.maxLng,
+                    campus.centerLat,
+                    campus.centerLng,
+                    campus.defaultZoom,
+                  ].join(":")
+                : "legacy"
+            }
             campus={campus}
             pins={pins}
             point={point}
@@ -112,6 +127,10 @@ function SchematicLayer({
   return (
     <div className="relative h-full w-full">
       <SchematicBackground />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 rounded-lg border-2 border-primary"
+      />
       {addPoint && (
         <Button
           type="button"

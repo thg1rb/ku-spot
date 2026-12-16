@@ -1,17 +1,16 @@
-import type { ComponentProps } from "react";
 import { MapPin } from "lucide-react";
-import { CampusMap } from "@/features/map";
+import { IncidentMap } from "@/features/map/components/IncidentMap";
 import { cn } from "@/lib/utils";
 
 export function TicketLocationPanel({
   position,
-  mapPoint,
+  campusId,
   locationText,
   summary,
   wrapLocation,
 }: {
   position: { lat: number; lng: number };
-  mapPoint: ComponentProps<typeof CampusMap>["point"];
+  campusId?: string;
   locationText: string;
   summary: string;
   wrapLocation?: boolean;
@@ -44,7 +43,7 @@ export function TicketLocationPanel({
             />
             <span>{locationText}</span>
           </p>
-          <CampusMap point={mapPoint} />
+          <IncidentMap campusId={campusId} point={position} />
         </div>
       </div>
     </section>

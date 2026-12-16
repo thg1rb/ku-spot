@@ -10,12 +10,11 @@ import {
   Mail,
   Save,
   ShieldCheck,
-  UserCog,
   UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import { ActionLabel, useActionFeedback } from "@/components/shared/ActionFeedback";
-import { CampusHeading } from "@/components/shared/CampusHeading";
+import { Skeleton } from "@/components/ui/skeleton";
 import { AccessNotice, ErrorNotice, PageFrame } from "@/components/shared/Controls";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -33,6 +32,8 @@ import { identityErrorMessage } from "../authErrors";
 import { usernameError } from "@/lib/domain/validation";
 import { RoleBadge } from "../components/RoleBadge";
 
+const panelHeadingClass = "grid gap-2 border-b border-border bg-muted/35 px-5 py-3.5";
+
 function PublicIdentity({ user }: { user: Profile }) {
   const { replaceUser } = useLiveSession();
   const action = useActionFeedback();
@@ -43,10 +44,10 @@ function PublicIdentity({ user }: { user: Profile }) {
 
   return (
     <section
-      className="campus-panel grid min-w-0 gap-5 p-5 sm:p-6"
+      className="campus-panel grid min-w-0 overflow-hidden"
       aria-labelledby="public-identity-heading"
     >
-      <div className="grid gap-2">
+      <div className={panelHeadingClass}>
         <Badge
           variant="outline"
           data-tone="success"
@@ -58,77 +59,79 @@ function PublicIdentity({ user }: { user: Profile }) {
           ชื่อผู้ใช้ในระบบ มก.
         </h2>
       </div>
-      <div className="flex min-w-0 items-center gap-3 rounded-xl border border-[var(--color-brand-border)] bg-[var(--color-brand-soft)] p-3.5">
-        <Avatar size="lg" aria-hidden="true">
-          <AvatarFallback className="bg-primary font-semibold text-primary-foreground">
-            {preview.slice(0, 1).toUpperCase()}
-          </AvatarFallback>
-        </Avatar>
-        <div className="min-w-0">
-          <p className="text-xs text-muted-foreground">ตัวอย่างชื่อที่แสดง</p>
-          <p className="font-semibold text-primary [overflow-wrap:anywhere]">@{preview}</p>
-        </div>
-      </div>
-      <form
-        className="grid gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (validation) return;
-          void action.run(
-            async () => {
-              try {
-                replaceUser(await updateUsername(name.trim()));
-                return { ok: true as const };
-              } catch (error) {
-                return { ok: false as const, message: identityErrorMessage(error) };
-              }
-            },
-            (result) => {
-              if (result.ok) {
-                setName(name.trim());
-                setError("");
-                toast.success("บันทึกชื่อผู้ใช้แล้ว");
-              } else setError(result.message);
-            },
-          );
-        }}
-      >
-        <Field data-invalid={!!validation}>
-          <FieldLabel htmlFor="username">ชื่อผู้ใช้ในระบบ มก.</FieldLabel>
-          <Input
-            id="username"
-            name="username"
-            autoComplete="username"
-            spellCheck={false}
-            value={name}
-            readOnly={action.pending}
-            aria-invalid={!!validation}
-            aria-required="true"
-            aria-describedby={validation ? "username-hint username-error" : "username-hint"}
-            onChange={(event) => {
-              setName(event.target.value);
-              setError("");
-            }}
-          />
-          <FieldDescription id="username-hint">
-            ใช้ตัวอักษรอังกฤษ ตัวเลข หรือขีดล่าง 3–30 ตัว เมื่อบันทึกแล้ว ชื่อใหม่จะแสดงในรายงานที่ยืนยันแล้วทั้งหมดของคุณ
-            รวมถึงรายงานเดิม
-          </FieldDescription>
-          <div aria-live="polite">
-            {validation && <FieldError id="username-error">{validation}</FieldError>}
+      <div className="grid gap-5 p-5">
+        <div className="flex min-w-0 items-center gap-3 rounded-lg border border-[var(--color-brand-border)] bg-[var(--color-brand-soft)] p-3.5">
+          <Avatar size="lg" aria-hidden="true">
+            <AvatarFallback className="bg-primary font-semibold text-primary-foreground">
+              {preview.slice(0, 1).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground">ตัวอย่างชื่อที่แสดง</p>
+            <p className="font-semibold text-primary [overflow-wrap:anywhere]">@{preview}</p>
           </div>
-        </Field>
-        {!validation && error && <ErrorNotice message={error} />}
-        <Button
-          type="submit"
-          disabled={action.pending || !!validation || name.trim() === user.username}
-          className="w-full justify-self-start sm:w-auto"
+        </div>
+        <form
+          className="grid gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (validation) return;
+            void action.run(
+              async () => {
+                try {
+                  replaceUser(await updateUsername(name.trim()));
+                  return { ok: true as const };
+                } catch (error) {
+                  return { ok: false as const, message: identityErrorMessage(error) };
+                }
+              },
+              (result) => {
+                if (result.ok) {
+                  setName(name.trim());
+                  setError("");
+                  toast.success("บันทึกชื่อผู้ใช้แล้ว");
+                } else setError(result.message);
+              },
+            );
+          }}
         >
-          <ActionLabel pending={action.pending}>
-            <Save aria-hidden="true" /> บันทึกชื่อผู้ใช้
-          </ActionLabel>
-        </Button>
-      </form>
+          <Field data-invalid={!!validation}>
+            <FieldLabel htmlFor="username">ชื่อผู้ใช้ในระบบ มก.</FieldLabel>
+            <Input
+              id="username"
+              name="username"
+              autoComplete="username"
+              spellCheck={false}
+              value={name}
+              readOnly={action.pending}
+              aria-invalid={!!validation}
+              aria-required="true"
+              aria-describedby={validation ? "username-hint username-error" : "username-hint"}
+              onChange={(event) => {
+                setName(event.target.value);
+                setError("");
+              }}
+            />
+            <FieldDescription id="username-hint">
+              ใช้ตัวอักษรอังกฤษ ตัวเลข หรือขีดล่าง 3–30 ตัว เมื่อบันทึกแล้ว ชื่อใหม่จะแสดงในรายงานที่ยืนยันแล้วทั้งหมดของคุณ
+              รวมถึงรายงานเดิม
+            </FieldDescription>
+            <div aria-live="polite">
+              {validation && <FieldError id="username-error">{validation}</FieldError>}
+            </div>
+          </Field>
+          {!validation && error && <ErrorNotice message={error} />}
+          <Button
+            type="submit"
+            disabled={action.pending || !!validation || name.trim() === user.username}
+            className="w-full justify-self-start sm:w-auto"
+          >
+            <ActionLabel pending={action.pending}>
+              <Save aria-hidden="true" /> บันทึกชื่อผู้ใช้
+            </ActionLabel>
+          </Button>
+        </form>
+      </div>
     </section>
   );
 }
@@ -150,10 +153,10 @@ function PrivateAccount({ user, department }: { user: Profile; department?: stri
   ];
   return (
     <section
-      className="campus-panel grid min-w-0 gap-4 p-5 sm:p-6"
+      className="campus-panel grid min-w-0 overflow-hidden"
       aria-labelledby="private-account-heading"
     >
-      <div className="grid gap-2">
+      <div className={panelHeadingClass}>
         <Badge
           variant="outline"
           data-tone="indigo"
@@ -165,34 +168,36 @@ function PrivateAccount({ user, department }: { user: Profile; department?: stri
           ข้อมูลส่วนตัวจากบัญชี @ku.th
         </h2>
       </div>
-      <dl className="grid divide-y">
-        {fields.map(({ label, value, icon: Icon }) => (
-          <div
-            key={label}
-            className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 py-3 first:pt-1 last:pb-1"
-          >
-            <span className="row-span-2 grid size-8 place-items-center rounded-lg bg-muted text-primary">
-              <Icon size={16} aria-hidden="true" />
-            </span>
-            <dt className="text-sm text-muted-foreground">{label}</dt>
-            <dd className="font-medium [overflow-wrap:anywhere]">{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <Separator />
-      <div className="grid gap-2">
-        <h3 className="text-sm font-semibold">บทบาทที่ได้รับ</h3>
-        <div className="flex flex-wrap gap-1.5">
-          {user.roles.map((role) => (
-            <RoleBadge key={role} role={role} />
+      <div className="grid gap-4 p-5">
+        <dl className="grid divide-y">
+          {fields.map(({ label, value, icon: Icon }) => (
+            <div
+              key={label}
+              className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 py-3 first:pt-1 last:pb-1"
+            >
+              <span className="row-span-2 grid size-8 place-items-center rounded-lg bg-muted text-primary">
+                <Icon size={16} aria-hidden="true" />
+              </span>
+              <dt className="text-sm text-muted-foreground">{label}</dt>
+              <dd className="font-medium [overflow-wrap:anywhere]">{value}</dd>
+            </div>
           ))}
+        </dl>
+        <Separator />
+        <div className="grid gap-2">
+          <h3 className="text-sm font-semibold">บทบาทที่ได้รับ</h3>
+          <div className="flex flex-wrap gap-1.5">
+            {user.roles.map((role) => (
+              <RoleBadge key={role} role={role} />
+            ))}
+          </div>
+          {department && (
+            <p className="flex items-start gap-2 text-sm text-muted-foreground">
+              <Building2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> หน่วยงานปฏิบัติงาน
+              · {department}
+            </p>
+          )}
         </div>
-        {department && (
-          <p className="flex items-start gap-2 text-sm text-muted-foreground">
-            <Building2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> หน่วยงานปฏิบัติงาน ·{" "}
-            {department}
-          </p>
-        )}
       </div>
     </section>
   );
@@ -206,7 +211,17 @@ export default function ProfileSettingsScreen() {
   if (session.status === "loading")
     return (
       <PageFrame>
-        <p role="status">กำลังโหลดโปรไฟล์…</p>
+        <div role="status" className="grid gap-5">
+          <span className="sr-only">กำลังโหลดโปรไฟล์…</span>
+          <Skeleton className="h-28" />
+          <div className="grid items-start gap-6 lg:grid-cols-[3fr_2fr]">
+            <Skeleton className="h-64" />
+            <div className="grid gap-4">
+              <Skeleton className="h-64" />
+              <Skeleton className="h-44" />
+            </div>
+          </div>
+        </div>
       </PageFrame>
     );
   if (session.status === "unavailable")
@@ -218,19 +233,24 @@ export default function ProfileSettingsScreen() {
     );
   if (!user) return <AccessNotice loggedIn={false} path="/settings/profile" />;
   const admin = isAnyAdmin(user);
-  const stats = [{ label: "บทบาทที่ได้รับ", value: user.roles.length }];
   const department =
     departmentId && masterData.status === "ready"
       ? masterData.value.departments.find((item) => item.id === departmentId)
       : undefined;
   return (
     <PageFrame>
-      <CampusHeading
-        title="ตั้งค่าโปรไฟล์"
-        context="บัญชีผู้ใช้งาน · มหาวิทยาลัยเกษตรศาสตร์"
-        icon={UserCog}
-        stats={stats}
-      >
+      <header className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-border border-l-4 border-l-primary bg-card p-5 sm:p-6">
+        <div className="grid gap-2">
+          <h1 className="text-2xl font-semibold tracking-tight">ตั้งค่าโปรไฟล์</h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            จัดการชื่อผู้ใช้ วิทยาเขตหลัก และข้อมูลบัญชี มก.
+          </p>
+          <div className="flex flex-wrap gap-2" aria-label="บทบาทที่ได้รับ">
+            {user.roles.map((role) => (
+              <RoleBadge key={role} role={role} />
+            ))}
+          </div>
+        </div>
         {!admin && (
           <Button asChild variant="outline">
             <Link href={`/u/${encodeURIComponent(user.username)}`}>
@@ -238,14 +258,27 @@ export default function ProfileSettingsScreen() {
             </Link>
           </Button>
         )}
-      </CampusHeading>
+      </header>
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <PublicIdentity user={user} key={user.id} />
         <div className="grid gap-4">
           <PrivateAccount user={user} department={department?.name} />
           {user.campusId !== undefined && (
-            <section className="campus-panel p-4">
-              <CampusPreference />
+            <section className="campus-panel overflow-hidden" aria-labelledby="home-campus-heading">
+              <div className={panelHeadingClass}>
+                <Badge variant="outline" className="w-fit">
+                  <LockKeyhole aria-hidden="true" /> การตั้งค่าส่วนตัว
+                </Badge>
+                <h2 id="home-campus-heading" className="font-semibold">
+                  วิทยาเขตเริ่มต้น
+                </h2>
+              </div>
+              <div className="grid gap-3 p-5">
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  ใช้เป็นค่าเริ่มต้นของรายการและแผนที่
+                </p>
+                <CampusPreference />
+              </div>
             </section>
           )}
         </div>

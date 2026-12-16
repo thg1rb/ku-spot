@@ -24,7 +24,6 @@ import {
   ReviewerSelfReportedAccessDenied,
   reviewerErrorIs,
   reviewerErrorMessage,
-  reviewerLocation,
   validReviewerNumber,
 } from "../liveReviewer";
 
@@ -150,7 +149,7 @@ function LoadedReviewerTicket({
 
           <TicketLocationPanel
             position={ticket.location}
-            mapPoint={reviewerLocation(ticket.location)}
+            campusId={ticket.campusId}
             locationText={locationText}
             summary=""
             wrapLocation

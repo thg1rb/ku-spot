@@ -74,6 +74,22 @@ export function updateAdminLocation(id: string, patch: Patch<LocationInput>) {
   return write<CampusLocation>("/admin/locations", patch, id);
 }
 
+export async function listAdminCampuses(signal?: AbortSignal) {
+  const items: Campus[] = [];
+  let page = 1;
+  let totalPages: number;
+  do {
+    const result = await apiFetch<PageResult<Campus>>(
+      "/admin/campuses" + queryString({ page, pageSize: 100 }),
+      { signal },
+    );
+    items.push(...result.items);
+    totalPages = result.pagination.totalPages;
+    page++;
+  } while (page <= totalPages);
+  return items;
+}
+
 export function saveAdminCampus(input: Omit<Campus, "id" | "isActive">, id?: string) {
   return write<Campus>("/admin/campuses", input, id);
 }
