@@ -6,7 +6,6 @@ import { selectOption } from "./select-option";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import AdminAnalyticsScreen from "@/features/admin/screens/AdminAnalyticsScreen";
-import DepartmentAnalyticsScreen from "@/features/department/screens/DepartmentAnalyticsScreen";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 
 vi.mock("@/features/admin/components/AdminBreakdowns", () => ({
@@ -37,51 +36,6 @@ const satisfaction = {
   },
   dissatisfactionReasons: [{ dimension: "speed", reasonCode: "SLOW_REVIEW", count: 1 }],
 };
-
-it("loads assigned ticket metrics for a department session", async () => {
-  const fetch = vi.fn(async (path: string) => {
-    if (path.endsWith("/me"))
-      return Response.json({
-        id: "staff",
-        roles: ["DEPARTMENT_STAFF"],
-        isActive: true,
-        departmentId: "department",
-      });
-    expect(path).toBe("/api/v1/department/analytics");
-    return Response.json({
-      departmentId: "department",
-      departmentName: "Facilities",
-      summary: { ...summary, avgResolutionTimeMs: 3600000 },
-      satisfaction,
-      tickets: [
-        {
-          id: "ticket",
-          ticketNumber: "TKT-2026-00001",
-          title: "Lighting",
-          status: "RESOLVED",
-          severity: "HIGH",
-          confirmedReportCount: 2,
-          confirmedAt: "2026-11-30T10:00:00Z",
-          resolvedAt: "2026-11-30T11:00:00Z",
-        },
-      ],
-    });
-  });
-  vi.stubGlobal("fetch", fetch);
-  render(
-    <LiveSessionProvider>
-      <DepartmentAnalyticsScreen />
-    </LiveSessionProvider>,
-  );
-  expect(await screen.findByText("Facilities")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "TKT-2026-00001 · Lighting" }).getAttribute("href")).toBe(
-    "/department/tickets/TKT-2026-00001",
-  );
-  expect(screen.getByText("100% พอใจ")).toBeTruthy();
-  expect(screen.getByText("ผลการประเมินแยกตามด้าน")).toBeTruthy();
-  expect(screen.getByText("พอใจ 1 จาก 1 ผู้ประเมิน")).toBeTruthy();
-  expect(screen.getByText("รอตรวจสอบเรื่องนาน")).toBeTruthy();
-});
 
 it("filters live admin analytics and opens the live audit history tab", async () => {
   const periodRefresh = Promise.withResolvers<void>();

@@ -162,7 +162,7 @@ All require `DEPARTMENT_STAFF` (for assigned Department) or `REVIEWER` where not
 | `POST /api/v1/tickets/:ticketId/actions` | Assigned Dept Staff | `UC-DEP-002`. Records operational update + optional EXIF-stripped evidence images onto Public Activity Timeline while Ticket is `IN_PROGRESS` (including follow-up notes from an already-completed department on multi-department tickets until the Ticket auto-resolves). Queues a `DEPARTMENT_ACTION` email with the progress description and bound evidence for each distinct active Confirmed Reporter. |
 | `POST /api/v1/tickets/:ticketId/departments/complete` | Assigned Dept Staff | `UC-DEP-003`. Acquires `SELECT ... FOR UPDATE` on Ticket; Ticket must be `IN_PROGRESS`. Marks caller's Department `isCompleted = true` with optional `note`. Re-checks all assignments under the lock; if all assigned departments are complete, transitions Ticket to `RESOLVED` immediately (`UC-TKT-004`), appends a single `AUTO_RESOLVED` activity, queues one `RESOLVED` email with completion notes and evidence per distinct active Confirmed Reporter, and commits. Delivery is asynchronous. |
 | `POST /api/v1/tickets/:ticketId/departments/undo-complete` | Assigned Dept Staff | `UC-DEP-005`. Same-origin cookie-authenticated JSON `{ reason }`. Locks the Ticket and clears the caller’s Department completion on `IN_PROGRESS` or `WAITING_INFORMATION`. Returns the updated workspace (200, `Cache-Control: no-store`). Logs a public undo activity and audit entry without changing Ticket status or sending email. Returns `409 TICKET_IS_FINAL` on `RESOLVED` and `409 NOT_COMPLETED` when the assignment is incomplete. The trimmed reason must contain 1–2,000 Unicode code points and no NUL, or the API returns `422 VALIDATION_ERROR`. |
-| `GET /api/v1/department/analytics` | Dept Staff | `UC-DEP-004`. Scoped strictly to caller's single Department. |
+| `GET /api/v1/department/analytics` | Dept Staff | `UC-DEP-004`. Scoped strictly to caller's single Department. Optional `period`: `all`, `7d`, or `30d`. |
 
 Department list uses standard pagination and supports `group=active|resolved` (default active) or comma-separated `status`, plus `severity`, `categoryId`, `locationId`, and `q`. Search matches individual Ticket fields and category name. Use `myCompletion=pending|completed` to restrict the Active list by the caller’s assignment. Unknown values or a non-empty filter combined with `group=resolved` or a status list containing `RESOLVED` return `400 INVALID_REQUEST`. The caller-eligible summary is independent of list filters, and `pendingCount + waitingOthersCount == activeCount`. Start and resume return the updated workspace. Actions accept `{ summary, evidenceImageIds? }` and return `{ activity, ticket }` (201). Completion accepts `{ note?, evidenceImageIds? }` and returns the updated workspace with `autoResolved`. Summary is required, and both text fields have a 2000-character limit. Evidence IDs are distinct and ordered, with at most five per command. Missing, foreign, expired, or already bound evidence IDs return `422 VALIDATION_ERROR`. Progress, completion, and completion undo activities have null status fields. Resolution emails use evidence from current, unreverted completions. The audit entry includes `activityId`, `evidenceImageIds`, and `autoResolved`.
 
@@ -264,9 +264,41 @@ submit only while their `viewerFeedback` is null. After submitting they receive
 their own immutable `viewerFeedback` with `viewerCanSubmitFeedback: false`.
 Viewer-specific responses use `Cache-Control: no-store`.
 
-Department analytics returns department identity, summary, satisfaction and
-assigned Tickets. Admin analytics returns period, summary, time metrics,
-satisfaction, breakdowns, department performance and global retention counts.
+Department analytics returns department identity, period, summary, time metrics,
+breakdowns, trend, satisfaction and assigned Tickets. Department scope follows
+current assignments to the caller’s sole Department. Both Admin roles receive
+`403 ADMIN_NON_OPERATIONAL`. An invalid `period` returns `400 INVALID_REQUEST`.
+As with Admin analytics, the default is `all` and the `7d` and `30d` snapshots
+use rolling 24-hour windows based on Ticket confirmation time.
+
+- `summary` keeps Ticket, Confirmed Report and Affected User counts distinct.
+  Affected User counts sum distinct Ticket/user pairs. The active workload
+  consists of `pendingMyDepartmentCount` (own assignment incomplete) and
+  `waitingOtherDepartmentsCount` (own assignment complete).
+- `timeMetrics` includes average resolution time from confirmation, average
+  lead time from the earliest Confirmed Report submission to resolution,
+  average aging since confirmation for active Tickets, and average time from
+  confirmation to own assignment completion across completed assignments.
+  Times are in milliseconds and averages without samples are null.
+  `summary.avgResolutionTimeMs` mirrors `timeMetrics.avgResolutionTimeMs`
+  for existing clients.
+- `breakdowns` groups Tickets by status, splits each severity into active
+  and resolved counts, groups Tickets and their Confirmed Reports by Ticket
+  category, and ranks Confirmed Reports by Report location. Reports without
+  a listed location appear in the `unlisted` bucket.
+- `trend` uses event time, so a Ticket confirmed before the period can
+  contribute a resolution within it. Buckets use Asia/Bangkok dates,
+  with daily counts for bounded periods and monthly counts for `all`.
+  Each row contains `bucketStart` (local date), `confirmedCount` and
+  `resolvedCount`. Empty buckets display zero counts. The first and last day
+  of a rolling window may be partial.
+- Ticket rows include category and location names, own department completion,
+  the separate Confirmed Report and Affected User counts, and either
+  `agingMs` (active) or `resolutionTimeMs` (resolved). The other duration is
+  null. Rows and feedback contain no Reporter identities or private messages.
+
+Admin analytics returns period, summary, time metrics, satisfaction, breakdowns,
+department performance and global retention counts.
 Analytics satisfaction adds `dissatisfactionReasons`, an array of anonymous
 `{ dimension, reasonCode, count }` rows sorted by descending count and ascending
 dimension and code. It is empty when there are no reasons. Department performance

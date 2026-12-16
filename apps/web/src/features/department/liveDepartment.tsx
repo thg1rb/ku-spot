@@ -25,11 +25,12 @@ export function DepartmentAccess({ path, children }: { path: string; children: R
     !user?.isActive ||
     !user.departmentId ||
     !user.roles.includes("DEPARTMENT_STAFF") ||
-    user.roles.includes("ADMINISTRATOR")
+    user.roles.includes("ADMINISTRATOR") ||
+    user.roles.includes("CAMPUS_ADMINISTRATOR")
   ) {
     return <AccessNotice loggedIn={!!user} path={path} />;
   }
-  return <div key={user.id}>{children}</div>;
+  return <div key={`${user.id}:${user.departmentId}`}>{children}</div>;
 }
 
 const messages: Record<string, string> = {

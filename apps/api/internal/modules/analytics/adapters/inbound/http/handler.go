@@ -12,7 +12,7 @@ import (
 func Register(r fiber.Router, s application.Service, h *auth.Handler) {
 	r.Get("/department/analytics", h.OptionalAuth, auth.RequireDepartmentStaff, func(c fiber.Ctx) error {
 		actor, _ := auth.Actor(c)
-		result, err := s.Department(c.Context(), *actor.DepartmentID)
+		result, err := s.Department(c.Context(), *actor.DepartmentID, c.Query("period", "all"))
 		if err != nil {
 			return err
 		}
