@@ -85,24 +85,32 @@ function validate(draft: CampusDraft) {
   return { input, errors: { ...errors, ...mapErrors(input) } };
 }
 
-function mapErrors(input: CampusInput) {
+function coordinateErrors(input: CampusInput) {
   const errors: Partial<Record<CampusField, string>> = {};
   for (const key of ["centerLat", "minLat", "maxLat", "centerLng", "minLng", "maxLng"] as const) {
     const limit = key.endsWith("Lat") ? 90 : 180;
     if (!Number.isFinite(input[key]) || Math.abs(input[key]) > limit)
       errors[key] = `กรอกพิกัดระหว่าง −${limit} ถึง ${limit}`;
   }
+  return errors;
+}
+
+function mapErrors(input: CampusInput) {
+  const errors = coordinateErrors(input);
   for (const [min, center, max] of [
     ["minLat", "centerLat", "maxLat"],
     ["minLng", "centerLng", "maxLng"],
   ] as const) {
+    if (!errors[min] && !errors[max] && input[min] >= input[max]) {
+      errors[max] = "ค่าสูงสุดต้องมากกว่าค่าต่ำสุด";
+    }
     if (
       !errors[min] &&
       !errors[center] &&
       !errors[max] &&
-      !(input[min] < input[center] && input[center] < input[max])
+      !(input[min] <= input[center] && input[center] <= input[max])
     ) {
-      errors[center] = "จุดกึ่งกลางต้องอยู่ระหว่างค่าต่ำสุดและค่าสูงสุด";
+      errors[center] = "จุดกึ่งกลางต้องอยู่ในช่วงค่าต่ำสุดถึงค่าสูงสุด";
     }
   }
   return errors;

@@ -7,13 +7,14 @@ import { useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { groupMapMarkers } from "@/features/map/mapMarkers";
+import { queryString } from "@/lib/api/client";
 import {
   listPublicMapTickets,
   listPublicTickets,
   type PublicFilters,
 } from "@/lib/api/publicTickets";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { Info, Plus } from "lucide-react";
+import { Info, List, Map, Plus } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -81,7 +82,7 @@ export default function PublicFeedScreen({ mode = "feed" }: { mode?: "feed" | "m
   const mapNeedsCampus = map && !selectedCampus;
   return (
     <PageFrame wide>
-      <FeedHeader map={map} user={user} />
+      <FeedHeader map={map} user={user} query={query} filterQuery={filterQuery} />
       <CampusFeedFilters model={filtersModel} map={map} />
       {master.result.status === "error" && (
         <LoadErrorState resource="filters" error={master.result.error} reload={master.reload} />
@@ -329,10 +330,15 @@ function useMapPins(items: PublicMapMarker[] | undefined, selectedKey?: string) 
 function FeedHeader({
   map,
   user,
+  query,
+  filterQuery,
 }: {
   map: boolean;
   user: ReturnType<typeof useLiveSession>["session"]["user"];
+  query: string;
+  filterQuery: PublicFilters;
 }) {
+  const switchHref = (map ? "/feed" : "/map") + queryString({ ...filterQuery, q: query.trim() });
   return (
     <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
       <div className="grid gap-1">
@@ -341,13 +347,21 @@ function FeedHeader({
         </h1>
         <p className="text-sm text-muted-foreground">มหาวิทยาลัยเกษตรศาสตร์</p>
       </div>
-      {!isAnyAdmin(user) && (
-        <Button asChild>
-          <Link href="/reports/new">
-            <Plus aria-hidden="true" /> แจ้งปัญหา
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" asChild>
+          <Link href={switchHref}>
+            {map ? <List aria-hidden="true" /> : <Map aria-hidden="true" />}
+            {map ? "รายการปัญหา" : "แผนที่ปัญหา"}
           </Link>
         </Button>
-      )}
+        {!isAnyAdmin(user) && (
+          <Button asChild>
+            <Link href="/reports/new">
+              <Plus aria-hidden="true" /> แจ้งปัญหา
+            </Link>
+          </Button>
+        )}
+      </div>
     </header>
   );
 }

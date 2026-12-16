@@ -14,6 +14,7 @@ import PublicReportDetailScreen from "@/features/reports/screens/PublicReportDet
 import TicketDetailScreen from "@/features/tickets/screens/TicketDetailScreen";
 import { multiIncompletePinPalette, ticketPinPalettes } from "@/features/map/mapMarkers";
 import type { PublicReport, PublicTicket } from "@/lib/api/publicTickets";
+import type { Role } from "@/types/domain";
 
 const notices = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("sonner", () => ({ toast: notices }));
@@ -133,6 +134,7 @@ function fetchWith(
   handler: (path: string, options: RequestInit) => Response,
   auth: boolean | (() => boolean) = false,
   campuses?: import("@/types/domain").Campus[],
+  roles: Role[] = ["REPORTER"],
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
@@ -141,7 +143,7 @@ function fetchWith(
           return Response.json({
             id: "viewer",
             username: "viewer",
-            roles: ["REPORTER"],
+            roles,
             isActive: true,
             campusId: campuses?.[0]?.id,
           });
@@ -187,7 +189,16 @@ function fetchMap(handler: Parameters<typeof fetchWith>[0]) {
   return fetchWith(handler, false, [bangkhen]);
 }
 
-it("supports Feed search and a filtered Map URL without cross-links in either header", async () => {
+it("carries the current search and filters between the Feed and Map headers", async () => {
+  const activeFilters = {
+    campusId: bangkhen.id,
+    status: "IN_PROGRESS,RESOLVED",
+    severity: "HIGH",
+    dateFrom: "2026-11-01",
+    dateTo: "2026-11-30",
+  };
+  const expectedParams = { ...activeFilters, q: "Campus Gate" };
+  navigation.query = new URLSearchParams(activeFilters).toString();
   const mapThumb = "/api/v1/media/report-images/map-cover";
   const secondMarker = {
     ...bangkhenTicket,
@@ -200,33 +211,44 @@ it("supports Feed search and a filtered Map URL without cross-links in either he
     lng: 100.561,
     thumbnailUrl: null,
   };
-  const fetch = fetchMap((path) =>
-    Response.json(
-      path.includes("/map")
-        ? {
-            items: [{ ...bangkhenTicket, ...location, thumbnailUrl: mapThumb }, secondMarker],
-            totalItems: 2,
-            truncated: false,
-          }
-        : { items: [ticket], pagination },
-    ),
+  const fetch = fetchWith(
+    (path) =>
+      Response.json(
+        path.includes("/map")
+          ? {
+              items: [{ ...bangkhenTicket, ...location, thumbnailUrl: mapThumb }, secondMarker],
+              totalItems: 2,
+              truncated: false,
+            }
+          : { items: [ticket], pagination },
+      ),
+    true,
+    [bangkhen],
   );
   const feed = open(<PublicFeedScreen />);
   await screen.findByRole("link", { name: ticket.title });
-  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Campus Gate" } });
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "  Campus Gate  " } });
+  const toMap = within(screen.getByRole("banner"))
+    .getByRole("link", { name: "แผนที่ปัญหา" })
+    .getAttribute("href")!;
+  const [mapPath, mapQuery] = toMap.split("?");
+  expect(mapPath).toBe("/map");
+  expect(mapQuery).toContain("q=Campus+Gate");
+  expect(Object.fromEntries(new URLSearchParams(mapQuery))).toEqual(expectedParams);
   await waitFor(() =>
     expect(fetch.mock.calls.some(([path]) => path.includes("q=Campus+Gate"))).toBe(true),
   );
-  expect(within(screen.getByRole("banner")).queryByRole("link", { name: "แผนที่ปัญหา" })).toBeNull();
   feed.unmount();
-  navigation.query = "q=Campus+Gate&campusId=bkn";
+  navigation.query = mapQuery;
   open(<CampusMapScreen />);
+  const firstPin = await screen.findByRole("button", { name: "Marker: Gate lighting" });
   const mapHeader = within(screen.getByRole("banner"));
-  expect(mapHeader.queryByRole("link", { name: "รายการปัญหา" })).toBeNull();
+  expect(mapHeader.getByRole("link", { name: "รายการปัญหา" }).getAttribute("href")).toBe(
+    `/feed?${mapQuery}`,
+  );
   expect(mapHeader.getByRole("link", { name: "แจ้งปัญหา" }).getAttribute("href")).toBe(
     "/reports/new",
   );
-  const firstPin = await screen.findByRole("button", { name: "Marker: Gate lighting" });
   expect(firstPin.getAttribute("data-color")).toBe(ticketPinPalettes.IN_PROGRESS.color);
   fireEvent.click(firstPin);
   const preview = within(await screen.findByRole("region", { name: ticket.title }));
@@ -249,10 +271,20 @@ it("supports Feed search and a filtered Map URL without cross-links in either he
   const mapURL = fetch.mock.calls.find(([path]) =>
     path.startsWith(publicPath + "/tickets/map"),
   )?.[0];
-  expect(mapURL).toContain("q=Campus+Gate");
-  expect(mapURL).not.toContain("pageSize");
+  expect(mapURL).toBe(`${publicPath}/tickets/map?${mapQuery}`);
   expect(screen.queryByText(/แสดงหมุดล่าสุด/)).toBeNull();
 });
+
+it.each<Role>(["ADMINISTRATOR", "CAMPUS_ADMINISTRATOR"])(
+  "allows %s to switch modes without a report submission link",
+  async (role) => {
+    fetchWith(() => Response.json({ items: [ticket], pagination }), true, [bangkhen], [role]);
+    open(<PublicFeedScreen />);
+    const header = within(screen.getByRole("banner"));
+    await waitFor(() => expect(header.queryByRole("link", { name: "แจ้งปัญหา" })).toBeNull());
+    expect(header.getByRole("link", { name: "แผนที่ปัญหา" }).getAttribute("href")).toMatch(/^\/map\?/);
+  },
+);
 
 it("colors multi-ticket location pins by shared status, green when all resolved, and yellow when mixed", async () => {
   fetchMap(() =>

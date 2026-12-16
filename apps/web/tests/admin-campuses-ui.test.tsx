@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { CampusEditorDialog } from "@/features/admin/components/CampusDialogs";
 import AdminCampusesScreen from "@/features/admin/screens/AdminCampusesScreen";
 import { bangkhen, sriracha } from "./campus-fixtures";
 import { selectOption } from "./select-option";
@@ -12,6 +13,7 @@ vi.mock("@/features/map", () => ({ CampusMap: map }));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  map.mockClear();
 });
 
 it("filters the campus table, validates and previews edits, creates campuses, and confirms disabling", async () => {
@@ -82,4 +84,68 @@ it("filters the campus table, validates and previews edits, creates campuses, an
   );
   await screen.findByRole("button", { name: `เปิดใช้งาน ${bangkhen.nameTh}` });
   expect(writes).toHaveBeenCalledWith("PATCH", { isActive: false });
+});
+
+const previewName = "ตัวอย่างแผนที่วิทยาเขต";
+
+function openCampusEditor() {
+  const fetch = vi.fn<(path: string, options: RequestInit) => Promise<Response>>(async () =>
+    Response.json(bangkhen),
+  );
+  const reload = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  render(<CampusEditorDialog campus={bangkhen} reload={reload} disabled={false} />);
+  fireEvent.click(screen.getByRole("button", { name: `แก้ไข ${bangkhen.nameTh}` }));
+  const editor = within(screen.getByRole("dialog"));
+  return { editor, fetch, reload };
+}
+
+it("previews and saves a center on the latitude and longitude bounds", async () => {
+  const { editor, fetch, reload } = openCampusEditor();
+  fireEvent.change(editor.getByRole("textbox", { name: "ละติจูดจุดกึ่งกลาง" }), {
+    target: { value: String(bangkhen.minLat) },
+  });
+  fireEvent.change(editor.getByRole("textbox", { name: "ลองจิจูดจุดกึ่งกลาง" }), {
+    target: { value: String(bangkhen.maxLng) },
+  });
+  expect(editor.getByRole("region", { name: previewName })).toBeTruthy();
+  await waitFor(() =>
+    expect(map).toHaveBeenLastCalledWith(
+      expect.objectContaining({ point: { lat: bangkhen.minLat, lng: bangkhen.maxLng } }),
+      undefined,
+    ),
+  );
+  fireEvent.click(editor.getByRole("button", { name: "บันทึกวิทยาเขต" }));
+  await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+  expect(fetch).toHaveBeenCalledExactlyOnceWith(
+    `/api/v1/admin/campuses/${bangkhen.id}`,
+    expect.objectContaining({ method: "PATCH" }),
+  );
+  expect(JSON.parse(String(fetch.mock.calls[0][1].body))).toMatchObject({
+    centerLat: bangkhen.minLat,
+    centerLng: bangkhen.maxLng,
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it.each([
+  ["zero-span", "ละติจูดสูงสุด", 13.85, "ค่าสูงสุดต้องมากกว่าค่าต่ำสุด"],
+  ["inverted", "ละติจูดสูงสุด", 13.83, "ค่าสูงสุดต้องมากกว่าค่าต่ำสุด"],
+  ["center below bounds", "ละติจูดจุดกึ่งกลาง", 13.83, "จุดกึ่งกลางต้องอยู่ในช่วงค่าต่ำสุดถึงค่าสูงสุด"],
+  ["center above bounds", "ละติจูดจุดกึ่งกลาง", 13.86, "จุดกึ่งกลางต้องอยู่ในช่วงค่าต่ำสุดถึงค่าสูงสุด"],
+] as const)("rejects %s campus bounds and hides the preview", (kind, field, value, message) => {
+  const { editor, fetch } = openCampusEditor();
+  expect(editor.getByRole("region", { name: previewName })).toBeTruthy();
+  if (kind === "zero-span") {
+    fireEvent.change(editor.getByRole("textbox", { name: "ละติจูดต่ำสุด" }), {
+      target: { value: String(bangkhen.centerLat) },
+    });
+  }
+  const input = editor.getByRole("textbox", { name: field });
+  fireEvent.change(input, { target: { value: String(value) } });
+  fireEvent.click(editor.getByRole("button", { name: "บันทึกวิทยาเขต" }));
+  expect(editor.getByText(message)).toBeTruthy();
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(editor.queryByRole("region", { name: previewName })).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
 });
