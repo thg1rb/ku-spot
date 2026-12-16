@@ -31,6 +31,8 @@ export type SaveUser = (
   patch: UserUpdate,
 ) => Promise<{ ok: true } | { ok: false; message: string }>;
 
+const normalizeQuery = (query: string) => query.trim().replace(/^@/, "");
+
 export function UsersDirectory({
   campusId,
   renderEdit,
@@ -47,15 +49,14 @@ export function UsersDirectory({
   const [query, setQuery] = useState("");
   const [role, setRole] = useState("all");
   const [status, setStatus] = useState("all");
-  const { pager, users, page, stale } = useUsersPage(query, role, status);
+  const normalizedQuery = normalizeQuery(query);
+  const isCampusCrossSearch = Boolean(campusId && normalizedQuery);
+  const { pager, users, page, stale } = useUsersPage(normalizedQuery, role, status, campusId);
   const master = useApiResource(
     useCallback((signal: AbortSignal) => getPublicMasterData(signal, campusId), [campusId]),
   );
   const data = master.result.status === "ready" ? master.result.value : master.previousValue;
   const campusNames = new Map(data?.campuses?.map(({ id, nameTh }) => [id, nameTh]));
-  const roleOptions = campusId
-    ? campusRoles.map((value) => ({ value, label: roleLabels[value] }))
-    : labelOptions(roleLabels);
 
   const save: SaveUser = async (id, patch) => {
     if (!Object.keys(patch).length) return { ok: true };
@@ -79,31 +80,21 @@ export function UsersDirectory({
         }
         total={page?.pagination.totalItems}
       />
-      <ResultFilters
-        label="ค้นหาผู้ใช้"
-        placeholder="ค้นหาชื่อผู้ใช้ ชื่อจริง หรืออีเมล…"
+      <DirectoryFilters
+        campusId={campusId}
         query={query}
+        role={role}
+        status={status}
+        isCampusCrossSearch={isCampusCrossSearch}
         onQuery={setQuery}
+        onRole={setRole}
+        onStatus={setStatus}
         onClear={() => {
           setQuery("");
           setRole("all");
           setStatus("all");
         }}
-      >
-        <div className="w-full lg:w-52">
-          <Choice
-            label="บทบาท"
-            value={role}
-            options={[allResults, ...roleOptions]}
-            onChange={setRole}
-          />
-        </div>
-        {!campusId && (
-          <div className="w-full lg:w-48">
-            <Choice label="สถานะบัญชี" value={status} options={statusOptions} onChange={setStatus} />
-          </div>
-        )}
-      </ResultFilters>
+      />
       <AdminRequestStatus request={users.result} retry={users.reload} hasData={!!page} />
       {master.result.status === "error" && (
         <AdminRequestStatus request={master.result} retry={master.reload} hasData />
@@ -129,9 +120,64 @@ export function UsersDirectory({
   );
 }
 
-function useUsersPage(query: string, role: string, status: string) {
-  const q = useDebouncedValue(query.trim().replace(/^@/, ""));
-  const pager = usePagination(JSON.stringify([q, role, status]));
+function DirectoryFilters({
+  campusId,
+  query,
+  role,
+  status,
+  isCampusCrossSearch,
+  onQuery,
+  onRole,
+  onStatus,
+  onClear,
+}: {
+  campusId?: string;
+  query: string;
+  role: string;
+  status: string;
+  isCampusCrossSearch: boolean;
+  onQuery: (value: string) => void;
+  onRole: (value: string) => void;
+  onStatus: (value: string) => void;
+  onClear: () => void;
+}) {
+  const roleOptions = campusId
+    ? campusRoles.map((value) => ({ value, label: roleLabels[value] }))
+    : labelOptions(roleLabels);
+  return (
+    <ResultFilters
+      label="ค้นหาผู้ใช้"
+      placeholder="ค้นหาชื่อผู้ใช้ ชื่อจริง หรืออีเมล…"
+      query={query}
+      onQuery={onQuery}
+      onClear={onClear}
+    >
+      <div className="w-full lg:w-52">
+        <Choice
+          label="บทบาท"
+          value={role}
+          options={[allResults, ...roleOptions]}
+          onChange={onRole}
+        />
+      </div>
+      <div className="w-full lg:w-48">
+        <Choice
+          label="สถานะบัญชี"
+          value={isCampusCrossSearch ? "active" : status}
+          options={statusOptions}
+          onChange={onStatus}
+          disabled={isCampusCrossSearch}
+        />
+      </div>
+    </ResultFilters>
+  );
+}
+
+function useUsersPage(normalizedQuery: string, role: string, status: string, campusId?: string) {
+  const q = useDebouncedValue(normalizedQuery);
+  const isCampusCrossSearch = Boolean(campusId && q);
+  const effectiveStatus = isCampusCrossSearch ? "active" : status;
+  const pager = usePagination(JSON.stringify([q, role, effectiveStatus]));
   const { requestedPage, size, setPage } = pager;
   const users = useApiResource(
     useCallback(
@@ -140,7 +186,7 @@ function useUsersPage(query: string, role: string, status: string) {
           {
             q,
             role: role === "all" ? undefined : (role as Role),
-            isActive: status === "all" ? undefined : status === "active",
+            isActive: isCampusCrossSearch || status === "all" ? undefined : status === "active",
             page: requestedPage,
             pageSize: size,
           },
@@ -151,7 +197,7 @@ function useUsersPage(query: string, role: string, status: string) {
         }
         return page;
       },
-      [q, role, status, requestedPage, size, setPage],
+      [q, role, status, isCampusCrossSearch, requestedPage, size, setPage],
     ),
   );
 
@@ -188,51 +234,49 @@ function DirectoryTable({
         headings={["บัญชีผู้ใช้", "บทบาท", "หน่วยงาน", "สถานะ", "จัดการ"]}
         empty={!page.items.length ? "ไม่พบผู้ใช้ที่ตรงกับตัวกรอง" : undefined}
       >
-        {page.items.map((person) => (
-          <TableRow key={person.id} role="row">
-            <AdminCell label="บัญชีผู้ใช้">
-              <div className="flex min-w-0 items-center gap-2 font-medium">
-                <Avatar aria-hidden="true">
-                  <AvatarFallback className="bg-accent text-primary">
-                    {person.username.slice(0, 1).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-                <div className="grid min-w-0 gap-0.5 whitespace-normal [overflow-wrap:anywhere]">
-                  <span className="font-semibold">@{person.username}</span>
-                  <span className="text-sm font-normal">{person.realName}</span>
-                  <span className="text-xs font-normal break-all text-muted-foreground">
-                    {person.email}
-                  </span>
+        {page.items.map((person) => {
+          const campusName = campusNames.get(
+            person.departmentCampusId ?? person.reviewerCampusId ?? person.adminCampusId ?? "",
+          );
+          return (
+            <TableRow key={person.id} role="row">
+              <AdminCell label="บัญชีผู้ใช้">
+                <div className="flex min-w-0 items-center gap-2 font-medium">
+                  <Avatar aria-hidden="true">
+                    <AvatarFallback className="bg-accent text-primary">
+                      {person.username.slice(0, 1).toUpperCase()}
+                    </AvatarFallback>
+                  </Avatar>
+                  <div className="grid min-w-0 gap-0.5 whitespace-normal [overflow-wrap:anywhere]">
+                    <span className="font-semibold">@{person.username}</span>
+                    <span className="text-sm font-normal">{person.realName}</span>
+                    <span className="text-xs font-normal break-all text-muted-foreground">
+                      {person.email}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            </AdminCell>
-            <AdminCell label="บทบาท">
-              <div className="flex flex-wrap gap-1.5">
-                {person.roles.map((role) => (
-                  <RoleBadge key={role} role={role} />
-                ))}
-              </div>
-            </AdminCell>
-            <AdminCell label="หน่วยงาน">
-              {person.departmentName ?? "—"}
-              <p className="text-xs text-muted-foreground">
-                {campusNames.get(
-                  person.departmentCampusId ??
-                    person.reviewerCampusId ??
-                    person.adminCampusId ??
-                    "",
-                )}
-              </p>
-            </AdminCell>
-            <AdminCell
-              label="สถานะ"
-              className="md:w-px md:whitespace-nowrap md:[overflow-wrap:normal]"
-            >
-              <AccountStatus active={person.isActive} />
-            </AdminCell>
-            <AdminCell label="จัดการ">{edit(person)}</AdminCell>
-          </TableRow>
-        ))}
+              </AdminCell>
+              <AdminCell label="บทบาท">
+                <div className="flex flex-wrap gap-1.5">
+                  {person.roles.map((role) => (
+                    <RoleBadge key={role} role={role} />
+                  ))}
+                </div>
+              </AdminCell>
+              <AdminCell label="หน่วยงาน">
+                {person.departmentName ?? "—"}
+                {campusName && <p className="text-xs text-muted-foreground">{campusName}</p>}
+              </AdminCell>
+              <AdminCell
+                label="สถานะ"
+                className="md:w-px md:whitespace-nowrap md:[overflow-wrap:normal]"
+              >
+                <AccountStatus active={person.isActive} />
+              </AdminCell>
+              <AdminCell label="จัดการ">{edit(person)}</AdminCell>
+            </TableRow>
+          );
+        })}
       </AdminTable>
       <PaginationBar
         {...pager.controls(page.pagination.totalItems, page.pagination.page)}

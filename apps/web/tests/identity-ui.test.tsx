@@ -707,3 +707,97 @@ it("edits a wildcard-domain account and explains locked rows in the Campus Admin
   await waitFor(() => expect(directory.queryByText(department.name)).toBeNull());
   expect(write).toHaveBeenNthCalledWith(2, { reporter: true, departmentId: null });
 });
+
+it("renders the campus subtitle only for users with a resolved operational or admin campus", async () => {
+  const reviewer: Profile = {
+    ...user,
+    id: "reviewer",
+    username: "bkn_reviewer",
+    roles: ["REVIEWER"],
+    reviewerCampusId: bangkhen.id,
+  };
+  const campusAdmin: Profile = {
+    ...user,
+    id: "campus-admin",
+    username: "src_admin",
+    roles: ["CAMPUS_ADMINISTRATOR"],
+    adminCampusId: sriracha.id,
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) => {
+      if (path === "/api/v1/me") return Response.json(admin);
+      if (path === "/api/v1/campus/master-data")
+        return Response.json({ campuses: [bangkhen, sriracha] });
+      return page([user, admin, reviewer, campusAdmin]);
+    }),
+  );
+  render(
+    <LiveSessionProvider>
+      <AdminUsersScreen />
+    </LiveSessionProvider>,
+  );
+  const table = within(await screen.findByRole("table", { name: "ผู้ใช้และสิทธิ์" }));
+  await waitFor(() => expect(table.getByText(bangkhen.nameTh)).toBeTruthy());
+
+  const unitCellFor = (username: string) => {
+    const row = table.getByText(`@${username}`).closest("tr");
+    return row?.querySelector('td[data-label="หน่วยงาน"]') ?? null;
+  };
+
+  for (const plainUsername of [user.username, admin.username]) {
+    const cell = unitCellFor(plainUsername);
+    expect(cell?.textContent).toBe("—");
+    expect(cell?.querySelector("p")).toBeNull();
+  }
+
+  expect(unitCellFor(reviewer.username)?.querySelector("p")?.textContent).toBe(bangkhen.nameTh);
+  expect(unitCellFor(campusAdmin.username)?.querySelector("p")?.textContent).toBe(sriracha.nameTh);
+});
+
+it("enables account status filtering for Campus Admins by default and locks it to active during cross-campus search", async () => {
+  const local = { ...admin, roles: ["CAMPUS_ADMINISTRATOR"], adminCampusId: bangkhen.id };
+  const fetch = vi.fn(async (path: string) => {
+    if (path === "/api/v1/me") return Response.json(local);
+    if (path.startsWith("/api/v1/campus/master-data"))
+      return Response.json({ campuses: [bangkhen, sriracha], departments: [] });
+    return page([user]);
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <LiveSessionProvider>
+      <AdminUsersScreen />
+    </LiveSessionProvider>,
+  );
+  await screen.findByRole("table", { name: "ผู้ใช้และสิทธิ์" });
+
+  const statusSelect = screen.getByRole<HTMLButtonElement>("combobox", { name: "สถานะบัญชี" });
+  expect(statusSelect.disabled).toBe(false);
+
+  await selectOption(statusSelect, "ปิดใช้งาน");
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(
+        ([path]) => path === "/api/v1/admin/users?isActive=false&page=1&pageSize=25",
+      ),
+    ).toBe(true),
+  );
+
+  const search = screen.getByRole("searchbox", { name: "ค้นหาผู้ใช้" });
+  fireEvent.change(search, { target: { value: "campus" } });
+  expect(statusSelect.disabled).toBe(true);
+  expect(statusSelect.textContent).toContain("เปิดใช้งาน");
+
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(([path]) => path === "/api/v1/admin/users?q=campus&page=1&pageSize=25"),
+    ).toBe(true),
+  );
+  expect(
+    fetch.mock.calls.some(([path]) => path.includes("q=campus") && path.includes("isActive=false")),
+  ).toBe(false);
+
+  fireEvent.change(search, { target: { value: "" } });
+  expect(statusSelect.disabled).toBe(false);
+  expect(statusSelect.textContent).toContain("ปิดใช้งาน");
+});

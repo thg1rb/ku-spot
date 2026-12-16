@@ -33,6 +33,8 @@ type UserFilter struct {
 	CampusID          string
 	CampusAdmin       bool
 	CampusAdminSearch bool
+	// EmailDomainSuffix is empty in wildcard mode (GOOGLE_OAUTH_ALLOWED_DOMAIN="*")
+	// to allow any email domain in repository filtering.
 	EmailDomainSuffix string
 	Search            string
 	Role              domain.Role
@@ -78,10 +80,12 @@ type Auditor interface {
 }
 
 type Service struct {
-	repo              Repository
-	tx                Transaction
-	audit             Auditor
-	bootstrapEmails   []string
+	repo            Repository
+	tx              Transaction
+	audit           Auditor
+	bootstrapEmails []string
+	// emailDomainSuffix is "@<domain>", or "" in wildcard mode
+	// (GOOGLE_OAUTH_ALLOWED_DOMAIN="*") so domain suffix checks allow any email.
 	emailDomainSuffix string
 	now               func() time.Time
 }
@@ -90,6 +94,8 @@ func New(repo Repository, tx Transaction, auditor Auditor, emails []string, allo
 	if allowedDomain == "" {
 		allowedDomain = "ku.th"
 	}
+	// Empty suffix represents wildcard mode (GOOGLE_OAUTH_ALLOWED_DOMAIN="*"),
+	// allowing any email domain in both repository filtering and strings.HasSuffix checks.
 	var suffix string
 	if allowedDomain != "*" {
 		suffix = "@" + strings.ToLower(allowedDomain)
