@@ -99,14 +99,14 @@ func TestDepartmentAnalyticsPostgres(t *testing.T) {
 	execute(`INSERT INTO campus_locations(id,campus_id,name,type,lat,lng,is_active)
  VALUES (?,?,'Disabled Unused Location','BUILDING',13.85,100.56,false)`, uuid.NewString(), campus)
 	query(&departments, "SELECT d.id FROM departments d JOIN campuses c ON c.id=d.campus_id WHERE c.code='BKN' ORDER BY d.id LIMIT 2")
-	for actor, department := range map[string]string{"staff": departments[0], "other-staff": departments[1]} {
-		send(t, app, "PATCH", "/api/v1/admin/users/"+ids[actor],
-			fmt.Sprintf(`{"departmentId":%q,"roles":["REPORTER","DEPARTMENT_STAFF"]}`, department),
-			cookies["admin"]).want(t, 200, "DEPARTMENT_STAFF")
-	}
 	send(t, app, "PATCH", "/api/v1/admin/users/"+ids["campus-admin"],
 		fmt.Sprintf(`{"adminCampusId":%q,"roles":["CAMPUS_ADMINISTRATOR"]}`, campus),
 		cookies["admin"]).want(t, 200, "CAMPUS_ADMINISTRATOR")
+	for actor, department := range map[string]string{"staff": departments[0], "other-staff": departments[1]} {
+		send(t, app, "PATCH", "/api/v1/admin/users/"+ids[actor],
+			fmt.Sprintf(`{"departmentId":%q}`, department),
+			cookies["campus-admin"]).want(t, 200, "DEPARTMENT_STAFF")
+	}
 
 	makeTicket := func(n int, confirmed time.Time, severity string, resolved *time.Time) string {
 		t.Helper()
