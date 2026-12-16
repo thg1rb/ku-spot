@@ -52,10 +52,11 @@ const departmentQuery = `WITH department AS (SELECT id,name,campus_id FROM depar
  ),
  report_locations AS (SELECT location_id,count(*) AS reports FROM confirmed_reports GROUP BY location_id),
  location_rows AS (
-  SELECT l.id::text,l.name,COALESCE(p.reports,0) AS reports
-  FROM campus_locations l JOIN department d ON d.campus_id=l.campus_id LEFT JOIN report_locations p ON p.location_id=l.id
+  SELECT l.id::text,l.name,p.reports
+  FROM report_locations p JOIN campus_locations l ON l.id=p.location_id JOIN department d ON d.campus_id=l.campus_id
   UNION ALL
-  SELECT 'unlisted','จุดปักหมุดอื่นในวิทยาเขต',COALESCE((SELECT reports FROM report_locations WHERE location_id IS NULL),0)
+  SELECT 'unlisted','จุดปักหมุดอื่นในวิทยาเขต',p.reports
+  FROM report_locations p WHERE p.location_id IS NULL
  ),
  events AS (
   SELECT confirmed_at AS event_at,true AS intake FROM department_tickets
@@ -93,8 +94,8 @@ const departmentQuery = `WITH department AS (SELECT id,name,campus_id FROM depar
     LEFT JOIN severity_rows r ON r.severity=s.value),
    'categories',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'name',name,'ticketCount',tickets,
     'reportCount',reports) ORDER BY name,id) FROM category_rows),'[]'::jsonb),
-   'locations',(SELECT jsonb_agg(jsonb_build_object('id',id,'name',name,'reportCount',reports)
-    ORDER BY reports DESC,name,id) FROM location_rows)),
+   'locations',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',id,'name',name,'reportCount',reports)
+    ORDER BY reports DESC,name,id) FROM location_rows),'[]'::jsonb)),
   'trend',COALESCE((SELECT jsonb_agg(jsonb_build_object('bucketStart',bucket::date,
    'confirmedCount',confirmed,'resolvedCount',resolved) ORDER BY bucket) FROM trend_rows),'[]'::jsonb),
   'tickets',COALESCE((SELECT jsonb_agg(jsonb_build_object(

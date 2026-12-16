@@ -284,8 +284,11 @@ use rolling 24-hour windows based on Ticket confirmation time.
   for existing clients.
 - `breakdowns` groups Tickets by status, splits each severity into active
   and resolved counts, groups Tickets and their Confirmed Reports by Ticket
-  category, and ranks Confirmed Reports by Report location. Reports without
-  a listed location appear in the `unlisted` bucket.
+  category, and ranks Confirmed Reports by Report location.
+  `breakdowns.locations` includes only listed campus locations and the
+  `unlisted` bucket that have at least one Confirmed Report in the scoped
+  period, sorted by descending `reportCount`, ascending `name`, and ascending
+  `id` (returning `[]` when empty).
 - `trend` uses event time, so a Ticket confirmed before the period can
   contribute a resolution within it. Buckets use Asia/Bangkok dates,
   with daily counts for bounded periods and monthly counts for `all`.

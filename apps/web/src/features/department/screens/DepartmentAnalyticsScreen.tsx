@@ -202,6 +202,9 @@ function Workload({
       <h2 id="department-workload" className="text-lg font-semibold">
         ปริมาณงาน
       </h2>
+      <p id="department-workload-drilldown-hint" className="sr-only">
+        กรองและเลื่อนไปยังตารางรายการเรื่องที่รับผิดชอบด้านล่าง
+      </p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
         {kpis.map((item) => {
           const content = (
@@ -223,6 +226,8 @@ function Workload({
             <button
               type="button"
               key={item.label}
+              aria-describedby="department-workload-drilldown-hint"
+              title="กรองและไปยังตารางรายการเรื่องที่รับผิดชอบ"
               onClick={() => onInspect(item.scope)}
               className={`${panelClass} cursor-pointer hover:border-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring`}
             >

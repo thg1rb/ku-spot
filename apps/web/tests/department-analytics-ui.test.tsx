@@ -203,6 +203,13 @@ it("keeps the counts distinct and displays timings, sample sizes and ranked reas
   showAnalytics();
   expect(await screen.findByText("กองกายภาพ")).toBeTruthy();
   const workload = within(screen.getByRole("region", { name: "ปริมาณงาน" }));
+  const drilldownHint = workload.getByText("กรองและเลื่อนไปยังตารางรายการเรื่องที่รับผิดชอบด้านล่าง");
+  expect(drilldownHint.id).toBe("department-workload-drilldown-hint");
+  for (const label of ["เรื่องที่รับผิดชอบ", "รอหน่วยงานดำเนินการ", "รอหน่วยงานร่วม", "แก้ไขเสร็จแล้ว"]) {
+    const button = workload.getByRole("button", { name: new RegExp(label) });
+    expect(button.getAttribute("aria-describedby")).toBe("department-workload-drilldown-hint");
+    expect(button.getAttribute("title")).toBe("กรองและไปยังตารางรายการเรื่องที่รับผิดชอบ");
+  }
   for (const [label, value] of [
     ["เรื่องที่รับผิดชอบ", "4"],
     ["รอหน่วยงานดำเนินการ", "2"],

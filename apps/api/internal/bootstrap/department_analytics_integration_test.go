@@ -96,6 +96,8 @@ func TestDepartmentAnalyticsPostgres(t *testing.T) {
 	query(&campus, "SELECT id FROM campuses WHERE code='BKN'")
 	query(&category, "SELECT id FROM categories ORDER BY id LIMIT 1")
 	query(&location, "SELECT l.id FROM campus_locations l JOIN campuses c ON c.id=l.campus_id WHERE c.code='BKN' LIMIT 1")
+	execute(`INSERT INTO campus_locations(id,campus_id,name,type,lat,lng,is_active)
+ VALUES (?,?,'Disabled Unused Location','BUILDING',13.85,100.56,false)`, uuid.NewString(), campus)
 	query(&departments, "SELECT d.id FROM departments d JOIN campuses c ON c.id=d.campus_id WHERE c.code='BKN' ORDER BY d.id LIMIT 2")
 	for actor, department := range map[string]string{"staff": departments[0], "other-staff": departments[1]} {
 		send(t, app, "PATCH", "/api/v1/admin/users/"+ids[actor],
@@ -175,7 +177,10 @@ func TestDepartmentAnalyticsPostgres(t *testing.T) {
 		foreignSnapshot.Summary.PendingMyDepartmentCount != 2 ||
 		foreignSnapshot.Summary.WaitingOtherDepartmentsCount != 0 ||
 		foreignSnapshot.TimeMetrics.AvgDepartmentCompletionTimeMs != nil ||
-		foreignSnapshot.TimeMetrics.AvgResolutionTimeMs != nil {
+		foreignSnapshot.TimeMetrics.AvgResolutionTimeMs != nil ||
+		foreignSnapshot.Breakdowns.Locations == nil ||
+		len(foreignSnapshot.Breakdowns.Locations) != 0 ||
+		!strings.Contains(string(foreign.body), `"locations":[]`) {
 		t.Fatalf("unexpected snapshot for co-assigned department: %s", foreign.body)
 	}
 
@@ -232,6 +237,17 @@ func TestDepartmentAnalyticsPostgres(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("retains disabled location with historical reports", func(t *testing.T) {
+		execute("UPDATE campus_locations SET is_active=false WHERE id=?", location)
+		res := send(t, app, "GET", endpoint+"?period=7d", "", cookies["staff"])
+		res.want(t, 200, departments[0])
+		var snapshot departmentAnalyticsSnapshot
+		if err := json.Unmarshal(res.body, &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		assertRecentDepartmentAnalytics(t, snapshot, fixed, location)
+	})
 }
 
 func assertRecentDepartmentAnalytics(t *testing.T, snapshot departmentAnalyticsSnapshot, fixed, location string) {
@@ -250,6 +266,9 @@ func assertRecentDepartmentAnalytics(t *testing.T, snapshot departmentAnalyticsS
 		b.Severities[1].Count != 2 || b.Severities[1].ActiveCount != 1 || b.Severities[1].ResolvedCount != 1 ||
 		len(b.Categories) != 1 || b.Categories[0].TicketCount != 3 || b.Categories[0].ReportCount != 2 {
 		t.Fatalf("unexpected breakdowns: %+v", b)
+	}
+	if len(b.Locations) != 2 {
+		t.Fatalf("expected only locations with confirmed reports, got: %+v", b.Locations)
 	}
 	for _, target := range []string{location, "unlisted"} {
 		found := false
