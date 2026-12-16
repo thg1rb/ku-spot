@@ -87,7 +87,7 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
   * `role` TEXT NOT NULL (`REPORTER` | `REVIEWER` | `DEPARTMENT_STAFF` | `ADMINISTRATOR`)
   * `assigned_at` TIMESTAMPTZ NOT NULL, `assigned_by` UUID NULL REFERENCES `users(id)`
   * `PRIMARY KEY (user_id, role)`
-  * The application and deferred constraints enforce at least one role per user at commit (`BR-ROLE-001`). If `ADMINISTRATOR` exists for `user_id`, the role count MUST be `1` and `users.department_id` MUST be `NULL` (`BR-ROLE-002`).
+  * The application and deferred constraints enforce at least one role per user at commit (`BR-ROLE-001`). Either administrator role requires a role count of `1` and null department and Reviewer campus assignments. Only Campus Administrators have an admin campus (`BR-ROLE-002`).
 * **`sessions`**
   * `id` UUID PK, `token_hash` TEXT NOT NULL UNIQUE, `user_id` UUID NOT NULL REFERENCES `users(id)` ON DELETE CASCADE, `expires_at`, `revoked_at` (nullable), and `created_at`
 * **`categories`**
@@ -304,5 +304,5 @@ Entity primary keys use `UUID` (`gen_random_uuid()`), timestamps use `TIMESTAMPT
 
 - `campuses` has a UUID primary key, case-insensitive unique code and Thai name, English name, center, bounding box, default zoom, active flag, and timestamps. Bounds must be ordered and include the center.
 - `campus_locations`, `departments`, `reports`, and `tickets` have a required campus foreign key. Location and Department names are case-insensitively unique per campus. Campus bounds constrain locations and incident pins. Location, target hint, Report-to-Ticket, and Ticket-to-Department relationships require matching campuses.
-- `users.campus_id` and `users.admin_campus_id` are nullable. `reviewer_campuses` has a composite key on user and campus, with assignment timestamp and actor. Deferred access checks require Reviewer role iff there is a campus assignment and Department Staff role iff there is a department. Administrator roles are exclusive. Only Campus Administrator has a non-null admin campus.
+- `users.campus_id`, `users.admin_campus_id`, and `users.reviewer_campus_id` are nullable. `reviewer_campus_id` references `campuses(id)` with `ON DELETE RESTRICT` and has a dedicated index. Deferred access checks require the Reviewer role exactly when `reviewer_campus_id` is set and Department Staff exactly when `department_id` is set. When both are set, the Reviewer and department campuses must match. Administrator roles are exclusive. Only Campus Administrator has a non-null admin campus. See [ADR 0035](decisions/0035-admin-governance-and-single-campus-reviewer.md) for the legacy membership migration.
 - Backfill existing operational records and reviewer memberships to Bangkhen. Add campus-aware audit entries with the `CAMPUS` entity type. Keep existing global Report and Ticket sequences.

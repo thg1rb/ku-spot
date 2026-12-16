@@ -32,8 +32,8 @@ BR-<DOMAIN>-<NUMBER>
 | Rule ID | Business Rule |
 | --- | --- |
 | `BR-ROLE-001` | Every user account must hold at least one role. A non-admin account may hold multiple roles simultaneously. |
-| `BR-ROLE-002` | Both administrator roles are **exclusive**. Global Administrators have no campus assignment. Campus Administrators must have exactly one admin campus. Neither can hold department or reviewer assignments. |
-| `BR-ROLE-003` | Department Staff have exactly one department and operate in its campus. Reviewers must have at least one assigned campus and may operate only in assigned campuses. |
+| `BR-ROLE-002` | Both administrator roles are **exclusive**. Global Administrators have no campus assignment. Campus Administrators must have exactly one admin campus. Neither can hold department or reviewer assignments. Only Global Administrators can appoint or demote administrators or change account activation. Promotion clears operational roles and scopes, and demotion restores Reporter alone. The system audits both access states, protects the last active Global Administrator, and forbids self-demotion and self-suspension. |
+| `BR-ROLE-003` | Department Staff have exactly one department and operate in its campus. Reviewers must have exactly one assigned campus and operate only there. An account with both operational roles must use the same campus for both. |
 | `BR-ROLE-004` | A user who is a Reporter of a Report or Ticket must **never** use the `REVIEWER` role to act on that Report or Ticket. The Reviewer Queue excludes the caller’s own pending Reports and Tickets where the caller is a Confirmed Reporter, including their contributions to list and summary counts. Direct Reviewer workspace detail reads of those records are denied. |
 | `BR-ROLE-005` | A user who is a Reporter of a Report or Ticket must **never** use the `DEPARTMENT_STAFF` role to perform operational actions on that Ticket. The Department Work Dashboard excludes Tickets where the caller is a Confirmed Reporter from its lists and summary counts. Direct workspace detail reads of those assigned Tickets are denied. |
 | `BR-ROLE-006` | Operational actions on a Reporter's own Report/Ticket must be executed by a different user with the required role. Direct operational workspace reads and mutations that violate Separation of Duties return `403 SEPARATION_OF_DUTIES_VIOLATION`. Reporters retain access through `/my-reports` and public Ticket detail, including eligible private thread and feedback actions. |
@@ -363,7 +363,7 @@ Canonical states: `CONFIRMED`, `IN_PROGRESS`, `WAITING_INFORMATION`, `RESOLVED`.
 | Mark / Unmark Affected | No | Yes | Yes* | Yes* | No | Active Ticket only; Admin excluded (`BR-ROLE-007`) |
 | Submit Feedback | No | Own Ticket | — | — | No | `RESOLVED` Ticket + Reporter with Confirmed Report and no prior Feedback (`BR-FBK-001`..`004`) |
 | View Department Analytics | No | No | No | Own Dept | Yes | Scoped to user's single Department |
-| Manage Users, Roles, Categories, Departments, Locations, System Analytics | No | No | No | No | Yes | Exclusive Admin role (`BR-ROLE-002`) |
+| Administer user access, master data, analytics, and audit | No | No | No | No | Scoped | See the administrator permission matrix below. |
 
 *\*Multi-role users acting in their authenticated campus user capacity (non-Admin) may toggle Mark Affected on Active Tickets.*
 
@@ -390,11 +390,11 @@ These three points remain open for final sign-off before production launch (see 
 2. Media file deletion mechanics when `DRAFT`/`CANCELLED` Reports are purged at 30 days.
 3. Responsive card grid column counts for tablet and mobile breakpoints (desktop is fixed at 5 cards/row per `BR-PUB-007`).
 
-## Campus rules (ADR 0034)
+## Campus rules (ADR 0034 and ADR 0035)
 
 | Rule | Requirement |
 | --- | --- |
-| BR-CAM-001 | Authenticated users can browse all campuses. Non-Admin users can create Reports and mark affected on Active Tickets in active campuses. |
+| BR-CAM-001 | Authenticated users can browse all campuses. Report creation requires Reporter. Non-Admin users can mark affected on Active Tickets in active campuses. |
 | BR-CAM-002 | The home campus is a profile preference. Non-Admins with no home campus choose an active campus at first login. Home campus changes never alter ownership or operational scope. |
 | BR-CAM-003 | Campus disablement prevents new Reports, Locations, and Departments. Pending reviews, Active Ticket resolution, and authenticated history remain available. |
 | BR-CAM-004 | Locations, coordinates, Report target hints, Ticket membership, and department assignments must belong to the same campus. Target hints must point to Active Tickets when assigned. Confirmed Report and Ticket campuses are immutable. |
@@ -404,8 +404,8 @@ These three points remain open for final sign-off before production launch (see 
 
 | Administrative permission | Campus Administrator | Global Administrator |
 | --- | --- | --- |
-| Locations and departments | Own campus | All campuses |
-| Reviewer or Department Staff assignments | Own campus. Preserve out-of-campus assignments. | All campuses |
-| User discovery | Associated users by default. Active non-Admin KU accounts for user search. | All users |
+| Locations and departments | Own-campus administration | Authenticated master data only |
+| Reporter, Reviewer, and Department Staff assignment | Own campus. At least one role must remain. Existing operational access in another campus locks edits until that campus unassigns it. | Automatic changes during administrator promotion or demotion |
+| User discovery | Both views exclude Admin accounts and follow the configured OAuth email domain. The default list shows home-campus or operational associations. Search can discover active accounts across campuses. | All users |
 | Analytics and audit | Own campus | All campuses |
 | Campuses, categories, AI settings, account activation, administrator appointments | No | Yes |

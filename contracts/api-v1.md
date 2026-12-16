@@ -209,11 +209,11 @@ Admission failures use the JSON error envelope and `Cache-Control: no-store`. Re
 
 ## 9. Administrator Endpoints (`UC-ADM-001`..`006`)
 
-All require exclusive `ADMINISTRATOR` role (`BR-ROLE-002`).
+Each endpoint requires the designated exclusive administrator role. Both roles can list and update users within the rules below and read their scoped analytics and audit. Categories, the campus registry, and AI settings require Global Admin. Department and location administration requires Campus Admin.
 
 | Method & Path | Behavior |
 | --- | --- |
-| `GET /api/v1/admin/users`, `PATCH /api/v1/admin/users/:id` | Manage account status, roles, and single department membership. Enforces `BR-ROLE-002` (Exclusive Admin) and `BR-ROLE-003` (max 1 Department, only with `DEPARTMENT_STAFF`). |
+| `GET /api/v1/admin/users`, `PATCH /api/v1/admin/users/:id` | List users and update access according to the role-specific contract below. |
 | `GET /api/v1/admin/categories`, `POST /api/v1/admin/categories`, `PATCH /api/v1/admin/categories/:id` | Create, update, and soft-disable (`isActive: false`) Problem Categories. |
 | `GET /api/v1/admin/departments`, `POST /api/v1/admin/departments`, `PATCH /api/v1/admin/departments/:id` | Create, update, soft-disable Departments and manage responsibility scopes. |
 | `GET /api/v1/admin/locations`, `POST /api/v1/admin/locations`, `PATCH /api/v1/admin/locations/:id` | Create, update, soft-disable campus-scoped locations. |
@@ -225,7 +225,7 @@ All require exclusive `ADMINISTRATOR` role (`BR-ROLE-002`).
 
 ### Phase 1 admin responses
 
-* Users list uses the pagination envelope and supports `q` (username, real name or email), `role`, and `isActive`. Rows and successful updates use the private profile shape. PATCH accepts any combination of `roles`, `departmentId`, and `isActive`. An explicit `null` clears the department. The last active administrator is protected by `409 LAST_ACTIVE_ADMIN`.
+* Users list uses the pagination envelope and supports `q` (username, real name or email), `role`, and `isActive`. Rows and successful updates use the private profile shape. PATCH fields depend on the caller’s administrator role. See [User administration](#user-administration-adr-0035).
 * Audit rows include `id`, `entityType`, `entityId`, `action`, `actorType`, `actorUserId`, `actorRoles`, `departmentId`, `details`, and `createdAt`. Filters are `entityType`, `action`, and `actorUserId`. Lists default to page 1 and page size 25, with 25, 50, and 100 supported.
 
 ### Phase 2 master data
@@ -280,9 +280,16 @@ are null. Retention counts use the same 30-day cutoff as the purge job.
 
 ## Multi-campus API
 
-- `GET /api/v1/campus/master-data?campusId=` returns the campus registry and active categories, departments and locations; departments and locations carry `campusId`. Categories are global. `PATCH /api/v1/me/campus` accepts an active `campusId` and uses the same-origin write guard. Private session and profile data include nullable `campusId`, `adminCampusId`, `departmentCampusId`, and `reviewerCampusIds`.
-- Global Admin manages campuses with `GET /api/v1/admin/campuses`, `POST /api/v1/admin/campuses`, and `PATCH /api/v1/admin/campuses/:id`. Campus Admin manages only own campus locations and departments. Campus-scoped user search excludes both administrator roles; assignment edits preserve other campuses’ Reviewer memberships and reject conflicting department membership.
-- Global Admin must supply `campusId` when creating a department or location. Omission returns `422 VALIDATION_ERROR`. Campus Admin uses their assigned campus when the field is omitted and receives `403 FORBIDDEN` if it specifies another campus. A department or location PATCH may repeat the stored campus ID. After record lookup and scope checks, an attempt to change it returns `400 INVALID_REQUEST`.
+- `GET /api/v1/campus/master-data?campusId=` returns the campus registry and active categories, departments and locations; departments and locations carry `campusId`. Categories are global. `PATCH /api/v1/me/campus` accepts an active `campusId` and uses the same-origin write guard. Private session and profile data include nullable `campusId`, `adminCampusId`, `departmentCampusId`, `reviewerCampusId`, and `departmentName`. The department name includes existing inactive assignments.
+- Global Admin manages campuses with `GET /api/v1/admin/campuses`, `POST /api/v1/admin/campuses`, and `PATCH /api/v1/admin/campuses/:id`. Campus Admin manages only own campus locations and departments. All department and location admin methods return `403 FORBIDDEN` for Global Admin.
+- Campus Admin list and create use their assigned campus when `campusId` is omitted and return `403 FORBIDDEN` for another campus. PATCH checks the existing resource campus before applying changes. A department or location PATCH may repeat the stored campus ID. After record lookup and scope checks, an attempt to change it returns `400 INVALID_REQUEST`.
 - Report create takes `campusId`; draft and pending updates may change it under the lifecycle rules. Report and Ticket responses include campus identity. Feed, map, personal history, and public profile accept a campus filter. The map uses exactly one campus.
-- Reviewer queue and workspace are scoped to assigned campuses. Authorized relationships across campuses return `422 CAMPUS_MISMATCH`. Direct reads outside operational scope return `403 FORBIDDEN`. Admin operations on Reports and Tickets return `403 ADMIN_NON_OPERATIONAL`.
+- Reviewer queue and workspace are scoped to the single `reviewerCampusId`. A queue or workspace list filter for another campus returns `403 FORBIDDEN`. Authorized relationships across campuses return `422 CAMPUS_MISMATCH`. Direct reads outside operational scope return `403 FORBIDDEN`. Admin operations on Reports and Tickets return `403 ADMIN_NON_OPERATIONAL`.
 - Global Admin analytics and audit accept `campusId`; analytics includes per-campus breakdowns. Campus Admin analytics and audit use the assigned campus.
+
+### User administration (ADR 0035)
+
+- `GET /api/v1/admin/users` supports paging, search, role, and activation filters. Global Admin may filter all users by campus. Both Campus Admin list modes exclude administrator accounts and apply the configured OAuth email domain (`ku.th` by default, any domain with loopback-only `*`). An empty `q` lists users with home-campus, Reviewer campus, or department campus associations, including inactive accounts. A non-empty `q` can discover active accounts across campuses.
+- Global Admin PATCH accepts `roles`, `adminCampusId`, and `isActive`. `roles` may contain one administrator role, or `["REPORTER"]` to demote an administrator. Setting `adminCampusId` is valid only for Campus Administrator, which requires exactly one existing campus. Promotion replaces all roles and clears the Reviewer and department assignments. Demotion clears all three scopes and installs Reporter alone. Deactivation revokes sessions. The audit log records before and after access. Self-demotion and self-suspension return `403 SELF_ADMIN_CHANGE_FORBIDDEN`, with `409 LAST_ACTIVE_ADMIN` taking precedence when the change removes the last active Global Admin.
+- Campus Admin PATCH accepts `reporter` and `reviewer` boolean toggles and nullable `departmentId`. Reviewer grant uses the actor's campus. Setting a department grants Department Staff, and explicit null clears it. A newly assigned department must be active and in the actor's campus. An account must retain at least one role. If a Reviewer also holds Department Staff, both assignments must use the same campus.
+- A Campus Admin can edit active non-Admin accounts within the configured OAuth email domain. Administrator roles, activation, and administrator campus changes are reserved for Global Admin. Forbidden fields or targets return `403 FORBIDDEN`. A target already operating in a different campus returns `409 OPERATIONAL_CAMPUS_CONFLICT` for a Campus Admin edit. Global Admin operational role and assignment changes return `403 FORBIDDEN`. Invalid resulting role or scope combinations return `422 VALIDATION_ERROR`.

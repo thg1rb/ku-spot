@@ -20,7 +20,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { IncidentMap } from "@/features/map/components/IncidentMap";
 import { CategoryBadge } from "@/features/public-feed";
 import { ReportPreview } from "@/features/reports";
-import { isActiveTicket, isAnyAdmin } from "@/lib/domain/permissions";
+import { canWriteReports, isActiveTicket, isAnyAdmin } from "@/lib/domain/permissions";
 import { formatDuration, formatThaiDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useLiveSession } from "@/features/auth/LiveSession";
@@ -158,7 +158,11 @@ function TicketContent({
           <PublicActivityTimeline events={ticket.publicActivities} />
           {ticket.status === "RESOLVED" && (
             <EmailTarget id="feedback">
-              <LiveFeedbackPanel key={ticket.id} ticket={ticket} />
+              <LiveFeedbackPanel
+                key={ticket.id}
+                ticket={ticket}
+                canWriteReport={canWriteReports(user)}
+              />
             </EmailTarget>
           )}
           {ticket.resolutionSummary && (
@@ -268,7 +272,7 @@ function TicketOverview({
                 onConflict={reload}
                 className="w-full justify-center"
               />
-              {active && (
+              {active && canWriteReports(user) && (
                 <Button asChild variant="outline" className="w-full justify-center">
                   <Link href={addReport}>
                     <Plus aria-hidden="true" /> รายงานปัญหานี้เพิ่มเติม

@@ -25,3 +25,13 @@ func TestReadVersions(t *testing.T) {
 		})
 	}
 }
+
+func TestVersionsIncludeSingleCampusReviewer(t *testing.T) {
+	versions, err := Versions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(versions, int64(20261216040523)) {
+		t.Fatal("single-campus Reviewer migration is missing from the embedded versions")
+	}
+}

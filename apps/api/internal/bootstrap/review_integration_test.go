@@ -127,7 +127,7 @@ func TestReviewerTriagePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	execute("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER'), (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", dualID, reviewerID)
+	execute("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER'), (?, 'REVIEWER') RETURNING user_id, role) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM inserted WHERE role = 'REVIEWER')", dualID, reviewerID)
 	var categories, departments []string
 	if err := db.DB(ctx).Table("categories").Order("id").Pluck("id", &categories).Error; err != nil {
 		t.Fatal(err)
@@ -762,7 +762,7 @@ func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
 	_, owner := login(t, app, "owner", "/")
 	_, reviewer := login(t, app, "reviewer", "/")
 	reviewerID, _ := me(t, app, reviewer)
-	if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", reviewerID).Error; err != nil {
+	if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM inserted WHERE role = 'REVIEWER')", reviewerID).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -976,7 +976,7 @@ func TestReviewerQueueAIHydrationAndFilterPostgres(t *testing.T) {
 	_, owner := login(t, app, "owner", "/")
 	_, reviewer := login(t, app, "reviewer", "/")
 	reviewerID, _ := me(t, app, reviewer)
-	if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", reviewerID).Error; err != nil {
+	if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM inserted WHERE role = 'REVIEWER')", reviewerID).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -1004,6 +1004,19 @@ func TestReviewerQueueAIHydrationAndFilterPostgres(t *testing.T) {
 	if err := reportSvc.WaitTriage(ctx); err != nil {
 		t.Fatal(err)
 	}
+
+	const srcCampus = "b5500000-0000-4000-8000-000000000003"
+	const bknCampus = "b5500000-0000-4000-8000-000000000001"
+	const workspace = "/api/v1/reviewer"
+	send(t, app, "GET", workspace+"/queue?campusId="+srcCampus, "", reviewer).want(t, 403, "FORBIDDEN")
+	send(t, app, "GET", workspace+"/tickets?campusId="+srcCampus, "", reviewer).want(t, 403, "FORBIDDEN")
+	setReviewerTestCampus(ctx, t, db, reviewerID, "SRC")
+	send(t, app, "GET", workspace+"/queue", "", reviewer).want(t, 200, `"items":[]`)
+	send(t, app, "GET", workspace+"/queue?campusId="+bknCampus, "", reviewer).want(t, 403, "FORBIDDEN")
+	send(t, app, "GET", workspace+"/queue?reportNumber="+*first.ReportNumber, "", reviewer).want(t, 403, "FORBIDDEN")
+	send(t, app, "POST", workspace+"/reports/"+first.ID+"/reject",
+		fmt.Sprintf(`{"expectedVersion":%d,"reason":"Outside campus"}`, first.Version), reviewer).want(t, 403, "FORBIDDEN")
+	setReviewerTestCampus(ctx, t, db, reviewerID, "BKN")
 
 	completedRes := send(t, app, "GET", "/api/v1/reviewer/queue?aiStatus=COMPLETED", "", reviewer)
 	completedRes.want(t, 200, *first.ReportNumber)
@@ -1205,7 +1218,7 @@ func TestTicketReevaluationLifecyclePostgres(t *testing.T) {
 	_, owner := login(t, app, "owner", "/")
 	_, reviewer := login(t, app, "reviewer", "/")
 	reviewerID, _ := me(t, app, reviewer)
-	if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", reviewerID).Error; err != nil {
+	if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM inserted WHERE role = 'REVIEWER')", reviewerID).Error; err != nil {
 		t.Fatal(err)
 	}
 
@@ -1391,7 +1404,7 @@ func TestMergeTicketsPostgres(t *testing.T) {
 	repBID, _ := me(t, app, repBCookie)
 	reviewerID, _ := me(t, app, reviewerCookie)
 	for _, uid := range []string{reviewerID, repAID} {
-		if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') ON CONFLICT DO NOTHING RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", uid).Error; err != nil {
+		if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') ON CONFLICT DO NOTHING RETURNING user_id, role) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM inserted WHERE role = 'REVIEWER')", uid).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1487,6 +1500,13 @@ func TestMergeTicketsPostgres(t *testing.T) {
 	mergeBody := fmt.Sprintf(`{"sourceTicketId":%q,"targetTicketId":%q,"title":"Merged burst","summary":"Combined incident","categoryId":%q,"severityFactors":{"safetyRisk":3,"operationalImpact":0,"affectedScope":0,"urgency":0},"departmentIds":[%q,%q]}`,
 		srcTkt.TicketID, tgtTkt.TicketID, categories[0], departments[0], departments[1])
 	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, repACookie).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
+	send(t, app, "GET", "/api/v1/reviewer/tickets", "", reviewerCookie).want(t, 200, srcTkt.TicketNumber)
+	setReviewerTestCampus(ctx, t, db, reviewerID, "SRC")
+	send(t, app, "GET", "/api/v1/reviewer/tickets", "", reviewerCookie).want(t, 200, `"items":[]`)
+	send(t, app, "GET", "/api/v1/reviewer/tickets/"+srcTkt.TicketNumber, "", reviewerCookie).want(t, 403, "FORBIDDEN")
+	send(t, app, "POST", "/api/v1/reviewer/tickets/merge/preview", previewBody, reviewerCookie).want(t, 403, "FORBIDDEN")
+	send(t, app, "POST", "/api/v1/reviewer/tickets/merge", mergeBody, reviewerCookie).want(t, 403, "FORBIDDEN")
+	setReviewerTestCampus(ctx, t, db, reviewerID, "BKN")
 
 	if err := db.DB(ctx).Exec("UPDATE tickets SET status='WAITING_INFORMATION' WHERE id=?", srcTkt.TicketID).Error; err != nil {
 		t.Fatal(err)

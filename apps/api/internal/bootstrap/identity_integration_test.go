@@ -116,7 +116,7 @@ func TestUserAccessPostgres(t *testing.T) {
 	addRole := func(t *testing.T, ctx context.Context, id string, role domain.Role) {
 		t.Helper()
 		if err := db.DB(ctx).Exec(
-			"WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, ?) RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER'", id, role,
+			"WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, ?) RETURNING user_id, role) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM inserted WHERE role = 'REVIEWER')", id, role,
 		).Error; err != nil {
 			t.Fatalf("insert role: %v", err)
 		}
@@ -322,13 +322,12 @@ func TestIdentityHTTPPostgres(t *testing.T) {
 	send(t, app, "GET", "/api/v1/admin/audit-logs", "", first).want(t, 403, "FORBIDDEN")
 	send(t, app, "GET", "/api/v1/admin/users?q=changed&role=REPORTER&isActive=true&pageSize=50", "", admin).
 		want(t, 200, `"totalItems":1`)
-	send(t, app, "GET", "/api/v1/admin/departments", "", admin).want(t, 200, `"totalItems":5`)
+	send(t, app, "GET", "/api/v1/admin/departments", "", admin).want(t, 403, "FORBIDDEN")
 	send(t, app, "PATCH", "/api/v1/admin/users/"+adminID, `{"isActive":false}`, admin).want(t, 409, "LAST_ACTIVE_ADMIN")
-	send(t, app, "PATCH", "/api/v1/admin/users/"+firstID, `{"roles":["ADMINISTRATOR","REPORTER"]}`, admin).want(t, 422, "EXCLUSIVE_ADMIN_CONFLICT")
-	send(t, app, "PATCH", "/api/v1/admin/users/"+firstID, `{"roles":["DEPARTMENT_STAFF"]}`, admin).want(t, 422, "DEPARTMENT_REQUIRED")
+	send(t, app, "PATCH", "/api/v1/admin/users/"+firstID, `{"roles":["ADMINISTRATOR","REPORTER"]}`, admin).want(t, 403, "FORBIDDEN")
+	send(t, app, "PATCH", "/api/v1/admin/users/"+firstID, `{"roles":["DEPARTMENT_STAFF"]}`, admin).want(t, 403, "FORBIDDEN")
 	send(t, app, "PATCH", "/api/v1/admin/users/"+firstID,
-		`{"roles":["DEPARTMENT_STAFF"],"departmentId":"c9de655b-4f30-4fb6-8edf-000000000001"}`, admin).
-		want(t, 200, `"roles":["DEPARTMENT_STAFF"]`)
+		`{"roles":["ADMINISTRATOR"]}`, admin).want(t, 200, `"roles":["ADMINISTRATOR"]`)
 	send(t, app, "POST", "/api/v1/auth/logout", "", second).want(t, 204, "")
 	send(t, app, "GET", "/api/v1/me", "", second).want(t, 401, "UNAUTHENTICATED")
 	send(t, app, "PATCH", "/api/v1/admin/users/"+firstID, `{"isActive":false}`, admin).want(t, 200, `"isActive":false`)
@@ -344,12 +343,14 @@ func TestIdentityHTTPPostgres(t *testing.T) {
 	send(t, app, "GET", "/api/v1/admin/audit-logs?action=LOGIN", "", admin).want(t, 200, `"createdAt":"2026-11-27T01:02:03Z"`)
 	_, otherAdmin := login(t, app, "otheradmin", "")
 	otherID, _ := me(t, app, otherAdmin)
+	send(t, app, "PATCH", "/api/v1/admin/users/"+adminID, `{"roles":["REPORTER"]}`, admin).want(t, 403, "SELF_ADMIN_CHANGE_FORBIDDEN")
+	send(t, app, "PATCH", "/api/v1/admin/users/"+adminID, `{"isActive":false}`, admin).want(t, 403, "SELF_ADMIN_CHANGE_FORBIDDEN")
 	got := make(chan int, 2)
 	var wg sync.WaitGroup
 	for _, tc := range []struct {
 		id     string
 		cookie *http.Cookie
-	}{{adminID, admin}, {otherID, otherAdmin}} {
+	}{{adminID, otherAdmin}, {otherID, admin}} {
 		wg.Go(func() {
 			req := httptest.NewRequestWithContext(t.Context(), "PATCH", "/api/v1/admin/users/"+tc.id, strings.NewReader(`{"isActive":false}`))
 			req.AddCookie(tc.cookie)
@@ -374,7 +375,7 @@ func TestIdentityHTTPPostgres(t *testing.T) {
 	for status := range got {
 		counts[status]++
 	}
-	if counts[200] != 1 || counts[409] != 1 {
+	if counts[200] != 1 || counts[401]+counts[403] != 1 {
 		t.Fatalf("concurrent admin changes: %v", counts)
 	}
 	_, expiring := login(t, app, "sameEmail", "")

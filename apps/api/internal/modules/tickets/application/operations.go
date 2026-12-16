@@ -165,7 +165,7 @@ func (s *Service) PublicDetail(ctx context.Context, viewer *identity.User, numbe
 }
 
 func (s *Service) setPublicViewerCapabilities(ctx context.Context, viewer *identity.User, t TicketDetail, result *PublicDetail) error {
-	reviewer := viewer.CanReviewCampus(t.CampusID) || (t.CampusID == "" && slices.Contains(viewer.Roles, identity.Reviewer))
+	reviewer := viewer.CanReviewCampus(t.CampusID)
 	assigned := staff(*viewer) == nil && slices.ContainsFunc(t.Departments, func(d Department) bool { return d.DepartmentID == *viewer.DepartmentID })
 	if !reviewer && !assigned {
 		return nil

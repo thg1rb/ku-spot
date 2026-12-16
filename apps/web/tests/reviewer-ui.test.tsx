@@ -196,12 +196,12 @@ function installFetch(
   handle: (path: string, options: RequestInit) => Response | Promise<Response>,
   roles: Role[] | null = ["REVIEWER"],
   masterData: typeof master & { campuses?: (typeof bangkhen)[] } = master,
-  reviewerCampusIds?: string[],
+  reviewerCampusId?: string,
 ) {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me")
       return roles
-        ? Response.json({ id: "session-reviewer", username: "reviewer", roles, reviewerCampusIds })
+        ? Response.json({ id: "session-reviewer", username: "reviewer", roles, reviewerCampusId })
         : fail(401, "UNAUTHENTICATED");
     if (path === "/api/v1/campus/master-data") return Response.json(masterData);
     return handle(path, options);
@@ -2042,31 +2042,16 @@ it("applies edited re-evaluation factors from the live result bar", async () => 
   );
 });
 
-it.each([[["bkn"]], [["bkn", "src"]]])(
-  "scopes the queue campus picker to assigned campuses %j",
-  async (ids) => {
-    const fetch = installFetch(
-      () => respondQueue(report),
-      ["REVIEWER"],
-      {
-        ...master,
-        campuses: [bangkhen, sriracha],
-      },
-      ids,
-    );
-    open(<ReviewerQueueScreen />);
-    const bar = within(await screen.findByRole("region", { name: "ตัวกรองค้นหารายงาน" }));
-    if (ids.length < 2) {
-      expect(bar.queryByRole("combobox", { name: "วิทยาเขตที่ตรวจสอบ" })).toBeNull();
-      return;
-    }
-    fireEvent.change(await bar.findByRole("combobox", { name: "วิทยาเขตที่ตรวจสอบ" }), {
-      target: { value: sriracha.id },
-    });
-    await waitFor(() =>
-      expect(fetch.mock.calls.some(([path]) => path.includes("campusId=src"))).toBe(true),
-    );
-    fireEvent.click(bar.getByRole("button", { name: "ล้างตัวกรอง" }));
-    await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).not.toContain("campusId"));
-  },
-);
+it("shows the assigned Reviewer campus without a campus filter", async () => {
+  const fetch = installFetch(
+    () => respondQueue(report),
+    ["REVIEWER"],
+    { ...master, campuses: [bangkhen, sriracha] },
+    sriracha.id,
+  );
+  open(<ReviewerQueueScreen />);
+  expect(await screen.findByText(sriracha.nameTh)).toBeTruthy();
+  expect(screen.queryByText(bangkhen.nameTh)).toBeNull();
+  expect(screen.queryByRole("combobox", { name: /วิทยาเขต/ })).toBeNull();
+  expect(fetch.mock.calls.some(([path]) => path.includes("campusId="))).toBe(false);
+});

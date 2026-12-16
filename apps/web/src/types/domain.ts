@@ -69,6 +69,8 @@ export interface User {
   avatarUrl: string | null; // Private Google picture claim (BR-AUTH-010)
   roles: Role[]; // If contains ADMINISTRATOR, length MUST be 1 (BR-ROLE-002)
   departmentId: string | null; // Max 1 department (BR-ROLE-003); null unless DEPARTMENT_STAFF
+  departmentName?: string | null;
+  reviewerCampusId?: string | null;
   isActive: boolean;
   createdAt: string; // ISO 8601
 }

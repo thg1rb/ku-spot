@@ -172,16 +172,29 @@ type LiveFeedbackTicket = Pick<
   "id" | "ticketNumber" | "feedbackAggregate" | "viewerCanSubmitFeedback" | "viewerFeedback"
 >;
 
-export function LiveFeedbackPanel({ ticket }: { ticket: LiveFeedbackTicket }) {
+export function LiveFeedbackPanel({
+  ticket,
+  canWriteReport,
+}: {
+  ticket: LiveFeedbackTicket;
+  canWriteReport: boolean;
+}) {
   return (
     <LiveFeedbackPanelBody
       key={`${ticket.id}:${ticket.viewerFeedback?.id ?? ""}:${ticket.viewerCanSubmitFeedback}`}
       ticket={ticket}
+      canWriteReport={canWriteReport}
     />
   );
 }
 
-function LiveFeedbackPanelBody({ ticket }: { ticket: LiveFeedbackTicket }) {
+function LiveFeedbackPanelBody({
+  ticket,
+  canWriteReport,
+}: {
+  ticket: LiveFeedbackTicket;
+  canWriteReport: boolean;
+}) {
   const [saved, setSaved] = useState<Awaited<ReturnType<typeof submitTicketFeedback>>>();
   const [conflict, setConflict] = useState(false);
   const load = useCallback(
@@ -218,7 +231,7 @@ function LiveFeedbackPanelBody({ ticket }: { ticket: LiveFeedbackTicket }) {
         loading={receipt.result.status === "loading"}
         reload={receipt.reload}
       />
-      {maySubmit && <FeedbackForm onSave={save} />}
+      {maySubmit && <FeedbackForm onSave={save} canWriteReport={canWriteReport} />}
     </FeedbackPanelLayout>
   );
 }

@@ -220,7 +220,7 @@ func TestReportsLifecyclePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("WITH updated AS (UPDATE user_roles SET role = 'REVIEWER' WHERE user_id = ? RETURNING user_id) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM updated", reviewerID)
+	exec("WITH updated AS (UPDATE user_roles SET role = 'REVIEWER' WHERE user_id = ? RETURNING user_id) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM updated)", reviewerID)
 
 	const reports = "/api/v1/reports"
 	const drafts = reports + "/drafts"

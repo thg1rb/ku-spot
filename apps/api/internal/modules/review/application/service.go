@@ -115,7 +115,7 @@ func authorize(actor identity.User) error {
 		return apperror.Unauthenticated
 	case actor.IsAnyAdmin():
 		return report.ErrAdmin
-	case !slices.Contains(actor.Roles, identity.Reviewer):
+	case actor.ReviewerCampusID == nil || !slices.Contains(actor.Roles, identity.Reviewer):
 		return apperror.Forbidden
 	default:
 		return nil
@@ -218,10 +218,10 @@ func (s *Service) checkTicket(ctx context.Context, id, actorID string) (ticket.T
 	if err != nil {
 		return t, err
 	}
-	if err := t.RequireActive(); err != nil {
+	if err := s.checkTicketSoD(ctx, id, actorID); err != nil {
 		return t, err
 	}
-	return t, s.checkTicketSoD(ctx, id, actorID)
+	return t, t.RequireActive()
 }
 
 func (s *Service) checkTicketSoD(ctx context.Context, ticketID, actorID string) error {
@@ -448,7 +448,7 @@ func (s *Service) Reject(ctx context.Context, actor identity.User, id string, ex
 		if err != nil {
 			return err
 		}
-		if r.CampusID != "" && !actor.CanReviewCampus(r.CampusID) {
+		if !actor.CanReviewCampus(r.CampusID) {
 			return apperror.Forbidden
 		}
 		if err := domain.CheckPending(actor.ID, r, expected); err != nil {
@@ -718,7 +718,7 @@ func (s *Service) confirmLockedReport(
 	if err != nil {
 		return err
 	}
-	if r.CampusID != "" && !actor.CanReviewCampus(r.CampusID) {
+	if !actor.CanReviewCampus(r.CampusID) {
 		return apperror.Forbidden
 	}
 	if target != "" && t.CampusID != r.CampusID {

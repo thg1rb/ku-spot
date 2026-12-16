@@ -37,15 +37,11 @@ export function CampusChoice({
 export function CampusHistoryChoice({
   value,
   onChange,
-  assignedIds,
 }: {
   value: string;
   onChange: (value: string) => void;
-  assignedIds?: string[];
 }) {
-  const enabled = !assignedIds || assignedIds.length >= 2;
-  const { result, reload } = useApiResource(getPublicMasterData, enabled);
-  if (!enabled) return null;
+  const { result, reload } = useApiResource(getPublicMasterData);
   if (result.status === "loading") return <Skeleton className="h-11 w-full" />;
   if (result.status === "error") {
     return (
@@ -58,16 +54,5 @@ export function CampusHistoryChoice({
     );
   }
   if (result.status !== "ready") return null;
-  const campuses = (result.value.campuses ?? []).filter(
-    ({ id }) => !assignedIds || assignedIds.includes(id),
-  );
-  return (
-    <CampusChoice
-      campuses={campuses}
-      value={value}
-      onChange={onChange}
-      label={assignedIds ? "วิทยาเขตที่ตรวจสอบ" : undefined}
-      allLabel={assignedIds ? "ทุกวิทยาเขตที่ได้รับมอบหมาย" : undefined}
-    />
-  );
+  return <CampusChoice campuses={result.value.campuses ?? []} value={value} onChange={onChange} />;
 }

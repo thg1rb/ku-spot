@@ -1,6 +1,6 @@
 "use client";
 
-import { CampusHistoryChoice } from "@/components/shared/CampusChoice";
+import { getPublicMasterData } from "@/lib/api/masterdata";
 import { useLiveSession } from "@/features/auth/LiveSession";
 
 import Link from "next/link";
@@ -30,6 +30,7 @@ import { PendingReportResults, TicketResults } from "./ReviewerQueueResults";
 
 function ReviewerQueueHeader({
   counts,
+  campusName,
   tabs,
   actions,
 }: {
@@ -37,6 +38,7 @@ function ReviewerQueueHeader({
     pendingCount: number;
     activeTicketCount: number;
   };
+  campusName?: string;
   tabs: ReactNode;
   actions?: ReactNode;
 }) {
@@ -48,7 +50,7 @@ function ReviewerQueueHeader({
             <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.75rem]">
               คิวตรวจสอบรายงาน
             </h1>
-            <p className="text-sm text-muted-foreground">ศูนย์กลางการตรวจสอบ · มหาวิทยาลัยเกษตรศาสตร์</p>
+            <p className="text-sm text-muted-foreground">{campusName ?? "มหาวิทยาลัยเกษตรศาสตร์"}</p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
             {tabs}
@@ -81,7 +83,13 @@ function ReviewerQueueHeader({
 }
 
 export function LiveReviewerQueue() {
-  const [campusId, setCampusId] = useState("");
+  const { session } = useLiveSession();
+  const reviewerCampusId = session.user?.reviewerCampusId;
+  const master = useApiResource(getPublicMasterData, !!reviewerCampusId);
+  const campusName =
+    master.result.status === "ready"
+      ? master.result.value.campuses?.find(({ id }) => id === reviewerCampusId)?.nameTh
+      : undefined;
   const {
     showTickets,
     ticketQuery,
@@ -103,13 +111,14 @@ export function LiveReviewerQueue() {
     ticketsPageData,
     ticketControls,
     counts,
-  } = useReviewerQueue(campusId);
+  } = useReviewerQueue();
 
   return (
     <PageFrame wide>
       <Tabs value={tab} onValueChange={setTab} className="grid min-w-0 gap-5">
         <ReviewerQueueHeader
           counts={counts}
+          campusName={campusName}
           tabs={
             <TabsList aria-label="มุมมองคิวตรวจสอบ">
               <TabsTrigger value="pending" count={counts?.pendingCount}>
@@ -130,8 +139,6 @@ export function LiveReviewerQueue() {
           }
         />
         <QueueFilters
-          campusId={campusId}
-          setCampusId={setCampusId}
           {...{
             showTickets,
             ticketQuery,
@@ -153,7 +160,7 @@ export function LiveReviewerQueue() {
   );
 }
 
-function useReviewerQueue(campusId: string) {
+function useReviewerQueue() {
   const [tab, setTab] = useState("pending");
   const [queueQuery, setQueueQuery] = useState("");
   const [ticketQuery, setTicketQuery] = useState("");
@@ -166,19 +173,18 @@ function useReviewerQueue(campusId: string) {
     requestedPage: queuePage,
     size: queueSize,
     controls: queueControls,
-  } = usePagination(JSON.stringify([reportSearch, ai, campusId]));
+  } = usePagination(JSON.stringify([reportSearch, ai]));
   const {
     requestedPage: ticketPage,
     size: ticketSize,
     controls: ticketControls,
-  } = usePagination(JSON.stringify([ticketSearch, status, severity, campusId]));
+  } = usePagination(JSON.stringify([ticketSearch, status, severity]));
   const showTickets = tab === "tickets";
   const queue = useApiResource(
     useCallback(
       (signal: AbortSignal) =>
         listReviewerQueue(
           {
-            campusId: campusId || undefined,
             q: reportSearch,
             page: queuePage,
             pageSize: queueSize,
@@ -186,7 +192,7 @@ function useReviewerQueue(campusId: string) {
           },
           signal,
         ),
-      [reportSearch, queuePage, queueSize, ai, campusId],
+      [reportSearch, queuePage, queueSize, ai],
     ),
   );
   const tickets = useApiResource(
@@ -194,7 +200,6 @@ function useReviewerQueue(campusId: string) {
       (signal: AbortSignal) =>
         listReviewerTickets(
           {
-            campusId: campusId || undefined,
             q: ticketSearch,
             page: ticketPage,
             pageSize: ticketSize,
@@ -203,7 +208,7 @@ function useReviewerQueue(campusId: string) {
           },
           signal,
         ),
-      [ticketSearch, ticketPage, ticketSize, status, severity, campusId],
+      [ticketSearch, ticketPage, ticketSize, status, severity],
     ),
     showTickets,
   );
@@ -238,8 +243,6 @@ function useReviewerQueue(campusId: string) {
 export type QueueModel = ReturnType<typeof useReviewerQueue>;
 
 function QueueFilters({
-  campusId,
-  setCampusId,
   showTickets,
   ticketQuery,
   queueQuery,
@@ -264,9 +267,7 @@ function QueueFilters({
   | "setSeverity"
   | "ai"
   | "setAi"
-> & { campusId: string; setCampusId: (id: string) => void }) {
-  const { session } = useLiveSession();
-  const ids = session.user?.reviewerCampusIds ?? [];
+>) {
   return (
     <ResultFilters
       query={showTickets ? ticketQuery : queueQuery}
@@ -274,7 +275,6 @@ function QueueFilters({
       label={showTickets ? "ค้นหาเคสปัญหา" : "ค้นหารายงาน"}
       placeholder={showTickets ? "รหัสเคส หัวข้อ สถานที่ หรือชื่อผู้แจ้ง" : "รหัสรายงาน หัวข้อ สถานที่ หรือชื่อผู้แจ้ง"}
       onClear={() => {
-        setCampusId("");
         if (showTickets) {
           setTicketQuery("");
           setStatus("all");
@@ -285,11 +285,6 @@ function QueueFilters({
         }
       }}
     >
-      {ids.length >= 2 && (
-        <div className="w-full sm:w-52">
-          <CampusHistoryChoice value={campusId} onChange={setCampusId} assignedIds={ids} />
-        </div>
-      )}
       {showTickets ? (
         <>
           <div className="w-full shrink-0 sm:w-52">

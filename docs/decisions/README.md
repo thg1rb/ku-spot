@@ -43,7 +43,8 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0031-department-only-additional-info-thread.md](0031-department-only-additional-info-thread.md) | Department-only thread requests and participant access | Accepted. |
 | [0032-severity-factor-guide-policy.md](0032-severity-factor-guide-policy.md) | Replace Overall Severity Rubric with Per-Factor Scoring Guide in AI Policy | Accepted. |
 | [0033-authenticated-campus-read-access.md](0033-authenticated-campus-read-access.md) | Authenticated campus read access | Accepted. |
-| [0034-multi-campus-support.md](0034-multi-campus-support.md) | Multi-campus support | Accepted. |
+| [0034-multi-campus-support.md](0034-multi-campus-support.md) | Multi-campus support | Accepted. Reviewer scoping and admin governance superseded by ADR 0035. |
+| [0035-admin-governance-and-single-campus-reviewer.md](0035-admin-governance-and-single-campus-reviewer.md) | Admin governance and single-campus Reviewer | Accepted. |
 
 ## Template
 

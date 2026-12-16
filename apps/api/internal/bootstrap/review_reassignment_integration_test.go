@@ -89,7 +89,7 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 	otherID, _ := me(t, app, other)
 	targetOwnerID, _ := me(t, app, targetOwner)
 	for _, id := range []string{reviewerID, ownerID, otherID, targetOwnerID} {
-		run("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", id)
+		run("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM inserted WHERE role = 'REVIEWER')", id)
 	}
 	now := clock()
 	source := seedMetadataTicket(ctx, t, db, "TKT-2026-90001", "WAITING_INFORMATION", cat, reviewerID, now)
@@ -206,6 +206,11 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 		}
 	})
 
+	setReviewerTestCampus(ctx, t, db, reviewerID, "SRC")
+	send(t, app, "GET", "/api/v1/reviewer/tickets/"+source+"/reports/"+moved+"/move-candidates", "", reviewer).want(t, 403, "FORBIDDEN")
+	move(source, moved, target, reviewer).want(t, 403, "FORBIDDEN")
+	setReviewerTestCampus(ctx, t, db, reviewerID, "BKN")
+
 	move(source, moved, source, reviewer).want(t, 422, "VALIDATION_ERROR")
 	move(source, moved, final, reviewer).want(t, 409, "TICKET_IS_FINAL")
 	move(final, finalReport, target, reviewer).want(t, 409, "TICKET_IS_FINAL")
@@ -213,7 +218,7 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 	move(source, moved, target, other).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	move(source, moved, target, targetOwner).want(t, 403, "SEPARATION_OF_DUTIES_VIOLATION")
 	move(source, targetReport, target, reviewer).want(t, 404, "NOT_FOUND")
-	run("WITH removed AS (DELETE FROM user_roles WHERE role = 'REVIEWER' AND user_id = ? RETURNING user_id) DELETE FROM reviewer_campuses WHERE user_id IN (SELECT user_id FROM removed)", ownerID)
+	run("WITH removed AS (DELETE FROM user_roles WHERE role = 'REVIEWER' AND user_id = ? RETURNING user_id) UPDATE users SET reviewer_campus_id = NULL WHERE id IN (SELECT user_id FROM removed)", ownerID)
 	thread(source, owner).want(t, 200, `"canPost":true`)
 	thread(target, owner).want(t, 403, "THREAD_ACCESS_DENIED")
 	outbox.fail.Store(true)
@@ -309,6 +314,10 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 		ReportIDs: []string{splitA, splitB}, PrimaryLocationReportID: splitB,
 		Title: " New lamps ", Summary: " Restore lighting ", CategoryID: cat, SeverityFactors: bootstrapFactorInput("HIGH"), DepartmentIDs: []string{dept},
 	}
+	setReviewerTestCampus(ctx, t, db, reviewerID, "SRC")
+	preview(source, []string{splitA}, reviewer).want(t, 403, "FORBIDDEN")
+	postSplit(source, "", inputSplit, reviewer).want(t, 403, "FORBIDDEN")
+	setReviewerTestCampus(ctx, t, db, reviewerID, "BKN")
 	badInput := inputSplit
 	badInput.PrimaryLocationReportID = remaining
 	postSplit(source, "", badInput, reviewer).want(t, 422, "VALIDATION_ERROR")
@@ -369,7 +378,7 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 	assertCount(0, "SELECT count(*) FROM ticket_ai_reevaluations WHERE ticket_id = ?", split.NewTicketID)
 	assertCount(2, "SELECT count(*) FROM audit_logs WHERE action = 'SPLIT_REPORTS' AND entity_id IN ?", []string{source, split.NewTicketID})
 	assertCount(2, "SELECT count(*) FROM email_notification_logs WHERE event_type = 'REPORT_REASSIGNED' AND ticket_id = ? AND recipient_user_id = ?", split.NewTicketID, otherID)
-	run("WITH removed AS (DELETE FROM user_roles WHERE role = 'REVIEWER' AND user_id = ? RETURNING user_id) DELETE FROM reviewer_campuses WHERE user_id IN (SELECT user_id FROM removed)", otherID)
+	run("WITH removed AS (DELETE FROM user_roles WHERE role = 'REVIEWER' AND user_id = ? RETURNING user_id) UPDATE users SET reviewer_campus_id = NULL WHERE id IN (SELECT user_id FROM removed)", otherID)
 	thread(source, other).want(t, 200, `"canPost":true`)
 	move(source, remaining, target, reviewer).want(t, 409, "LAST_REPORT_USE_MERGE")
 

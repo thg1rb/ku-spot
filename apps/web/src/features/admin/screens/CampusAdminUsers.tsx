@@ -1,148 +1,121 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { useDebouncedValue } from "@/hooks/useDebouncedValue";
-import { useApiResource } from "@/lib/api/useApiResource";
-import { listAdminUsers, updateAdminUser, type Profile, type UserUpdate } from "@/lib/api/identity";
-import { listAdminDepartmentsPage } from "@/lib/api/masterdata";
-import { identityErrorMessage } from "@/features/auth/authErrors";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { ErrorNotice } from "@/components/shared/Controls";
+import { useState } from "react";
+import { Badge } from "@/components/ui/badge";
+import { Choice } from "@/components/shared/Controls";
+import { MultiChoice } from "@/components/shared/FormControls";
+import { roleLabels } from "@/features/auth";
+import { isAnyAdmin } from "@/lib/domain/permissions";
+import type { CampusUserUpdate, Profile } from "@/lib/api/identity";
 import type { Department } from "@/types/domain";
-import { AdminPageHeader } from "../components/AdminPageHeader";
+import { campusRoles, UsersDirectory, type SaveUser } from "../components/UsersDirectory";
+import { UserAccessDialog, UserAccessForm } from "./UserDialog";
 
 export default function CampusAdminUsers({ campusId }: { campusId: string }) {
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const q = useDebouncedValue(search.trim().replace(/^@/, ""));
-  const users = useApiResource(
-    useCallback((signal: AbortSignal) => listAdminUsers({ q, page }, signal), [page, q]),
-  );
-  const departments = useApiResource(
-    useCallback(
-      (signal: AbortSignal) =>
-        listAdminDepartmentsPage({ campusId, isActive: true, pageSize: 100 }, signal),
-      [campusId],
-    ),
-  );
-  const items = users.result.status === "ready" ? users.result.value : undefined;
-  const options = departments.result.status === "ready" ? departments.result.value.items : [];
   return (
-    <section className="grid gap-4">
-      <AdminPageHeader title="ผู้ใช้และสิทธิ์ในวิทยาเขต" description="ค้นหาผู้ใช้ด้วยชื่อผู้ใช้หรืออีเมลมหาวิทยาลัย" />
-      <Input
-        aria-label="ค้นหาผู้ใช้ในมหาวิทยาลัย"
-        type="search"
-        value={search}
-        onChange={(event) => {
-          setPage(1);
-          setSearch(event.target.value);
-        }}
-        className="max-w-sm"
-      />
-      {users.result.status === "loading" && <p role="status">กำลังโหลดผู้ใช้…</p>}
-      {users.result.status === "error" && (
-        <ErrorNotice message={identityErrorMessage(users.result.error)} />
-      )}
-      <ul className="grid gap-3">
-        {items?.items.map((user) => (
-          <CampusUserRow
-            key={user.id}
-            user={user}
-            campusId={campusId}
-            departments={options}
-            reload={users.reload}
-          />
-        ))}
-      </ul>
-      {items && items.pagination.totalPages > 1 && (
-        <nav aria-label="หน้ารายชื่อผู้ใช้" className="flex gap-2">
-          <Button variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-            ก่อนหน้า
-          </Button>
-          <Button
-            variant="outline"
-            disabled={page >= items.pagination.totalPages}
-            onClick={() => setPage(page + 1)}
+    <UsersDirectory
+      campusId={campusId}
+      renderEdit={(person, { departments, save, stale }) => {
+        if (!person.isActive) {
+          return <Badge variant="secondary">บัญชีถูกระงับ</Badge>;
+        }
+        if (isAnyAdmin(person)) {
+          return <Badge variant="secondary">ผู้ดูแลระบบ</Badge>;
+        }
+        const outsideCampus = [person.reviewerCampusId, person.departmentCampusId].some(
+          (id) => id && id !== campusId,
+        );
+        if (outsideCampus) {
+          return (
+            <div className="grid gap-1.5 whitespace-normal">
+              <Badge variant="outline">ปฏิบัติงานในวิทยาเขตอื่น</Badge>
+              <p className="max-w-52 text-xs text-muted-foreground">
+                ผู้ดูแลวิทยาเขตนั้นต้องถอนสิทธิ์ก่อนจึงจะแก้ไขได้
+              </p>
+            </div>
+          );
+        }
+        return (
+          <UserAccessDialog
+            person={person}
+            disabled={stale}
+            description="กำหนดบทบาทและหน่วยงานภายในวิทยาเขตที่คุณดูแล"
           >
-            ถัดไป
-          </Button>
-        </nav>
-      )}
-    </section>
+            {(close) => (
+              <CampusAccessForm
+                {...{ person, departments, campusId, save, close }}
+                disabled={stale}
+              />
+            )}
+          </UserAccessDialog>
+        );
+      }}
+    />
   );
 }
 
-function CampusUserRow({
-  user,
-  campusId,
+function CampusAccessForm({
+  person,
   departments,
-  reload,
+  campusId,
+  save,
+  disabled,
+  close,
 }: {
-  user: Profile;
-  campusId: string;
+  person: Profile;
   departments: Department[];
-  reload: () => void;
+  campusId: string;
+  save: SaveUser;
+  disabled: boolean;
+  close: () => void;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const reviewer = user.reviewerCampusIds?.includes(campusId) ?? false;
-  const editable =
-    user.isActive &&
-    !user.roles.includes("ADMINISTRATOR") &&
-    !user.roles.includes("CAMPUS_ADMINISTRATOR");
-  const otherDepartment = user.departmentCampusId && user.departmentCampusId !== campusId;
-  async function change(patch: UserUpdate) {
-    setBusy(true);
-    setError("");
-    try {
-      await updateAdminUser(user.id, patch);
-      reload();
-    } catch (cause) {
-      setError(identityErrorMessage(cause));
-    } finally {
-      setBusy(false);
-    }
+  const [roles, setRoles] = useState<string[]>(person.roles);
+  const [departmentId, setDepartmentId] = useState(person.departmentId ?? "");
+  const departmentsInCampus = departments.filter(
+    (department) => department.isActive && department.campusId === campusId,
+  );
+  const options = departmentsInCampus.map(({ id, name }) => ({ value: id, label: name }));
+  if (
+    person.departmentId &&
+    person.departmentCampusId === campusId &&
+    !options.some(({ value }) => value === person.departmentId)
+  ) {
+    options.push({ value: person.departmentId, label: person.departmentName ?? "หน่วยงานปัจจุบัน" });
   }
+
+  function changes(): CampusUserUpdate | string {
+    if (!roles.length) return "ผู้ใช้ต้องมีอย่างน้อยหนึ่งบทบาท";
+    const staff = roles.includes("DEPARTMENT_STAFF");
+    if (staff && !options.some(({ value }) => value === departmentId))
+      return "กรุณาเลือกหน่วยงานในวิทยาเขต";
+    const patch: CampusUserUpdate = {};
+    const reporter = roles.includes("REPORTER");
+    const reviewer = roles.includes("REVIEWER");
+    if (reporter !== person.roles.includes("REPORTER")) patch.reporter = reporter;
+    if (reviewer !== person.roles.includes("REVIEWER")) patch.reviewer = reviewer;
+    const department = staff ? departmentId : null;
+    if (department !== person.departmentId) patch.departmentId = department;
+    return patch;
+  }
+
   return (
-    <li className="campus-panel grid gap-3 p-4">
-      <div>
-        <p className="font-semibold">@{user.username}</p>
-        <p className="text-sm text-muted-foreground">{user.email}</p>
-      </div>
-      {editable && (
-        <div className="flex flex-wrap items-end gap-3">
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => void change({ reviewer: !reviewer })}
-          >
-            {reviewer ? "ถอนสิทธิ์ตรวจสอบในวิทยาเขต" : "ให้สิทธิ์ตรวจสอบในวิทยาเขต"}
-          </Button>
-          {otherDepartment ? (
-            <p className="text-sm text-muted-foreground">สังกัดหน่วยงานในวิทยาเขตอื่น</p>
-          ) : (
-            <label className="grid gap-1 text-sm">
-              หน่วยงาน
-              <select
-                className="min-h-11 rounded-md border bg-background px-3"
-                disabled={busy}
-                value={user.departmentId ?? ""}
-                onChange={(event) => void change({ departmentId: event.target.value || null })}
-              >
-                <option value="">ไม่สังกัดหน่วยงาน</option>
-                {departments.map((department) => (
-                  <option key={department.id} value={department.id}>
-                    {department.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
+    <UserAccessForm {...{ person, disabled, changes, save, close }}>
+      <MultiChoice
+        legend="บทบาท"
+        options={campusRoles.map((role) => ({ value: role, label: roleLabels[role] }))}
+        selected={roles}
+        onChange={setRoles}
+      />
+      {roles.includes("DEPARTMENT_STAFF") && (
+        <Choice
+          label="หน่วยงานที่สังกัด"
+          searchable
+          searchPlaceholder="ค้นหาหน่วยงาน…"
+          value={departmentId}
+          options={options}
+          onChange={setDepartmentId}
+        />
       )}
-      {error && <ErrorNotice message={error} />}
-    </li>
+    </UserAccessForm>
   );
 }

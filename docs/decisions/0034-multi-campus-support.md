@@ -9,6 +9,8 @@ KU Spot originally restricted physical issue reporting to Bangkhen. KU needs a s
 
 ## Decision
 
+[ADR 0035](0035-admin-governance-and-single-campus-reviewer.md) supersedes this decision’s Reviewer campus assignments and administrator governance.
+
 - Store campus identity, map center, reporting bounds, zoom, and activation in a global campus registry. Backfill existing operational records and reviewer assignments to Bangkhen. Keep profile campus nullable and independent from permissions.
 - Add an exclusive Campus Administrator role for one campus. Assign Reviewers to one or more campuses. Department Staff scope follows their department. Both administrator roles are non-operational.
 - Campus users can browse across campuses and report or mark affected in an active campus. Reports, Tickets, preset locations, and departments have an explicit campus. Same-campus checks cover target hints, ticket membership, merge, move, split, and assignments.

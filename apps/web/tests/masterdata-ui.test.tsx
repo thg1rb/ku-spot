@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 
 import { bangkhen, sriracha } from "./campus-fixtures";
-import { selectOption } from "./select-option";
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -10,11 +9,14 @@ import { MasterDataScreen } from "@/features/admin/components/MasterDataScreen";
 import { LiveSessionProvider } from "@/features/auth/LiveSession";
 import type { Profile } from "@/lib/api/identity";
 
-const campusMap = vi.hoisted(() => vi.fn(() => null));
+const { campusMap, navigation } = vi.hoisted(() => ({
+  campusMap: vi.fn(() => null),
+  navigation: { path: "/admin/categories" },
+}));
 
 vi.mock("@/features/map", () => ({ CampusMap: campusMap }));
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/admin/categories",
+  usePathname: () => navigation.path,
 }));
 
 const admin: Profile = {
@@ -32,6 +34,13 @@ const admin: Profile = {
   createdAt: "2026-11-27T00:00:00Z",
 };
 
+const campusAdmin: Profile = {
+  ...admin,
+  roles: ["CAMPUS_ADMINISTRATOR"],
+  adminCampusId: bangkhen.id,
+  reviewerCampusId: null,
+};
+
 function error(status: number, code: string) {
   return Response.json(
     { error: { code, message: code, details: {}, requestId: "test" } },
@@ -47,6 +56,7 @@ function page<T>(items: T[], current = 1, totalItems = items.length) {
 }
 
 function open(collection: "categories" | "departments" | "locations") {
+  navigation.path = `/admin/${collection}`;
   return render(
     <LiveSessionProvider>
       <AdminLayout>
@@ -141,7 +151,7 @@ it("renders department staff and keeps the previous rows while debounced server 
     staffUsernames: ["active_staff"],
   };
   const fetch = vi.fn(async (path: string) => {
-    if (path === "/api/v1/me") return Response.json(admin);
+    if (path === "/api/v1/me") return Response.json(campusAdmin);
     if (path.includes("q=Lighting")) return refreshed;
     return page([department], 1, 26);
   });
@@ -177,6 +187,7 @@ it("renders department staff and keeps the previous rows while debounced server 
 it("filters locations by type and active status and explains campus coordinate errors", async () => {
   const location = {
     id: "road-id",
+    campusId: bangkhen.id,
     name: "Roadway",
     type: "ROAD",
     lat: 13.85,
@@ -184,7 +195,8 @@ it("filters locations by type and active status and explains campus coordinate e
     isActive: false,
   };
   const fetch = vi.fn(async (path: string, opts: RequestInit) => {
-    if (path === "/api/v1/me") return Response.json(admin);
+    if (path === "/api/v1/me") return Response.json(campusAdmin);
+    if (path === "/api/v1/campus/master-data") return Response.json({ campuses: [bangkhen] });
     if (opts.method === "PATCH") {
       expect(path).toBe("/api/v1/admin/locations/road-id");
       expect(JSON.parse(opts.body as string)).toEqual({ lat: 13.851 });
@@ -349,10 +361,11 @@ it("creates a live department with its trimmed responsibility scope", async () =
   };
   let created = false;
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
-    if (path === "/api/v1/me") return Response.json(admin);
+    if (path === "/api/v1/me") return Response.json(campusAdmin);
     if (options.method === "POST") {
       expect(path).toBe("/api/v1/admin/departments");
       expect(JSON.parse(options.body as string)).toEqual({
+        campusId: bangkhen.id,
         name: item.name,
         responsibilityScope: item.responsibilityScope,
       });
@@ -392,10 +405,11 @@ it("rejects whitespace coordinates and creates a live location with a valid map 
   };
   let created = false;
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
-    if (path === "/api/v1/me") return Response.json(admin);
+    if (path === "/api/v1/me") return Response.json(campusAdmin);
     if (options.method === "POST") {
       expect(path).toBe("/api/v1/admin/locations");
       expect(JSON.parse(options.body as string)).toEqual({
+        campusId: bangkhen.id,
         name: item.name,
         type: item.type,
         lat: item.lat,
@@ -443,22 +457,20 @@ it("rejects whitespace coordinates and creates a live location with a valid map 
 });
 
 it.each(["departments", "locations"] as const)(
-  "clears the integrated global campus filter for %s",
+  "keeps %s administration scoped to the Campus Admin campus",
   async (collection) => {
     const fetch = vi.fn(async (path: string) => {
-      if (path === "/api/v1/me") return Response.json(admin);
+      if (path === "/api/v1/me") return Response.json(campusAdmin);
       if (path === "/api/v1/campus/master-data")
         return Response.json({ campuses: [bangkhen, sriracha] });
       return page([]);
     });
     vi.stubGlobal("fetch", fetch);
     open(collection);
-    const trigger = await screen.findByRole("combobox", { name: "วิทยาเขต" });
-    const bar = within(trigger.closest("section")!);
-    expect(bar.getByRole("combobox", { name: "สถานะการใช้งาน" })).toBeTruthy();
-    await selectOption(trigger, sriracha.nameTh);
-    await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).toContain("campusId=src"));
-    fireEvent.click(bar.getByRole("button", { name: "ล้างตัวกรอง" }));
-    await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).not.toContain("campusId"));
+    await screen.findByRole("combobox", { name: "สถานะการใช้งาน" });
+    expect(screen.queryByRole("combobox", { name: "วิทยาเขต" })).toBeNull();
+    expect(
+      fetch.mock.calls.find(([path]) => path.startsWith(`/api/v1/admin/${collection}`))?.[0],
+    ).toContain("campusId=bkn");
   },
 );

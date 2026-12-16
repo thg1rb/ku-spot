@@ -318,7 +318,7 @@ it("confirms before posting once and immediately shows the read-only receipt", a
     );
   });
   vi.stubGlobal("fetch", fetch);
-  const { rerender } = render(<LiveFeedbackPanel ticket={ticket} />);
+  const { rerender } = render(<LiveFeedbackPanel canWriteReport ticket={ticket} />);
   expect(screen.getByText("กรุณาประเมินให้ครบทั้ง 4 ด้าน")).toBeTruthy();
   const trigger = screen.getByRole<HTMLButtonElement>("button", { name: "บันทึกผลการประเมิน" });
   expect(trigger.type).toBe("button");
@@ -336,7 +336,7 @@ it("confirms before posting once and immediately shows the read-only receipt", a
   expect(fetch).toHaveBeenCalledOnce();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("button", { name: "บันทึกผลการประเมิน" })).toBeNull();
-  rerender(<LiveFeedbackPanel ticket={{ ...ticket, id: "different" }} />);
+  rerender(<LiveFeedbackPanel canWriteReport ticket={{ ...ticket, id: "different" }} />);
   expect(screen.getByText("ยังไม่มีการประเมิน")).toBeTruthy();
   expect(screen.queryByText("ผลการประเมินของคุณ")).toBeNull();
   expect(screen.getByText("ประเมินแล้ว 0/4 ด้าน")).toBeTruthy();
@@ -346,7 +346,7 @@ it("prevents native form submission and opens confirmation only for valid feedba
   stubResizeObserver();
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
-  render(<LiveFeedbackPanel ticket={ticket} />);
+  render(<LiveFeedbackPanel canWriteReport ticket={ticket} />);
   const trigger = screen.getByRole<HTMLButtonElement>("button", { name: "บันทึกผลการประเมิน" });
   const form = trigger.form!;
 
@@ -363,6 +363,7 @@ it("prevents native form submission and opens confirmation only for valid feedba
 it("shows the owner's read-only receipt and only the summary to guests", () => {
   const { rerender } = render(
     <LiveFeedbackPanel
+      canWriteReport
       ticket={{
         ...ticket,
         feedbackAggregate: aggregate,
@@ -379,6 +380,7 @@ it("shows the owner's read-only receipt and only the summary to guests", () => {
   expect(screen.queryByRole("textbox")).toBeNull();
   rerender(
     <LiveFeedbackPanel
+      canWriteReport
       ticket={{ ...ticket, feedbackAggregate: aggregate, viewerCanSubmitFeedback: false }}
     />,
   );
@@ -407,7 +409,7 @@ it("recovers the existing receipt after a duplicate while blocking further write
     });
   });
   vi.stubGlobal("fetch", fetch);
-  render(<LiveFeedbackPanel ticket={ticket} />);
+  render(<LiveFeedbackPanel canWriteReport ticket={ticket} />);
   fillFeedback();
   fireEvent.click(within(openConfirmation()).getByRole("button", { name: "ยืนยันส่งผลการประเมิน" }));
   expect(await screen.findByText("คุณได้ส่งผลการประเมินสำหรับเรื่องนี้ไปแล้ว ไม่สามารถแก้ไขได้")).toBeTruthy();
@@ -421,6 +423,7 @@ it("requires operational reasons, clears hidden chips and nudges overall-only co
   stubResizeObserver();
   render(
     <LiveFeedbackPanel
+      canWriteReport
       ticket={{
         id: "new",
         ticketNumber: ticket.ticketNumber,

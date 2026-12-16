@@ -78,10 +78,10 @@ The platform defines **5 roles**:
 | Role | Responsibilities & Capabilities | Key Constraints |
 | --- | --- | --- |
 | **Reporter** | Save/resume `DRAFT` reports, submit `PENDING_REVIEW` reports, edit/cancel while `PENDING_REVIEW`, add a report from an Active Ticket, track tickets, participate in private Additional Information Thread (only on tickets where they have a Confirmed Report), toggle `Mark Affected` on Active Tickets, and submit immutable multi-dimensional Feedback once after `RESOLVED` and view their own receipt. | Cannot edit/cancel after `CONFIRMED` or `REJECTED`. Does not manually choose Category, Severity, or Department on submission. |
-| **Reviewer** | Central triage authority. Inspect `PENDING_REVIEW` reports (latest version only), override AI results (Category, Severity, Departments, Title/Summary, Matching), confirm into an Existing Active Ticket or confirm a Ticket Candidate as a New Ticket, reject with mandatory reason, view linked Confirmed Reports, and add/remove Responsible Departments on Active Tickets. | **Separation of Duties (`BR-ROLE-004`):** Cannot review, confirm, reject, or manage any Report/Ticket where they are a Reporter. |
+| **Reviewer** | Triage authority for exactly one assigned campus. Inspect `PENDING_REVIEW` reports (latest version only), override AI results (Category, Severity, Departments, Title/Summary, Matching), confirm into an Existing Active Ticket or confirm a Ticket Candidate as a New Ticket, reject with mandatory reason, view linked Confirmed Reports, and add/remove Responsible Departments on Active Tickets. | **Separation of Duties (`BR-ROLE-004`):** Cannot review, confirm, reject, or manage any Report/Ticket where they are a Reporter. |
 | **Department Staff** | View Department Work Dashboard for their department's Active Tickets, start work (`CONFIRMED → IN_PROGRESS`), request additional information (`WAITING_INFORMATION`), resume work (`WAITING_INFORMATION → IN_PROGRESS`), record operational actions and evidence on Public Activity Timeline, confirm their department's completion, and view department-scoped analytics. | Belongs to **exactly one Department** (`BR-ROLE-003`). **No individual staff assignment** (`BR-TKT-012`). **Separation of Duties (`BR-ROLE-005`):** Cannot perform operational actions on Tickets where they are a Reporter. |
-| **Campus Administrator** | Manage locations, departments, local Reviewer and Department Staff assignments, campus analytics, and campus audit. | Exclusive and non-operational. Scope is exactly one assigned campus. |
-| **Administrator** | Manage Campuses, Users, Account Status, Roles, Permissions, Username policy, Categories, Departments, Campus Locations, System Configuration, and System-wide Analytics. | **Exclusive Role (`BR-ROLE-002`):** Cannot hold `REPORTER`, `REVIEWER`, or `DEPARTMENT_STAFF` on the same account. Cannot operate on Tickets (`BR-ROLE-007`). |
+| **Campus Administrator** | Manage own-campus locations, departments, Reporter access and operational assignments, analytics, and audit. | Exclusive and non-operational. Scope is exactly one assigned campus. |
+| **Administrator** | Manage campuses, categories, AI configuration, administrator appointments, and account activation. List all users and view system-wide analytics and audit. | **Exclusive Role (`BR-ROLE-002`):** Cannot hold `REPORTER`, `REVIEWER`, or `DEPARTMENT_STAFF` on the same account. Cannot operate on Tickets (`BR-ROLE-007`). |
 
 ### 3.1 Cross-Cutting Access & Privacy Principles
 
@@ -206,7 +206,7 @@ AI operates strictly as a **Decision Support System**:
 
 ### 7.1 Master Data Management
 
-Administrators manage Users/Roles/Permissions, Problem Categories (starting with ~5 core groups: Buildings & Facilities, Electrical & Lighting, Cleanliness, Internet & IT, Safety, plus Other; soft-disable preserves historical readability), Departments (responsibility scope + staff membership), and Campus Locations (Buildings, Common Areas, Roads, Activity Plazas, Service Points, Landmarks within KU campuses).
+Global Administrators manage the campus registry and university-wide problem categories. Campus Administrators manage their campus’s departments, responsibility scopes, staff assignments, and campus locations. Soft-disable preserves historical readability.
 
 ### 7.2 Auditability (`BR-AUD-001`..`009`)
 
@@ -247,4 +247,4 @@ Video analysis, Voice-to-Text, LINE OA / LIFF secondary channel (sharing the sam
 
 ## Multi-campus scope
 
-Bangkhen, Kamphaeng Saen, Sriracha, and Chalermphrakiat Sakon Nakhon Province share the platform. Users select a home campus on first login and can report across active campuses. Reviewers are assigned campuses. Campus Administrators manage local departments, locations, scoped role assignments, analytics, and audit. Global Administrators manage university-wide settings and campuses. Disabled campuses remain readable and existing work can finish there. See [ADR 0034](decisions/0034-multi-campus-support.md).
+Bangkhen, Kamphaeng Saen, Sriracha, and Chalermphrakiat Sakon Nakhon Province share the platform. Users select a home campus on first login and can report across active campuses. Reviewers have one assigned campus, which must match their department campus if they also hold Department Staff. Campus Administrators manage local departments, locations, and non-admin access, and view campus analytics and audit. Global Administrators manage administrator appointments, account activation, university-wide settings, and campuses, and view university-wide analytics and audit. Disabled campuses remain readable and existing work can finish there. See [ADR 0034](decisions/0034-multi-campus-support.md) and [ADR 0035](decisions/0035-admin-governance-and-single-campus-reviewer.md).

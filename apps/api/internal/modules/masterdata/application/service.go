@@ -120,7 +120,7 @@ func (s *Service) GetPublicMasterData(ctx context.Context, campusID string) (Pub
 }
 
 func (r resource[T]) scopeRequest(actor domain.User, campusID *string) error {
-	if actor.IsExclusiveAdmin() {
+	if r.scope == nil && actor.IsExclusiveAdmin() {
 		return nil
 	}
 	if r.scope == nil || !actor.IsCampusAdmin() || (*campusID != "" && *campusID != *actor.AdminCampusID) {
@@ -145,9 +145,6 @@ func (r resource[T]) create(ctx context.Context, actor domain.User, value T) (T,
 	}
 	if err := r.scopeRequest(actor, campus); err != nil {
 		return value, err
-	}
-	if r.scope != nil && *campus == "" {
-		return value, data.ErrCampusRequired
 	}
 	if err := r.normalize(&value); err != nil {
 		return value, err

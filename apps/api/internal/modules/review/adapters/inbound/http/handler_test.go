@@ -34,7 +34,12 @@ type sessionStore struct {
 }
 
 func (s sessionStore) BySession(context.Context, string, time.Time) (identity.User, error) {
-	return identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{s.role}}, nil
+	user := identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{s.role}}
+	if s.role == identity.Reviewer {
+		campus := "b5500000-0000-4000-8000-000000000001"
+		user.ReviewerCampusID = &campus
+	}
+	return user, nil
 }
 
 type queueStore struct{ app.QueryStore }
@@ -76,7 +81,7 @@ func testServer(role identity.Role) (*fiber.App, *http.Cookie) {
 	signer := hmac.New(sha256.New, []byte(secret))
 	_, _ = signer.Write([]byte(cookieName + ":" + token))
 	cookie := &http.Cookie{Name: cookieName, Value: token + "." + base64.RawURLEncoding.EncodeToString(signer.Sum(nil))}
-	session := identityapp.New(sessionStore{role: role}, nil, nil, nil, time.Now)
+	session := identityapp.New(sessionStore{role: role}, nil, nil, nil, "", time.Now)
 	handler := auth.New(session, nil, config.Auth{AppBaseURL: origin, SessionSecret: secret}, time.Now)
 	appServer := platform.NewServer(nil, nil)
 	service := app.New(nil, nil, queueStore{}, nil, nil, nil, nil, nil, nil, time.Now)

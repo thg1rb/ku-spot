@@ -102,7 +102,9 @@ function ReasonChips({
 
 export function FeedbackForm({
   onSave,
+  canWriteReport,
 }: {
+  canWriteReport: boolean;
   onSave: (input: FeedbackInput) => Promise<string | undefined>;
 }) {
   const formId = useId();
@@ -154,10 +156,16 @@ export function FeedbackForm({
           <div className="flex items-start gap-2 rounded-md border bg-muted/40 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
             <Info size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
             <p>
-              เรื่องที่แก้ไขเสร็จแล้วไม่สามารถเปิดใหม่ได้ หากยังพบปัญหา คุณสามารถ{" "}
-              <Link href="/reports/new" className="font-medium text-primary underline">
-                แจ้งปัญหาใหม่
-              </Link>
+              เรื่องที่แก้ไขเสร็จแล้วไม่สามารถเปิดใหม่ได้
+              {canWriteReport && (
+                <>
+                  {" "}
+                  หากยังพบปัญหา คุณสามารถ{" "}
+                  <Link href="/reports/new" className="font-medium text-primary underline">
+                    แจ้งปัญหาใหม่
+                  </Link>
+                </>
+              )}
             </p>
           </div>
         )}

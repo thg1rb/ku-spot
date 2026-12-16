@@ -24,6 +24,11 @@ var (
 	ErrExclusiveAdmin        = errors.New("administrator must be the only role and have no department")
 	ErrDepartmentRequired    = errors.New("department staff must have a department")
 	ErrSingleDepartment      = errors.New("only department staff can belong to a department")
+	ErrReviewerScope         = errors.New("reviewers must have exactly one assigned campus")
+	ErrAdminScope            = errors.New("only campus administrators must have an admin campus")
+	ErrOperationalCampus     = errors.New("reviewer and department campuses must match")
+	ErrOperationalConflict   = errors.New("the user already operates in another campus")
+	ErrSelfAdminChange       = errors.New("you cannot demote or suspend your own account")
 	ErrLastAdmin             = errors.New("at least one active administrator must remain")
 	ErrUsernameTaken         = errors.New("username is already taken")
 	ErrInactive              = errors.New("account is inactive")
@@ -34,7 +39,8 @@ type User struct {
 	CampusID           *string
 	AdminCampusID      *string
 	DepartmentCampusID *string
-	ReviewerCampusIDs  []string
+	ReviewerCampusID   *string
+	DepartmentName     *string
 
 	ID            string
 	Username      string
@@ -69,7 +75,14 @@ func ValidRole(role Role) bool {
 }
 
 func (u User) CanReviewCampus(campusID string) bool {
-	return u.IsActive && slices.Contains(u.Roles, Reviewer) && slices.Contains(u.ReviewerCampusIDs, campusID)
+	return u.IsActive && slices.Contains(u.Roles, Reviewer) && u.ReviewerCampusID != nil && *u.ReviewerCampusID == campusID
+}
+
+func (u User) OperationalCampusID() *string {
+	if u.ReviewerCampusID != nil {
+		return u.ReviewerCampusID
+	}
+	return u.DepartmentCampusID
 }
 
 func (u User) IsAnyAdmin() bool {
@@ -77,7 +90,7 @@ func (u User) IsAnyAdmin() bool {
 }
 
 func (u User) IsCampusAdmin() bool {
-	return u.IsActive && len(u.Roles) == 1 && u.Roles[0] == CampusAdministrator && u.AdminCampusID != nil && u.DepartmentID == nil
+	return u.IsActive && len(u.Roles) == 1 && u.Roles[0] == CampusAdministrator && u.AdminCampusID != nil && u.DepartmentID == nil && u.ReviewerCampusID == nil
 }
 
 func (u User) ManagedCampus() *string {
@@ -88,11 +101,12 @@ func (u User) ManagedCampus() *string {
 }
 
 func (u User) IsExclusiveAdmin() bool {
-	return u.IsActive && len(u.Roles) == 1 && u.Roles[0] == Administrator && u.DepartmentID == nil
+	return u.IsActive && len(u.Roles) == 1 && u.Roles[0] == Administrator && u.AdminCampusID == nil && u.DepartmentID == nil && u.ReviewerCampusID == nil
 }
 
-func ValidateAccess(roles []Role, departmentID *string) error {
-	if (slices.Contains(roles, Administrator) || slices.Contains(roles, CampusAdministrator)) && (len(roles) != 1 || departmentID != nil) {
+func (u User) ValidateAccess() error {
+	roles, departmentID := u.Roles, u.DepartmentID
+	if (slices.Contains(roles, Administrator) || slices.Contains(roles, CampusAdministrator)) && (len(roles) != 1 || departmentID != nil || u.ReviewerCampusID != nil) {
 		return ErrExclusiveAdmin
 	}
 	if len(roles) == 0 {
@@ -110,6 +124,13 @@ func ValidateAccess(roles []Role, departmentID *string) error {
 		return ErrDepartmentRequired
 	case !seen[Staff] && departmentID != nil:
 		return ErrSingleDepartment
+	case seen[CampusAdministrator] != (u.AdminCampusID != nil):
+		return ErrAdminScope
+	case seen[Reviewer] != (u.ReviewerCampusID != nil):
+		return ErrReviewerScope
+	case u.ReviewerCampusID != nil && departmentID != nil &&
+		(u.DepartmentCampusID == nil || *u.ReviewerCampusID != *u.DepartmentCampusID):
+		return ErrOperationalCampus
 	}
 	return nil
 }

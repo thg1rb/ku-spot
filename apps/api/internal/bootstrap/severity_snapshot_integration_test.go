@@ -63,8 +63,8 @@ func assertLegacyCampusBackfill(t *testing.T, db *database.Connection) {
 		    SELECT campus_id FROM campus_locations UNION ALL SELECT campus_id FROM departments
 		    UNION ALL SELECT campus_id FROM reports UNION ALL SELECT campus_id FROM tickets
 		  ) AS scoped WHERE campus_id IS DISTINCT FROM (SELECT id FROM bangkhen)) AS other_records,
-		  (SELECT count(*) FROM reviewer_campuses rc JOIN users u ON u.id = rc.user_id
-		   WHERE u.username = 'legacy_reviewer' AND rc.campus_id = (SELECT id FROM bangkhen)) AS reviewer_memberships
+		  (SELECT count(*) FROM users u
+		   WHERE u.username = 'legacy_reviewer' AND u.reviewer_campus_id = (SELECT id FROM bangkhen)) AS reviewer_memberships
 	`).Scan(&result).Error
 	if err != nil || result.Campuses != 4 || result.OtherRecords != 0 || result.ReviewerMemberships != 1 {
 		t.Fatalf("campus backfill = %+v, error = %v", result, err)
@@ -232,7 +232,7 @@ func TestSeveritySnapshotConstraintsPostgres(t *testing.T) {
 		`, reviewerID).Error; err != nil {
 			return err
 		}
-		return db.DB(tx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER'), (?, 'REPORTER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", reviewerID, reviewerID).Error
+		return db.DB(tx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER'), (?, 'REPORTER') RETURNING user_id, role) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM inserted WHERE role = 'REVIEWER')", reviewerID, reviewerID).Error
 	}); err != nil {
 		t.Fatal(err)
 	}
