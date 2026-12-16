@@ -10,7 +10,8 @@
 * **Reporter** — Authenticated campus user who creates/edits/cancels Reports, participates in private Threads for their confirmed Tickets, toggles Mark Affected, and submits Feedback and views their receipt.
 * **Reviewer** — Central triage officer who verifies Reports, overrides AI recommendations, controls Ticket matching and Responsible Department assignments, views linked Confirmed Reports, and requests additional information.
 * **Department Staff** — Staff belonging to at most one Department who operates on assigned Active Tickets, records actions/evidence, confirms department completion, and views Department Analytics.
-* **Administrator** — Exclusive system administration role managing Users, Roles, Permissions, Categories, Departments, Locations, and System-wide Analytics (never operates on Tickets).
+* **Global Administrator** — Manages administrator appointments, account activation, campus registry, categories, and AI configuration. Reads university-wide analytics and audit.
+* **Campus Administrator** — Manages assigned-campus departments, locations, and operational user access. Reads campus analytics and audit. Both administrator roles are exclusive and non-operational.
 * **AI Service** — Stateless multimodal Decision Support service (`apps/ai`) analyzing Images + Description + Location.
 * **Authentication Provider** — Initial MVP provider is **Google OAuth 2.0 (`@ku.th`)** (`BR-AUTH-001`), abstracted behind a pluggable provider boundary (`BR-AUTH-004`) to support future providers (e.g., KU-ALL SSO).
 * **Email Service** — Outbound notification provider delivering Major Event Emails to Ticket Reporters.
@@ -64,11 +65,11 @@
 | `UC-FBK-001` | Submit Multi-dimensional Feedback | Reporter | `BR-FBK-001`..`009` |
 | `UC-FBK-002` | Edit Feedback (Retired) | — | [ADR 0016](decisions/0016-immutable-feedback-submission.md) |
 | `UC-NOT-001` | Send Major Event Email | System | `BR-NOT-001`..`005` |
-| `UC-ADM-001` | Manage Users / Roles / Permissions | Administrator | `BR-ROLE-001`..`003`, `BR-ROLE-007` |
+| `UC-ADM-001` | Manage User Access | Global and Campus Administrators | `BR-ROLE-001`..`003`, `BR-ROLE-007` |
 | `UC-ADM-002` | Manage Categories | Administrator | Soft-disable preserves history |
-| `UC-ADM-003` | Manage Departments | Administrator | `BR-ROLE-003` |
-| `UC-ADM-004` | Manage Campus Locations | Administrator | `BR-GEN-003` |
-| `UC-ADM-005` | View System Analytics | Administrator | `BR-ANL-001`..`006`, `BR-ANL-008` |
+| `UC-ADM-003` | Manage Departments | Campus Administrator | `BR-ROLE-003` |
+| `UC-ADM-004` | Manage Campus Locations | Campus Administrator | `BR-GEN-003` |
+| `UC-ADM-005` | View System Analytics | Global and Campus Administrators | `BR-ANL-001`..`006`, `BR-ANL-008` |
 | `UC-ADM-006` | Configure Triage LLM Model | Administrator | `BR-ROLE-002`, [ADR 0029](decisions/0029-admin-triage-llm-model-selector.md) |
 | `UC-DEP-004` | View Department Analytics | Department Staff | `BR-ANL-001`..`007` |
 
@@ -275,10 +276,10 @@ Every use case in this section has actor **Authenticated User (@ku.th)** and req
 
 ## 11. Administrator & Analytics Use Cases
 
-* **`UC-ADM-001` — Manage Users / Roles / Permissions:** Manage account status, roles, and permissions while strictly enforcing Exclusive Administrator (`BR-ROLE-002`) and max-1-Department per Staff (`BR-ROLE-003`). Admin cannot operate on Tickets.
+* **`UC-ADM-001` — Manage Users / Roles / Permissions:** Global Admin lists all users and changes administrator appointments or account activation. Promotion clears prior operational access after explicit confirmation when Reviewer or Department Staff will be removed. Demotion restores Reporter alone. Campus Admin lists associated non-Admin accounts and can search active non-Admin accounts across campuses. Listing and role edits use the configured OAuth email domain, which defaults to `ku.th` and permits other domains in loopback wildcard mode. Campus Admin can toggle Reporter and Reviewer and assign or remove Department Staff within their own campus. The user must retain at least one role, and a different operational campus locks editing until its administrator unassigns the user.
 * **`UC-ADM-002` — Manage Categories:** Add, edit, or soft-disable Categories (disabled categories cannot be assigned to new Reports/Tickets but remain readable on historical records).
-* **`UC-ADM-003` — Manage Departments:** Add, edit, or soft-disable Departments; define responsibility scope; manage staff assignment (max 1 department per user).
-* **`UC-ADM-004` — Manage Campus Locations:** Add, edit, or soft-disable campus-scoped master locations (Buildings, Common Areas, Roads, Activity Plazas, Service Points, Landmarks) with coordinates.
+* **`UC-ADM-003` — Manage Departments:** Campus Admin adds, edits, or soft-disables departments in the assigned campus and defines their responsibility scopes. Staff assignments follow UC-ADM-001.
+* **`UC-ADM-004` — Manage Campus Locations:** Campus Admin adds, edits, or soft-disables locations in the assigned campus (Buildings, Common Areas, Roads, Activity Plazas, Service Points, Landmarks) with coordinates.
 * **`UC-ADM-005` — View System Analytics:** System-wide dashboard separating Tickets, Reports, Affected Users, Review Time, Resolution Time, Total Lead Time, Overall Satisfaction with sample counts, anonymous dissatisfaction reasons for the selected period, and per-Department Performance.
 * **`UC-ADM-006` — Configure Triage LLM Model:** Exclusive Administrator selects the active Triage LLM model from the server-configured Gemini allowlist (`GET`/`PATCH /api/v1/admin/ai-settings/model`), audited via `audit_logs`, while the embedding model remains locked (`ADR 0029`).
 * **`UC-DEP-004` — View Department Analytics:** Department Staff view Ticket Count, Active/Resolved breakdown, Average Resolution Time, Overall Satisfaction with sample counts, anonymous dissatisfaction reasons, and linked Report Count scoped strictly to their own Department.
@@ -321,4 +322,4 @@ Ticket Candidate (Unpublished)
 - At first login, require non-Admins with no home campus to choose an active one. Profile Settings lets them change it. A disabled home campus falls back to an active campus and prompts a profile update.
 - Public Feed defaults to the home campus and offers All Campuses. The campus map displays one campus at a time. My Reports and public reporter history show all campuses and support filtering. Campus badges identify incident records.
 - New Report defaults to the active home campus, or the ticket’s campus for Report this issue too. Switching clears the preset, map pin and target hint. Pending edits require a new location and retain optimistic locking. Duplicate Final Report to Draft falls back from a disabled campus to the active home campus or first active campus and clears location fields.
-- Review, Department Work, and private threads retain existing role and participation restrictions. Reviewer workspaces include only assigned campuses. A Campus Administrator may manage their campus’s locations, departments, Reviewer memberships, and Department Staff assignments, and see its analytics and audit. Campus management remains a Global Administrator responsibility.
+- Review, Department Work, and private threads retain existing role and participation restrictions. Reviewer workspaces display and use the Reviewer’s sole assigned campus. Department Staff assignments on the same account must belong to that campus. Campus Administrators own campus-specific administration. Global Administrators manage the campus registry.

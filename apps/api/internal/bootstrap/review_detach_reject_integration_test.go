@@ -70,7 +70,7 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 	reviewerID, _ := me(t, app, reviewer)
 	ownerID, _ := me(t, app, owner)
 	otherID, _ := me(t, app, other)
-	run(t, "WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", reviewerID)
+	run(t, "WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM inserted WHERE role = 'REVIEWER')", reviewerID)
 
 	var objects media.ObjectStore = storage.NewMemory()
 	if endpoint := os.Getenv("KU_SPOT_TEST_S3_ENDPOINT"); endpoint != "" {
@@ -230,6 +230,10 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 		}
 		detach(t, ticketID, reportID, "reason", false).want(t, 401, "UNAUTHENTICATED")
 		detach(t, ticketID, reportID, "reason", false, owner).want(t, 403, "FORBIDDEN")
+		setReviewerTestCampus(ctx, t, db, reviewerID, "SRC")
+		detach(t, ticketID, reportID, "reason", false, reviewer).want(t, 403, "FORBIDDEN")
+		setReviewerTestCampus(ctx, t, db, reviewerID, "BKN")
+
 		detach(t, "invalid", reportID, "reason", false, reviewer).want(t, 400, "INVALID_REQUEST")
 		detach(t, ticketID, "invalid", "reason", false, reviewer).want(t, 400, "INVALID_REQUEST")
 		detach(t, uuid.NewString(), reportID, "", false, reviewer).want(t, 404, "NOT_FOUND")
@@ -376,7 +380,8 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 		ticketID := seedMetadataTicket(ctx, t, db, "TKT-2026-90020", "CONFIRMED", category, reviewerID, now)
 		a := seedReport(t, "RPT-2026-90020", ticketID, ownerID)
 		b := seedReport(t, "RPT-2026-90021", ticketID, otherID)
-		actor := identity.User{ID: reviewerID, IsActive: true, Roles: []identity.Role{identity.Reviewer}}
+		campusID := "b5500000-0000-4000-8000-000000000001"
+		actor := identity.User{ID: reviewerID, IsActive: true, Roles: []identity.Role{identity.Reviewer}, ReviewerCampusID: &campusID}
 		start := make(chan struct{})
 		results := make(chan error, 2)
 		for _, id := range []string{a, b} {

@@ -5,7 +5,7 @@ import { AccessNotice, ErrorNotice, PageFrame } from "@/components/shared/Contro
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLiveSession } from "@/features/auth/LiveSession";
-import { isAnyAdmin } from "@/lib/domain/permissions";
+import { canWriteReports, isAnyAdmin } from "@/lib/domain/permissions";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
 
 export function ReportLoading() {
@@ -58,7 +58,7 @@ export function ReporterAccess({
     );
   }
   const actor = session.user;
-  const canWrite = !!actor?.roles.includes("REPORTER");
+  const canWrite = canWriteReports(actor);
   if (!actor || isAnyAdmin(actor) || (write && !canWrite))
     return <AccessNotice loggedIn={!!actor} path={path} />;
   return children({ userId: actor.id, canWrite });

@@ -15,3 +15,23 @@ export function isCampusAdmin(user: Pick<User, "roles"> | null): boolean {
 export function isAnyAdmin(user: Pick<User, "roles"> | null): boolean {
   return isExclusiveAdmin(user) || isCampusAdmin(user);
 }
+
+const sharedAdminPaths = ["/admin", "/admin/users"];
+const globalAdminPaths = [
+  ...sharedAdminPaths,
+  "/admin/categories",
+  "/admin/campuses",
+  "/admin/ai-tuning",
+];
+const campusAdminPaths = [...sharedAdminPaths, "/admin/departments", "/admin/locations"];
+
+export function canAccessAdminPath(user: Pick<User, "roles"> | null, path: string) {
+  return (
+    (isExclusiveAdmin(user) && globalAdminPaths.includes(path)) ||
+    (isCampusAdmin(user) && campusAdminPaths.includes(path))
+  );
+}
+
+export function canWriteReports(user: Pick<User, "roles"> | null) {
+  return !!user && !isAnyAdmin(user) && user.roles.includes("REPORTER");
+}

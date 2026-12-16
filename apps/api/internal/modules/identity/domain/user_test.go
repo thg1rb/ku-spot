@@ -39,7 +39,7 @@ func TestAccess(t *testing.T) {
 		{[]Role{Reporter, Reporter}, nil, ErrRoles},
 		{nil, nil, ErrRoles},
 	} {
-		if err := ValidateAccess(tc.roles, tc.dept); !errors.Is(err, tc.want) {
+		if err := (User{Roles: tc.roles, DepartmentID: tc.dept}).ValidateAccess(); !errors.Is(err, tc.want) {
 			t.Errorf("%v: got %v, want %v", tc.roles, err, tc.want)
 		}
 	}

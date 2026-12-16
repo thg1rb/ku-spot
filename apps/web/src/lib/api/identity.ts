@@ -1,6 +1,5 @@
-import type { AuditLogEntry, Department, Role, User } from "@/types/domain";
+import type { AuditLogEntry, Role, User } from "@/types/domain";
 import { apiFetch, queryString, type PageQuery, type PageResult } from "./client";
-import { listAdminDepartmentsPage } from "./masterdata";
 
 export type { PageResult } from "./client";
 
@@ -8,7 +7,6 @@ export type Profile = Omit<User, "providerSubjectId" | "authProvider" | "hostedD
   campusId?: string | null;
   adminCampusId?: string | null;
   departmentCampusId?: string | null;
-  reviewerCampusIds?: string[];
   authProvider: string;
   hostedDomain: string | null;
 };
@@ -19,14 +17,19 @@ export type AuditEntry = Omit<AuditLogEntry, "actorId" | "actorRoles"> & {
   actorRoles: Role[];
 };
 
-export type UserUpdate = {
-  roles?: Role[];
-  departmentId?: string | null;
+export type GlobalUserUpdate = {
+  roles?: ["ADMINISTRATOR" | "CAMPUS_ADMINISTRATOR" | "REPORTER"];
   isActive?: boolean;
-  adminCampusId?: string | null;
-  reviewerCampusIds?: string[];
-  reviewer?: boolean;
+  adminCampusId?: string;
 };
+
+export type CampusUserUpdate = {
+  reporter?: boolean;
+  reviewer?: boolean;
+  departmentId?: string | null;
+};
+
+export type UserUpdate = GlobalUserUpdate | CampusUserUpdate;
 export type UserQuery = PageQuery & {
   campusId?: string;
   q?: string;
@@ -77,14 +80,4 @@ export function updateAdminUser(id: string, changes: UserUpdate) {
 
 export function listAdminAuditLogs(filters: AuditQuery, signal?: AbortSignal) {
   return apiFetch<PageResult<AuditEntry>>("/admin/audit-logs" + queryString(filters), { signal });
-}
-
-export async function listAdminDepartments(signal?: AbortSignal): Promise<Department[]> {
-  const first = await listAdminDepartmentsPage({ pageSize: 100 }, signal);
-  const departments = first.items.slice();
-  for (let page = 2; page <= first.pagination.totalPages; page++) {
-    const result = await listAdminDepartmentsPage({ page, pageSize: 100 }, signal);
-    departments.push(...result.items);
-  }
-  return departments;
 }

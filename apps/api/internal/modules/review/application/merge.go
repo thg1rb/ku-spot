@@ -147,14 +147,15 @@ func (s *Service) PreviewMerge(ctx context.Context, actor identity.User, in Prev
 	if err != nil {
 		return MergeTicketsPreview{}, err
 	}
-	if !ticket.IsActive(source.Status) || !ticket.IsActive(target.Status) {
-		return MergeTicketsPreview{}, ticket.ErrFinal
-	}
 	if err := s.checkTicketSoD(ctx, source.ID, actor.ID); err != nil {
 		return MergeTicketsPreview{}, err
 	}
 	if err := s.checkTicketSoD(ctx, target.ID, actor.ID); err != nil {
 		return MergeTicketsPreview{}, err
+	}
+
+	if !ticket.IsActive(source.Status) || !ticket.IsActive(target.Status) {
+		return MergeTicketsPreview{}, ticket.ErrFinal
 	}
 
 	if source.CampusID != target.CampusID {

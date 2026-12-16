@@ -15,6 +15,7 @@ import (
 	reviewDB "github.com/thg1rb/ku-spot/apps/api/internal/modules/review/adapters/outbound/postgres"
 	ticket "github.com/thg1rb/ku-spot/apps/api/internal/modules/tickets/domain"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/apperror"
+	"github.com/thg1rb/ku-spot/apps/api/internal/platform/database"
 	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 )
 
@@ -26,14 +27,11 @@ func TestRequireTicketCampusPostgres(t *testing.T) {
 		id := uuid.NewString()
 		err := db.DB(ctx).Exec(`
 			WITH reviewer AS (
-				INSERT INTO users (id, auth_provider, provider_subject_id, username, real_name, email)
-				VALUES (?, 'GOOGLE', ?, ?, 'Test Reviewer', ?) RETURNING id
-			), role AS (
-				INSERT INTO user_roles (user_id, role)
-				SELECT id, 'REVIEWER' FROM reviewer RETURNING user_id
+				INSERT INTO users (id, auth_provider, provider_subject_id, username, real_name, email, reviewer_campus_id)
+				VALUES (?, 'GOOGLE', ?, ?, 'Test Reviewer', ?, (SELECT id FROM campuses WHERE code = ?)) RETURNING id
 			)
-			INSERT INTO reviewer_campuses (user_id, campus_id)
-			SELECT role.user_id, campuses.id FROM role CROSS JOIN campuses WHERE campuses.code = ?
+			INSERT INTO user_roles (user_id, role)
+			SELECT id, 'REVIEWER' FROM reviewer
 		`, id, username, username, username+"@ku.th", campusCode).Error
 		if err != nil {
 			t.Fatal(err)
@@ -83,7 +81,7 @@ func TestPostgresCampusAccessInvariants(t *testing.T) {
 		roles      []string
 		department *string
 		admin      *string
-		campuses   []string
+		reviewer   *string
 		valid      bool
 	}{
 		{name: "reporter", roles: []string{"REPORTER"}, valid: true},
@@ -92,9 +90,12 @@ func TestPostgresCampusAccessInvariants(t *testing.T) {
 		{name: "campus admin", roles: []string{"CAMPUS_ADMINISTRATOR"}, admin: &src, valid: true},
 		{name: "campus admin missing campus", roles: []string{"CAMPUS_ADMINISTRATOR"}},
 		{name: "campus admin combined", roles: []string{"CAMPUS_ADMINISTRATOR", "REPORTER"}, admin: &src},
-		{name: "multi-campus reviewer", roles: []string{"REVIEWER", "REPORTER"}, campuses: []string{bkn, src}, valid: true},
+		{name: "single campus reviewer", roles: []string{"REVIEWER", "REPORTER"}, reviewer: &bkn, valid: true},
+		{name: "combined roles same campus", roles: []string{"REVIEWER", "DEPARTMENT_STAFF"}, reviewer: &bkn, department: &dept, valid: true},
+		{name: "combined roles cross campus", roles: []string{"REVIEWER", "DEPARTMENT_STAFF"}, reviewer: &src, department: &dept},
+		{name: "no roles"},
 		{name: "reviewer missing scope", roles: []string{"REVIEWER"}},
-		{name: "orphan scope", roles: []string{"REPORTER"}, campuses: []string{bkn}},
+		{name: "orphan scope", roles: []string{"REPORTER"}, reviewer: &bkn},
 		{name: "staff scoped by department", roles: []string{"DEPARTMENT_STAFF"}, department: &dept, valid: true},
 		{name: "staff missing department", roles: []string{"DEPARTMENT_STAFF"}},
 	}
@@ -104,18 +105,13 @@ func TestPostgresCampusAccessInvariants(t *testing.T) {
 			err := db.WithTx(ctx, func(tx context.Context) error {
 				query := db.DB(tx)
 				if err := query.Exec(`INSERT INTO users (id, auth_provider, provider_subject_id,
-					username, real_name, email, department_id, admin_campus_id)
-					VALUES (?, 'GOOGLE', ?, ?, 'Campus Tester', 'tester@ku.th', ?, ?)`,
-					id, id, "test_"+id[:8], tc.department, tc.admin).Error; err != nil {
+					username, real_name, email, department_id, admin_campus_id, reviewer_campus_id)
+					VALUES (?, 'GOOGLE', ?, ?, 'Campus Tester', 'tester@ku.th', ?, ?, ?)`,
+					id, id, "test_"+id[:8], tc.department, tc.admin, tc.reviewer).Error; err != nil {
 					return err
 				}
 				for _, role := range tc.roles {
 					if err := query.Exec("INSERT INTO user_roles (user_id, role) VALUES (?, ?)", id, role).Error; err != nil {
-						return err
-					}
-				}
-				for _, campus := range tc.campuses {
-					if err := query.Exec("INSERT INTO reviewer_campuses (user_id, campus_id) VALUES (?, ?)", id, campus).Error; err != nil {
 						return err
 					}
 				}
@@ -169,12 +165,23 @@ func TestCampusReportAndScopedAdminPostgres(t *testing.T) {
 		fmt.Sprintf(`{"campusId":%q}`, bkn), owner).want(t, 200, `"location":null`)
 	send(t, app, "PATCH", "/api/v1/admin/users/"+adminID,
 		fmt.Sprintf(`{"adminCampusId":%q,"roles":["CAMPUS_ADMINISTRATOR"]}`, src), admin).want(t, 200, "CAMPUS_ADMINISTRATOR")
-	send(t, app, "PATCH", "/api/v1/admin/users/"+ownerID,
-		fmt.Sprintf(`{"roles":["REPORTER","REVIEWER"],"reviewerCampusIds":[%q]}`, bkn), admin).want(t, 200, bkn)
+	send(t, app, "PATCH", "/api/v1/admin/users/"+ownerID, `{"roles":["REPORTER","REVIEWER"]}`, admin).want(t, 403, "FORBIDDEN")
 	send(t, app, "PATCH", "/api/v1/admin/users/"+ownerID, `{"isActive":false}`, campusAdmin).want(t, 403, "FORBIDDEN")
-	send(t, app, "PATCH", "/api/v1/admin/users/"+ownerID, `{"reviewer":true}`, campusAdmin).want(t, 200, src)
-	send(t, app, "PATCH", "/api/v1/admin/users/"+ownerID, `{"reviewer":false}`, campusAdmin).want(t, 200, fmt.Sprintf(`"reviewerCampusIds":[%q]`, bkn))
+	send(t, app, "PATCH", "/api/v1/admin/users/"+ownerID, `{"reporter":false}`, campusAdmin).want(t, 422, "VALIDATION_ERROR")
+	send(t, app, "PATCH", "/api/v1/admin/users/"+ownerID, `{"reviewer":true,"reporter":false}`, campusAdmin).want(t, 200, fmt.Sprintf(`"reviewerCampusId":%q`, src))
+	send(t, app, "PATCH", "/api/v1/admin/users/"+ownerID, `{"reviewer":false}`, campusAdmin).want(t, 422, "VALIDATION_ERROR")
+	send(t, app, "PATCH", "/api/v1/admin/users/"+ownerID, `{"reviewer":false,"reporter":true}`, campusAdmin).want(t, 200, `"reviewerCampusId":null`)
 	send(t, app, "GET", "/api/v1/admin/audit-logs?campusId="+bkn, "", campusAdmin).want(t, 403, "FORBIDDEN")
 	send(t, app, "PATCH", "/api/v1/admin/campuses/"+src, `{"isActive":false}`, admin).want(t, 200, `"isActive":false`)
 	send(t, app, "POST", "/api/v1/reports/drafts", fmt.Sprintf(`{"campusId":%q}`, src), owner).want(t, 422, "VALIDATION_ERROR")
+}
+
+func setReviewerTestCampus(ctx context.Context, t *testing.T, db *database.Connection, id, campusCode string) {
+	t.Helper()
+	if err := db.DB(ctx).Exec(
+		"UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = ?) WHERE id = ?",
+		campusCode, id,
+	).Error; err != nil {
+		t.Fatal(err)
+	}
 }

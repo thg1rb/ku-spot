@@ -159,7 +159,7 @@ func TestScopedCreateWithoutCampus(t *testing.T) {
 		actor identity.User
 		want  error
 	}{
-		{name: "global admin", actor: adminActor(), want: data.ErrCampusRequired},
+		{name: "global admin", actor: adminActor(), want: apperror.Forbidden},
 		{name: "campus admin", actor: identity.User{
 			ID: "campus-admin", IsActive: true, Roles: []identity.Role{identity.CampusAdministrator},
 			AdminCampusID: &campusID,

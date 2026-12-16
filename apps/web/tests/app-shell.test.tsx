@@ -83,10 +83,10 @@ it.each<{ role: Role; links: string[]; canReport: boolean }>([
   if (role === "ADMINISTRATOR") {
     fireEvent.keyDown(screen.getByRole("button", { name: "ผู้ดูแลระบบ" }), { key: "ArrowDown" });
     const menu = within(await screen.findByRole("menu"));
-    for (const name of ["ประเภทปัญหา", "หน่วยงาน", "สถานที่"]) {
+    for (const name of ["ประเภทปัญหา", "วิทยาเขต", "ปรับแต่ง AI"]) {
       expect(menu.getByRole("menuitem", { name })).toBeTruthy();
     }
-    fireEvent.keyDown(menu.getByRole("menuitem", { name: "สถานที่" }), { key: "Escape" });
+    fireEvent.keyDown(menu.getByRole("menuitem", { name: "วิทยาเขต" }), { key: "Escape" });
   }
   fireEvent.click(screen.getByRole("button", { name: /เมนู/ }));
   const mobile = within(await screen.findByRole("dialog"));
@@ -157,4 +157,37 @@ it("keeps campus content gated during an outage and retries session verification
   fireEvent.click(screen.getByRole("button", { name: "ลองอีกครั้ง" }));
   await screen.findByRole("banner");
   expect(screen.getByText("Route content")).toBeTruthy();
+});
+
+it.each([
+  {
+    role: "ADMINISTRATOR",
+    expected: [
+      "/admin",
+      "/admin/users",
+      "/admin/categories",
+      "/admin/campuses",
+      "/admin/ai-tuning",
+    ],
+  },
+  {
+    role: "CAMPUS_ADMINISTRATOR",
+    expected: ["/admin", "/admin/users", "/admin/departments", "/admin/locations"],
+  },
+] satisfies { role: Role; expected: string[] }[])(
+  "shows only authorized admin links for $role",
+  async ({ role, expected }) => {
+    openShell([role]);
+    await screen.findByRole("banner");
+    fireEvent.click(screen.getByRole("button", { name: /เมนู/ }));
+    const mobile = within(await screen.findByRole("dialog"));
+    const links = mobile.getAllByRole("link").map((link) => link.getAttribute("href"));
+    expect(links.filter((href) => href?.startsWith("/admin")).sort()).toEqual(expected.sort());
+  },
+);
+
+it("keeps personal history accessible for a Reviewer without Reporter access", async () => {
+  openShell(["REVIEWER"]);
+  expect(await screen.findByRole("link", { name: "รายงานของฉัน" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "แจ้งปัญหา" })).toBeNull();
 });

@@ -36,7 +36,7 @@ import (
 
 func registerIdentity(app *fiber.App, db *database.Connection, settings config.Auth, provider identity.AuthProvider, clock func() time.Time) (*identityHTTP.Handler, *identity.Service, *master.Service, *audit.Service) {
 	auditService := audit.New(auditDB.New(db), clock)
-	identityService := identity.New(identityDB.New(db), db, auditService, settings.BootstrapAdminEmails, clock)
+	identityService := identity.New(identityDB.New(db), db, auditService, settings.BootstrapAdminEmails, settings.GoogleAllowedDomain, clock)
 	handler := identityHTTP.New(identityService, provider, settings, clock)
 	api := app.Group("/api/v1")
 	handler.Register(api)

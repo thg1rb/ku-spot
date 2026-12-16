@@ -168,11 +168,13 @@ afterEach(() => {
 
 it("renders feed loading skeleton and full ticket card metadata on /feed", async () => {
   const pending = Promise.withResolvers<Response>();
-  fetchWith(() => pending.promise as unknown as Response);
+  fetchWith(() => pending.promise as unknown as Response, true);
   open(<PublicFeedScreen />);
   expect(screen.getByRole("heading", { name: "รายการปัญหาในมหาวิทยาลัย" })).toBeTruthy();
   expect(screen.getByText("มหาวิทยาลัยเกษตรศาสตร์")).toBeTruthy();
-  expect(screen.getByRole("link", { name: /แจ้งปัญหา/ }).getAttribute("href")).toBe("/reports/new");
+  expect((await screen.findByRole("link", { name: /แจ้งปัญหา/ })).getAttribute("href")).toBe(
+    "/reports/new",
+  );
   expect(screen.getByRole("status").textContent).toContain("กำลังโหลดรายการปัญหา");
   pending.resolve(Response.json({ items: [ticket], pagination }));
   const cardLink = await screen.findByRole("link", { name: ticket.title });
@@ -275,7 +277,7 @@ it("carries the current search and filters between the Feed and Map headers", as
   expect(screen.queryByText(/แสดงหมุดล่าสุด/)).toBeNull();
 });
 
-it.each<Role>(["ADMINISTRATOR", "CAMPUS_ADMINISTRATOR"])(
+it.each<Role>(["ADMINISTRATOR", "CAMPUS_ADMINISTRATOR", "REVIEWER", "DEPARTMENT_STAFF"])(
   "allows %s to switch modes without a report submission link",
   async (role) => {
     fetchWith(() => Response.json({ items: [ticket], pagination }), true, [bangkhen], [role]);

@@ -132,14 +132,15 @@ func ptr[T any](value T) *T { return &value }
 
 func reviewerFixture() (*Service, *reviewPorts, identity.User) {
 	p := &reviewPorts{
-		report: report.Report{ID: "report", Status: report.PendingReview, ReporterID: "owner", Version: 2,
+		report: report.Report{ID: "report", CampusID: "campus", Status: report.PendingReview, ReporterID: "owner", Version: 2,
 			Title: "Broken light", Description: "Light is out", ReportNumber: ptr("RPT-2026-00001"),
 			RequestedTargetTicketID: ptr("other-ticket"),
 			Location:                report.Location{ID: ptr("original"), Name: ptr("Gate"), Lat: ptr(13.85), Lng: ptr(100.56)}},
-		ticket:      ticket.Ticket{ID: "ticket", TicketNumber: "TKT-2026-00001", Status: ticket.Confirmed, ReevaluationRevision: 3},
+		ticket:      ticket.Ticket{ID: "ticket", CampusID: "campus", TicketNumber: "TKT-2026-00001", Status: ticket.Confirmed, ReevaluationRevision: 3},
 		assignments: []ticket.DepartmentAssignment{{DepartmentID: "department"}},
 	}
-	actor := identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{identity.Reviewer}}
+	campus := "campus"
+	actor := identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{identity.Reviewer}, ReviewerCampusID: &campus}
 	s := New(p, p, p, p, p, nil, p, NoopHooks{}, NoopHooks{}, time.Now)
 	return s, p, actor
 }

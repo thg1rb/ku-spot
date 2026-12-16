@@ -194,8 +194,8 @@ const activeStatuses = "('CONFIRMED','IN_PROGRESS','WAITING_INFORMATION')"
 
 const confirmedReporter = `EXISTS (SELECT 1 FROM reports r WHERE r.ticket_id = t.id AND r.status = 'CONFIRMED' AND r.reporter_id = ?)`
 
-const reportCampusScope = `EXISTS (SELECT 1 FROM reviewer_campuses rc WHERE rc.user_id = ? AND rc.campus_id = r.campus_id)`
-const ticketCampusScope = `EXISTS (SELECT 1 FROM reviewer_campuses rc WHERE rc.user_id = ? AND rc.campus_id = t.campus_id)`
+const reportCampusScope = `EXISTS (SELECT 1 FROM users reviewer WHERE reviewer.id = ? AND reviewer.reviewer_campus_id = r.campus_id)`
+const ticketCampusScope = `EXISTS (SELECT 1 FROM users reviewer WHERE reviewer.id = ? AND reviewer.reviewer_campus_id = t.campus_id)`
 
 func (r *Repository) RequireTicketCampus(ctx context.Context, id, actor string) error {
 	var row struct{ Allowed bool }

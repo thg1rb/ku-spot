@@ -121,7 +121,7 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 	adminID, _ := me(t, app, admin)
 	campusAdminID, _ := me(t, app, campusAdmin)
 	send(t, app, "PATCH", "/api/v1/admin/users/"+campusAdminID,
-		fmt.Sprintf(`{"adminCampusId":%q,"roles":["CAMPUS_ADMINISTRATOR"]}`, sriracha), admin).
+		fmt.Sprintf(`{"adminCampusId":%q,"roles":["CAMPUS_ADMINISTRATOR"]}`, bangkhen), admin).
 		want(t, 200, "CAMPUS_ADMINISTRATOR")
 	publicPath := "/api/v1/campus/master-data"
 	request := send(t, app, "GET", publicPath, "", staff)
@@ -137,8 +137,11 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 		t.Run(tc.collection, func(t *testing.T) {
 			path := "/api/v1/admin/" + tc.collection
 			createFields := tc.extras
+			editor, forbidden, editorID := admin, campusAdmin, adminID
 			if tc.collection != "categories" {
-				createFields += fmt.Sprintf(`,"campusId":%q`, bangkhen)
+				editor, forbidden, editorID = campusAdmin, admin, campusAdminID
+				send(t, app, "GET", path+"?campusId="+sriracha, "", editor).want(t, 403, "FORBIDDEN")
+				send(t, app, "POST", path, fmt.Sprintf(`{"name":"Outside campus","campusId":%q%s}`, sriracha, createFields), editor).want(t, 403, "FORBIDDEN")
 			}
 			for _, method := range []string{"GET", "POST", "PATCH"} {
 				target := path
@@ -147,12 +150,13 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 				}
 				send(t, app, method, target, "").want(t, 401, "UNAUTHENTICATED")
 				send(t, app, method, target, "", staff).want(t, 403, "FORBIDDEN")
+				send(t, app, method, target, "", forbidden).want(t, 403, "FORBIDDEN")
 			}
 			for _, query := range []string{"page=0", "pageSize=1", "isActive=maybe", "type=garbage", "q=%00"} {
-				send(t, app, "GET", path+"?"+query, "", admin).want(t, 400, "INVALID_REQUEST")
+				send(t, app, "GET", path+"?"+query, "", editor).want(t, 400, "INVALID_REQUEST")
 			}
 			if tc.collection != "locations" {
-				send(t, app, "GET", path+"?type=BUILDING", "", admin).want(t, 400, "INVALID_REQUEST")
+				send(t, app, "GET", path+"?type=BUILDING", "", editor).want(t, 400, "INVALID_REQUEST")
 			}
 			for _, tc := range []struct {
 				origin, media, code string
@@ -163,7 +167,7 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 				{"http://localhost:3000", "text/plain", "UNSUPPORTED_MEDIA_TYPE", 415},
 			} {
 				req := httptest.NewRequestWithContext(t.Context(), "POST", path, strings.NewReader("{}"))
-				req.AddCookie(admin)
+				req.AddCookie(editor)
 				req.Header.Set("Origin", tc.origin)
 				req.Header.Set("Content-Type", tc.media)
 				res, err := app.Test(req)
@@ -177,10 +181,10 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 					t.Fatalf("status %d code %s, decode %v close %v", res.StatusCode, envelope.Error.Code, decodeErr, closeErr)
 				}
 			}
-			send(t, app, "POST", path, `{"unknown":true}`, admin).want(t, 400, "INVALID_REQUEST")
-			send(t, app, "POST", path, `{"name":null}`, admin).want(t, 400, "INVALID_REQUEST")
-			send(t, app, "POST", path, `{"name":" "`+createFields+`}`, admin).want(t, 422, "VALIDATION_ERROR")
-			created := send(t, app, "POST", path, `{"name":"  Test Facility  "`+createFields+`}`, admin)
+			send(t, app, "POST", path, `{"unknown":true}`, editor).want(t, 400, "INVALID_REQUEST")
+			send(t, app, "POST", path, `{"name":null}`, editor).want(t, 400, "INVALID_REQUEST")
+			send(t, app, "POST", path, `{"name":" "`+createFields+`}`, editor).want(t, 422, "VALIDATION_ERROR")
+			created := send(t, app, "POST", path, `{"name":"  Test Facility  "`+createFields+`}`, editor)
 			created.want(t, 201, `"name":"Test Facility"`)
 			var item struct{ ID string }
 			if err := json.Unmarshal(created.body, &item); err != nil {
@@ -190,15 +194,15 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 				t.Fatal(err)
 			}
 			target := path + "/" + item.ID
-			send(t, app, "POST", path, `{"name":"test FACILITY"`+createFields+`}`, admin).want(t, 409, "NAME_TAKEN")
-			other := send(t, app, "POST", path, `{"name":"Other Facility"`+createFields+`}`, admin)
+			send(t, app, "POST", path, `{"name":"test FACILITY"`+createFields+`}`, editor).want(t, 409, "NAME_TAKEN")
+			other := send(t, app, "POST", path, `{"name":"Other Facility"`+createFields+`}`, editor)
 			other.want(t, 201, `"name":"Other Facility"`)
 			var otherItem struct{ ID string }
 			if err := json.Unmarshal(other.body, &otherItem); err != nil {
 				t.Fatal(err)
 			}
 			otherTarget := path + "/" + otherItem.ID
-			send(t, app, "PATCH", otherTarget, `{"name":"test FACILITY"}`, admin).want(t, 409, "NAME_TAKEN")
+			send(t, app, "PATCH", otherTarget, `{"name":"test FACILITY"}`, editor).want(t, 409, "NAME_TAKEN")
 
 			timestamps := func() (time.Time, time.Time) {
 				t.Helper()
@@ -216,50 +220,63 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 			if tc.collection != "categories" {
 				moveCampus := fmt.Sprintf(`{"campusId":%q}`, sriracha)
 				send(t, app, "PATCH", path+"/"+uuid.NewString(), moveCampus, campusAdmin).want(t, 404, "NOT_FOUND")
-				send(t, app, "PATCH", target, moveCampus, campusAdmin).want(t, 403, "FORBIDDEN")
-				send(t, app, "PATCH", target, moveCampus, admin).want(t, 400, "INVALID_REQUEST")
-				send(t, app, "PATCH", target, fmt.Sprintf(`{"campusId":%q}`, bangkhen), admin).want(t, 200, bangkhen)
+				if tc.collection == "departments" {
+					if err := db.DB(t.Context()).Exec("INSERT INTO departments (name, campus_id) VALUES ('Sriracha test department', ?)", sriracha).Error; err != nil {
+						t.Fatal(err)
+					}
+				} else if err := db.DB(t.Context()).Exec(
+					"INSERT INTO campus_locations (name, type, lat, lng, campus_id) VALUES ('Sriracha test location', 'ROAD', 13.12089, 100.91940, ?)", sriracha,
+				).Error; err != nil {
+					t.Fatal(err)
+				}
+				var outside string
+				if err := db.DB(t.Context()).Table(tc.table).Select("id").Where("campus_id = ?", sriracha).Limit(1).Scan(&outside).Error; err != nil || outside == "" {
+					t.Fatalf("load seeded Sriracha %s: %q, %v", tc.singular, outside, err)
+				}
+				send(t, app, "PATCH", path+"/"+outside, `{"isActive":false}`, editor).want(t, 403, "FORBIDDEN")
+				send(t, app, "PATCH", target, moveCampus, editor).want(t, 400, "INVALID_REQUEST")
+				send(t, app, "PATCH", target, fmt.Sprintf(`{"campusId":%q}`, bangkhen), editor).want(t, 200, bangkhen)
 				if _, updatedAt := timestamps(); !updatedAt.Equal(firstUpdate) {
 					t.Fatalf("campus-only no-op changed updated_at from %v to %v", firstUpdate, updatedAt)
 				}
 			}
-			send(t, app, "PATCH", path+"/bad", `{"isActive":false}`, admin).want(t, 400, "INVALID_REQUEST")
-			send(t, app, "PATCH", path+"/"+uuid.NewString(), `{"isActive":false}`, admin).want(t, 404, "NOT_FOUND")
+			send(t, app, "PATCH", path+"/bad", `{"isActive":false}`, editor).want(t, 400, "INVALID_REQUEST")
+			send(t, app, "PATCH", path+"/"+uuid.NewString(), `{"isActive":false}`, editor).want(t, 404, "NOT_FOUND")
 			for _, body := range []string{`{}`, `null`, `{"name":null,"isActive":true}`, `{"name":"next"} {}`} {
-				send(t, app, "PATCH", target, body, admin).want(t, 400, "INVALID_REQUEST")
+				send(t, app, "PATCH", target, body, editor).want(t, 400, "INVALID_REQUEST")
 			}
-			send(t, app, "GET", path+"?"+tc.query, "", admin).want(t, 200, item.ID)
+			send(t, app, "GET", path+"?"+tc.query, "", editor).want(t, 200, item.ID)
 			if tc.collection == "departments" {
 				for _, id := range []string{staffID, inactiveID} {
-					send(t, app, "PATCH", "/api/v1/admin/users/"+id, `{"roles":["DEPARTMENT_STAFF"],"departmentId":"`+item.ID+`"}`, admin).want(t, 200, item.ID)
+					send(t, app, "PATCH", "/api/v1/admin/users/"+id, `{"reporter":false,"departmentId":"`+item.ID+`"}`, editor).want(t, 200, item.ID)
 				}
 				send(t, app, "PATCH", "/api/v1/admin/users/"+inactiveID, `{"isActive":false}`, admin).want(t, 200, `"isActive":false`)
-				result := send(t, app, "GET", path+"?q=coverage", "", admin)
+				result := send(t, app, "GET", path+"?q=coverage", "", editor)
 				result.want(t, 200, `"staffUsernames":["`+staffName+`"]`)
 				if strings.Contains(string(result.body), inactiveName) {
 					t.Fatal("inactive staff leaked")
 				}
 			}
 			if tc.collection == "locations" {
-				send(t, app, "POST", path, `{"name":"Library","type":"BUILDING","lng":100.571816}`, admin).
+				send(t, app, "POST", path, `{"name":"Library","type":"BUILDING","lng":100.571816}`, editor).
 					want(t, 422, "VALIDATION_ERROR")
-				send(t, app, "POST", path, `{"name":"Library","type":"BUILDING","lat":13.847654}`, admin).
+				send(t, app, "POST", path, `{"name":"Library","type":"BUILDING","lat":13.847654}`, editor).
 					want(t, 422, "VALIDATION_ERROR")
 				send(t, app, "POST", path,
-					fmt.Sprintf(`{"campusId":%q,"name":"Library","type":"BUILDING","lat":13.9,"lng":100.571816}`, bangkhen), admin).
+					fmt.Sprintf(`{"campusId":%q,"name":"Library","type":"BUILDING","lat":13.9,"lng":100.571816}`, bangkhen), editor).
 					want(t, 422, "COORDINATES_OUT_OF_BOUNDS")
-				send(t, app, "PATCH", target, `{"lat":13.9}`, admin).want(t, 422, "COORDINATES_OUT_OF_BOUNDS")
-				send(t, app, "PATCH", target, `{"type":"PARKING"}`, admin).want(t, 422, "VALIDATION_ERROR")
+				send(t, app, "PATCH", target, `{"lat":13.9}`, editor).want(t, 422, "COORDINATES_OUT_OF_BOUNDS")
+				send(t, app, "PATCH", target, `{"type":"PARKING"}`, editor).want(t, 422, "VALIDATION_ERROR")
 			}
-			send(t, app, "PATCH", target, `{"isActive":false`+tc.scope+`}`, admin).want(t, 200, `"isActive":false`)
-			send(t, app, "PATCH", otherTarget, `{"name":"TEST facility"}`, admin).want(t, 409, "NAME_TAKEN")
-			send(t, app, "GET", path+"?q=Other", "", admin).want(t, 200, otherItem.ID)
+			send(t, app, "PATCH", target, `{"isActive":false`+tc.scope+`}`, editor).want(t, 200, `"isActive":false`)
+			send(t, app, "PATCH", otherTarget, `{"name":"TEST facility"}`, editor).want(t, 409, "NAME_TAKEN")
+			send(t, app, "GET", path+"?q=Other", "", editor).want(t, 200, otherItem.ID)
 
 			_, updatedAt := timestamps()
 			if !updatedAt.After(firstUpdate) {
 				t.Fatalf("updated_at = %v; want a timestamp after %v", updatedAt, firstUpdate)
 			}
-			send(t, app, "PATCH", target, `{"name":" Test Facility ","isActive":false`+tc.scope+`}`, admin).
+			send(t, app, "PATCH", target, `{"name":" Test Facility ","isActive":false`+tc.scope+`}`, editor).
 				want(t, 200, `"isActive":false`)
 			if _, noOpUpdatedAt := timestamps(); !noOpUpdatedAt.Equal(updatedAt) {
 				t.Fatalf("no-op changed updated_at from %v to %v", updatedAt, noOpUpdatedAt)
@@ -270,19 +287,19 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 			if err != nil || updateCount != 1 {
 				t.Fatalf("audit update count after no-op = %d, %v; want one entry", updateCount, err)
 			}
-			send(t, app, "GET", path+"?isActive=false", "", admin).want(t, 200, item.ID)
-			if body := string(send(t, app, "GET", publicPath, "", admin).body); strings.Contains(body, item.ID) ||
+			send(t, app, "GET", path+"?isActive=false", "", editor).want(t, 200, item.ID)
+			if body := string(send(t, app, "GET", publicPath, "", editor).body); strings.Contains(body, item.ID) ||
 				strings.Contains(body, "staffUsernames") || strings.Contains(body, staffName) || strings.Contains(body, "@ku.th") {
 				t.Fatal("public master data leaked disabled records or staff identity")
 			}
-			send(t, app, "PATCH", target, `{"isActive":true}`, admin).want(t, 200, `"isActive":true`)
+			send(t, app, "PATCH", target, `{"isActive":true}`, editor).want(t, 200, `"isActive":true`)
 			send(t, app, "GET", publicPath, "", staff).want(t, 200, item.ID)
 			if tc.collection == "categories" {
 				statuses := make(chan int, 2)
 				for _, body := range []string{`{"name":"Renamed Facility"}`, `{"description":"Concurrent description"}`} {
 					go func() {
 						req := httptest.NewRequestWithContext(t.Context(), "PATCH", target, strings.NewReader(body))
-						req.AddCookie(admin)
+						req.AddCookie(editor)
 						req.Header.Set("Origin", "http://localhost:3000")
 						req.Header.Set("Content-Type", "application/json")
 						res, err := app.Test(req)
@@ -302,10 +319,10 @@ func TestMasterDataHTTPPostgres(t *testing.T) {
 						t.Errorf("concurrent patch status: %d", status)
 					}
 				}
-				send(t, app, "GET", path+"?q=Renamed", "", admin).want(t, 200, "Concurrent description")
+				send(t, app, "GET", path+"?q=Renamed", "", editor).want(t, 200, "Concurrent description")
 			}
 			for action, fragment := range map[string]string{"CREATE_": `"before":null`, "UPDATE_": `"before":{`} {
-				send(t, app, "GET", "/api/v1/admin/audit-logs?entityType="+tc.singular+"&action="+action+tc.singular+"&actorUserId="+adminID, "", admin).
+				send(t, app, "GET", "/api/v1/admin/audit-logs?entityType="+tc.singular+"&action="+action+tc.singular+"&actorUserId="+editorID, "", editor).
 					want(t, 200, fragment)
 			}
 		})

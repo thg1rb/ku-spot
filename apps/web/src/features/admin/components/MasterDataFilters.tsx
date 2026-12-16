@@ -1,15 +1,10 @@
 import type { Dispatch, SetStateAction } from "react";
-import type { Campus } from "@/types/domain";
-import { CampusChoice } from "@/components/shared/CampusChoice";
 import { Choice, labelOptions } from "@/components/shared/Controls";
 import { allResults, ResultFilters } from "@/components/shared/ResultFilters";
 import { statusOptions } from "./AdminTable";
 import { locationTypes } from "./MasterDataDialogs";
 
 export function MasterDataFilters({
-  campuses,
-  campusId,
-  setCampusId,
   noun,
   query,
   setQuery,
@@ -19,9 +14,6 @@ export function MasterDataFilters({
   collection,
   type,
 }: {
-  campuses: Campus[];
-  campusId: string;
-  setCampusId: (id: string) => void;
   noun: string;
   query: string;
   setQuery: Dispatch<SetStateAction<string>>;
@@ -43,14 +35,8 @@ export function MasterDataFilters({
         setQuery("");
         setStatus("all");
         setType("all");
-        setCampusId("");
       }}
     >
-      {!!campuses.length && (
-        <div className="w-full lg:w-48">
-          <CampusChoice campuses={campuses} value={campusId} onChange={setCampusId} />
-        </div>
-      )}
       <div className="w-full lg:w-48">
         <Choice
           label="สถานะการใช้งาน"

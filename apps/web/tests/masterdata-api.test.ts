@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { listAdminDepartments } from "@/lib/api/identity";
 import {
   createAdminCategory,
   createAdminDepartment,
@@ -71,21 +70,4 @@ it("serializes each create and update body and keeps API error codes", async () 
     code: "NAME_TAKEN",
     requestId: "req",
   });
-});
-
-it("continues paging through departments for Admin Users", async () => {
-  const fetch = vi.fn(async (path: string) => {
-    const second = path.includes("page=2");
-    return Response.json({
-      items: [{ id: second ? "second" : "first", staffUsernames: [] }],
-      pagination: { totalPages: 2 },
-    });
-  });
-  vi.stubGlobal("fetch", fetch);
-  const { signal } = new AbortController();
-  expect((await listAdminDepartments(signal)).map((item) => item.id)).toEqual(["first", "second"]);
-  expect(fetch).toHaveBeenLastCalledWith(
-    "/api/v1/admin/departments?page=2&pageSize=100",
-    expect.objectContaining({ signal }),
-  );
 });

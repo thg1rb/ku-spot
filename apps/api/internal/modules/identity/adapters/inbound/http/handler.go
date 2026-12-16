@@ -3,7 +3,6 @@ package http
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,7 +47,8 @@ type profile struct {
 	CampusID           *string       `json:"campusId"`
 	AdminCampusID      *string       `json:"adminCampusId"`
 	DepartmentCampusID *string       `json:"departmentCampusId"`
-	ReviewerCampusIDs  []string      `json:"reviewerCampusIds"`
+	ReviewerCampusID   *string       `json:"reviewerCampusId"`
+	DepartmentName     *string       `json:"departmentName"`
 	ID                 string        `json:"id"`
 	Username           string        `json:"username"`
 	RealName           string        `json:"realName"`
@@ -95,24 +95,6 @@ func parseDepartmentPatch(raw json.RawMessage) (**string, error) {
 	normalized := id.String()
 	department = &normalized
 	return &department, nil
-}
-
-func parseReviewerCampuses(input *[]string) (*[]string, error) {
-	if input != nil {
-		campuses := make([]string, 0, len(*input))
-		if len(*input) > 100 {
-			return nil, apperror.Invalid
-		}
-		for _, raw := range *input {
-			id, err := uuid.Parse(raw)
-			if err != nil || slices.Contains(campuses, id.String()) {
-				return nil, apperror.Invalid
-			}
-			campuses = append(campuses, id.String())
-		}
-		return &campuses, nil
-	}
-	return nil, nil
 }
 
 func (h *Handler) updateUsername(c fiber.Ctx) error {
@@ -187,12 +169,13 @@ func (h *Handler) listUsers(c fiber.Ctx) error {
 func parsePatch(c fiber.Ctx) (application.UserPatch, error) {
 	var patch application.UserPatch
 	var input struct {
-		AdminCampusID     json.RawMessage `json:"adminCampusId"`
-		ReviewerCampusIDs *[]string       `json:"reviewerCampusIds"`
-		Reviewer          *bool           `json:"reviewer"`
-		Roles             json.RawMessage `json:"roles"`
-		DepartmentID      json.RawMessage `json:"departmentId"`
-		IsActive          json.RawMessage `json:"isActive"`
+		AdminCampusID    json.RawMessage `json:"adminCampusId"`
+		ReviewerCampusID json.RawMessage `json:"reviewerCampusId"`
+		Reporter         json.RawMessage `json:"reporter"`
+		Reviewer         json.RawMessage `json:"reviewer"`
+		Roles            json.RawMessage `json:"roles"`
+		DepartmentID     json.RawMessage `json:"departmentId"`
+		IsActive         json.RawMessage `json:"isActive"`
 	}
 	if err := platform.DecodeJSON(c, &input); err != nil {
 		return patch, err
@@ -200,8 +183,17 @@ func parsePatch(c fiber.Ctx) (application.UserPatch, error) {
 	if input.Roles != nil && (json.Unmarshal(input.Roles, &patch.Roles) != nil || patch.Roles == nil) {
 		return patch, apperror.Invalid
 	}
-	if input.IsActive != nil && (json.Unmarshal(input.IsActive, &patch.IsActive) != nil || patch.IsActive == nil) {
-		return patch, apperror.Invalid
+	for _, field := range []struct {
+		raw   json.RawMessage
+		value **bool
+	}{
+		{input.IsActive, &patch.IsActive},
+		{input.Reporter, &patch.Reporter},
+		{input.Reviewer, &patch.Reviewer},
+	} {
+		if field.raw != nil && (json.Unmarshal(field.raw, field.value) != nil || *field.value == nil) {
+			return patch, apperror.Invalid
+		}
 	}
 	var err error
 	patch.DepartmentID, err = parseDepartmentPatch(input.DepartmentID)
@@ -212,12 +204,10 @@ func parsePatch(c fiber.Ctx) (application.UserPatch, error) {
 	if err != nil {
 		return patch, err
 	}
-	patch.Reviewer = input.Reviewer
-	patch.ReviewerCampusIDs, err = parseReviewerCampuses(input.ReviewerCampusIDs)
-	if err != nil {
-		return patch, err
+	if input.ReviewerCampusID != nil {
+		return patch, apperror.Forbidden
 	}
-	if patch.Roles == nil && patch.DepartmentID == nil && patch.IsActive == nil && patch.AdminCampusID == nil && patch.ReviewerCampusIDs == nil && patch.Reviewer == nil {
+	if patch.Roles == nil && patch.DepartmentID == nil && patch.IsActive == nil && patch.AdminCampusID == nil && patch.Reporter == nil && patch.Reviewer == nil {
 		return patch, apperror.Invalid
 	}
 	return patch, nil
@@ -242,10 +232,15 @@ func (h *Handler) updateUser(c fiber.Ctx) error {
 
 func mapIdentityError(err error) error {
 	switch {
-	case errors.Is(err, domain.ErrUsername), errors.Is(err, domain.ErrRoles):
+	case errors.Is(err, domain.ErrUsername), errors.Is(err, domain.ErrRoles), errors.Is(err, domain.ErrReviewerScope),
+		errors.Is(err, domain.ErrAdminScope), errors.Is(err, domain.ErrOperationalCampus):
 		return apperror.New(422, "VALIDATION_ERROR", err.Error())
 	case errors.Is(err, domain.ErrUsernameTaken):
 		return apperror.New(409, "USERNAME_TAKEN", err.Error())
+	case errors.Is(err, domain.ErrSelfAdminChange):
+		return apperror.New(403, "SELF_ADMIN_CHANGE_FORBIDDEN", err.Error())
+	case errors.Is(err, domain.ErrOperationalConflict):
+		return apperror.New(409, "OPERATIONAL_CAMPUS_CONFLICT", err.Error())
 	case errors.Is(err, domain.ErrLastAdmin):
 		return apperror.New(409, "LAST_ACTIVE_ADMIN", err.Error())
 	case errors.Is(err, domain.ErrExclusiveAdmin):

@@ -48,7 +48,7 @@ import { publicFeedPath, signInPath } from "@/features/auth";
 import { authLink, isAuthPortal } from "@/features/auth/authRoutes";
 import { ErrorNotice } from "@/components/shared/Controls";
 import { platformName } from "@/lib/brand";
-import { isAnyAdmin, isCampusAdmin } from "@/lib/domain/permissions";
+import { isAnyAdmin, canAccessAdminPath, canWriteReports } from "@/lib/domain/permissions";
 import type { User } from "@/types/domain";
 import { useLiveSession } from "@/features/auth/LiveSession";
 import { identityErrorMessage } from "@/features/auth/authErrors";
@@ -70,8 +70,7 @@ const adminLinks: NavLink[] = [
   { href: "/admin/ai-tuning", label: "ปรับแต่ง AI", icon: SlidersHorizontal },
 ];
 function visibleAdminLinks(user: NavUser) {
-  const scoped = new Set(["/admin", "/admin/users", "/admin/departments", "/admin/locations"]);
-  return isCampusAdmin(user) ? adminLinks.filter((link) => scoped.has(link.href)) : adminLinks;
+  return adminLinks.filter((link) => canAccessAdminPath(user, link.href));
 }
 const reportLink = { href: "/reports/new", label: "แจ้งปัญหา", icon: PlusCircle };
 const profileLink = { href: "/settings/profile", label: "ตั้งค่าโปรไฟล์", icon: UserCog };
@@ -163,9 +162,7 @@ function MobileNav({ user, path, logout }: { user: NavUser; path: string; logout
               {workspaceLinks(user).map((link) => (
                 <NavAction key={link.href} link={link} path={path} mobile />
               ))}
-              {user.roles.includes("REPORTER") && (
-                <NavAction link={reportLink} path={path} mobile />
-              )}
+              {canWriteReports(user) && <NavAction link={reportLink} path={path} mobile />}
             </div>
           )}
           <Separator />
@@ -320,7 +317,7 @@ function DesktopNav({ path, user, admin }: { path: string; user: NavUser; admin:
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
-        user.roles.includes("REPORTER") && <NavAction link={reportLink} path={path} />
+        canWriteReports(user) && <NavAction link={reportLink} path={path} />
       )}
     </nav>
   );

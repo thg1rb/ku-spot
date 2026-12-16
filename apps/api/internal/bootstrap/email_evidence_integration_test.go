@@ -102,7 +102,7 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	execute("WITH inserted AS (INSERT INTO user_roles(user_id,role) VALUES (?,'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", usersID["reviewer"])
+	execute("WITH inserted AS (INSERT INTO user_roles(user_id,role) VALUES (?,'REVIEWER') RETURNING user_id, role) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM inserted WHERE role = 'REVIEWER')", usersID["reviewer"])
 	execute("UPDATE users SET is_active=false WHERE id=?", usersID["inactive"])
 	makeTicket := func(number int, staffCount int) string {
 		t.Helper()

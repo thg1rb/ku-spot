@@ -107,7 +107,7 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 	reviewerID, _ := me(t, app, reviewerCookie)
 	ownerID, _ := me(t, app, ownerCookie)
 	for _, id := range []string{reviewerID, ownerID} {
-		if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) INSERT INTO reviewer_campuses (user_id, campus_id) SELECT user_id, (SELECT id FROM campuses WHERE code = 'BKN') FROM inserted WHERE role = 'REVIEWER' ON CONFLICT DO NOTHING", id).Error; err != nil {
+		if err := db.DB(ctx).Exec("WITH inserted AS (INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER') RETURNING user_id, role) UPDATE users SET reviewer_campus_id = (SELECT id FROM campuses WHERE code = 'BKN') WHERE id IN (SELECT user_id FROM inserted WHERE role = 'REVIEWER')", id).Error; err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -138,6 +138,12 @@ func TestAIPolicyHTTPPostgres(t *testing.T) {
 	send(t, app, "GET", "/api/v1/admin/ai-policies", "").want(t, 401, "UNAUTHENTICATED")
 	send(t, app, "GET", "/api/v1/admin/ai-policies", "", regular).want(t, 403, "FORBIDDEN")
 	send(t, app, "GET", "/api/v1/admin/ai-policies", "", admin).want(t, 200, `"version":1`)
+	regularID, _ := me(t, app, regular)
+	send(t, app, "PATCH", "/api/v1/admin/users/"+regularID,
+		`{"roles":["CAMPUS_ADMINISTRATOR"],"adminCampusId":"b5500000-0000-4000-8000-000000000001"}`, admin).
+		want(t, 200, "CAMPUS_ADMINISTRATOR")
+	send(t, app, "GET", "/api/v1/admin/ai-policies", "", regular).want(t, 403, "FORBIDDEN")
+	send(t, app, "GET", "/api/v1/admin/ai-settings/model", "", regular).want(t, 403, "FORBIDDEN")
 
 	// Seed 12 confirmed tickets with linked completed AI analysis runs & severity details
 	var categoryID string

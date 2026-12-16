@@ -4,7 +4,7 @@ import { bangkhen, sriracha } from "./campus-fixtures";
 import { selectOption } from "./select-option";
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LiveSessionProvider, useLiveSession } from "@/features/auth/LiveSession";
 import LoginScreen from "@/features/auth/screens/LoginScreen";
 import ProfileSettingsScreen from "@/features/auth/screens/ProfileSettingsScreen";
@@ -14,9 +14,11 @@ import { LiveAuditLogTable } from "@/features/admin/components/LiveAuditLogTable
 import { AdminLayout } from "@/features/admin/components/AdminLayout";
 import type { Profile } from "@/lib/api/identity";
 
+const { navigation } = vi.hoisted(() => ({ navigation: { path: "/login" } }));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-  usePathname: () => "/login",
+  usePathname: () => navigation.path,
 }));
 
 const user: Profile = {
@@ -33,7 +35,7 @@ const user: Profile = {
   isActive: true,
   createdAt: "2026-11-27T00:00:00Z",
 };
-const admin: Profile = { ...user, id: "admin", roles: ["ADMINISTRATOR"] };
+const admin: Profile = { ...user, id: "admin", username: "global_admin", roles: ["ADMINISTRATOR"] };
 
 function page<T>(items: T[]) {
   return Response.json({
@@ -49,7 +51,19 @@ function errorResponse(status: number, code: string) {
   );
 }
 
+beforeEach(() => {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+
 afterEach(() => {
+  navigation.path = "/login";
   cleanup();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -150,7 +164,8 @@ it("revokes the live session and clears the displayed account", async () => {
 it("loads live admin users and submits access changes with server validation", async () => {
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me") return Response.json(admin);
-    if (path.startsWith("/api/v1/admin/departments")) return page([]);
+    if (path === "/api/v1/campus/master-data")
+      return Response.json({ campuses: [bangkhen, sriracha] });
     if (path.startsWith("/api/v1/admin/users?")) return page([user]);
     expect(path).toBe("/api/v1/admin/users/id");
     expect(options.body).toBe('{"isActive":false}');
@@ -215,7 +230,8 @@ it("debounces user search and keeps the old rows visible while the new results l
   const response = Promise.withResolvers<Response>();
   const fetch = vi.fn(async (path: string) => {
     if (path === "/api/v1/me") return Response.json(admin);
-    if (path.startsWith("/api/v1/admin/departments")) return page([]);
+    if (path === "/api/v1/campus/master-data")
+      return Response.json({ campuses: [bangkhen, sriracha] });
     return path.includes("q=") ? response.promise : page([user]);
   });
   vi.stubGlobal("fetch", fetch);
@@ -271,7 +287,8 @@ it("keeps the last row on a valid page and steps back only when the fresh respon
   const secondUser = { ...user, id: "second", username: "second_user" };
   const fetch = vi.fn(async (path: string, options: RequestInit) => {
     if (path === "/api/v1/me") return Response.json(admin);
-    if (path.startsWith("/api/v1/admin/departments")) return page([]);
+    if (path === "/api/v1/campus/master-data")
+      return Response.json({ campuses: [bangkhen, sriracha] });
     if (options.method === "PATCH")
       return Response.json({ ...secondUser, isActive: ++edits % 2 === 0 });
     const index = new URL(path, "http://localhost").searchParams.get("page") ?? "";
@@ -483,4 +500,210 @@ it("replaces an inactive home campus through the settings panel", async () => {
   fireEvent.click(screen.getByRole("button", { name: "บันทึกวิทยาเขต" }));
   await waitFor(() => expect(update).toHaveBeenCalledWith({ campusId: "src" }));
   await waitFor(() => expect(screen.queryByText(/วิทยาเขตเดิมปิดใช้งานแล้ว/)).toBeNull());
+});
+
+it("confirms which operational roles a Global Admin promotion clears", async () => {
+  const operator: Profile = {
+    ...user,
+    roles: ["REPORTER", "REVIEWER", "DEPARTMENT_STAFF"],
+    reviewerCampusId: bangkhen.id,
+    departmentCampusId: bangkhen.id,
+    departmentName: "หน่วยงานเดิม",
+  };
+  const write = vi.fn();
+  const fetch = vi.fn(async (path: string, options: RequestInit) => {
+    if (path === "/api/v1/me") return Response.json(admin);
+    if (path === "/api/v1/campus/master-data")
+      return Response.json({ campuses: [bangkhen, sriracha] });
+    if (options.method === "PATCH") {
+      write(JSON.parse(String(options.body)));
+      return Response.json({ ...operator, roles: ["ADMINISTRATOR"] });
+    }
+    return page([operator, admin]);
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <LiveSessionProvider>
+      <AdminUsersScreen />
+    </LiveSessionProvider>,
+  );
+  expect(await screen.findByText("หน่วยงานเดิม")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "แก้ไขสิทธิ์ @campus_user" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.queryByText("หน่วยงานที่สังกัด")).toBeNull();
+  expect(dialog.queryByRole("checkbox")).toBeNull();
+  await selectOption(
+    dialog.getByRole("combobox", { name: "บทบาทผู้ดูแล" }),
+    "ผู้ดูแลระบบส่วนกลาง (Global Admin)",
+  );
+  expect(dialog.getByText(/เมื่อแต่งตั้งเป็นผู้ดูแล/).textContent).toMatch(/ผู้ตรวจสอบ.*เจ้าหน้าที่/);
+  fireEvent.click(dialog.getByRole("button", { name: "บันทึกสิทธิ์" }));
+  expect(write).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("switch", { name: "ยืนยันการถอนสิทธิ์ปฏิบัติงาน" }));
+  fireEvent.click(dialog.getByRole("button", { name: "บันทึกสิทธิ์" }));
+  await waitFor(() => expect(write).toHaveBeenCalledWith({ roles: ["ADMINISTRATOR"] }));
+  expect(fetch.mock.calls.some(([path]) => path.includes("/admin/departments"))).toBe(false);
+  fireEvent.click(await screen.findByRole("button", { name: `แก้ไขสิทธิ์ @${admin.username}` }));
+  expect(screen.getByRole<HTMLButtonElement>("combobox", { name: "บทบาทผู้ดูแล" }).disabled).toBe(
+    true,
+  );
+  expect(screen.getByRole<HTMLButtonElement>("switch", { name: "เปิดใช้งานบัญชี" }).disabled).toBe(
+    true,
+  );
+});
+
+it.each([
+  ["/admin/departments", admin, false],
+  ["/admin/locations", admin, false],
+  ["/admin/campuses", { ...admin, roles: ["CAMPUS_ADMINISTRATOR"] }, false],
+  ["/admin/categories", { ...admin, roles: ["CAMPUS_ADMINISTRATOR"] }, false],
+  ["/admin/ai-tuning", { ...admin, roles: ["CAMPUS_ADMINISTRATOR"] }, false],
+  ["/admin/departments", { ...admin, roles: ["CAMPUS_ADMINISTRATOR"] }, true],
+  ["/admin/locations", { ...admin, roles: ["CAMPUS_ADMINISTRATOR"] }, true],
+])("guards %s for the current admin role", async (path, actor, allowed) => {
+  navigation.path = path;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json(actor)),
+  );
+  render(
+    <LiveSessionProvider>
+      <AdminLayout>
+        <p>Private admin route</p>
+      </AdminLayout>
+    </LiveSessionProvider>,
+  );
+  expect(
+    await screen.findByText(allowed ? "Private admin route" : "คุณไม่มีสิทธิ์เข้าถึงหน้านี้"),
+  ).toBeTruthy();
+});
+
+it("edits a wildcard-domain account and explains locked rows in the Campus Admin directory", async () => {
+  const local = { ...admin, roles: ["CAMPUS_ADMINISTRATOR"], adminCampusId: bangkhen.id };
+  let worker: Profile = { ...user, email: "campus@gmail.com", hostedDomain: null };
+  const outside = {
+    ...user,
+    id: "outside",
+    username: "outside",
+    roles: ["REVIEWER"],
+    reviewerCampusId: sriracha.id,
+  };
+  const inactive = { ...user, id: "inactive", username: "inactive", isActive: false };
+  const department = { id: "roads", name: "ดูแลถนน", campusId: bangkhen.id, isActive: true };
+  const inactiveDepartment = { ...department, id: "old", name: "หน่วยงานเดิม", isActive: false };
+  const outsideDepartment = {
+    ...department,
+    id: "src",
+    name: "หน่วยงานศรีราชา",
+    campusId: sriracha.id,
+  };
+  const write = vi.fn();
+  const fetch = vi.fn(async (path: string, options: RequestInit) => {
+    if (path === "/api/v1/me") return Response.json(local);
+    if (path.startsWith("/api/v1/campus/master-data"))
+      return Response.json({
+        campuses: [bangkhen, sriracha],
+        departments: [department, inactiveDepartment, outsideDepartment],
+      });
+    if (options.method === "PATCH") {
+      expect(path).toBe("/api/v1/admin/users/id");
+      write(JSON.parse(String(options.body)));
+      worker =
+        write.mock.calls.length === 1
+          ? {
+              ...worker,
+              roles: ["DEPARTMENT_STAFF", "REVIEWER"],
+              reviewerCampusId: bangkhen.id,
+              departmentCampusId: bangkhen.id,
+              departmentId: department.id,
+              departmentName: department.name,
+            }
+          : {
+              ...worker,
+              roles: ["REPORTER", "REVIEWER"],
+              departmentCampusId: null,
+              departmentId: null,
+              departmentName: null,
+            };
+      return Response.json(worker);
+    }
+    return Response.json({
+      items: [worker, outside, inactive],
+      pagination: {
+        page: path.includes("page=2") ? 2 : 1,
+        pageSize: 25,
+        totalItems: 26,
+        totalPages: 2,
+      },
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <LiveSessionProvider>
+      <AdminUsersScreen />
+    </LiveSessionProvider>,
+  );
+  expect(await screen.findByText("ปฏิบัติงานในวิทยาเขตอื่น")).toBeTruthy();
+  expect(screen.getByText("ผู้ดูแลวิทยาเขตนั้นต้องถอนสิทธิ์ก่อนจึงจะแก้ไขได้")).toBeTruthy();
+  expect(screen.getByText("บัญชีถูกระงับ")).toBeTruthy();
+  expect(screen.queryByText("ดูได้อย่างเดียว")).toBeNull();
+  expect(screen.getByText("campus@gmail.com")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "แก้ไขสิทธิ์ @campus_user" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "แก้ไขสิทธิ์ @outside" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "แก้ไขสิทธิ์ @inactive" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "หน้าถัดไป" }));
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([path]) => path.includes("page=2"))).toBe(true),
+  );
+  await selectOption(screen.getByRole("combobox", { name: "บทบาท" }), "ผู้ตรวจสอบ");
+  fireEvent.change(screen.getByRole("searchbox", { name: "ค้นหาผู้ใช้" }), {
+    target: { value: "campus" },
+  });
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(
+        ([path]) =>
+          path.includes("q=campus") && path.includes("role=REVIEWER") && path.includes("page=1"),
+      ),
+    ).toBe(true),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "แก้ไขสิทธิ์ @campus_user" }).disabled,
+    ).toBe(false),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "แก้ไขสิทธิ์ @campus_user" }));
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByRole("checkbox", { name: "ผู้แจ้ง" }));
+  fireEvent.click(dialog.getByRole("button", { name: "บันทึกสิทธิ์" }));
+  expect(dialog.getByText("ผู้ใช้ต้องมีอย่างน้อยหนึ่งบทบาท")).toBeTruthy();
+  fireEvent.click(dialog.getByRole("checkbox", { name: "ผู้ตรวจสอบ" }));
+  fireEvent.click(dialog.getByRole("checkbox", { name: "เจ้าหน้าที่หน่วยงาน" }));
+  fireEvent.click(dialog.getByRole("button", { name: "บันทึกสิทธิ์" }));
+  expect(dialog.getByText("กรุณาเลือกหน่วยงานในวิทยาเขต")).toBeTruthy();
+  expect(write).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("button", { name: "หน่วยงานที่สังกัด" }));
+  const departments = within(await screen.findByRole("listbox", { name: "หน่วยงานที่สังกัด" }));
+  expect(departments.getAllByRole("option").map((option) => option.textContent)).toEqual([
+    department.name,
+  ]);
+  fireEvent.change(screen.getByPlaceholderText("ค้นหาหน่วยงาน…"), { target: { value: "ถนน" } });
+  fireEvent.click(await screen.findByRole("option", { name: department.name }));
+  fireEvent.click(dialog.getByRole("button", { name: "บันทึกสิทธิ์" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const directory = within(screen.getByRole("table", { name: "ผู้ใช้และสิทธิ์" }));
+  expect(await directory.findByText(department.name)).toBeTruthy();
+  expect(write).toHaveBeenNthCalledWith(1, {
+    reporter: false,
+    reviewer: true,
+    departmentId: department.id,
+  });
+
+  fireEvent.click(directory.getByRole("button", { name: "แก้ไขสิทธิ์ @campus_user" }));
+  const reopened = within(screen.getByRole("dialog"));
+  fireEvent.click(reopened.getByRole("checkbox", { name: "ผู้แจ้ง" }));
+  fireEvent.click(reopened.getByRole("checkbox", { name: "เจ้าหน้าที่หน่วยงาน" }));
+  fireEvent.click(reopened.getByRole("button", { name: "บันทึกสิทธิ์" }));
+  await waitFor(() => expect(directory.queryByText(department.name)).toBeNull());
+  expect(write).toHaveBeenNthCalledWith(2, { reporter: true, departmentId: null });
 });

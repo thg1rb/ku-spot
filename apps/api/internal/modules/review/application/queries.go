@@ -226,6 +226,9 @@ func (s *Service) ListQueue(ctx context.Context, actor identity.User, filter Que
 	if err := authorize(actor); err != nil {
 		return QueueResult{}, err
 	}
+	if filter.CampusID != "" && !actor.CanReviewCampus(filter.CampusID) {
+		return QueueResult{}, apperror.Forbidden
+	}
 	rows, total, err := s.queries.Queue(ctx, actor.ID, filter, page)
 	if err != nil {
 		return QueueResult{}, err
@@ -317,6 +320,9 @@ func (s *Service) recomputeMatch(ctx context.Context, r report.Report, run *repo
 func (s *Service) ListTickets(ctx context.Context, actor identity.User, filter TicketFilter, page pagination.Query) (pagination.Result[TicketSummary], error) {
 	if err := authorize(actor); err != nil {
 		return pagination.Result[TicketSummary]{}, err
+	}
+	if filter.CampusID != "" && !actor.CanReviewCampus(filter.CampusID) {
+		return pagination.Result[TicketSummary]{}, apperror.Forbidden
 	}
 	rows, total, err := s.queries.Tickets(ctx, actor.ID, filter, page)
 	return pagination.New(page, rows, total), err

@@ -862,8 +862,11 @@ paths:
       tags:
       - Admin Users
       summary: List users
-      description: Requires an active exclusive ADMINISTRATOR. Returns private user profiles sorted by case-insensitive
-        username, then ID.
+      description: Requires an active Global or Campus Administrator. Returns private profiles sorted by case-insensitive
+        username and ID. Global Admin can list all users. Both Campus Admin list modes exclude administrator
+        accounts and apply the configured OAuth email domain (ku.th by default, any domain in loopback wildcard
+        mode). The default list includes active and inactive users with home-campus or operational associations.
+        A non-empty search can discover active accounts across campuses.
       parameters:
       - $ref: '#/components/parameters/CampusId'
       - $ref: '#/components/parameters/RequestId'
@@ -919,10 +922,12 @@ paths:
       tags:
       - Admin Users
       summary: Update user access
-      description: Requires an active exclusive ADMINISTRATOR. Applies a partial update and audits the before and
-        after access. ADMINISTRATOR must be the only role and have no department. DEPARTMENT_STAFF requires one
-        department. A newly specified department, or an existing assignment on reactivation, must be active. Deactivation
-        revokes the target user’s sessions.
+      description: Requires an active Global or Campus Administrator and same-origin write proof. Global Admin
+        manages admin appointments and activation. Promotion replaces operational roles and clears their scopes,
+        demotion restores Reporter alone, and deactivation revokes sessions. Self-demotion and self-suspension are
+        forbidden. Campus Admin manages non-Admin roles for active accounts within the configured OAuth email
+        domain (ku.th by default, any domain in loopback wildcard mode). A target with operational access in
+        another campus returns a conflict. Changes audit both access states.
       parameters:
       - $ref: '#/components/parameters/RequestId'
       - name: id
@@ -959,11 +964,11 @@ paths:
         '400':
           $ref: '#/components/responses/InvalidRequest'
         '403':
-          $ref: '#/components/responses/AdminWriteForbidden'
+          $ref: '#/components/responses/UserAccessForbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          $ref: '#/components/responses/LastActiveAdmin'
+          $ref: '#/components/responses/AdminAccessConflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
@@ -1300,7 +1305,7 @@ paths:
       tags:
       - Admin Departments
       summary: List departments
-      description: Requires an active exclusive administrator. Lists active and disabled rows sorted by lowercase
+      description: Requires an active Campus Administrator. Lists active and disabled rows in the assigned campus sorted by lowercase
         name and ID. Search matches name or responsibility scope. Includes currently active assigned staff usernames.
       parameters:
       - $ref: '#/components/parameters/CampusId'
@@ -1341,8 +1346,8 @@ paths:
       - Admin Departments
       summary: Create a department
       description: |
-        Requires an active Global or Campus Administrator and same-origin write proof. New records are active.
-        Global Administrators must supply campusId. Omitting it returns 422 VALIDATION_ERROR.
+        Requires an active Campus Administrator and same-origin write proof. New records are active.
+        Omitting campusId uses the assigned campus. A different campus returns 403 FORBIDDEN.
         Campus Administrators default to their assigned campus. Specifying another campus returns 403 FORBIDDEN.
       parameters:
       - $ref: '#/components/parameters/RequestId'
@@ -1393,7 +1398,7 @@ paths:
       tags:
       - Admin Departments
       summary: Update a department
-      description: Requires an active Global or Campus Administrator and same-origin write proof. Applies only supplied
+      description: Requires an active Campus Administrator and same-origin write proof. Applies only supplied
         fields. Set isActive to false to disable the record. A no-op preserves the timestamp and audit history.
         Changing campusId returns 400 INVALID_REQUEST after record lookup and campus scope checks.
       parameters:
@@ -1448,7 +1453,7 @@ paths:
       tags:
       - Admin Locations
       summary: List locations
-      description: Requires an active exclusive administrator. Lists active and disabled rows sorted by lowercase
+      description: Requires an active Campus Administrator. Lists active and disabled rows in the assigned campus sorted by lowercase
         name and ID. Search matches name.
       parameters:
       - $ref: '#/components/parameters/CampusId'
@@ -1490,8 +1495,8 @@ paths:
       - Admin Locations
       summary: Create a location
       description: |
-        Requires an active Global or Campus Administrator and same-origin write proof. New records are active.
-        Global Administrators must supply campusId. Omitting it returns 422 VALIDATION_ERROR.
+        Requires an active Campus Administrator and same-origin write proof. New records are active.
+        Omitting campusId uses the assigned campus. A different campus returns 403 FORBIDDEN.
         Campus Administrators default to their assigned campus. Specifying another campus returns 403 FORBIDDEN.
       parameters:
       - $ref: '#/components/parameters/RequestId'
@@ -1542,7 +1547,7 @@ paths:
       tags:
       - Admin Locations
       summary: Update a location
-      description: Requires an active Global or Campus Administrator and same-origin write proof. Applies only supplied
+      description: Requires an active Campus Administrator and same-origin write proof. Applies only supplied
         fields. Set isActive to false to disable the record. A no-op preserves the timestamp and audit history.
         Changing campusId returns 400 INVALID_REQUEST after record lookup and campus scope checks.
       parameters:
@@ -1597,8 +1602,8 @@ paths:
       tags:
       - Admin Audit Logs
       summary: List audit log entries
-      description: Requires an active exclusive ADMINISTRATOR. Returns append-only audit entries sorted by newest
-        creation time, then descending ID.
+      description: Requires an active Global or Campus Administrator. Global Admin can view university-wide entries
+        and filter by campus. Campus Admin sees only the assigned campus. Entries are sorted by newest creation time, then descending ID.
       parameters:
       - $ref: '#/components/parameters/CampusId'
       - $ref: '#/components/parameters/RequestId'
@@ -2376,7 +2381,7 @@ paths:
       operationId: listReviewerQueue
       tags: [Reviewer]
       summary: "List pending Reviewer reports"
-      description: "Orders pending Reports by submission time and ID descending. Lists exclude Reports submitted by the caller. Exact reportNumber lookup of the caller’s own pending Report returns 403 SEPARATION_OF_DUTIES_VIOLATION without Report or AI details. A number without a matching pending Report returns an empty list. Counts are caller-scoped and independent of request filters and pagination."
+      description: "Uses the Reviewer’s assigned campus. A different campusId returns 403 FORBIDDEN. Orders pending Reports by submission time and ID descending. Lists exclude Reports submitted by the caller. Exact reportNumber lookup of the caller’s own pending Report returns 403 SEPARATION_OF_DUTIES_VIOLATION without Report or AI details. A number without a matching pending Report returns an empty list. Counts are caller-scoped and independent of request filters and pagination."
       security:
       - cookieAuth: []
       parameters:
@@ -2404,7 +2409,7 @@ paths:
       operationId: listReviewerTickets
       tags: [Reviewer]
       summary: "List Reviewer tickets"
-      description: "Defaults to Active Tickets and sorts by confirmation time and ID descending. All lists, including ID hydration, exclude Tickets where the caller is a Confirmed Reporter. Direct workspace detail access also enforces Separation of Duties."
+      description: "Uses the Reviewer’s assigned campus. A different campusId returns 403 FORBIDDEN. Defaults to Active Tickets and sorts by confirmation time and ID descending. All lists, including ID hydration, exclude Tickets where the caller is a Confirmed Reporter. Direct workspace detail access also enforces Separation of Duties."
       security:
       - cookieAuth: []
       parameters:
@@ -3131,7 +3136,7 @@ paths:
       operationId: "getAdminAnalytics"
       tags: ["Admin Analytics"]
       summary: "Read system metrics and department performance within the administrator’s permitted campus scope."
-      description: "Read system metrics and department performance within the administrator’s permitted campus scope."
+      description: "Global Admin can view university-wide analytics and filter by campus. Campus Admin sees only the assigned campus. A different campus filter returns 403 FORBIDDEN."
       security: [{"cookieAuth": []}]
       parameters: [{"$ref": "#/components/parameters/CampusId"}, {"$ref": "#/components/parameters/RequestId"}, {"name": "period", "in": "query", "schema": {"type": "string", "enum": ["all", "7d", "30d"], "default": "all"}}, {"name": "departmentQ", "in": "query", "description": "Literal case-insensitive filter for department performance.", "schema": {"type": "string"}}]
       responses:
@@ -3721,7 +3726,7 @@ components:
                   details: {}
                   requestId: ku-request-2026
     Forbidden:
-      description: The caller lacks the required exclusive administrator role.
+      description: The caller lacks the required administrator role or campus scope.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/X-Request-Id'
@@ -3759,8 +3764,7 @@ components:
                   details: {}
                   requestId: ku-request-2026
     AdminWriteForbidden:
-      description: The caller lacks the required exclusive administrator role or the request failed write-origin
-        verification.
+      description: The caller lacks the required administrator role or campus scope, or the request failed write-origin verification.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/X-Request-Id'
@@ -3776,6 +3780,32 @@ components:
                 error:
                   code: FORBIDDEN
                   message: You do not have access.
+                  details: {}
+                  requestId: ku-request-2026
+    UserAccessForbidden:
+      description: The caller, target, fields, or origin are forbidden, or a Global Admin attempted to change their own admin access.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+        Cache-Control:
+          $ref: '#/components/headers/Cache-Control'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            FORBIDDEN:
+              value:
+                error:
+                  code: FORBIDDEN
+                  message: You do not have access.
+                  details: {}
+                  requestId: ku-request-2026
+            SELF_ADMIN_CHANGE_FORBIDDEN:
+              value:
+                error:
+                  code: SELF_ADMIN_CHANGE_FORBIDDEN
+                  message: You cannot demote or suspend your own account.
                   details: {}
                   requestId: ku-request-2026
     NotFound:
@@ -3816,8 +3846,8 @@ components:
                   message: username is already taken
                   details: {}
                   requestId: ku-request-2026
-    LastActiveAdmin:
-      description: The change would remove the last active exclusive administrator.
+    AdminAccessConflict:
+      description: The change would remove the last active Global Admin, or the target operates in another campus.
       headers:
         X-Request-Id:
           $ref: '#/components/headers/X-Request-Id'
@@ -3833,6 +3863,13 @@ components:
                 error:
                   code: LAST_ACTIVE_ADMIN
                   message: at least one active administrator must remain
+                  details: {}
+                  requestId: ku-request-2026
+            OPERATIONAL_CAMPUS_CONFLICT:
+              value:
+                error:
+                  code: OPERATIONAL_CAMPUS_CONFLICT
+                  message: The user already operates in another campus.
                   details: {}
                   requestId: ku-request-2026
     BodyTooLarge:
@@ -4931,16 +4968,16 @@ components:
       - authProvider
       - roles
       - departmentId
+      - reviewerCampusId
+      - departmentName
       - isActive
       - createdAt
       properties:
         campusId: {type: string, format: uuid, nullable: true}
         adminCampusId: {type: string, format: uuid, nullable: true}
         departmentCampusId: {type: string, format: uuid, nullable: true}
-        reviewerCampusIds:
-          type: array
-          uniqueItems: true
-          items: {type: string, format: uuid}
+        reviewerCampusId: {type: string, format: uuid, nullable: true}
+        departmentName: {type: string, nullable: true}
         id:
           type: string
           format: uuid
@@ -4997,6 +5034,8 @@ components:
         roles:
         - REPORTER
         departmentId: null
+        reviewerCampusId: null
+        departmentName: null
         isActive: true
         createdAt: '2026-11-27T08:30:00Z'
     UpdateUsernameRequest:
@@ -5039,6 +5078,8 @@ components:
           roles:
           - REPORTER
           departmentId: null
+          reviewerCampusId: null
+          departmentName: null
           isActive: true
           createdAt: '2026-11-27T08:30:00Z'
         pagination:
@@ -5047,47 +5088,52 @@ components:
           totalItems: 1
           totalPages: 1
     AdminUpdateUserRequest:
+      description: Omitted fields retain their value unless changed by an administrator role transition.
+      oneOf:
+      - $ref: '#/components/schemas/GlobalAdminUserPatch'
+      - $ref: '#/components/schemas/CampusAdminUserPatch'
+    GlobalAdminUserPatch:
       type: object
+      minProperties: 1
       additionalProperties: false
-      description: Supply at least one field. Omitted fields retain their current values. An explicit null departmentId
-        clears the assignment.
       properties:
-        adminCampusId: {type: string, format: uuid, nullable: true}
-        reviewerCampusIds:
-          type: array
-          maxItems: 100
-          uniqueItems: true
-          items: {type: string, format: uuid}
-        reviewer:
-          type: boolean
-          description: Campus Administrator grant or revoke for their own campus.
         roles:
           type: array
-          items:
-            $ref: '#/components/schemas/Role'
+          description: An exclusive administrator appointment or REPORTER for demotion of an administrator.
           minItems: 1
-          maxItems: 4
-          uniqueItems: true
+          maxItems: 1
+          items:
+            type: string
+            enum: [ADMINISTRATOR, CAMPUS_ADMINISTRATOR, REPORTER]
+        adminCampusId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Campus for the Campus Administrator role. All administrator demotions clear it.
+        isActive:
+          type: boolean
+      example:
+        roles: [CAMPUS_ADMINISTRATOR]
+        adminCampusId: b5500000-0000-4000-8000-000000000001
+    CampusAdminUserPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      description: At least one role must remain. Reviewer and Department Staff scopes must share the assigned campus.
+      properties:
+        reporter:
+          type: boolean
+        reviewer:
+          type: boolean
+          description: Grant or revoke Reviewer in the actor’s assigned campus.
         departmentId:
           type: string
           format: uuid
-          example: 037c5330-84e6-45f3-8830-1ea2f01e7813
           nullable: true
-        isActive:
-          type: boolean
-      anyOf:
-      - required:
-        - roles
-      - required:
-        - departmentId
-      - required:
-        - isActive
+          description: Assign Department Staff within the actor’s campus. Explicit null clears Staff and department.
       example:
-        roles:
-        - REPORTER
-        - DEPARTMENT_STAFF
-        departmentId: 037c5330-84e6-45f3-8830-1ea2f01e7813
-        isActive: true
+        reporter: false
+        reviewer: true
     DepartmentSummary:
       type: object
       additionalProperties: false

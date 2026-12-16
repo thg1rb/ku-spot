@@ -22,7 +22,7 @@ import { PageFrame } from "@/components/shared/Controls";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
 import { PaginationBar, type PageSize } from "@/components/shared/PaginationBar";
-import { isAnyAdmin } from "@/lib/domain/permissions";
+import { canWriteReports } from "@/lib/domain/permissions";
 import { TicketCard, ticketGrid } from "../components/TicketCard";
 import { FeedMapResults } from "./FeedMapResults";
 import { type Filters, useFeedFilters } from "./useFeedFilters";
@@ -354,7 +354,7 @@ function FeedHeader({
             {map ? "รายการปัญหา" : "แผนที่ปัญหา"}
           </Link>
         </Button>
-        {!isAnyAdmin(user) && (
+        {canWriteReports(user) && (
           <Button asChild>
             <Link href="/reports/new">
               <Plus aria-hidden="true" /> แจ้งปัญหา

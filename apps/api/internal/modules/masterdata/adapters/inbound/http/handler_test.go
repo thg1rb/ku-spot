@@ -26,10 +26,11 @@ import (
 
 type adminSessionRepository struct {
 	identityApp.Repository
+	actor identity.User
 }
 
-func (adminSessionRepository) BySession(context.Context, string, time.Time) (identity.User, error) {
-	return identity.User{ID: "admin", IsActive: true, Roles: []identity.Role{identity.Administrator}}, nil
+func (r adminSessionRepository) BySession(context.Context, string, time.Time) (identity.User, error) {
+	return r.actor, nil
 }
 
 func TestMasterDataRejectsInvalidRequests(t *testing.T) {
@@ -43,10 +44,6 @@ func TestMasterDataRejectsInvalidRequests(t *testing.T) {
 		category   = categories + "/c9de655b-4f30-4fb6-8edf-000000000101"
 		locations  = "/admin/locations"
 	)
-	users := identityApp.New(adminSessionRepository{}, nil, nil, nil, time.Now)
-	auth := identityHTTP.New(users, nil, config.Auth{AppBaseURL: origin, SessionSecret: secret}, time.Now)
-	app := platform.NewServer(nil, nil)
-	Register(app.Group("/api/v1"), application.New(nil, nil, nil, nil, nil, nil), auth)
 
 	mac := hmac.New(sha256.New, []byte(secret))
 	if _, err := mac.Write([]byte(cookieName + ":" + token)); err != nil {
@@ -119,21 +116,22 @@ func TestMasterDataRejectsInvalidRequests(t *testing.T) {
 			body: `{"name":"Library","type":"BUILDING","lat":13.847654}`, status: 422, code: "VALIDATION_ERROR",
 		},
 		{
-			name: "department missing campus", method: "POST", path: "/admin/departments",
-			body: `{"name":"Facilities"}`, status: 422, code: "VALIDATION_ERROR",
-		},
-		{
-			name: "location missing campus", method: "POST", path: locations,
-			body:   `{"name":"Library","type":"BUILDING","lat":13.847654,"lng":100.571816}`,
-			status: 422, code: "VALIDATION_ERROR",
-		},
-		{
 			name: "out of bounds", method: "POST", path: locations,
 			body:   `{"campusId":"b5500000-0000-4000-8000-000000000001","name":"Library","type":"BUILDING","lat":91,"lng":100.571816}`,
 			status: 422, code: "COORDINATES_OUT_OF_BOUNDS",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			actor := identity.User{ID: "admin", IsActive: true, Roles: []identity.Role{identity.Administrator}}
+			if !strings.HasPrefix(tc.path, categories) {
+				campusID := "b5500000-0000-4000-8000-000000000001"
+				actor.Roles = []identity.Role{identity.CampusAdministrator}
+				actor.AdminCampusID = &campusID
+			}
+			users := identityApp.New(adminSessionRepository{actor: actor}, nil, nil, nil, "", time.Now)
+			auth := identityHTTP.New(users, nil, config.Auth{AppBaseURL: origin, SessionSecret: secret}, time.Now)
+			app := platform.NewServer(nil, nil)
+			Register(app.Group("/api/v1"), application.New(nil, nil, nil, nil, nil, nil), auth)
 			request := httptest.NewRequestWithContext(t.Context(), tc.method, "/api/v1"+tc.path, strings.NewReader(tc.body))
 			request.Header.Set("Origin", origin)
 			media := "application/json"

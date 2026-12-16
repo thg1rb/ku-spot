@@ -144,7 +144,8 @@ func mergeFixture() (*Service, *mergePorts, identity.User) {
 		movedReports:  2,
 		movedAffected: 3,
 	}
-	actor := identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{identity.Reviewer}}
+	campus := "campus"
+	actor := identity.User{ID: "reviewer", IsActive: true, Roles: []identity.Role{identity.Reviewer}, ReviewerCampusID: &campus}
 	s := New(ports, base, ports, base, base, nil, base, NoopHooks{}, NoopHooks{}, func() time.Time {
 		return time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
 	})

@@ -109,8 +109,7 @@ const collectionDescriptions = {
 };
 
 export function MasterDataScreen({ collection }: { collection: Collection }) {
-  const { authorized, global, campuses, campusId, setCampusId, filterCampus } =
-    useMasterCampus(collection);
+  const { authorized, campuses, filterCampus } = useMasterCampus(collection);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [type, setType] = useState("all");
@@ -153,7 +152,7 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
       }
     : undefined;
 
-  const editorCampus = campusForNewItem(campuses, filterCampus);
+  const editorCampus = campuses.find(({ id }) => id === filterCampus);
   const saveItem: SaveItem = async (action, previous) => {
     try {
       const mutation = saveLive(action, previous, editorCampus?.id ?? filterCampus);
@@ -181,9 +180,6 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
         />
       </AdminPageHeader>
       <MasterDataFilters
-        campuses={global ? campuses : []}
-        campusId={campusId}
-        setCampusId={setCampusId}
         noun={noun}
         query={query}
         setQuery={setQuery}
@@ -209,29 +205,18 @@ export function MasterDataScreen({ collection }: { collection: Collection }) {
   );
 }
 
-function campusForNewItem(
-  campuses: ReturnType<typeof useMasterCampus>["campuses"],
-  campusId?: string,
-) {
-  if (campusId) return campuses.find(({ id }) => id === campusId);
-  return (
-    campuses.find(({ code, isActive }) => code === "BKN" && isActive) ??
-    campuses.find(({ isActive }) => isActive)
-  );
-}
-
 function useMasterCampus(collection: Collection) {
   const { session } = useLiveSession();
   const admin = session.user;
-  const global = isExclusiveAdmin(admin);
-  const scoped = isCampusAdmin(admin) && collection !== "categories";
-  const authorized = session.status === "authenticated" && (global || scoped);
-  const [campusId, setCampusId] = useState("");
+  const authorized =
+    session.status === "authenticated" &&
+    (collection === "categories" ? isExclusiveAdmin(admin) : isCampusAdmin(admin));
   const campusData = useApiResource(getPublicMasterData, authorized && collection !== "categories");
   const campuses =
     campusData.result.status === "ready" ? (campusData.result.value.campuses ?? []) : [];
-  const filterCampus = scoped ? (admin?.adminCampusId ?? undefined) : campusId || undefined;
-  return { authorized, global, campuses, campusId, setCampusId, filterCampus };
+  const filterCampus =
+    collection === "categories" ? undefined : (admin?.adminCampusId ?? undefined);
+  return { authorized, campuses, filterCampus };
 }
 
 function MasterDataTable({

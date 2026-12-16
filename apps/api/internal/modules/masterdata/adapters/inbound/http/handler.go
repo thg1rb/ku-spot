@@ -230,7 +230,7 @@ func registerResource[T any, F fields[T], P patchFields[T], Row, DTO any](
 ) {
 	guard := identity.RequireExclusiveAdmin
 	if path == "/locations" || path == "/departments" {
-		guard = requireMasterDataAdmin
+		guard = requireCampusAdmin
 	}
 	router.Get(path, auth.OptionalAuth, guard, listResource(path, resource, listDTO))
 	router.Post(path, auth.CheckWriteOrigin, auth.OptionalAuth, guard, createResource(resource, createInput, writeDTO))
@@ -299,12 +299,12 @@ func patchResource[T any, P patchFields[T], DTO any](resource operations[T], pat
 	}
 }
 
-func requireMasterDataAdmin(c fiber.Ctx) error {
+func requireCampusAdmin(c fiber.Ctx) error {
 	actor, ok := identity.Actor(c)
 	if !ok {
 		return apperror.Unauthenticated
 	}
-	if !actor.IsExclusiveAdmin() && !actor.IsCampusAdmin() {
+	if !actor.IsCampusAdmin() {
 		return apperror.Forbidden
 	}
 	return c.Next()

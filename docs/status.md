@@ -23,9 +23,17 @@
 
 Bangkhen retains its existing reporting bounds. The Kamphaeng Saen and Sriracha reporting bounds use mapped campus extents. The initial Sakon Nakhon reporting rectangle uses KU’s published reference coordinates and needs perimeter confirmation before rollout. The registry allows a Global Administrator to update bounds with stored-coordinate validation.
 
-Current clients can send the campus explicitly. Existing callers that omit a report campus use an active default during the transition. Reviewer assignments already stored in other campuses survive scoped Campus Administrator edits.
+Current clients can send the campus explicitly. Existing callers that omit a report campus use an active default during the transition.
 
 The Web onboarding and profile settings share an active-campus preference control. Campus filters sit inside each workflow toolbar, and maps outline the incident or selected campus. Global Administrators manage campus records in the same table and dialog patterns as other master data, with a live bounds preview before saving.
+
+## Administrator governance and Reviewer scope
+
+[ADR 0035](decisions/0035-admin-governance-and-single-campus-reviewer.md) separates Global Admin appointments and account activation from Campus Admin master data and operational role management. Both admin roles have separate navigation and direct-route guards. The user directory shows inactive department names and explains campus locks. Admin promotion requires confirmation when operational roles will be cleared, and user access changes record before and after audit snapshots.
+
+The Campus Admin directory excludes administrator accounts from both the default list and search. Listing and role edits follow the configured OAuth email domain, so active non-KU accounts can be managed in loopback wildcard mode.
+
+The Goose migration replaces legacy Reviewer memberships with one campus per Reviewer. Combined Reviewer and Department Staff accounts operate in the same campus. The Reviewer queue uses the assigned campus and shows its name in the header. Users without Reporter keep access to their report history, and report creation requires Reporter.
 
 ## 2. Feature Vertical Slice Matrix
 

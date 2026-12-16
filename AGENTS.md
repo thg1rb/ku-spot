@@ -37,7 +37,7 @@ Never violate these rules (see `docs/business-rules.md` for full IDs):
 3. **Roles & Separation of Duties (`BR-ROLE-001`..`007`):**
    - 5 roles: `REPORTER`, `REVIEWER`, `DEPARTMENT_STAFF`, `CAMPUS_ADMINISTRATOR`, `ADMINISTRATOR`.
    - `ADMINISTRATOR` is **exclusive** (cannot combine with any other role, cannot belong to a department, cannot operate on tickets).
-   - Both Admin roles are exclusive and non-operational. A Campus Administrator manages exactly one campus. A Reviewer is assigned one or more campuses. Department Staff scope follows their sole department. Profile campus grants no operational access.
+   - Both Admin roles are exclusive and non-operational. A Campus Administrator manages exactly one campus. A Reviewer is assigned exactly one campus. Department Staff scope follows their sole department. Users holding both roles operate in the same campus for both roles. Profile campus grants no operational access.
    - **Separation of Duties:** A user who is a Reporter of a Report or Ticket must **never** review, confirm, reject, manage departments, or perform Department operational actions on that same Report/Ticket.
 4. **Report lifecycle & optimistic locking (`BR-RLC-001`..`010`, `BR-RPT-008`..`012`):**
    - States: `DRAFT`, `PENDING_REVIEW`, `CONFIRMED`, `REJECTED`, `CANCELLED`.
