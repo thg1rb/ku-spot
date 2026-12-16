@@ -12,7 +12,8 @@ type Repository struct{ DB *database.Connection }
 
 const metrics = `,
  confirmed_reports AS (
-  SELECT r.* FROM reports r JOIN scoped_tickets t ON t.id=r.ticket_id WHERE r.status='CONFIRMED'
+  SELECT r.ticket_id,r.submitted_at,r.reviewed_at,r.location_id,r.campus_id
+  FROM reports r JOIN scoped_tickets t ON t.id=r.ticket_id WHERE r.status='CONFIRMED'
  ),
  scoped_feedback AS (
   SELECT f.id, f.ticket_id, f.speed_satisfied, f.quality_satisfied, f.communication_satisfied, f.overall_satisfied
@@ -59,24 +60,6 @@ const metrics = `,
   ) AS value FROM ticket_metrics
  )
 `
-
-func (r Repository) Department(ctx context.Context, id string) (json.RawMessage, error) {
-	query := `WITH department AS (SELECT id,name FROM departments WHERE id=?),
- scoped_tickets AS (
-  SELECT t.* FROM tickets t JOIN ticket_department_assignments a ON a.ticket_id=t.id
-  JOIN department d ON d.id=a.department_id
- )` + metrics + `
- SELECT jsonb_build_object('departmentId',d.id,'departmentName',d.name,
-  'summary',summary.value || jsonb_build_object('avgResolutionTimeMs',ticket_metrics.resolution_ms),
-  'satisfaction',satisfaction.value,
-  'tickets',COALESCE((SELECT jsonb_agg(jsonb_build_object(
-   'id',t.id,'ticketNumber',t.ticket_number,'title',t.title,'status',t.status,'severity',t.severity,
-   'confirmedAt',t.confirmed_at,'resolvedAt',t.resolved_at,
-   'confirmedReportCount',(SELECT count(*) FROM confirmed_reports p WHERE p.ticket_id=t.id)
-  ) ORDER BY t.confirmed_at DESC,t.id) FROM scoped_tickets t),'[]'::jsonb))
- FROM department d CROSS JOIN summary CROSS JOIN ticket_metrics CROSS JOIN satisfaction`
-	return r.query(ctx, query, id)
-}
 
 func (r Repository) Admin(ctx context.Context, days int, f domain.Filter) (json.RawMessage, error) {
 	query := `WITH filters AS (

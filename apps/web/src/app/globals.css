@@ -26,7 +26,7 @@
   --color-border: var(--border);
   --font-sans: var(--campus-font-sans);
   --font-heading: var(--campus-font-sans);
-  --font-mono: var(--campus-font-sans);
+  --font-mono: var(--campus-font-mono, var(--campus-font-sans));
 }
 
 :root {
@@ -80,15 +80,15 @@
 
   /* Data visualization fills. Labels use foreground and muted-foreground. */
   --chart-primary: #047857;
-  --chart-secondary: #14b8a6;
+  --chart-secondary: #087f78;
   --chart-location: #059669;
-  --chart-resolved: #10b981;
+  --chart-resolved: #006b54;
   --chart-confirmed: #0284c7;
-  --chart-in-progress: #f59e0b;
-  --chart-waiting: #f97316;
+  --chart-in-progress: #a15c00;
+  --chart-waiting: #c2410c;
   --chart-danger: #e11d48;
   --chart-medium: #0ea5e9;
-  --chart-low: #94a3b8;
+  --chart-low: #65758b;
 
   /* Disabled Controls */
   --color-disabled-bg: #eceef1;
@@ -221,7 +221,7 @@
   @apply hover:not-disabled:not-aria-disabled:not-focus-visible:border-foreground/55;
 }
 
-@utility admin-table-cell-labels {
+@utility campus-table-cell-labels {
   & td[data-label]::before {
     @apply text-xs font-medium text-muted-foreground;
     content: attr(data-label);

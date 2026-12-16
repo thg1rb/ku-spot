@@ -94,7 +94,7 @@ export function AdminTable({
       </TableHeader>
       <TableBody
         role="rowgroup"
-        className="max-md:admin-table-cell-labels max-md:grid max-md:gap-3 max-md:bg-muted/20 max-md:p-3 max-md:[&>tr]:grid max-md:[&>tr]:min-w-0 max-md:[&>tr]:gap-2.5 max-md:[&>tr]:rounded-lg max-md:[&>tr]:border! max-md:[&>tr]:bg-card max-md:[&>tr]:p-3.5 max-md:[&_td]:p-0"
+        className="max-md:campus-table-cell-labels max-md:grid max-md:gap-3 max-md:bg-muted/20 max-md:p-3 max-md:[&>tr]:grid max-md:[&>tr]:min-w-0 max-md:[&>tr]:gap-2.5 max-md:[&>tr]:rounded-lg max-md:[&>tr]:border! max-md:[&>tr]:bg-card max-md:[&>tr]:p-3.5 max-md:[&_td]:p-0"
       >
         {empty ? (
           <TableRow role="row">

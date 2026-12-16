@@ -1,42 +1,56 @@
 "use client";
 
-import type { Severity, TicketStatus } from "@/types/domain";
-
-import type { AnalyticsSatisfaction } from "@/types/domain";
-
-import { useState } from "react";
-import { CheckCircle2, Clock, FileText, Layers, Users } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useRef, useState } from "react";
+import { ArrowDownRight } from "lucide-react";
 import { BackButton } from "@/components/shared/BackButton";
-import { severityLabels, ticketStatusLabels } from "@/components/shared/Badges";
 import { PageFrame } from "@/components/shared/Controls";
-import { matchesSearch } from "@/components/shared/ResultFilters";
-import { Skeleton } from "@/components/ui/skeleton";
 import { LoadErrorState } from "@/components/shared/LoadErrorState";
-import { FeedbackScores } from "@/features/tickets/components/TicketFeedbackPanel";
-import { getDepartmentAnalytics, type DepartmentAnalytics } from "@/lib/api/analytics";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  getDepartmentAnalytics,
+  type AnalyticsPeriod,
+  type DepartmentAnalytics,
+} from "@/lib/api/analytics";
 import { useApiResource } from "@/lib/api/useApiResource";
-import { DissatisfactionReasons } from "@/components/shared/DissatisfactionReasons";
-import { isActiveTicket } from "@/lib/domain/permissions";
-import { cn } from "@/lib/utils";
+import { formatDuration } from "@/lib/format";
 import { DepartmentAccess } from "../liveDepartment";
+import { DepartmentAnalyticsCharts } from "./DepartmentAnalyticsCharts";
+import {
+  analyticsSelectClass,
+  defaultTicketFilters,
+  DepartmentAnalyticsTable,
+  type TicketFilters,
+} from "./DepartmentAnalyticsTable";
 import { DepartmentOverviewHeader } from "./DepartmentOverviewHeader";
-import { DepartmentAnalyticsTable } from "./DepartmentAnalyticsTable";
+import { DepartmentServiceQuality } from "./DepartmentServiceQuality";
+
+const periods = {
+  all: "ทั้งหมด",
+  "7d": "7 วันที่ผ่านมา",
+  "30d": "30 วันที่ผ่านมา",
+} as const;
+
+const number = new Intl.NumberFormat("th-TH-u-nu-latn");
 
 function DepartmentAnalyticsLoading() {
   return (
-    <PageFrame wide>
-      <div role="status" className="grid gap-5">
-        <span className="sr-only">กำลังโหลดสถิติผลการดำเนินงาน…</span>
-        <Skeleton className="h-11 w-44 rounded-md" />
-        <Skeleton className="h-36 w-full rounded-lg" />
-        <Skeleton className="h-24 w-full rounded-lg" />
-        <div className="grid gap-5 lg:grid-cols-2">
-          <Skeleton className="h-72 w-full rounded-lg" />
-          <Skeleton className="h-72 w-full rounded-lg" />
-        </div>
-        <Skeleton className="h-64 w-full rounded-lg" />
+    <div role="status" className="grid gap-5">
+      <span className="sr-only">กำลังโหลดสถิติผลการดำเนินงาน…</span>
+      <Skeleton className="h-48 w-full rounded-lg" />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        {Array.from({ length: 6 }, (_, index) => (
+          <Skeleton key={index} className="h-24 rounded-lg" />
+        ))}
       </div>
-    </PageFrame>
+      <Skeleton className="h-36 w-full rounded-lg" />
+      <Skeleton className="h-80 w-full rounded-lg" />
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Skeleton className="h-72 w-full rounded-lg" />
+        <Skeleton className="h-72 w-full rounded-lg" />
+      </div>
+    </div>
   );
 }
 
@@ -49,217 +63,218 @@ export default function DepartmentAnalyticsScreen() {
 }
 
 function LiveDepartmentAnalytics() {
-  const { result, reload } = useApiResource(getDepartmentAnalytics);
-  if (result.status === "loading") return <DepartmentAnalyticsLoading />;
-  if (result.status === "error")
-    return (
-      <PageFrame wide>
-        <LoadErrorState resource="analytics" error={result.error} reload={reload} />
-      </PageFrame>
-    );
-  return <DepartmentOverview data={result.value} />;
-}
+  const [period, setPeriod] = useState<AnalyticsPeriod>("all");
+  const [filters, setFilters] = useState(defaultTicketFilters);
+  const tableHeading = useRef<HTMLHeadingElement>(null);
+  const load = useCallback(
+    (signal: AbortSignal) => getDepartmentAnalytics(period, signal),
+    [period],
+  );
+  const { result, reload, previousValue, isRefreshing } = useApiResource(load);
+  const data = result.status === "ready" ? result.value : previousValue;
 
-const statusOrder = [
-  { key: "CONFIRMED", label: ticketStatusLabels.CONFIRMED, bar: "bg-[var(--chart-confirmed)]" },
-  {
-    key: "IN_PROGRESS",
-    label: ticketStatusLabels.IN_PROGRESS,
-    bar: "bg-[var(--chart-in-progress)]",
-  },
-  {
-    key: "WAITING_INFORMATION",
-    label: ticketStatusLabels.WAITING_INFORMATION,
-    bar: "bg-[var(--chart-waiting)]",
-  },
-  { key: "RESOLVED", label: ticketStatusLabels.RESOLVED, bar: "bg-[var(--chart-resolved)]" },
-] as const;
-
-const severityOrder = [
-  { key: "CRITICAL", label: severityLabels.CRITICAL, bar: "bg-[var(--chart-danger)]" },
-  { key: "HIGH", label: severityLabels.HIGH, bar: "bg-[var(--chart-waiting)]" },
-  { key: "MEDIUM", label: severityLabels.MEDIUM, bar: "bg-[var(--chart-medium)]" },
-  { key: "LOW", label: severityLabels.LOW, bar: "bg-[var(--chart-low)]" },
-] as const;
-
-function DepartmentOverview({ data }: { data: DepartmentAnalytics }) {
-  const { departmentName, summary: stats, satisfaction, tickets } = data;
-  const [scope, setScope] = useState<"all" | "active" | "resolved">("all");
-  const [query, setQuery] = useState("");
-
-  const resolvedRate =
-    stats.ticketCount > 0 ? Math.round((stats.resolvedCount / stats.ticketCount) * 100) : 0;
-
-  const filteredTickets = tickets.filter((item) => {
-    function matchesScope() {
-      if (scope === "all") return true;
-      if (scope === "active") return isActiveTicket(item.status);
-      return item.status === "RESOLVED";
-    }
-
-    const scopeMatch = matchesScope();
-    return scopeMatch && matchesSearch(query, item.ticketNumber, item.title);
-  });
-
-  const kpis = [
-    { label: "เรื่องที่รับผิดชอบ", value: stats.ticketCount, icon: Layers },
-    { label: "เรื่องที่เปิดอยู่", value: stats.activeCount, icon: Clock },
-    { label: "แก้ไขเสร็จแล้ว", value: stats.resolvedCount, icon: CheckCircle2 },
-    { label: "รายงานที่ยืนยันแล้ว", value: stats.reportCount, icon: FileText },
-    { label: "ผู้ได้รับผลกระทบ", value: stats.affectedUserCount, icon: Users },
-  ];
-
-  const ticketTotal = Math.max(1, tickets.length);
+  function inspect(scope: TicketFilters["scope"]) {
+    setFilters({ ...defaultTicketFilters, scope });
+    tableHeading.current?.focus();
+  }
 
   return (
     <PageFrame wide>
-      <BackButton
-        href="/department"
-        label="กลับรายการงานของหน่วยงาน"
-        breadcrumb={{ parent: "งานหน่วยงาน", current: "สถิติผลการดำเนินงาน" }}
-      />
-
-      <DepartmentOverviewHeader
-        departmentName={departmentName}
-        resolvedRate={resolvedRate}
-        stats={stats}
-        satisfaction={satisfaction}
-      />
-
-      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3 lg:grid-cols-5">
-        {kpis.map(({ label, value, icon: Icon }) => (
-          <div key={label} className="grid content-between gap-1.5 bg-card px-4 py-3.5">
-            <dt className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              <Icon size={14} className="shrink-0" aria-hidden="true" />
-              <span>{label}</span>
-            </dt>
-            <dd className="text-2xl font-semibold text-foreground tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      <DepartmentBreakdowns
-        tickets={tickets}
-        ticketTotal={ticketTotal}
-        satisfaction={satisfaction}
-      />
-
-      <DissatisfactionReasons reasons={satisfaction.dissatisfactionReasons} />
-
-      <DepartmentAnalyticsTable
-        filteredTickets={filteredTickets}
-        tickets={tickets}
-        scope={scope}
-        setScope={setScope}
-        query={query}
-        setQuery={setQuery}
-      />
+      <BackButton href="/department" label="กลับรายการงานของหน่วยงาน" />
+      {!data && result.status === "loading" ? (
+        <DepartmentAnalyticsLoading />
+      ) : (
+        <>
+          <DepartmentOverviewHeader
+            data={data}
+            refreshing={isRefreshing}
+            controls={
+              <PeriodSelector
+                period={period}
+                changePeriod={setPeriod}
+                refreshing={isRefreshing}
+                stalePeriod={result.status === "error" ? data?.period : undefined}
+              />
+            }
+          />
+          {result.status === "error" && (
+            <div className="[&_[data-slot=button]]:min-h-11">
+              <LoadErrorState resource="analytics" error={result.error} reload={reload} />
+            </div>
+          )}
+          {data && (
+            <div
+              aria-busy={isRefreshing}
+              className="grid min-w-0 gap-5 transition-opacity aria-busy:opacity-90 motion-reduce:transition-none"
+            >
+              <Workload summary={data.summary} onInspect={inspect} />
+              {!data.summary.ticketCount && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-4">
+                  <p className="text-sm leading-relaxed text-muted-foreground">
+                    ไม่มีเรื่องที่ยืนยันในช่วงเวลานี้
+                  </p>
+                  {period === "all" ? (
+                    <Button asChild variant="outline" className="min-h-11">
+                      <Link href="/department">ดูรายการงาน</Link>
+                    </Button>
+                  ) : (
+                    <Button variant="outline" className="min-h-11" onClick={() => setPeriod("all")}>
+                      ดูข้อมูลทั้งหมด
+                    </Button>
+                  )}
+                </div>
+              )}
+              <TimeMetrics metrics={data.timeMetrics} />
+              <DepartmentAnalyticsCharts data={data} />
+              <DepartmentServiceQuality satisfaction={data.satisfaction} />
+              <DepartmentAnalyticsTable
+                tickets={data.tickets}
+                filters={filters}
+                onChange={setFilters}
+                headingRef={tableHeading}
+              />
+            </div>
+          )}
+        </>
+      )}
     </PageFrame>
   );
 }
 
-function DepartmentBreakdowns({
-  tickets,
-  ticketTotal,
-  satisfaction,
+function PeriodSelector({
+  period,
+  changePeriod,
+  refreshing,
+  stalePeriod,
 }: {
-  tickets: {
-    id: string;
-    ticketNumber: string;
-    title: string;
-    status: TicketStatus;
-    severity: Severity;
-    confirmedReportCount: number;
-    confirmedAt: string;
-    resolvedAt: string | null;
-  }[];
-  ticketTotal: number;
-  satisfaction: AnalyticsSatisfaction;
+  period: AnalyticsPeriod;
+  changePeriod: (period: AnalyticsPeriod) => void;
+  refreshing: boolean;
+  stalePeriod?: AnalyticsPeriod;
 }) {
-  function renderDistribution<Key extends string>(
-    order: ReadonlyArray<{ key: Key; label: string; bar: string }>,
-    countFor: (key: Key) => number,
-  ) {
-    return order.map(({ key, label, bar }) => (
-      <DepartmentDistributionBar
-        key={key}
-        label={label}
-        bar={bar}
-        count={countFor(key)}
-        ticketTotal={ticketTotal}
-        hasTickets={tickets.length > 0}
-      />
-    ));
-  }
-
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <section className="campus-panel grid min-w-0 content-start overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
-          <h2 className="text-base font-semibold text-foreground">สัดส่วนสถานะและความรุนแรง</h2>
-          <span className="text-xs text-muted-foreground tabular-nums">
-            ทั้งหมด {tickets.length} เรื่อง
-          </span>
-        </div>
-        <div className="grid gap-5 p-4 sm:p-5">
-          <div className="grid gap-2.5">
-            <h3 className="text-xs font-medium text-muted-foreground">แยกตามสถานะเรื่อง</h3>
-            {renderDistribution(
-              statusOrder,
-              (key) => tickets.filter((ticket) => ticket.status === key).length,
-            )}
-          </div>
-
-          <div className="grid gap-2.5 border-t border-border pt-4">
-            <h3 className="text-xs font-medium text-muted-foreground">แยกตามระดับความรุนแรง</h3>
-            {renderDistribution(
-              severityOrder,
-              (key) => tickets.filter((ticket) => ticket.severity === key).length,
-            )}
-          </div>
-        </div>
-      </section>
-
-      <section className="campus-panel grid min-w-0 content-start overflow-hidden">
-        <div className="border-b border-border bg-muted/35 px-4 py-3 sm:px-5">
-          <h2 className="text-base font-semibold text-foreground">ผลการประเมินแยกตามด้าน</h2>
-        </div>
-        <div className="grid gap-3 p-4 sm:p-5">
-          <FeedbackScores summary={satisfaction} />
-        </div>
-      </section>
+    <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
+      <label className="grid w-full gap-1 text-xs font-medium text-muted-foreground sm:w-48">
+        ช่วงเวลาที่ยืนยันเรื่อง
+        <select
+          className={analyticsSelectClass}
+          value={period}
+          onChange={(event) => changePeriod(event.target.value as AnalyticsPeriod)}
+        >
+          {Object.entries(periods).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p
+        role="status"
+        className={
+          refreshing || stalePeriod ? "text-sm leading-relaxed text-muted-foreground" : "sr-only"
+        }
+      >
+        {refreshing && "กำลังอัปเดตสถิติ…"}
+        {stalePeriod && `กำลังแสดงข้อมูลช่วง ${periods[stalePeriod]}`}
+      </p>
     </div>
   );
 }
 
-function DepartmentDistributionBar({
-  label,
-  bar,
-  count,
-  ticketTotal,
-  hasTickets,
+function Workload({
+  summary,
+  onInspect,
 }: {
-  label: string;
-  bar: string;
-  count: number;
-  ticketTotal: number;
-  hasTickets: boolean;
+  summary: DepartmentAnalytics["summary"];
+  onInspect: (scope: TicketFilters["scope"]) => void;
 }) {
-  const percent = hasTickets ? Math.round((count / ticketTotal) * 100) : 0;
+  const kpis = [
+    { label: "เรื่องที่รับผิดชอบ", value: summary.ticketCount, scope: "all" },
+    { label: "รอหน่วยงานดำเนินการ", value: summary.pendingMyDepartmentCount, scope: "pending" },
+    { label: "รอหน่วยงานร่วม", value: summary.waitingOtherDepartmentsCount, scope: "waiting" },
+    { label: "แก้ไขเสร็จแล้ว", value: summary.resolvedCount, scope: "resolved" },
+    { label: "รายงานที่ยืนยัน", value: summary.reportCount },
+    { label: "ผู้ได้รับผลกระทบ", value: summary.affectedUserCount },
+  ] as const;
+
   return (
-    <div className="grid gap-1 text-xs">
-      <div className="flex items-center justify-between gap-2 tabular-nums">
-        <span className="font-medium text-foreground">{label}</span>
-        <span className="text-muted-foreground">
-          {count} เรื่อง ({percent}%)
-        </span>
+    <section aria-labelledby="department-workload" className="grid gap-3">
+      <h2 id="department-workload" className="text-lg font-semibold">
+        ปริมาณงาน
+      </h2>
+      <p id="department-workload-drilldown-hint" className="sr-only">
+        กรองและเลื่อนไปยังตารางรายการเรื่องที่รับผิดชอบด้านล่าง
+      </p>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        {kpis.map((item) => {
+          const content = (
+            <>
+              <span className="text-sm leading-relaxed font-medium text-muted-foreground">
+                {item.label}
+              </span>{" "}
+              <span className="flex items-center justify-between gap-2 font-mono text-2xl font-semibold tabular-nums">
+                {number.format(item.value)}
+                {"scope" in item && (
+                  <ArrowDownRight size={16} aria-hidden="true" className="shrink-0 text-primary" />
+                )}
+              </span>
+            </>
+          );
+          const panelClass =
+            "grid min-w-0 content-between gap-2 rounded-lg border border-border bg-card p-3 text-left sm:p-4";
+          return "scope" in item ? (
+            <button
+              type="button"
+              key={item.label}
+              aria-describedby="department-workload-drilldown-hint"
+              title="กรองและไปยังตารางรายการเรื่องที่รับผิดชอบ"
+              onClick={() => onInspect(item.scope)}
+              className={`${panelClass} cursor-pointer hover:border-primary hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring`}
+            >
+              {content}
+            </button>
+          ) : (
+            <div key={item.label} className={panelClass}>
+              {content}
+            </div>
+          );
+        })}
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-muted">
-        <div
-          className={cn("campus-meter h-full rounded-full", bar)}
-          style={{ width: `${percent}%` }}
-        />
-      </div>
-    </div>
+    </section>
+  );
+}
+
+function TimeMetrics({ metrics }: { metrics: DepartmentAnalytics["timeMetrics"] }) {
+  const rows = [
+    ["เวลาแก้ไขเฉลี่ย", "ตั้งแต่ยืนยันเรื่องจนแก้ไขเสร็จ", metrics.avgResolutionTimeMs],
+    ["อายุเรื่องที่เปิดอยู่เฉลี่ย", "ตั้งแต่ยืนยันเรื่องจนถึงปัจจุบัน", metrics.avgAgingMs],
+    ["เวลารวมตั้งแต่แจ้งถึงแก้ไข", "ตั้งแต่ส่งรายงานแรกที่ยืนยันจนแก้ไขเสร็จ", metrics.avgTotalLeadTimeMs],
+    [
+      "เวลาปิดงานของหน่วยงานเฉลี่ย",
+      "ตั้งแต่ยืนยันเรื่องจนหน่วยงานนี้ปิดงาน",
+      metrics.avgDepartmentCompletionTimeMs,
+    ],
+  ] as const;
+
+  return (
+    <section className="campus-panel overflow-hidden" aria-labelledby="department-time-metrics">
+      <h2
+        id="department-time-metrics"
+        className="border-b border-border px-4 py-3 text-lg font-semibold sm:px-5"
+      >
+        ระยะเวลาดำเนินงาน
+      </h2>
+      <dl className="grid gap-px bg-border sm:grid-cols-2 xl:grid-cols-4">
+        {rows.map(([label, description, value]) => (
+          <div key={label} className="grid content-start gap-1 bg-card p-4 sm:px-5">
+            <dt className="text-sm font-medium leading-relaxed">{label}</dt>
+            <dd className="grid gap-1">
+              <span className="text-xl font-semibold tabular-nums">{formatDuration(value)}</span>
+              <span className="text-xs leading-relaxed text-muted-foreground">{description}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
