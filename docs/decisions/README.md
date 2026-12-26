@@ -45,6 +45,7 @@ Record significant architectural, protocol, security, and schema decisions here 
 | [0033-authenticated-campus-read-access.md](0033-authenticated-campus-read-access.md) | Authenticated campus read access | Accepted. |
 | [0034-multi-campus-support.md](0034-multi-campus-support.md) | Multi-campus support | Accepted. Reviewer scoping and admin governance superseded by ADR 0035. |
 | [0035-admin-governance-and-single-campus-reviewer.md](0035-admin-governance-and-single-campus-reviewer.md) | Admin governance and single-campus Reviewer | Accepted. |
+| [0036-pre-production-migration-baseline.md](0036-pre-production-migration-baseline.md) | Pre-production migration baseline | Accepted. |
 
 ## Template
 

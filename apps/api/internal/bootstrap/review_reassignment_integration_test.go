@@ -6,10 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"os/exec"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -54,7 +51,7 @@ func (o *reassignmentOutbox) Enqueue(ctx context.Context, event notification.Eve
 }
 
 func TestReviewerReassignmentPostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
+	db, _ := testDatabaseWithURL(t)
 	ctx := t.Context()
 	app := platform.NewServer(nil, nil)
 	clock := time.Now
@@ -479,33 +476,4 @@ func TestReviewerReassignmentPostgres(t *testing.T) {
 		assertCount(0, "SELECT count(*) FROM email_notification_logs WHERE report_id = ?", inactiveReport)
 	})
 
-	t.Run("rollback rejects both reassignment event types", func(t *testing.T) {
-		goose := func(wantFailure bool, args ...string) {
-			t.Helper()
-			limit, cancel := context.WithTimeout(ctx, 3*time.Minute)
-			defer cancel()
-			command := exec.CommandContext(limit, "go", append([]string{
-				"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations",
-			}, args...)...)
-			command.Dir = "../.."
-			command.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-			output, err := command.CombinedOutput()
-			safeOutput := strings.ReplaceAll(string(output), dsn, "[database URL]")
-			if (!wantFailure && err != nil) || (wantFailure && (err == nil ||
-				!strings.Contains(safeOutput, "Cannot downgrade while report reassignment events exist"))) {
-				t.Fatalf("unexpected Goose %v result: %v\n%s", args, err, safeOutput)
-			}
-		}
-		const predecessor = "20261203074732"
-		goose(false, "down-to", "20261203145304")
-		run("DELETE FROM public_activity_events WHERE type = 'REPORT_DETACHED'")
-		goose(true, "down-to", predecessor)
-		run("DELETE FROM email_notification_logs WHERE event_type = 'REPORT_REASSIGNED'")
-		run(`INSERT INTO public_activity_events (ticket_id, type, actor_id, actor_role, summary)
-			 VALUES (?, 'REPORT_DETACHED', ?, 'REVIEWER', 'Test rollback guard')`, source, reviewerID)
-		goose(true, "down-to", predecessor)
-		run("DELETE FROM public_activity_events WHERE type = 'REPORT_DETACHED'")
-		goose(false, "down-to", predecessor)
-		goose(false, "up-to", "20261203145304")
-	})
 }
