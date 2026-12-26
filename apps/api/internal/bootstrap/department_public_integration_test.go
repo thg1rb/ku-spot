@@ -11,8 +11,6 @@ import (
 	"image/jpeg"
 	"net/http"
 	"net/url"
-	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -50,34 +48,6 @@ func (*resolutionHook) Wake() {}
 func (h *resolutionHook) OnMajorEvent(_ context.Context, event notifications.Event) {
 	if event.Type == notifications.Resolved {
 		h.calls.Add(1)
-	}
-}
-
-func TestPhase6MigrationPostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
-	for _, step := range []struct {
-		args    []string
-		present bool
-	}{
-		{nil, true}, {[]string{"down-to", "20261129065911"}, false}, {[]string{"up-to", "20261129110647"}, true},
-	} {
-		if len(step.args) > 0 {
-			args := append([]string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}, step.args...)
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-			cmd := exec.CommandContext(ctx, "go", args...)
-			cmd.Dir = "../.."
-			cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-			output, err := cmd.CombinedOutput()
-			cancel()
-			if err != nil {
-				t.Fatalf("migration %v: %v %s", step.args, err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
-			}
-		}
-		for _, table := range []string{"ticket_affected_users", "activity_evidence_images"} {
-			if db.DB(t.Context()).Migrator().HasTable(table) != step.present {
-				t.Fatalf("%s presence after %v", table, step.args)
-			}
-		}
 	}
 }
 

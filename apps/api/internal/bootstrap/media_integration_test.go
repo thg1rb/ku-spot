@@ -12,8 +12,6 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -78,56 +76,6 @@ func mediaUploadAt(t *testing.T, app *fiber.App, cookie *http.Cookie, origin, pa
 		t.Fatal(err)
 	}
 	return response{Response: res, body: raw}
-}
-
-func TestMediaMigrationPostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
-	steps := []struct {
-		direction   string
-		version     string
-		wantImages  bool
-		wantReports bool
-		wantTitle   bool
-		wantAIRuns  bool
-	}{
-		{"down-to", "20261129065721", true, true, true, false},
-		{"down-to", "20261128133159", true, true, false, false},
-		{"down-to", "20261128082659", true, false, false, false},
-		{"down-to", "20261128061015", false, false, false, false},
-		{"up-to", "20261128082659", true, false, false, false},
-		{"up-to", "20261128133159", true, true, false, false},
-		{"up-to", "20261129060000", true, true, true, false},
-		{"up-to", "20261129065911", true, true, true, true},
-		{"up-to", "20261129110647", true, true, true, true},
-	}
-	for _, step := range steps {
-		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-		command := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", step.direction, step.version)
-		command.Dir = "../.."
-		command.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-		output, err := command.CombinedOutput()
-		cancel()
-		if err != nil {
-			t.Fatalf("goose %s: %v\n%s", step.direction, err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
-		}
-		migrator := db.DB(t.Context()).Migrator()
-		if got := migrator.HasTable("report_images"); got != step.wantImages {
-			t.Errorf("report_images exists after %s: got %t, want %t", step.direction, got, step.wantImages)
-		}
-		if got := migrator.HasTable("reports"); got != step.wantReports {
-			t.Fatalf("reports exists after %s: got %t, want %t", step.direction, got, step.wantReports)
-		}
-		if step.wantReports {
-			if got := migrator.HasColumn("reports", "title"); got != step.wantTitle {
-				t.Fatalf("reports.title exists after %s: got %t, want %t", step.direction, got, step.wantTitle)
-			}
-		}
-		for _, table := range []string{"ai_analysis_runs", "ai_analysis_severity_details", "ai_analysis_recommended_departments"} {
-			if got := migrator.HasTable(table); got != step.wantAIRuns {
-				t.Fatalf("%s exists after %s: got %t, want %t", table, step.direction, got, step.wantAIRuns)
-			}
-		}
-	}
 }
 
 func TestMediaHTTPPostgres(t *testing.T) {

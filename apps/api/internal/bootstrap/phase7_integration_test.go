@@ -10,8 +10,6 @@ import (
 	"image"
 	"image/jpeg"
 	"net/http"
-	"os"
-	"os/exec"
 	"reflect"
 	"strings"
 	"sync"
@@ -48,26 +46,6 @@ import (
 type failingEmail struct{}
 
 func (failingEmail) Send(context.Context, email.Message) error { return errors.New("SMTP failure") }
-
-func TestPhase7MigrationPostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
-	for _, step := range []struct {
-		args    []string
-		present bool
-	}{{[]string{"down-to", "20261129110647"}, false}, {[]string{"up"}, true}} {
-		cmd := exec.CommandContext(t.Context(), "go", append([]string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}, step.args...)...)
-		cmd.Dir = "../.."
-		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("%v %s", err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
-		}
-		for _, table := range []string{"thread_messages", "feedback_submissions", "email_notification_logs"} {
-			if db.DB(t.Context()).Migrator().HasTable(table) != step.present {
-				t.Fatalf("%s after migration %v", table, step.args)
-			}
-		}
-	}
-}
 
 type observedThreadNotifications struct {
 	*notifications.Service
@@ -740,63 +718,4 @@ func TestPhase7HTTPPostgres(t *testing.T) {
 		t.Fatalf("expected one recorded rendering failure, got %d: %v", withheld, err)
 	}
 	send(t, app, "GET", newThread, "", cookies["reporter"]).want(t, 200, "CHANGED_SOURCE")
-}
-
-func TestBinaryFeedbackMigrationPostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
-	ctx := t.Context()
-	migrate := func(args ...string) {
-		t.Helper()
-		cmd := exec.CommandContext(ctx, "go", append([]string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}, args...)...)
-		cmd.Dir = "../.."
-		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("goose %v: %v %s", args, err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
-		}
-	}
-	execSQL := func(query string, args ...any) {
-		t.Helper()
-		if err := db.DB(ctx).Exec(query, args...).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	migrate("down-to", "20261201120200")
-	user, ticket, submission := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	if err := db.WithTx(ctx, func(tx context.Context) error {
-		if err := db.DB(tx).Exec(`INSERT INTO users(id,auth_provider,provider_subject_id,username,real_name,email)
-   VALUES (?,'GOOGLE','legacy','legacy','Legacy','legacy@ku.th')`, user).Error; err != nil {
-			return err
-		}
-		return db.DB(tx).Exec("INSERT INTO user_roles(user_id,role) VALUES (?,'REPORTER')", user).Error
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	execSQL(`INSERT INTO tickets(id,ticket_number,title,summary,status,resolved_at,severity,category_id,location_name,lat,lng,confirmed_by)
-  VALUES (?,'TKT-2026-99999','Legacy','Legacy','RESOLVED',now(),'LOW',(SELECT id FROM categories LIMIT 1),'Gate',13.85,100.56,?)`,
-		ticket, user)
-	execSQL(`INSERT INTO feedback_submissions(id,ticket_id,reporter_id,speed_rating,quality_rating,communication_rating,overall_rating,comment)
-  VALUES (?,?,?,3,4,2,5,'legacy comment')`, submission, ticket, user)
-	migrate("up-to", "20261205084759")
-	repo := feedbackDB.Repository{Repository: ticketDB.New(db), Connection: db}
-	own, err := repo.Own(ctx, ticket, user)
-	if err != nil || own == nil || own.ID != submission || own.Comment == nil || *own.Comment != "legacy comment" ||
-		own.Ratings.Speed != feedbackDomain.Dissatisfied || own.Ratings.Quality != feedbackDomain.Satisfied ||
-		own.Ratings.Communication != feedbackDomain.Dissatisfied || own.Ratings.Overall != feedbackDomain.Satisfied ||
-		len(own.Reasons.Speed) != 1 || own.Reasons.Speed[0] != "OTHER" ||
-		len(own.Reasons.Communication) != 1 || own.Reasons.Communication[0] != "OTHER" || len(own.Reasons.Quality) != 0 {
-		t.Fatalf("legacy feedback was not converted correctly: %+v, err=%v", own, err)
-	}
-	if err := db.DB(ctx).Exec(`INSERT INTO feedback_dissatisfaction_reasons VALUES (?,'speed','NOT_FIXED')`, submission).Error; err == nil {
-		t.Fatal("migration did not enforce dimension-specific reason codes")
-	}
-	migrate("down-to", "20261201120200")
-	var scores struct{ SpeedRating, QualityRating, CommunicationRating, OverallRating int }
-	if err := db.DB(ctx).Table("feedback_submissions").Where("id=?", submission).Take(&scores).Error; err != nil ||
-		scores.SpeedRating != 1 || scores.QualityRating != 5 || scores.CommunicationRating != 1 || scores.OverallRating != 5 {
-		t.Fatalf("wrong rollback scores: %+v, err=%v", scores, err)
-	}
-	if db.DB(ctx).Migrator().HasTable("feedback_dissatisfaction_reasons") {
-		t.Fatal("reason table survived rollback")
-	}
 }

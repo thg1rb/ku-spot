@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -31,7 +30,7 @@ import (
 )
 
 func TestReviewerDetachRejectPostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
+	db, _ := testDatabaseWithURL(t)
 	ctx := t.Context()
 	app := platform.NewServer(nil, nil)
 	now := time.Now().UTC()
@@ -139,24 +138,6 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-
-	goose := func(wantError string, args ...string) {
-		t.Helper()
-		limit, cancel := context.WithTimeout(ctx, 3*time.Minute)
-		defer cancel()
-		command := exec.CommandContext(limit, "go", append([]string{
-			"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations",
-		}, args...)...)
-		command.Dir = "../.."
-		command.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-		output, err := command.CombinedOutput()
-		safe := strings.ReplaceAll(string(output), dsn, "[database URL]")
-		if (wantError == "" && err != nil) || (wantError != "" && (err == nil || !strings.Contains(safe, wantError))) {
-			t.Fatalf("Goose %v: %v\n%s", args, err, safe)
-		}
-	}
-	goose("", "down-to", "20261203145304")
-	goose("", "up")
 
 	seedReport := func(t *testing.T, number, ticketID, ownerID string) string {
 		t.Helper()
@@ -430,5 +411,4 @@ func TestReviewerDetachRejectPostgres(t *testing.T) {
 	if delivered != 5 {
 		t.Fatalf("delivered %d rejection emails, want 5", delivered)
 	}
-	goose("Cannot downgrade while voided Ticket notification history exists", "down-to", "20261203145304")
 }

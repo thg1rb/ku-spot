@@ -26,12 +26,10 @@ func TestReadVersions(t *testing.T) {
 	}
 }
 
-func TestVersionsIncludeSingleCampusReviewer(t *testing.T) {
+func TestBaselineVersions(t *testing.T) {
 	versions, err := Versions()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(versions, int64(20261216040523)) {
-		t.Fatal("single-campus Reviewer migration is missing from the embedded versions")
+	want := []int64{20261226000001, 20261226000002, 20261226000003, 20261226000004, 20261226000005, 20261226000006, 20261226000007, 20261226000008}
+	if err != nil || !slices.Equal(versions, want) {
+		t.Fatalf("versions %v, error %v", versions, err)
 	}
 }

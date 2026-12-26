@@ -9,7 +9,6 @@ import (
 	"image/png"
 	"net/http"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +40,7 @@ func (s captureEvidenceEmail) Send(ctx context.Context, msg email.Message) error
 }
 
 func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
+	db, _ := testDatabaseWithURL(t)
 	ctx := t.Context()
 	app := platform.NewServer(nil, nil)
 	const origin = "http://localhost:3000"
@@ -121,27 +120,6 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 		execute("INSERT INTO ticket_affected_users(ticket_id,user_id) VALUES (?,?)", id, usersID["affected"])
 		return id
 	}
-	down := func(wantGuard bool) {
-		t.Helper()
-		cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "down-to", "20261130183000")
-		cmd.Dir = "../.."
-		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-		msg, err := cmd.CombinedOutput()
-		if (!wantGuard && err != nil) || (wantGuard && (err == nil || !bytes.Contains(msg, []byte("while department action notifications exist")))) {
-			t.Fatalf("Goose down (guard=%v): %v %s", wantGuard, err, strings.ReplaceAll(string(msg), dsn, "[database URL]"))
-		}
-	}
-	down(false)
-	migrateUp := func() {
-		t.Helper()
-		up := exec.CommandContext(ctx, "make", "migrate")
-		up.Dir = "../../../.."
-		up.Env = append(os.Environ(), "MIGRATION_DATABASE_URL="+dsn)
-		if msg, err := up.CombinedOutput(); err != nil {
-			t.Fatalf("Goose up: %v %s", err, strings.ReplaceAll(string(msg), dsn, "[database URL]"))
-		}
-	}
-	migrateUp()
 
 	const imagePath = "/api/v1/media/activity-images"
 	var raw bytes.Buffer
@@ -298,12 +276,4 @@ func TestProgressAndResolutionEvidencePostgres(t *testing.T) {
 		t.Fatal("ineligible recipient or private field leaked into evidence notifications")
 	}
 
-	downgrade := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "down-to", "20261204044402")
-	downgrade.Dir = "../.."
-	downgrade.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-	if output, err := downgrade.CombinedOutput(); err == nil || !bytes.Contains(output, []byte("while department completion undo events exist")) {
-		t.Fatalf("undo history migration guard: %v %s", err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
-	}
-	execute("DELETE FROM public_activity_events WHERE type = 'DEPARTMENT_COMPLETION_REVERTED'")
-	down(true)
 }

@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,7 +14,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/thg1rb/ku-spot/apps/api/internal/adapters/storage"
 	"github.com/thg1rb/ku-spot/apps/api/internal/config"
 	identity "github.com/thg1rb/ku-spot/apps/api/internal/modules/identity/domain"
@@ -415,86 +412,4 @@ func TestReviewerTicketMetadataPostgres(t *testing.T) {
 		default:
 		}
 	})
-}
-
-func TestTicketUpdatedActivityMigrationPostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
-	ctx := t.Context()
-	const version = "20261203074732"
-	runGoose := func(args ...string) (string, error) {
-		t.Helper()
-		limit, cancel := context.WithTimeout(ctx, 3*time.Minute)
-		defer cancel()
-		cmd := exec.CommandContext(limit, "go", append([]string{
-			"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations",
-		}, args...)...)
-		cmd.Dir = "../.."
-		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-		output, err := cmd.CombinedOutput()
-		return strings.ReplaceAll(string(output), dsn, "[database URL]"), err
-	}
-	requireGoose := func(args ...string) {
-		t.Helper()
-		output, err := runGoose(args...)
-		if err != nil {
-			t.Fatalf("goose %v: %v\n%s", args, err, output)
-		}
-	}
-	requireGoose("down-to", version)
-
-	reviewerID := uuid.NewString()
-	if err := db.WithTx(ctx, func(tx context.Context) error {
-		if err := db.DB(tx).Exec(`
-			INSERT INTO users (id, auth_provider, provider_subject_id, username, real_name, email)
-			VALUES (?, 'GOOGLE', 'migration-reviewer', 'migration_reviewer', 'Migration Reviewer', 'migration@ku.th')
-		`, reviewerID).Error; err != nil {
-			return err
-		}
-		return db.DB(tx).Exec("INSERT INTO user_roles (user_id, role) VALUES (?, 'REVIEWER')", reviewerID).Error
-	}); err != nil {
-		t.Fatal(err)
-	}
-	var categoryID string
-	if err := db.DB(ctx).Table("categories").Limit(1).Pluck("id", &categoryID).Error; err != nil || categoryID == "" {
-		t.Fatalf("expected migration test category, got err=%v", err)
-	}
-	ticketID := uuid.NewString()
-	if err := db.DB(ctx).Exec(`
-		INSERT INTO tickets (id, ticket_number, title, summary, category_id, severity, location_name, lat, lng, confirmed_by)
-		VALUES (?, 'TKT-2026-00001', 'Migration fixture', 'Migration fixture', ?, 'LOW', 'Gate', 13.85, 100.56, ?)
-	`, ticketID, categoryID, reviewerID).Error; err != nil {
-		t.Fatal(err)
-	}
-	insertActivity := func(activityType string) error {
-		return db.DB(ctx).Exec(`
-			INSERT INTO public_activity_events (ticket_id, type, actor_id, actor_role, summary)
-			VALUES (?, ?, ?, 'REVIEWER', 'Migration fixture')
-		`, ticketID, activityType, reviewerID).Error
-	}
-	if err := insertActivity("TICKET_UPDATED"); err != nil {
-		t.Fatalf("apply did not permit new event: %v", err)
-	}
-	if output, err := runGoose("down"); err == nil || !strings.Contains(output, "Cannot downgrade public activity while ticket metadata update events exist") {
-		t.Fatalf("downgrade should fail when a TICKET_UPDATED event exists: %v\n%s", err, output)
-	}
-	var count int64
-	if err := db.DB(ctx).Table("public_activity_events").Where("ticket_id = ? AND type = 'TICKET_UPDATED'", ticketID).
-		Count(&count).Error; err != nil || count != 1 {
-		t.Fatalf("failed downgrade changed existing event: count=%d, err=%v", count, err)
-	}
-	if err := db.DB(ctx).Exec("DELETE FROM public_activity_events WHERE ticket_id = ?", ticketID).Error; err != nil {
-		t.Fatal(err)
-	}
-	requireGoose("down")
-	var constraintError *pgconn.PgError
-	if err := insertActivity("TICKET_UPDATED"); !errors.As(err, &constraintError) || constraintError.Code != "23514" {
-		t.Fatalf("prior constraint did not reject TICKET_UPDATED: %v", err)
-	}
-	if err := insertActivity("TICKET_CONFIRMED"); err != nil {
-		t.Fatalf("prior constraint rejected a canonical activity: %v", err)
-	}
-	requireGoose("up-to", version)
-	if err := insertActivity("TICKET_UPDATED"); err != nil {
-		t.Fatalf("reapply did not permit new activity: %v", err)
-	}
 }

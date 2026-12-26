@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -22,85 +20,6 @@ import (
 	platform "github.com/thg1rb/ku-spot/apps/api/internal/platform/http"
 	"github.com/thg1rb/ku-spot/apps/api/internal/platform/pagination"
 )
-
-func TestMasterDataMigrationPostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
-	for _, direction := range []string{"down", "up"} {
-		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-		args := []string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}
-		if direction == "down" {
-			args = append(args, "down-to", "20261127081507")
-		} else {
-			args = append(args, "up-to", "20261128061015")
-		}
-		command := exec.CommandContext(ctx, "go", args...)
-		command.Dir = "../.."
-		command.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-		output, err := command.CombinedOutput()
-		cancel()
-		if err != nil {
-			t.Fatalf("goose %s: %v\n%s", direction, err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
-		}
-		var count int64
-		if err := db.DB(t.Context()).Table("departments").Count(&count).Error; err != nil || count != 5 {
-			t.Fatalf("goose %s changed departments: %d %v", direction, count, err)
-		}
-		if direction == "down" && (db.DB(t.Context()).Migrator().HasTable("categories") || db.DB(t.Context()).Migrator().HasTable("campus_locations")) {
-			t.Fatal("master data tables survived rollback")
-		}
-	}
-	categories, err := masterDB.Categories(db).Active(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantCategories := []string{"อาคารและสถานที่", "ไฟฟ้าและแสงสว่าง", "ความสะอาด", "อินเทอร์เน็ตและระบบสารสนเทศ", "ความปลอดภัย", "อื่น ๆ"}
-	categoryNames := make(map[string]data.Category)
-	for _, category := range categories {
-		categoryNames[category.Name] = category
-	}
-	if len(categories) != len(wantCategories) {
-		t.Fatalf("seeded %d categories", len(categories))
-	}
-	for i, name := range wantCategories {
-		category := categoryNames[name]
-		if category.Description != name || category.ID != fmt.Sprintf("c9de655b-4f30-4fb6-8edf-%012d", 101+i) {
-			t.Errorf("category seed %s: %+v", name, category)
-		}
-	}
-	locations, err := masterDB.Locations(db).Active(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantLocations := []struct {
-		name     string
-		kind     data.LocationType
-		lat, lng float64
-	}{
-		{"อาคารเรียนรวม 1 (ศร.1)", data.Building, 13.847187, 100.571153},
-		{"อาคารเรียนรวม 3 (ศร.3)", data.Building, 13.849201, 100.569406},
-		{"บริเวณหอพักนิสิตชาย", data.Building, 13.848696, 100.568118},
-		{"สำนักหอสมุด มก.", data.Building, 13.847654, 100.571816},
-		{"อาคารชูชาติ กำภู (คณะวิศวกรรมศาสตร์)", data.Building, 13.845555, 100.570083},
-		{"ศูนย์อาหารกลาง 1 (บาร์ใหม่)", data.CommonArea, 13.848753, 100.567067},
-		{"อาคารจักรพันธ์เพ็ญศิริ", data.Building, 13.849743, 100.568307},
-		{"ถนนชูชาติกำภู (แนวทางเดินหลัก)", data.Road, 13.848324, 100.570564},
-		{"ลานจอดรถหน้าอาคารสำนักบริการคอมพิวเตอร์", data.ServicePoint, 13.844589, 100.567328},
-		{"ลานอนุสาวรีย์สามบูรพาจารย์", data.ActivityPlaza, 13.842281, 100.573087},
-	}
-	locationNames := make(map[string]data.CampusLocation)
-	for _, location := range locations {
-		locationNames[location.Name] = location
-	}
-	if len(locations) != len(wantLocations) {
-		t.Fatalf("seeded %d locations", len(locations))
-	}
-	for i, want := range wantLocations {
-		location := locationNames[want.name]
-		if location.Type != want.kind || location.Lat != want.lat || location.Lng != want.lng || location.ID != fmt.Sprintf("c9de655b-4f30-4fb6-8edf-%012d", 201+i) {
-			t.Errorf("location seed %s: %+v", want.name, location)
-		}
-	}
-}
 
 func TestMasterDataHTTPPostgres(t *testing.T) {
 	const bangkhen = "b5500000-0000-4000-8000-000000000001"

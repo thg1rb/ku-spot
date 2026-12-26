@@ -9,8 +9,6 @@ import (
 	"image"
 	"image/png"
 	"net/http"
-	"os"
-	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
@@ -48,43 +46,8 @@ func (a *reviewAuditGate) Record(ctx context.Context, entry auditDomain.Entry) e
 	return a.failingReportAudit.Record(ctx, entry)
 }
 
-func TestReviewMigrationPostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
-	verify := func(want int64) {
-		t.Helper()
-		var count int64
-		err := db.DB(t.Context()).Raw(`SELECT count(*) FROM pg_constraint
-			WHERE conrelid = 'reports'::regclass AND conname IN ('reports_ticket_id_fkey','reports_requested_target_ticket_id_fkey')`).Scan(&count).Error
-		if err != nil || count != want {
-			t.Fatalf("report ticket foreign keys = %d, want %d: %v", count, want, err)
-		}
-		for _, table := range []string{"tickets", "ticket_department_assignments", "public_activity_events"} {
-			if db.DB(t.Context()).Migrator().HasTable(table) != (want > 0) {
-				t.Fatalf("unexpected table presence: %s", table)
-			}
-		}
-	}
-	verify(2)
-	for _, args := range [][]string{{"down-to", "20261129060000"}, {"up"}} {
-		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-		cmd := exec.CommandContext(ctx, "go", append([]string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}, args...)...)
-		cmd.Dir = "../.."
-		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-		output, err := cmd.CombinedOutput()
-		cancel()
-		if err != nil {
-			t.Fatalf("goose %v: %v\n%s", args, err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
-		}
-		if args[0] == "down-to" {
-			verify(0)
-		} else {
-			verify(2)
-		}
-	}
-}
-
 func TestReviewerTriagePostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
+	db, _ := testDatabaseWithURL(t)
 	ctx := t.Context()
 	clock := func() time.Time { return time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC) }
 	app := platform.NewServer(nil, nil)
@@ -620,12 +583,6 @@ func TestReviewerTriagePostgres(t *testing.T) {
 		}
 	}
 
-	cmd := exec.CommandContext(ctx, "go", "run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations", "down-to", "20261130050755")
-	cmd.Dir = "../.."
-	cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-	if out, err := cmd.CombinedOutput(); err == nil || !strings.Contains(string(out), "while rejection notifications exist") {
-		t.Fatalf("expected rollback guard: %v %s", err, strings.ReplaceAll(string(out), dsn, "[database URL]"))
-	}
 }
 
 func reviewJSON[T any](t *testing.T, result response) T {
@@ -656,31 +613,6 @@ func (s stubTriageAndEmbedAnalyzer) Analyze(ctx context.Context, input reports.A
 
 func (s stubTriageAndEmbedAnalyzer) EmbedTicket(ctx context.Context, input tickets.TicketEmbeddingInput, summaryWeight, reportsWeight float64) (reportDomain.Embedding, error) {
 	return s.embed(ctx, input, summaryWeight, reportsWeight)
-}
-
-func TestTicketEmbeddingsMigrationPostgres(t *testing.T) {
-	db, dsn := testDatabaseWithURL(t)
-	if !db.DB(t.Context()).Migrator().HasTable("ticket_embeddings") {
-		t.Fatal("expected ticket_embeddings table after initial migrations")
-	}
-	for _, args := range [][]string{{"down-to", "20261130121500"}, {"up"}} {
-		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-		cmd := exec.CommandContext(ctx, "go", append([]string{"run", "github.com/pressly/goose/v3/cmd/goose@v3.30.1", "-dir", "migrations"}, args...)...)
-		cmd.Dir = "../.."
-		cmd.Env = append(os.Environ(), "GOOSE_DRIVER=postgres", "GOOSE_DBSTRING="+dsn)
-		output, err := cmd.CombinedOutput()
-		cancel()
-		if err != nil {
-			t.Fatalf("goose %v: %v\n%s", args, err, strings.ReplaceAll(string(output), dsn, "[database URL]"))
-		}
-		hasColumn := db.DB(t.Context()).Migrator().HasColumn("ai_analysis_runs", "match_decision")
-		if args[0] == "down-to" && !hasColumn {
-			t.Fatal("expected match_decision column to be restored on down migration")
-		}
-		if args[0] == "up" && hasColumn {
-			t.Fatal("expected match_decision column to be dropped on up migration")
-		}
-	}
 }
 
 func TestTicketEmbeddingMatchingAndFilterPostgres(t *testing.T) {
