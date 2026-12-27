@@ -1,0 +1,1918 @@
+{
+  "users": [
+    {
+      "id": "d3a00000-0000-4000-8000-000000000001",
+      "username": "ku_eng66",
+      "role": "REPORTER",
+      "departmentId": null
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000002",
+      "username": "nisit_sci65",
+      "role": "REPORTER",
+      "departmentId": null
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000003",
+      "username": "agro_ku67",
+      "role": "REPORTER",
+      "departmentId": null
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000004",
+      "username": "lib_regular01",
+      "role": "REPORTER",
+      "departmentId": null
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000005",
+      "username": "dorm_bkn_02",
+      "role": "REPORTER",
+      "departmentId": null
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000006",
+      "username": "econ_nisit64",
+      "role": "REPORTER",
+      "departmentId": null
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000007",
+      "username": "bkn_reviewer_demo",
+      "role": "REVIEWER",
+      "departmentId": null
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000008",
+      "username": "staff_building_bkn",
+      "role": "DEPARTMENT_STAFF",
+      "departmentId": "c9de655b-4f30-4fb6-8edf-000000000001"
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000009",
+      "username": "staff_ocs_bkn",
+      "role": "DEPARTMENT_STAFF",
+      "departmentId": "c9de655b-4f30-4fb6-8edf-000000000002"
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000010",
+      "username": "staff_clean_bkn",
+      "role": "DEPARTMENT_STAFF",
+      "departmentId": "c9de655b-4f30-4fb6-8edf-000000000003"
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000011",
+      "username": "staff_security_bkn",
+      "role": "DEPARTMENT_STAFF",
+      "departmentId": "c9de655b-4f30-4fb6-8edf-000000000004"
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000012",
+      "username": "staff_av_bkn",
+      "role": "DEPARTMENT_STAFF",
+      "departmentId": "c9de655b-4f30-4fb6-8edf-000000000005"
+    }
+  ],
+  "tickets": [
+    {
+      "id": "d3a00000-0000-4000-8000-000000000101",
+      "title": "พื้นทางเดินทรุด ถนนชูชาติกำภู",
+      "summary": "แผ่นพื้นเผยอสูงตรงทางลาดข้างต้นไม้ มีนิสิตสะดุดล้มแล้วสองคน",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000208",
+      "latitude": 13.848324,
+      "longitude": 100.570564,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000105",
+      "status": "CONFIRMED",
+      "factors": [
+        3,
+        2,
+        1,
+        1
+      ],
+      "confirmedOffsetHours": -42,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000001"
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000102",
+      "title": "KU-WiFi หลุดทั้งชั้น ห้องอ่านหนังสือ",
+      "summary": "เชื่อมต่อได้แป๊บเดียวก็หลุดทุกเครื่อง ไฟบนตัวกระจายสัญญาณขึ้นสีส้ม",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000204",
+      "latitude": 13.847654,
+      "longitude": 100.571816,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000104",
+      "status": "CONFIRMED",
+      "factors": [
+        1,
+        3,
+        3,
+        3
+      ],
+      "confirmedOffsetHours": -55,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000002"
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000103",
+      "title": "ขยะล้นถัง บาร์ใหม่",
+      "summary": "ถังแยกขยะริมทางออกฝั่งหอพักเต็มตั้งแต่เที่ยง มีกลิ่นถึงโต๊ะอาหาร",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000206",
+      "latitude": 13.848753,
+      "longitude": 100.567067,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000103",
+      "status": "CONFIRMED",
+      "factors": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "confirmedOffsetHours": -86,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000003"
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000104",
+      "title": "แผ่นรองเขียนหลุด ศร.1",
+      "summary": "เก้าอี้แถวหลังสุดห้อง 102 ใช้จดเลกเชอร์ไม่ได้หนึ่งตัว",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000201",
+      "latitude": 13.847187,
+      "longitude": 100.571153,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000106",
+      "status": "CONFIRMED",
+      "factors": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "confirmedOffsetHours": -30,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000005"
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000105",
+      "title": "ลานจอดรถมืด ทางเข้าสำนักบริการคอมพิวเตอร์",
+      "summary": "ไฟดับสองต้นตรงทางเลี้ยว รถที่ออกมามองไม่เห็นคนเดินข้าม",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000209",
+      "latitude": 13.844589,
+      "longitude": 100.567328,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000105",
+      "status": "IN_PROGRESS",
+      "factors": [
+        2,
+        2,
+        3,
+        1
+      ],
+      "confirmedOffsetHours": -166,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000001",
+          "actionOffsetHours": -160,
+          "action": "กั้นพื้นที่และตรวจวงจรไฟ",
+          "completedOffsetHours": -134,
+          "completionNote": "เปลี่ยนหลอดไฟทั้งสองต้นและทดสอบหลังพระอาทิตย์ตก",
+          "image": "ev-repaired-light.jpg"
+        },
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000004",
+          "actionOffsetHours": -159,
+          "action": "จัดเจ้าหน้าที่ดูแลทางข้าม"
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000106",
+      "title": "น้ำขังหน้าบาร์ใหม่ ใบไม้อุดท่อ",
+      "summary": "หลังฝนหยุดไปชั่วโมงหนึ่งน้ำยังท่วมถึงขอบทางเท้า",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000206",
+      "latitude": 13.848753,
+      "longitude": 100.567067,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000103",
+      "status": "IN_PROGRESS",
+      "factors": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "confirmedOffsetHours": -125,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000003",
+          "actionOffsetHours": -119,
+          "action": "เก็บใบไม้บนตะแกรง"
+        },
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000001",
+          "actionOffsetHours": -118,
+          "action": "ตรวจระดับน้ำในบ่อพัก"
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000107",
+      "title": "ท่อประปารั่ว ข้างหอชาย",
+      "summary": "น้ำไหลจากข้อต่อลงทางเดินตลอดคืน พื้นเริ่มมีตะไคร่",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000203",
+      "latitude": 13.848696,
+      "longitude": 100.568118,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000101",
+      "status": "IN_PROGRESS",
+      "factors": [
+        1,
+        1,
+        2,
+        2
+      ],
+      "confirmedOffsetHours": -116,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000001",
+          "actionOffsetHours": -110,
+          "action": "ปิดวาล์วเพื่อตรวจข้อต่อ"
+        }
+      ],
+      "reevaluationFactors": [
+        2,
+        3,
+        2,
+        2
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000108",
+      "title": "ทางเดินแตกร้าว ถนนชูชาติกำภู หน้าแนวต้นไม้",
+      "summary": "แผ่นคอนกรีตบนทางเดินถนนชูชาติกำภูหน้าแนวต้นไม้แตกและยกตัว เดินสะดุดง่าย",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000208",
+      "latitude": 13.848324,
+      "longitude": 100.570564,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000101",
+      "status": "IN_PROGRESS",
+      "factors": [
+        2,
+        2,
+        2,
+        1
+      ],
+      "confirmedOffsetHours": -75,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000001",
+          "actionOffsetHours": -69,
+          "action": "ทำเครื่องหมายจุดที่พื้นยกตัว"
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000109",
+      "title": "ภาพโปรเจกเตอร์เพี้ยน ศร.3 ห้อง 201",
+      "summary": "ภาพติดสีเขียวและตัวหนังสือด้านขวาเบลอแม้ลองเปลี่ยนสายแล้ว",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000202",
+      "latitude": 13.849201,
+      "longitude": 100.569406,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000106",
+      "status": "IN_PROGRESS",
+      "factors": [
+        1,
+        2,
+        2,
+        2
+      ],
+      "confirmedOffsetHours": -181,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000005",
+          "actionOffsetHours": -175,
+          "action": "ทดลองต่อภาพจากเครื่องประจำห้อง"
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000110",
+      "title": "แอร์หยดลงโต๊ะเรียน อาคารชูชาติ",
+      "summary": "ช่วงบ่ายมีน้ำหยดตรงที่นั่งริมหน้าต่างจนต้องย้ายที่",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000205",
+      "latitude": 13.845555,
+      "longitude": 100.570083,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000101",
+      "status": "WAITING_INFORMATION",
+      "factors": [
+        1,
+        2,
+        1,
+        1
+      ],
+      "confirmedOffsetHours": -94,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000001",
+          "actionOffsetHours": -88,
+          "action": "ตรวจถาดน้ำทิ้งเบื้องต้น"
+        }
+      ],
+      "waitingOffsetHours": -84,
+      "question": "ขอทราบเลขห้องกับตำแหน่งเครื่องเมื่อหันหน้าเข้าหากระดานครับ",
+      "reply": "ห้อง 303 เครื่องที่สองฝั่งซ้ายค่ะ แนบรูปจุดที่น้ำหยดให้แล้ว",
+      "image": "rpt-broken-ac.jpg",
+      "assignToPresenter": true
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000111",
+      "title": "สัญญาณอ่อน มุมอ่านวารสาร",
+      "summary": "ตรงชั้นวางวารสารหาเครือข่ายไม่เจอ แต่หน้าลิฟต์ใช้งานได้",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000204",
+      "latitude": 13.847654,
+      "longitude": 100.571816,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000104",
+      "status": "WAITING_INFORMATION",
+      "factors": [
+        1,
+        1,
+        2,
+        2
+      ],
+      "confirmedOffsetHours": -87,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000002",
+          "actionOffsetHours": -81,
+          "action": "ตรวจสถานะอุปกรณ์จากระบบกลาง"
+        }
+      ],
+      "waitingOffsetHours": -77,
+      "question": "รบกวนแจ้งชั้นและสีไฟที่ตัวเครื่องด้วยครับ",
+      "reply": "ชั้นสองครับ ไฟสีส้มค้างตามรูปเลย",
+      "image": "rpt-wifi-deadzone.jpg"
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000112",
+      "title": "เก้าอี้ชำรุด อาคารจักรพันธ์",
+      "summary": "ที่รองแขนห้อยลงมาตรงแถวกลาง ใกล้ทางเดิน",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000207",
+      "latitude": 13.849743,
+      "longitude": 100.568307,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000106",
+      "status": "WAITING_INFORMATION",
+      "factors": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "confirmedOffsetHours": -48,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000005",
+          "actionOffsetHours": -42,
+          "action": "ตรวจเก้าอี้ฝั่งประตูทางเข้า"
+        }
+      ],
+      "waitingOffsetHours": -38,
+      "question": "นับจากเวทีเป็นแถวที่เท่าไร ฝั่งไหนครับ"
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000113",
+      "title": "ไฟทางเดินดับ ลานสามบูรพาจารย์",
+      "summary": "ไฟทางออกลานไม่ติดหลังหกโมงเย็น",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000210",
+      "latitude": 13.842281,
+      "longitude": 100.573087,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000102",
+      "status": "RESOLVED",
+      "factors": [
+        2,
+        2,
+        2,
+        1
+      ],
+      "confirmedOffsetHours": -90,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000001",
+          "actionOffsetHours": -84,
+          "action": "ตรวจหลอดและชุดควบคุม",
+          "completedOffsetHours": -58,
+          "completionNote": "เปลี่ยนชุดขับไฟและทดสอบแสงตลอดแนวทางเดิน",
+          "image": "ev-repaired-light.jpg"
+        }
+      ],
+      "resolvedOffsetHours": -58,
+      "resolutionSummary": "เปลี่ยนชุดขับไฟและทดสอบแสงตลอดแนวทางเดิน",
+      "feedback": {
+        "speed": true,
+        "quality": true,
+        "communication": true,
+        "overall": true,
+        "comment": "ตอนนี้เดินกลับหลังเลิกเรียนได้สบายขึ้นค่ะ",
+        "reasons": {}
+      }
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000114",
+      "title": "ขยะตกค้าง จุดคืนจาน",
+      "summary": "มีถุงขยะวางขวางทางคืนจานหลายใบ",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000206",
+      "latitude": 13.848753,
+      "longitude": 100.567067,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000103",
+      "status": "RESOLVED",
+      "factors": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "confirmedOffsetHours": -145,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000003",
+          "actionOffsetHours": -139,
+          "action": "ย้ายถุงขยะออกจากทางเดิน",
+          "completedOffsetHours": -113,
+          "completionNote": "ล้างพื้นและนำขยะไปคัดแยกแล้ว",
+          "image": "ev-cleaned-area.jpg"
+        }
+      ],
+      "resolvedOffsetHours": -113,
+      "resolutionSummary": "ล้างพื้นและนำขยะไปคัดแยกแล้ว",
+      "feedback": {
+        "speed": false,
+        "quality": true,
+        "communication": true,
+        "overall": false,
+        "comment": "เก็บสะอาดดี แต่อยากให้มาเร็วกว่านี้",
+        "reasons": {
+          "speed": [
+            "SLOW_START"
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000115",
+      "title": "ทางข้ามลานจอดรถแสงน้อย",
+      "summary": "ไฟส่องทางข้ามหันเข้าพุ่มไม้ มองไม่เห็นเส้นทางข้าม",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000209",
+      "latitude": 13.844589,
+      "longitude": 100.567328,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000105",
+      "status": "RESOLVED",
+      "factors": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "confirmedOffsetHours": -248,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000004",
+          "actionOffsetHours": -242,
+          "action": "ตรวจแนวส่องสว่างร่วมกับเจ้าหน้าที่เวร",
+          "completedOffsetHours": -216,
+          "completionNote": "ปรับทิศโคมไฟให้เห็นทางข้ามชัดเจน",
+          "image": "ev-repaired-light.jpg"
+        }
+      ],
+      "resolvedOffsetHours": -216,
+      "resolutionSummary": "ปรับทิศโคมไฟให้เห็นทางข้ามชัดเจน",
+      "feedback": {
+        "speed": true,
+        "quality": false,
+        "communication": true,
+        "overall": false,
+        "comment": "ยังมีมุมอับตรงทางเลี้ยวอยู่ครับ",
+        "reasons": {
+          "quality": [
+            "WRONG_LOCATION_OR_SCOPE"
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000116",
+      "title": "ใบไม้ปิดตะแกรง หอชาย",
+      "summary": "น้ำระบายช้าหลังฝนตกตรงหน้าทางเข้าหอ",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000203",
+      "latitude": 13.848696,
+      "longitude": 100.568118,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000103",
+      "status": "RESOLVED",
+      "factors": [
+        1,
+        2,
+        2,
+        1
+      ],
+      "confirmedOffsetHours": -329,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000003",
+          "actionOffsetHours": -323,
+          "action": "ยกตะแกรงเพื่อตรวจทางน้ำ",
+          "completedOffsetHours": -297,
+          "completionNote": "นำเศษใบไม้ออกจากบ่อพักและทดสอบระบายน้ำแล้ว",
+          "image": "ev-cleaned-area.jpg"
+        }
+      ],
+      "resolvedOffsetHours": -297,
+      "resolutionSummary": "นำเศษใบไม้ออกจากบ่อพักและทดสอบระบายน้ำแล้ว",
+      "feedback": {
+        "speed": true,
+        "quality": true,
+        "communication": false,
+        "overall": false,
+        "comment": "อยากให้แจ้งความคืบหน้าระหว่างรอด้วยค่ะ",
+        "reasons": {
+          "communication": [
+            "LACK_OF_UPDATES"
+          ]
+        }
+      }
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000117",
+      "title": "ไฟทางขึ้นอาคารจักรพันธ์กะพริบ",
+      "summary": "หลอดไฟข้างบันไดทางขึ้นติด ๆ ดับ ๆ ทั้งคืน",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000207",
+      "latitude": 13.849743,
+      "longitude": 100.568307,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000102",
+      "status": "RESOLVED",
+      "factors": [
+        2,
+        1,
+        1,
+        1
+      ],
+      "confirmedOffsetHours": -439,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000001",
+          "actionOffsetHours": -433,
+          "action": "ตรวจขั้วหลอดบริเวณบันได",
+          "completedOffsetHours": -407,
+          "completionNote": "เปลี่ยนขั้วหลอดและตรวจว่าไฟติดสม่ำเสมอ",
+          "image": "ev-repaired-light.jpg"
+        }
+      ],
+      "resolvedOffsetHours": -407,
+      "resolutionSummary": "เปลี่ยนขั้วหลอดและตรวจว่าไฟติดสม่ำเสมอ",
+      "feedback": {
+        "speed": true,
+        "quality": true,
+        "communication": true,
+        "overall": true,
+        "comment": "ไฟนิ่งแล้ว ขอบคุณทีมช่างครับ",
+        "reasons": {}
+      }
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000118",
+      "title": "ถังขยะริมถนนชูชาติกำภูเต็ม",
+      "summary": "ขวดพลาสติกล้นออกมาบนทางเดินใกล้ป้ายรถ",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000208",
+      "latitude": 13.848324,
+      "longitude": 100.570564,
+      "categoryId": "c9de655b-4f30-4fb6-8edf-000000000103",
+      "status": "RESOLVED",
+      "factors": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "confirmedOffsetHours": -597,
+      "assignments": [
+        {
+          "departmentId": "c9de655b-4f30-4fb6-8edf-000000000003",
+          "actionOffsetHours": -591,
+          "action": "เพิ่มรอบจัดเก็บช่วงเย็น",
+          "completedOffsetHours": -565,
+          "completionNote": "เก็บขวดหมดแล้วและจัดถังให้พ้นทางเดิน",
+          "image": "ev-cleaned-area.jpg"
+        }
+      ],
+      "resolvedOffsetHours": -565,
+      "resolutionSummary": "เก็บขวดหมดแล้วและจัดถังให้พ้นทางเดิน"
+    }
+  ],
+  "reports": [
+    {
+      "id": "d3a00000-0000-4000-8000-000000000201",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000208",
+      "latitude": 13.848324,
+      "longitude": 100.570564,
+      "reporter": "ku_eng66",
+      "title": "ตรงทางลาดข้างต้นไม้ถนนชูชาติกำภูมีคนสะดุดสองคนแล้วครับ",
+      "description": "เดินผ่านทางลาดเห็นแผ่นพื้นตรงโคนต้นไม้กระดกขึ้นมาสูงครับ มีเพื่อนนิสิตสะดุดล้มไปสองคนแล้ว ตรงนี้เดินลงมาแล้วมองไม่ค่อยเห็นขอบที่ยื่นขึ้นมา ช่วยมาดูด่วนหน่อยครับ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -46,
+      "images": [
+        "rpt-cracked-walkway.jpg"
+      ],
+      "submittedOffsetHours": -45,
+      "ticketId": "d3a00000-0000-4000-8000-000000000101",
+      "reviewedOffsetHours": -42,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "พื้นทรุดบริเวณทางลาด",
+          "severityRationale": "มีผู้ล้มแล้วสองราย เสี่ยงเกิดอุบัติเหตุซ้ำ",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000105",
+          "factors": [
+            3,
+            2,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "พื้นทางเดินทรุด",
+            "ถนนชูชาติกำภู"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000202",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000204",
+      "latitude": 13.847654,
+      "longitude": 100.571816,
+      "reporter": "nisit_sci65",
+      "title": "อ่านหนังสืออยู่ดี ๆ KU-WiFi ก็หลุดกันทั้งชั้นค่ะ",
+      "description": "นั่งติวสอบกับเพื่อนในห้องอ่านหนังสือค่ะ ทั้งมือถือทั้งคอมต่อได้แป๊บเดียวก็หลุด ถามโต๊ะอื่นก็เป็นเหมือนกัน สังเกตว่าไฟที่ตัวกระจายสัญญาณเป็นสีส้มค่ะ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -59,
+      "images": [
+        "rpt-wifi-deadzone.jpg"
+      ],
+      "submittedOffsetHours": -58,
+      "ticketId": "d3a00000-0000-4000-8000-000000000102",
+      "reviewedOffsetHours": -55,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "การเชื่อมต่อเครือข่ายขัดข้องหลายอุปกรณ์",
+          "severityRationale": "รบกวนการอ่านหนังสือทั่วชั้น",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000104",
+          "factors": [
+            1,
+            3,
+            3,
+            3
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000002"
+          ],
+          "keywords": [
+            "KU-WiFi",
+            "หลุดทั้งชั้น",
+            "ห้องอ่านหนังสือ"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000203",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000206",
+      "latitude": 13.848753,
+      "longitude": 100.567067,
+      "reporter": "agro_ku67",
+      "title": "กินข้าวบาร์ใหม่ได้กลิ่นขยะมาถึงโต๊ะเลยครับ",
+      "description": "ตอนเที่ยงเดินออกทางฝั่งหอเห็นถังแยกขยะเต็มแล้วครับ กลับมานั่งกินข้าวตรงโต๊ะใกล้ทางออกกลิ่นแรงมาก จะทิ้งเพิ่มก็ไม่มีที่แล้ว ฝากมาเก็บทีครับ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -90,
+      "images": [
+        "rpt-overflow-trash.jpg"
+      ],
+      "submittedOffsetHours": -89,
+      "ticketId": "d3a00000-0000-4000-8000-000000000103",
+      "reviewedOffsetHours": -86,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "ขยะล้นภาชนะในพื้นที่รับประทานอาหาร",
+          "severityRationale": "กลิ่นรบกวนผู้ใช้โต๊ะใกล้ทางออก",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000103",
+          "factors": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000003"
+          ],
+          "keywords": [
+            "ขยะล้นถัง",
+            "บาร์ใหม่"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000204",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000201",
+      "latitude": 13.847187,
+      "longitude": 100.571153,
+      "reporter": "lib_regular01",
+      "title": "ศร.1 ห้อง 102 ที่เขียนหนังสือแถวหลังหลุดค่ะ",
+      "description": "วันนี้ได้นั่งแถวสุดท้าย พอจะกางที่รองเขียนถึงเห็นว่ามันหลุดจากเก้าอี้ค่ะ ต้องวางสมุดบนตักจดทั้งคาบ เจออยู่ตัวเดียวแถวหลังสุดนะคะ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -34,
+      "images": [
+        "rpt-broken-chair.jpg"
+      ],
+      "submittedOffsetHours": -33,
+      "ticketId": "d3a00000-0000-4000-8000-000000000104",
+      "reviewedOffsetHours": -30,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "แผ่นรองเขียนของเก้าอี้บรรยายชำรุด",
+          "severityRationale": "เสียการใช้งานเฉพาะหนึ่งที่นั่ง",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000106",
+          "factors": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000005"
+          ],
+          "keywords": [
+            "แผ่นรองเขียนหลุด",
+            "ศร.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000205",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000209",
+      "latitude": 13.844589,
+      "longitude": 100.567328,
+      "reporter": "dorm_bkn_02",
+      "title": "รถเลี้ยวออกจากลานจอดหน้าสำนักบริการคอมฯ มองคนข้ามไม่เห็นครับ",
+      "description": "เดินกลับตอนค่ำตรงทางเลี้ยวออกจากที่จอดรถ ไฟดับติดกันสองต้นครับ ยืนรอข้ามแล้วรถมองไม่ค่อยเห็นเรา ต้องรอให้รถผ่านหมดก่อนถึงกล้าเดิน",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -170,
+      "images": [
+        "rpt-dark-parking.jpg"
+      ],
+      "submittedOffsetHours": -169,
+      "ticketId": "d3a00000-0000-4000-8000-000000000105",
+      "reviewedOffsetHours": -166,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "แสงสว่างไม่เพียงพอที่จุดตัดรถและคนเดิน",
+          "severityRationale": "มีโอกาสเกิดการเฉี่ยวชนขณะรถเลี้ยว",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000105",
+          "factors": [
+            2,
+            2,
+            3,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001",
+            "c9de655b-4f30-4fb6-8edf-000000000004"
+          ],
+          "keywords": [
+            "ลานจอดรถมืด",
+            "ทางเข้าสำนักบริการคอมพิวเตอร์"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000206",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000206",
+      "latitude": 13.848753,
+      "longitude": 100.567067,
+      "reporter": "econ_nisit64",
+      "title": "ฝนหยุดตั้งนานแล้วหน้าบาร์ใหม่ยังท่วมอยู่เลยค่ะ",
+      "description": "แวะกินข้าวเสร็จออกมาอีกรอบ ฝนหยุดไปเป็นชั่วโมงแล้วแต่น้ำยังสูงถึงขอบฟุตปาธค่ะ เห็นใบไม้อุดตรงปากท่อ คนที่เดินเข้าบาร์ต้องอ้อมกันหมด",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -129,
+      "images": [
+        "rpt-blocked-drain.jpg"
+      ],
+      "submittedOffsetHours": -128,
+      "ticketId": "d3a00000-0000-4000-8000-000000000106",
+      "reviewedOffsetHours": -125,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "ใบไม้อุดช่องระบายน้ำหน้าโรงอาหาร",
+          "severityRationale": "น้ำขังต่อเนื่องกีดขวางทางเข้า",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000103",
+          "factors": [
+            2,
+            2,
+            2,
+            2
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000003",
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "น้ำขังหน้าบาร์ใหม่",
+            "ใบไม้อุดท่อ"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000207",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000203",
+      "latitude": 13.848696,
+      "longitude": 100.568118,
+      "reporter": "ku_eng66",
+      "title": "ข้อต่อท่อข้างหอชายรั่วทั้งคืนเลยครับ",
+      "description": "เมื่อคืนกลับหอเห็นน้ำไหลออกมาตรงข้อต่อ เช้านี้เดินออกไปเรียนยังไหลลงทางเดินอยู่เลยครับ พื้นเริ่มมีตะไคร่แล้ว เหยียบแล้วลื่นมาก ช่วยส่งช่างมาดูทีครับ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -120,
+      "images": [
+        "rpt-water-leak-pipe.jpg"
+      ],
+      "submittedOffsetHours": -119,
+      "ticketId": "d3a00000-0000-4000-8000-000000000107",
+      "reviewedOffsetHours": -116,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "พบการรั่วที่ข้อต่อท่อประปา",
+          "severityRationale": "น้ำไหลต่อเนื่องทำให้พื้นลื่น",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000101",
+          "factors": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "ท่อประปารั่ว",
+            "ข้างหอชาย"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000208",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000203",
+      "latitude": 13.848696,
+      "longitude": 100.568118,
+      "reporter": "nisit_sci65",
+      "title": "เดินข้างหอชายต้องลุยน้ำจากท่อรั่วแล้วค่ะ",
+      "description": "ขาไปเห็นน้ำอยู่แค่ริมทาง พอเดินกลับมาตอนนี้น้ำจากท่อไหลแรงขึ้นจนข้ามไปถึงอีกฝั่งแล้วค่ะ หาจุดแห้งให้เดินผ่านไม่ได้เลย กลัวคนรีบเดินจะลื่นค่ะ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -104,
+      "images": [
+        "rpt-water-leak-pipe.jpg"
+      ],
+      "submittedOffsetHours": -103,
+      "ticketId": "d3a00000-0000-4000-8000-000000000107",
+      "reviewedOffsetHours": -100,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "น้ำจากท่อประปารั่วไหลข้ามทางเดิน",
+          "severityRationale": "แนวน้ำขยายเต็มความกว้างทางสัญจร",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000101",
+          "factors": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "ท่อรั่วหนักขึ้นตรงหอชาย"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000209",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000208",
+      "latitude": 13.848324,
+      "longitude": 100.570564,
+      "reporter": "agro_ku67",
+      "title": "เช้านี้เกือบสะดุดพื้นแตกใต้ต้นไม้ถนนชูชาติกำภูครับ",
+      "description": "เดินไปเรียนตามทางเดินถนนชูชาติกำภูหน้าแนวต้นไม้ ปลายรองเท้าไปเกี่ยวขอบแผ่นคอนกรีตที่ยกตัวขึ้นมาครับ ก้มดูถึงเห็นว่าทางเดินแตกร้าวตรงโคนต้นไม้ ระวังกันด้วยครับ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -79,
+      "images": [
+        "rpt-cracked-walkway.jpg"
+      ],
+      "submittedOffsetHours": -78,
+      "ticketId": "d3a00000-0000-4000-8000-000000000108",
+      "reviewedOffsetHours": -75,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "แผ่นคอนกรีตทางเดินแตกร้าวและยกตัว",
+          "severityRationale": "เสี่ยงสะดุดเฉพาะจุดแต่ยังเดินผ่านได้",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000101",
+          "factors": [
+            2,
+            2,
+            2,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "ทางเดินแตกร้าว",
+            "ถนนชูชาติกำภู",
+            "หน้าแนวต้นไม้"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000210",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000202",
+      "latitude": 13.849201,
+      "longitude": 100.569406,
+      "reporter": "lib_regular01",
+      "title": "สไลด์ฝั่งขวาอ่านไม่ออกเลยค่ะ ศร.3 ห้อง 201",
+      "description": "จดตามอาจารย์ไม่ทันเลยค่ะ ภาพจากโปรเจกเตอร์ออกเขียว ๆ โดยเฉพาะตัวหนังสือขวามือเบลอจนอ่านไม่ได้ ลองเปลี่ยนสายแล้วภาพก็ยังเหมือนเดิมค่ะ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -185,
+      "images": [
+        "rpt-projector-fault.jpg"
+      ],
+      "submittedOffsetHours": -184,
+      "ticketId": "d3a00000-0000-4000-8000-000000000109",
+      "reviewedOffsetHours": -181,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "ภาพจากอุปกรณ์ฉายผิดสีและขาดความคมชัด",
+          "severityRationale": "กระทบการอ่านเนื้อหาบางส่วนทั้งห้อง",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000106",
+          "factors": [
+            1,
+            2,
+            2,
+            2
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000005"
+          ],
+          "keywords": [
+            "ภาพโปรเจกเตอร์เพี้ยน",
+            "ศร.3",
+            "ห้อง",
+            "201"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000211",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000202",
+      "latitude": 13.849201,
+      "longitude": 100.569406,
+      "reporter": "dorm_bkn_02",
+      "title": "ห้อง 201 ศร.3 เปลี่ยนคอมแล้วจอก็ยังเขียวครับ",
+      "description": "ตอนเอางานขึ้นฉายสีเพี้ยนไปทั้งจอครับ ตอนแรกนึกว่าเป็นที่เครื่องกลุ่มผม เลยยืมโน้ตบุ๊กเพื่อนมาต่อแทน สีเขียวเหมือนกันเลย ดูสีในกราฟแทบไม่ออกครับ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -170,
+      "images": [
+        "rpt-projector-fault.jpg"
+      ],
+      "submittedOffsetHours": -169,
+      "ticketId": "d3a00000-0000-4000-8000-000000000109",
+      "reviewedOffsetHours": -166,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "อาการภาพผิดสีคงอยู่เมื่อเปลี่ยนแหล่งสัญญาณ",
+          "severityRationale": "การนำเสนอข้อมูลสีในห้องเรียนทำได้จำกัด",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000106",
+          "factors": [
+            1,
+            2,
+            2,
+            2
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000005"
+          ],
+          "keywords": [
+            "จอห้อง",
+            "201",
+            "สีเขียวทั้งแผ่น"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000212",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000202",
+      "latitude": 13.849201,
+      "longitude": 100.569406,
+      "reporter": "econ_nisit64",
+      "title": "เก้าอี้เลกเชอร์แถวหน้าฝั่งขวาแขนหักค่ะ",
+      "description": "คาบที่จอฉายไม่ชัดในห้อง 201 ศร.3 เลยขยับมานั่งใกล้ ๆ จอค่ะ เจอเก้าอี้แถวแรกด้านขวาแขนที่รองเขียนหัก วางสมุดไม่ได้ ต้องเลื่อนไปนั่งตัวถัดไปค่ะ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -157,
+      "images": [
+        "rpt-broken-chair.jpg"
+      ],
+      "submittedOffsetHours": -156,
+      "ticketId": "d3a00000-0000-4000-8000-000000000109",
+      "reviewedOffsetHours": -153,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "แขนรองเขียนเป็นส่วนประกอบของครุภัณฑ์ห้องเรียน",
+          "severityRationale": "เก้าอี้หนึ่งตัวใช้งานเขียนไม่ได้",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000106",
+          "factors": [
+            1,
+            2,
+            2,
+            2
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000005"
+          ],
+          "keywords": [
+            "เก้าอี้ห้อง",
+            "201",
+            "แขนหัก"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000213",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000205",
+      "latitude": 13.845555,
+      "longitude": 100.570083,
+      "reporter": "ku_eng66",
+      "title": "แอร์อาคารชูชาติน้ำหยดใส่โต๊ะริมหน้าต่างครับ",
+      "description": "คาบบ่ายนั่งริมหน้าต่างแล้วมีน้ำจากแอร์หยดลงโต๊ะเรื่อย ๆ ครับ ต้องรีบเก็บสมุดย้ายไปนั่งที่อื่น พื้นข้างโต๊ะเปียกด้วย ฝากช่างมาเช็กให้หน่อยครับ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -98,
+      "images": [
+        "rpt-broken-ac.jpg"
+      ],
+      "assignToPresenter": true,
+      "submittedOffsetHours": -97,
+      "ticketId": "d3a00000-0000-4000-8000-000000000110",
+      "reviewedOffsetHours": -94,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "น้ำรั่วจากเครื่องปรับอากาศภายในอาคาร",
+          "severityRationale": "กระทบที่นั่งริมหน้าต่างและเพิ่มความเสี่ยงลื่น",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000101",
+          "factors": [
+            1,
+            2,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "แอร์หยดลงโต๊ะเรียน",
+            "อาคารชูชาติ"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000214",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000204",
+      "latitude": 13.847654,
+      "longitude": 100.571816,
+      "reporter": "nisit_sci65",
+      "title": "เดินไปชั้นวารสารแล้ว KU-WiFi หายค่ะ",
+      "description": "ลองเปิดบทความตรงมุมอ่านวารสารแล้วโหลดไม่ได้ค่ะ เปิดดูรายชื่อไวไฟก็ไม่เจอชื่อเครือข่ายเลย พอถือเครื่องเดิมไปหน้าลิฟต์กลับต่อได้ตามปกติค่ะ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -91,
+      "images": [
+        "rpt-wifi-deadzone.jpg"
+      ],
+      "submittedOffsetHours": -90,
+      "ticketId": "d3a00000-0000-4000-8000-000000000111",
+      "reviewedOffsetHours": -87,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "พบจุดอับสัญญาณเครือข่ายไร้สาย",
+          "severityRationale": "จำกัดการเข้าถึงข้อมูลเฉพาะมุมวารสาร",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000104",
+          "factors": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000002"
+          ],
+          "keywords": [
+            "สัญญาณอ่อน",
+            "มุมอ่านวารสาร"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000215",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000207",
+      "latitude": 13.849743,
+      "longitude": 100.568307,
+      "reporter": "agro_ku67",
+      "title": "ที่รองแขนเก้าอี้อาคารจักรพันธ์ห้อยอยู่ครับ",
+      "description": "เดินเข้าแถวกลางไปหาที่นั่งเรียน เห็นที่รองแขนเก้าอี้ตัวติดทางเดินห้อยลงมาครับ เวลาเดินแทรกเข้าไปต้องคอยหลบ กลัวกระเป๋าเกี่ยวแล้วหลุดลงมาครับ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -52,
+      "images": [
+        "rpt-broken-chair.jpg"
+      ],
+      "submittedOffsetHours": -51,
+      "ticketId": "d3a00000-0000-4000-8000-000000000112",
+      "reviewedOffsetHours": -48,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "ชิ้นส่วนเก้าอี้บรรยายหลุดจากตำแหน่ง",
+          "severityRationale": "ชิ้นส่วนที่ห้อยอาจเกี่ยวผู้เดินผ่าน",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000106",
+          "factors": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000005"
+          ],
+          "keywords": [
+            "เก้าอี้ชำรุด",
+            "อาคารจักรพันธ์"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000216",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000210",
+      "latitude": 13.842281,
+      "longitude": 100.573087,
+      "reporter": "lib_regular01",
+      "title": "ออกจากลานสามบูรพาจารย์ตอนเย็นมืดมากค่ะ",
+      "description": "หกโมงกว่าเดินออกจากลานสามบูรพาจารย์ ไฟริมทางตรงทางออกไม่ติดค่ะ มองขอบทางไม่ชัดต้องเปิดไฟมือถือส่องเดินออกมา ฝากตรวจไฟช่วงนี้ด้วยนะคะ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -94,
+      "images": [
+        "rpt-streetlight-out.jpg"
+      ],
+      "submittedOffsetHours": -93,
+      "ticketId": "d3a00000-0000-4000-8000-000000000113",
+      "reviewedOffsetHours": -90,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "ไฟส่องทางภายนอกไม่ทำงาน",
+          "severityRationale": "ทัศนวิสัยลดลงบริเวณทางออกช่วงค่ำ",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000102",
+          "factors": [
+            2,
+            2,
+            2,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "ไฟทางเดินดับ",
+            "ลานสามบูรพาจารย์"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000217",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000206",
+      "latitude": 13.848753,
+      "longitude": 100.567067,
+      "reporter": "dorm_bkn_02",
+      "title": "เอาจานไปคืนแทบไม่ได้ มีถุงขยะขวางครับ",
+      "description": "กินเสร็จถือจานไปคืน เจอถุงขยะหลายใบวางกินทางตรงจุดคืนจานครับ คนถือจานสวนกันลำบาก ต้องรอให้อีกฝั่งเดินออกมาก่อน ช่วยย้ายถุงออกทีครับ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -149,
+      "images": [
+        "rpt-overflow-trash.jpg"
+      ],
+      "submittedOffsetHours": -148,
+      "ticketId": "d3a00000-0000-4000-8000-000000000114",
+      "reviewedOffsetHours": -145,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "ขยะตกค้างในช่องทางคืนภาชนะ",
+          "severityRationale": "ลดพื้นที่สัญจรของผู้ใช้โรงอาหาร",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000103",
+          "factors": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000003"
+          ],
+          "keywords": [
+            "ขยะตกค้าง",
+            "จุดคืนจาน"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000218",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000209",
+      "latitude": 13.844589,
+      "longitude": 100.567328,
+      "reporter": "econ_nisit64",
+      "title": "ไฟตรงทางข้ามลานจอดส่องไปทางพุ่มไม้ค่ะ",
+      "description": "ตอนเดินข้ามลานจอดช่วงค่ำหาเส้นทางข้ามแทบไม่เจอค่ะ ไฟติดอยู่แต่แสงไปลงที่พุ่มไม้ข้าง ๆ แทน คนขับรถน่าจะเห็นคนข้ามยาก รบกวนปรับมุมไฟให้ด้วยค่ะ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -252,
+      "images": [
+        "rpt-dark-parking.jpg"
+      ],
+      "submittedOffsetHours": -251,
+      "ticketId": "d3a00000-0000-4000-8000-000000000115",
+      "reviewedOffsetHours": -248,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "แนวแสงคลาดจากทางข้ามในลานจอดรถ",
+          "severityRationale": "การมองเห็นคนข้ามลดลงในพื้นที่รถผ่าน",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000105",
+          "factors": [
+            2,
+            2,
+            2,
+            2
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000004"
+          ],
+          "keywords": [
+            "ทางข้ามลานจอดรถแสงน้อย"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000219",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000203",
+      "latitude": 13.848696,
+      "longitude": 100.568118,
+      "reporter": "ku_eng66",
+      "title": "ฝนซาแล้วน้ำหน้าหอชายลงช้ามากครับ",
+      "description": "กลับมาถึงทางเข้าหอชายหลังฝนตก เห็นใบไม้กองปิดตะแกรงอยู่ครับ น้ำค่อย ๆ ลงแต่ยังขังตรงที่ต้องเดินเข้าหอ รองเท้าชุ่มเลย ฝากเคลียร์ตะแกรงทีครับ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -333,
+      "images": [
+        "rpt-blocked-drain.jpg"
+      ],
+      "submittedOffsetHours": -332,
+      "ticketId": "d3a00000-0000-4000-8000-000000000116",
+      "reviewedOffsetHours": -329,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "เศษใบไม้กีดขวางการระบายน้ำ",
+          "severityRationale": "น้ำขังชั่วคราวรบกวนทางเข้าหอพัก",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000103",
+          "factors": [
+            1,
+            2,
+            2,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000003"
+          ],
+          "keywords": [
+            "ใบไม้ปิดตะแกรง",
+            "หอชาย"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000220",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000207",
+      "latitude": 13.849743,
+      "longitude": 100.568307,
+      "reporter": "nisit_sci65",
+      "title": "ไฟข้างบันไดอาคารจักรพันธ์กะพริบจนเดินลงยากค่ะ",
+      "description": "ขึ้นไปทำงานกลุ่มตอนเย็นก็เห็นไฟข้างบันไดติด ๆ ดับ ๆ ขากลับดึกแล้วยังกะพริบอยู่ค่ะ เวลามันดับมองขั้นบันไดไม่ชัดเลย ต้องจับราวค่อย ๆ ลงค่ะ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -443,
+      "images": [
+        "rpt-streetlight-out.jpg"
+      ],
+      "submittedOffsetHours": -442,
+      "ticketId": "d3a00000-0000-4000-8000-000000000117",
+      "reviewedOffsetHours": -439,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "หลอดไฟทางขึ้นอาคารทำงานไม่สม่ำเสมอ",
+          "severityRationale": "แสงขาดช่วงเพิ่มโอกาสก้าวพลาด",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000102",
+          "factors": [
+            2,
+            1,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "ไฟทางขึ้นอาคารจักรพันธ์กะพริบ"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000221",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000208",
+      "latitude": 13.848324,
+      "longitude": 100.570564,
+      "reporter": "agro_ku67",
+      "title": "ขวดล้นถังตรงป้ายรถถนนชูชาติกำภูแล้วครับ",
+      "description": "ยืนรอรถอยู่ข้างถังขยะริมถนนชูชาติกำภู ขวดพลาสติกเต็มจนหล่นออกมาเกลื่อนทางเดินครับ คนลงรถต้องคอยก้าวหลบขวด ฝากมาเก็บตรงป้ายด้วยครับ",
+      "status": "CONFIRMED",
+      "version": 1,
+      "createdOffsetHours": -601,
+      "images": [
+        "rpt-overflow-trash.jpg"
+      ],
+      "assignToPresenter": true,
+      "submittedOffsetHours": -600,
+      "ticketId": "d3a00000-0000-4000-8000-000000000118",
+      "reviewedOffsetHours": -597,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "ขยะพลาสติกล้นออกนอกถัง",
+          "severityRationale": "ขวดบนพื้นกีดขวางผู้โดยสารบริเวณป้ายรถ",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000103",
+          "factors": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000003"
+          ],
+          "keywords": [
+            "ถังขยะริมถนนชูชาติกำภูเต็ม"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000222",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000205",
+      "latitude": 13.845555,
+      "longitude": 100.570083,
+      "reporter": "lib_regular01",
+      "title": "หลังอาคารชูชาติมีน้ำพุ่งจากท่อค่ะ",
+      "description": "เดินผ่านประตูส่งของหลังอาคารชูชาติแล้วได้ยินเสียงน้ำค่ะ มองไปตรงแนวรั้วเห็นน้ำพุ่งออกจากท่อไม่หยุด พื้นแถวนั้นเปียกไปหมดแล้ว รบกวนรีบมาดูค่ะ",
+      "status": "PENDING_REVIEW",
+      "version": 1,
+      "createdOffsetHours": -45,
+      "images": [
+        "rpt-water-leak-pipe.jpg"
+      ],
+      "submittedOffsetHours": -44,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "ท่อประปาแตกบริเวณแนวรั้วอาคาร",
+          "severityRationale": "น้ำไหลแรงต่อเนื่องทำให้สูญเสียน้ำและพื้นเปียก",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000101",
+          "factors": [
+            1,
+            2,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "ท่อแตกหลังอาคารชูชาติ"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000223",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000208",
+      "latitude": 13.848324,
+      "longitude": 100.570564,
+      "reporter": "lib_regular01",
+      "title": "ช่วยซ่อมแผ่นทางเดินที่โก่งขึ้นบนถนนชูชาติกำภูหน่อยค่ะ",
+      "description": "ขากลับเดินตามทางหลักหน้าแนวต้นไม้บนถนนชูชาติกำภู เห็นทางเดินแตกร้าวเป็นแนวยาวค่ะ แผ่นคอนกรีตดันขึ้นมาจนพื้นต่างระดับ ถ้าเดินเบียดกันจะมองไม่เห็นขอบเลย อยากให้รีบซ่อมก่อนมีคนล้มค่ะ",
+      "status": "PENDING_REVIEW",
+      "version": 1,
+      "createdOffsetHours": -33,
+      "images": [
+        "rpt-cracked-walkway.jpg"
+      ],
+      "submittedOffsetHours": -32,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "ผิวทางคอนกรีตเสียหายและต่างระดับ",
+          "severityRationale": "มีโอกาสเดินสะดุดบริเวณรอยต่อเฉพาะจุด",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000101",
+          "factors": [
+            1,
+            2,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "ทางเดินแตกร้าว",
+            "ถนนชูชาติกำภู",
+            "หน้าแนวต้นไม้"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000224",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000201",
+      "latitude": 13.847187,
+      "longitude": 100.571153,
+      "reporter": "econ_nisit64",
+      "title": "ห้อง 305 ฉายสไลด์แล้วภาพจางมากค่ะ",
+      "description": "เปิดสไลด์เรียนวันนี้สีซีดจนมองตัวหนังสือไม่ค่อยออกค่ะ ลองปิดไฟทั้งห้องถึงพอเห็นภาพบนจอ แต่พอปิดหมดก็จดลงสมุดลำบากอีก ฝากดูโปรเจกเตอร์ให้หน่อยค่ะ",
+      "status": "PENDING_REVIEW",
+      "version": 1,
+      "createdOffsetHours": -78,
+      "images": [
+        "rpt-projector-fault.jpg"
+      ],
+      "submittedOffsetHours": -77,
+      "runs": [
+        {
+          "version": 1,
+          "status": "FAILED",
+          "errorMessage": "AI triage gateway timed out while analyzing report"
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000225",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000202",
+      "latitude": 13.849201,
+      "longitude": 100.569406,
+      "reporter": "ku_eng66",
+      "title": "แก้เลขห้องครับ แอร์ที่น้ำหยดอยู่ ศร.3 ห้อง 401",
+      "description": "เมื่อกี้พิมพ์สลับเป็น 410 ครับ ที่ถูกคือห้อง 401 ศร.3 ตอนเดินออกหลังเลิกเรียนยังเห็นน้ำจากแอร์หยดลงพื้นใกล้ประตูหลังอยู่เลยครับ ระวังลื่นตอนเข้าออกด้วยครับ",
+      "status": "PENDING_REVIEW",
+      "version": 2,
+      "createdOffsetHours": -68,
+      "images": [
+        "rpt-broken-ac.jpg"
+      ],
+      "submittedOffsetHours": -67,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "น้ำรั่วจากระบบปรับอากาศในห้องเรียน",
+          "severityRationale": "พื้นเปียกใกล้ประตูหลังเพิ่มโอกาสลื่นขณะเข้าออก",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000101",
+          "factors": [
+            1,
+            2,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "น้ำหยดจากแอร์",
+            "ศร.3",
+            "ห้อง",
+            "401"
+          ]
+        },
+        {
+          "version": 2,
+          "status": "COMPLETED",
+          "categoryReason": "น้ำรั่วจากระบบปรับอากาศในห้องเรียน",
+          "severityRationale": "พื้นเปียกใกล้ประตูหลังเพิ่มโอกาสลื่นขณะเข้าออก",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000101",
+          "factors": [
+            1,
+            2,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000001"
+          ],
+          "keywords": [
+            "น้ำหยดจากแอร์",
+            "ศร.3",
+            "ห้อง",
+            "401"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000226",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000206",
+      "latitude": 13.848753,
+      "longitude": 100.567067,
+      "reporter": "ku_eng66",
+      "title": "ผ่านบาร์ใหม่อีกรอบ น้ำข้างร้านน้ำยังขังครับ",
+      "description": "ขอแจ้งเพิ่มตรงท่อข้างร้านน้ำที่บาร์ใหม่ครับ ตอนมาซื้อข้าวเห็นน้ำขังอยู่ กลับมาซื้อน้ำอีกทีก็ยังไม่ลด เหมือนปากท่อยังตันอยู่ครับ ต้องเดินอ้อมแอ่งน้ำเหมือนเดิม",
+      "status": "PENDING_REVIEW",
+      "version": 1,
+      "createdOffsetHours": -30,
+      "images": [
+        "rpt-blocked-drain.jpg"
+      ],
+      "requestedTargetTicketId": "d3a00000-0000-4000-8000-000000000106",
+      "submittedOffsetHours": -29,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "มีน้ำขังซ้ำบริเวณช่องระบายน้ำ",
+          "severityRationale": "การระบายน้ำล่าช้ายังคงกระทบทางเดินข้างร้าน",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000103",
+          "factors": [
+            1,
+            2,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000003"
+          ],
+          "keywords": [
+            "น้ำยังขังข้างบาร์ใหม่"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000227",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000209",
+      "latitude": 13.844589,
+      "longitude": 100.567328,
+      "reporter": "agro_ku67",
+      "title": "ลานจอดตรงร้านอาหารอีกฝั่งรั้ว ม. มืดมากครับ",
+      "description": "เมื่อคืนไปกินข้าวแล้วเดินกลับมาที่รถ มองแทบไม่เห็นทางเลยครับ จุดที่แจ้งคือลานจอดหน้าร้านอาหารฝั่งนอกรั้วมหาวิทยาลัยตรงข้ามกัน ฝากช่วยดูไฟตรงนั้นหน่อยครับ",
+      "status": "REJECTED",
+      "version": 1,
+      "createdOffsetHours": -211,
+      "images": [
+        "rpt-dark-parking.jpg"
+      ],
+      "reviewedOffsetHours": -200,
+      "rejectionReason": "ลานเอกชนอยู่นอกเขตดูแลของมหาวิทยาลัย กรุณาติดต่อผู้ดูแลลานโดยตรง",
+      "submittedOffsetHours": -210,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "แสงสว่างในลานจอดรถไม่เพียงพอ บริเวณที่ระบุอยู่นอกรั้ว",
+          "severityRationale": "ความมืดลดการมองเห็นของผู้เดินกลับรถ",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000105",
+          "factors": [
+            1,
+            2,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000004"
+          ],
+          "keywords": [
+            "ที่จอดรถมืดฝั่งนอก"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000228",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000204",
+      "latitude": 13.847654,
+      "longitude": 100.571816,
+      "reporter": "lib_regular01",
+      "title": "เปลี่ยนรหัสแล้วมือถือเข้า KU-WiFi ไม่ได้ค่ะ",
+      "description": "เพิ่งเปลี่ยนรหัสผ่านแล้วมือถือถามรหัสซ้ำ ๆ ค่ะ จะเปิดเอกสารอ่านก็เข้าไม่ได้ ขออัปเดตค่ะ ลองกดลืมเครือข่ายแล้วต่อใหม่ด้วยรหัสใหม่ ตอนนี้ใช้ได้แล้วค่ะ",
+      "status": "REJECTED",
+      "version": 1,
+      "createdOffsetHours": -321,
+      "images": [
+        "rpt-wifi-deadzone.jpg"
+      ],
+      "reviewedOffsetHours": -316,
+      "rejectionReason": "ผู้แจ้งยืนยันว่าเข้าใช้งานได้แล้วหลังตั้งค่าบนอุปกรณ์ส่วนตัว",
+      "submittedOffsetHours": -320,
+      "runs": [
+        {
+          "version": 1,
+          "status": "COMPLETED",
+          "categoryReason": "อาการเชื่อมต่อเกี่ยวข้องกับข้อมูลเข้าสู่ระบบที่บันทึกไว้",
+          "severityRationale": "กระทบอุปกรณ์เดียวและกลับมาใช้งานได้หลังเชื่อมต่อใหม่",
+          "categoryId": "c9de655b-4f30-4fb6-8edf-000000000104",
+          "factors": [
+            1,
+            2,
+            1,
+            1
+          ],
+          "departments": [
+            "c9de655b-4f30-4fb6-8edf-000000000002"
+          ],
+          "keywords": [
+            "ต่อเน็ตไม่ได้หลังเปลี่ยนรหัส"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000229",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000201",
+      "latitude": 13.847187,
+      "longitude": 100.571153,
+      "reporter": "dorm_bkn_02",
+      "title": "โต๊ะตรงประตูหน้าโยก",
+      "description": "ตัวใกล้ประตูหน้า พอวางแขนเขียนแล้วโต๊ะโยก เดี๋ยวดูเลขห้องอีกที",
+      "status": "DRAFT",
+      "version": 1,
+      "createdOffsetHours": -24,
+      "images": [
+        "rpt-broken-chair.jpg"
+      ],
+      "assignToPresenter": true
+    },
+    {
+      "id": "d3a00000-0000-4000-8000-000000000230",
+      "locationId": "c9de655b-4f30-4fb6-8edf-000000000203",
+      "latitude": 13.848696,
+      "longitude": 100.568118,
+      "reporter": "econ_nisit64",
+      "title": "ถังหน้าหอเต็มจนวางขยะกันข้างถังแล้วครับ",
+      "description": "เมื่อกี้ลงมาทิ้งขยะหน้าหอ ไม่มีที่ใส่ในถังแล้วครับ ถุงที่วางข้าง ๆ เริ่มกินทางเดินเข้าออกหอ เดินผ่านแล้วได้กลิ่นด้วย รบกวนมาเก็บให้หน่อยนะครับ",
+      "status": "CANCELLED",
+      "version": 1,
+      "createdOffsetHours": -56,
+      "images": [
+        "rpt-overflow-trash.jpg"
+      ],
+      "cancelledOffsetHours": -48,
+      "submittedOffsetHours": -55
+    }
+  ],
+  "affectedUsers": [
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000101",
+      "username": "lib_regular01"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000101",
+      "username": "dorm_bkn_02"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000102",
+      "username": "dorm_bkn_02"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000102",
+      "username": "econ_nisit64"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000103",
+      "username": "econ_nisit64"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000103",
+      "username": "ku_eng66"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000104",
+      "username": "ku_eng66"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000104",
+      "username": "nisit_sci65"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000105",
+      "username": "nisit_sci65"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000105",
+      "username": "agro_ku67"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000106",
+      "username": "agro_ku67"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000106",
+      "username": "lib_regular01"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000107",
+      "username": "lib_regular01"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000107",
+      "username": "dorm_bkn_02"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000108",
+      "username": "dorm_bkn_02"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000108",
+      "username": "econ_nisit64"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000109",
+      "username": "econ_nisit64"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000109",
+      "username": "ku_eng66"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000110",
+      "username": "ku_eng66"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000110",
+      "username": "nisit_sci65"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000111",
+      "username": "nisit_sci65"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000111",
+      "username": "agro_ku67"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000112",
+      "username": "agro_ku67"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000112",
+      "username": "lib_regular01"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000113",
+      "username": "lib_regular01"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000113",
+      "username": "dorm_bkn_02"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000114",
+      "username": "dorm_bkn_02"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000114",
+      "username": "econ_nisit64"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000115",
+      "username": "econ_nisit64"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000115",
+      "username": "ku_eng66"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000116",
+      "username": "ku_eng66"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000116",
+      "username": "nisit_sci65"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000117",
+      "username": "nisit_sci65"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000117",
+      "username": "agro_ku67"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000118",
+      "username": "agro_ku67"
+    },
+    {
+      "ticketId": "d3a00000-0000-4000-8000-000000000118",
+      "username": "lib_regular01"
+    }
+  ]
+}

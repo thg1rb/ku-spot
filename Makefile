@@ -102,3 +102,23 @@ quality-scan:
 
 quality-report:
 	@python3 scripts/sonar-export.py
+
+.PHONY: seed-demo seed-demo-reset seed-demo-clean
+export PRESENTER_EMAIL
+seed-demo seed-demo-reset seed-demo-clean:
+	cd apps/api || exit 1; \
+		presenter="$$PRESENTER_EMAIL"; \
+		override_db="$${SEED_DATABASE_URL:-}"; \
+		set -a; if [ -f .env ]; then . ./.env; fi; \
+		S3_ENDPOINT="$${S3_ENDPOINT:-http://127.0.0.1:9000}"; \
+		S3_REGION="$${S3_REGION:-us-east-1}"; \
+		S3_BUCKET="$${S3_BUCKET:-ku-spot-media}"; \
+		S3_ACCESS_KEY_ID="$${S3_ACCESS_KEY_ID:-kuspot-minio}"; \
+		S3_SECRET_ACCESS_KEY="$${S3_SECRET_ACCESS_KEY:-kuspot-minio-local}"; \
+		S3_USE_PATH_STYLE="$${S3_USE_PATH_STYLE:-true}"; \
+		S3_AUTO_CREATE_BUCKET="$${S3_AUTO_CREATE_BUCKET:-true}"; \
+		DATABASE_URL="$${override_db:-$$DATABASE_URL}" go run ./cmd/seed \
+			--dataset ../../seeds/demo/dataset.json \
+			--images-dir ../../seeds/demo/images \
+			$(if $(filter seed-demo-clean,$@),--clean-only,$(if $(filter seed-demo-reset,$@),--reset) $(if $(filter true 1,$(WITH_AI)),--with-ai) --presenter-email "$$presenter") \
+			$(if $(filter true 1,$(ALLOW_NON_LOCAL)),--allow-non-local)
