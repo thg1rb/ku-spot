@@ -128,7 +128,7 @@ func (s *seed) thread(t Ticket) {
 		id := child(t.ID, "message", i)
 		at := s.at(t.WaitingOffsetHours + i)
 		s.insert("thread_messages", "id,ticket_id,author_id,author_role,author_department_id,body,created_at,message_type", id, t.ID, author, role, nullable(dep), body, at, kind)
-		if i == 2 {
+		if i == 2 && t.Image != "" {
 			s.photo("threads", id, t.ID, author, t.Image, 0, at)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,10 +35,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	raw := os.Getenv("KU_SPOT_TEST_DATABASE_URL")
 	if raw == "" {
-		raw = os.Getenv("KU_SPOT_TEST_DATABASE_URL")
-		if raw == "" {
-			t.Skip("set KU_SPOT_TEST_DATABASE_URL")
-		}
+		t.Skip("set KU_SPOT_TEST_DATABASE_URL")
 	}
 	if err := ValidateHost(raw, false); err != nil {
 		t.Fatal(err)
@@ -352,5 +350,51 @@ func TestSeedRehearsal(t *testing.T) {
 	f.must(f.run(Options{Reset: true, PresenterEmail: presenterEmail}))
 	for table, want := range map[string]int{"users": 12, "reports": 30, "tickets": 18} {
 		f.check("count(*)=$1 FROM "+table+" WHERE id::text LIKE $2", want, prefix+"%")
+	}
+}
+
+func TestSeedTextOnlyThreadReply(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	d, err := Load(datasetPath, imagesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var target Ticket
+	for i, ticket := range d.Tickets {
+		if ticket.Status == "WAITING_INFORMATION" && ticket.Reply != "" && ticket.Image != "" {
+			target = ticket
+			d.Tickets[i].Image = ""
+			break
+		}
+	}
+	if target.ID == "" {
+		t.Fatal("missing waiting ticket with an illustrated reply")
+	}
+	data, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "dataset.json")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(ctx, f.db, f.store, nil, Options{Dataset: path, ImagesDir: imagesPath}); err != nil {
+		t.Fatal(err)
+	}
+
+	var messagesOK bool
+	var images int
+	err = f.db.QueryRowContext(ctx, `SELECT
+		array_agg(message_type::text ORDER BY created_at) = ARRAY['SESSION_OPENED','USER_MESSAGE','USER_MESSAGE']
+		AND array_agg(author_role::text ORDER BY created_at) = ARRAY['DEPARTMENT_STAFF','DEPARTMENT_STAFF','REPORTER']
+		AND array_agg(body::text ORDER BY created_at) = ARRAY['',$2::text,$3::text],
+		(SELECT count(*) FROM thread_message_images WHERE ticket_id = $1)
+		FROM thread_messages WHERE ticket_id = $1`, target.ID, target.Question, target.Reply).Scan(&messagesOK, &images)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !messagesOK || images != 0 {
+		t.Fatalf("ticket %s: expected messages match=%t, images=%d", target.ID, messagesOK, images)
 	}
 }
